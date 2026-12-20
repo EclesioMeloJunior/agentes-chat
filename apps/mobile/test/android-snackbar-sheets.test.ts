@@ -99,13 +99,14 @@ describe("Android's toast is Material 3's snackbar", () => {
     // it already), not the navigation's height over the keyboard's.
     expect(snackbarFloor([], 0, 0, navigation)).toBe(48);
     expect(snackbarFloor([], -330, 1, navigation)).toBe(330);
-    // A tab root's navigation bar and its FAB don't ride: the keyboard covers them, and the snackbar keeps over it.
+    // The create action lives in the top bar. The tab strip alone leaves 80 above navigation.
     const tabs: ToastAnchor = { height: 80 + navigation };
-    const fab: ToastAnchor = { height: 80 + navigation + 16 + 56 };
-    expect(snackbarFloor([tabs, fab], 0, 0, navigation)).toBe(200);
-    expect(snackbarFloor([tabs, fab], -330, 1, navigation)).toBe(330);
-    // A keyboard lower than the FAB's top leaves the FAB the higher.
-    expect(snackbarFloor([tabs, fab], -150, 0.5, navigation)).toBe(200);
+    expect(snackbarFloor([tabs], 0, 0, navigation)).toBe(128);
+    const panel: ToastAnchor = { height: tabs.height + 72 };
+    expect(snackbarFloor([tabs, panel], 0, 0, navigation)).toBe(200);
+    expect(snackbarFloor([tabs, panel], -330, 1, navigation)).toBe(330);
+    // A short keyboard still leaves the top of a fixed panel visible.
+    expect(snackbarFloor([tabs, panel], -150, 0.5, navigation)).toBe(200);
   });
 
   test("a riding bar's snackbar rises as the bar does: the keyboard's height less its sticky view's offset", () => {
@@ -131,22 +132,19 @@ describe("Android's toast is Material 3's snackbar", () => {
     expect(snackbarFloor([{ height: 112, keyboardLift: 48 }], -330, 1, navigation)).toBe(330);
   });
 
-  test("with the keyboard up, a composer that rode up above it wins over a taller FAB the keyboard covers", () => {
-    // A wide screen shows the list's FAB and the open conversation side by side in the same focused tab: the FAB over
-    // the 80 navigation bar, and the composer's one-line box in a pane whose foot stands that bar's height up, its
-    // sticky view's `lift` holding that foot.
+  test("a composer rises above a taller fixed panel as the keyboard comes up", () => {
+    // In a wide window, both panes publish above the tab bar. Only the composer follows the keyboard.
     const navigation = 48;
     const below = 80 + navigation;
-    const fab: ToastAnchor = { height: 80 + navigation + 16 + 56 };
+    const panel: ToastAnchor = { height: below + 72 };
     const composer: ToastAnchor = { height: 65 + below, ridesKeyboard: true, keyboardLift: 2 + below };
-    // The keyboard down, the FAB stands higher; up, the composer that rode over it does.
-    expect(snackbarFloor([fab, composer], 0, 0, navigation)).toBe(200);
-    expect(snackbarFloor([fab, composer], -330, 1, navigation)).toBe(65 + below + 330 - (2 + below));
+    expect(snackbarFloor([panel, composer], 0, 0, navigation)).toBe(200);
+    expect(snackbarFloor([panel, composer], -330, 1, navigation)).toBe(65 + below + 330 - (2 + below));
     // Whichever came first.
-    expect(snackbarFloor([composer, fab], -330, 1, navigation)).toBe(
-      snackbarFloor([fab, composer], -330, 1, navigation),
+    expect(snackbarFloor([composer, panel], -330, 1, navigation)).toBe(
+      snackbarFloor([panel, composer], -330, 1, navigation),
     );
-    expect(snackbarFloor([composer, fab], 0, 0, navigation)).toBe(200);
+    expect(snackbarFloor([composer, panel], 0, 0, navigation)).toBe(200);
   });
 
   test("a docked bar is published only while its screen is in view, from the window's bottom (a pane's foot under it)", () => {

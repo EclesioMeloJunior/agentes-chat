@@ -1,4 +1,5 @@
 import {
+  type ActionDeps,
   agentWorkForViewer,
   askWorkspaceAction,
   decideWorkspaceAction,
@@ -8,7 +9,17 @@ import {
   undoMessageActions,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
-import { type AppDeps, body, createAppRouter, errors, json, OrgParams, requireSession, security } from "./context";
+import {
+  type AppDeps,
+  actionServices,
+  body,
+  createAppRouter,
+  errors,
+  json,
+  OrgParams,
+  requireSession,
+  security,
+} from "./context";
 import { AgentAction } from "./schemas";
 
 const tags = ["Chat"];
@@ -93,7 +104,7 @@ export function actionRoutes(deps: AppDeps) {
   const { db } = deps;
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
-  const undoDeps = { db, pubsub: deps.adapters.pubsub };
+  const undoDeps = { db, pubsub: deps.adapters.pubsub, services: actionServices(deps) };
   const ActionParams = OrgParams.extend({ actionId: z.uuid() });
 
   app.openapi(
@@ -156,13 +167,7 @@ export function actionRoutes(deps: AppDeps) {
 
   const CardParams = OrgParams.extend({ messageId: z.uuid() });
   // What the screens' own routes pass: a channel deleted from a card stops its missions and mail triggers too.
-  const cardDeps = {
-    db,
-    pubsub: deps.adapters.pubsub,
-    server: { publicUrl: deps.config.PUBLIC_URL, secret: deps.config.AGENTES_SECRET },
-    hub: deps.extras?.sandbox?.machines?.hub ?? null,
-    mail: deps.adapters.mail,
-  };
+  const cardDeps = actionCardDeps(deps);
 
   app.openapi(
     createRoute({
@@ -269,3 +274,13 @@ export function actionRoutes(deps: AppDeps) {
 
   return app;
 }
+
+/** What deciding an action card needs from the server: its route's and the MCP tools' (`approvals`). */
+export const actionCardDeps = (deps: AppDeps): ActionDeps => ({
+  db: deps.db,
+  pubsub: deps.adapters.pubsub,
+  server: { publicUrl: deps.config.PUBLIC_URL, secret: deps.config.AGENTES_SECRET },
+  hub: deps.extras?.sandbox?.machines?.hub ?? null,
+  mail: deps.adapters.mail,
+  services: actionServices(deps),
+});

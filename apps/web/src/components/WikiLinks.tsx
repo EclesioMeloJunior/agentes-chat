@@ -1,21 +1,28 @@
-import type { WikiPageSummary } from "@agenteschat/client";
 import { useWikiPage, useWikiTree } from "@agenteschat/client";
 import { readsAsPageTitle } from "@agenteschat/client/lib/markdown";
 import { resolveWikiLink, splitSection } from "@agenteschat/client/lib/wiki";
 import { movesByKeys, Popover, useHoverCard } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { headingId, Markdown, type WikiLinkRenderer } from "@/lib/markdown";
 
-/** The first lines of a page, for the hover card. */
-export const previewOf = (body: string, lines = 4) =>
-  body
-    .split("\n")
-    .filter((l) => l.trim() && !/^#\s/.test(l))
-    .slice(0, lines)
-    .join("\n");
+/**
+ * The first lines of a page, for the hover card: enough to read what it is, the rest is a press on the link away.
+ * Whole lines up to a length too, so a page of long paragraphs is a peek and not a window-tall card; a first line
+ * longer than that alone is cut at a word.
+ */
+export const previewOf = (body: string, lines = 8, chars = 360) => {
+  const kept: string[] = [];
+  let used = 0;
+  for (const l of body.split("\n")) {
+    if (!l.trim() || /^#\s/.test(l)) continue;
+    if (kept.length === lines || (kept.length && used + l.length > chars)) break;
+    kept.push(l.length > chars ? `${l.slice(0, chars).replace(/\s+\S*$/, "")}…` : l);
+    used += l.length;
+  }
+  return kept.join("\n");
+};
 
 function PreviewCard({ slug }: { slug: string }) {
   const { t } = useTranslation();
@@ -37,12 +44,12 @@ function PreviewCard({ slug }: { slug: string }) {
  * A `[[link]]`: a chip to the page (hover or focus shows its first lines),
  * or, when the page doesn't exist, a dashed link that offers "Criar página".
  */
-export function WikiLinkChip({ title, label, pages }: { title: string; label: string; pages?: WikiPageSummary[] }) {
+function WikiLinkChip({ title, label }: { title: string; label: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const navigate = useNavigate();
-  const tree = useWikiTree(org.id, pages === undefined);
-  const page = resolveWikiLink(pages ?? tree.data ?? [], title);
+  const tree = useWikiTree(org.id);
+  const page = resolveWikiLink(tree.data ?? [], title);
   const { section } = splitSection(title);
   // Under a mouse it opens at once. Focus on the link holds it open like a press, until the link's blur.
   const card = useHoverCard(0);
@@ -71,7 +78,8 @@ export function WikiLinkChip({ title, label, pages }: { title: string; label: st
       // Nothing in it to reach: the focus stays in the box or on the link, whose blur closes it.
       moveFocus={false}
       label={t("wiki.previewOf", { title: page.title })}
-      side="top"
+      // Under the link, as the words read on: over it, a link near the top covered the page's own title and buttons.
+      side="bottom"
       className="wiki-preview-pop"
       trigger={
         <Link
@@ -93,10 +101,7 @@ export function WikiLinkChip({ title, label, pages }: { title: string; label: st
   );
 }
 
-/** The renderer to pass to `<Markdown wikiLink>` in chat, issues and the wiki itself. */
-export function useWikiLinkRenderer(): WikiLinkRenderer {
-  const { org } = useOrg();
-  const tree = useWikiTree(org.id);
-  const pages = tree.data ?? [];
-  return (title, label, key): ReactNode => <WikiLinkChip key={key} title={title} label={label} pages={pages} />;
-}
+/** Only actual links observe the wiki tree. A plain message needs no subscription. */
+export const renderWikiLink: WikiLinkRenderer = (title, label, key) => (
+  <WikiLinkChip key={key} title={title} label={label} />
+);

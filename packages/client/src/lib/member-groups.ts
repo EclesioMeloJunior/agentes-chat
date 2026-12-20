@@ -24,13 +24,16 @@ export interface MemberGroup<P, A> {
   rows: MemberRow<P, A>[];
 }
 
+/** A person's highest role of the workspace's own (never `everyone`), if they hold one: what names them on the team. */
+export const topRole = (person: Pick<GroupPerson, "roleIds">, roles: readonly OrgRole[]): OrgRole | undefined =>
+  roles
+    .filter((r) => r.kind !== "everyone" && person.roleIds?.includes(r.id))
+    .sort((a, b) => a.position - b.position)[0];
+
 /** The color of a person's name in a conversation: the mark of their highest role; an owner's is the owners' mark. */
 export function memberRoleColor(person: Pick<GroupPerson, "role" | "roleIds">, roles: OrgRole[]) {
   if (person.role === "owner") return "violet";
-  const top = roles
-    .filter((r) => r.kind !== "everyone" && person.roleIds?.includes(r.id))
-    .sort((a, b) => a.position - b.position)[0];
-  return top?.color;
+  return topRole(person, roles)?.color;
 }
 
 /** A person here now: online, away or busy. Offline, hidden and out of office read as offline. */

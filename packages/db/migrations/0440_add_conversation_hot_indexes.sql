@@ -1,0 +1,5 @@
+CREATE INDEX "context_items_source_ids_gin_idx" ON "context_items" USING gin ("source_ids");--> statement-breakpoint
+CREATE INDEX "agent_runs_org_channel_active_idx" ON "agent_runs" USING btree ("org_id","channel_id") WHERE "agent_runs"."status" in ('queued', 'running', 'waiting_approval', 'waiting_input');--> statement-breakpoint
+CREATE INDEX "approvals_org_agent_status_idx" ON "approvals" USING btree ("org_id","agent_id","status");--> statement-breakpoint
+CREATE INDEX "approvals_org_thread_pending_idx" ON "approvals" USING btree ("org_id","thread_root_id") WHERE "approvals"."status" = 'pending' and "approvals"."thread_root_id" is not null;--> statement-breakpoint
+CREATE INDEX "artifacts_org_channel_recent_idx" ON "artifacts" USING btree ("org_id","channel_id","updated_at") WHERE "artifacts"."deleted_at" is null and "artifacts"."in_drive" = true;

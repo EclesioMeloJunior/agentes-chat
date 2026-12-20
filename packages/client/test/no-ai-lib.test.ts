@@ -57,6 +57,7 @@ import {
   planHoldOf,
   planHoldPhoneLine,
   planLineFix,
+  planLineKey,
   planMark,
   planOfAccount,
   planOffSystem,
@@ -67,6 +68,7 @@ import {
   signInAgainPlan,
   signsInOnce,
   signsInPerAgent,
+  standInKey,
 } from "../src/lib/no-ai";
 import { LOGIN_PER_AGENT, OPENCODE_KEY_PLAN, providerFitsChoice, SHARED_SIGN_INS, signInKey } from "../src/lib/plans";
 
@@ -392,7 +394,8 @@ describe("the Cloud's plan gate tells the truth", () => {
   });
 
   test("a computer away moving to another server says so, never to use an API key for now", () => {
-    const moving = { lastSeenAt: new Date(NOW - CLOUD_AWAY_MS - 60_000).toISOString(), moving: true };
+    const maintenance = { kind: "moving", since: "", eta: null, detail: null, away: true };
+    const moving = { lastSeenAt: new Date(NOW - CLOUD_AWAY_MS - 60_000).toISOString(), moving: true, maintenance };
     const line = cloudLine({ state: "offline" }, "claude_code", moving);
     expect(line?.text).toBe("Acme: Moving to a new server… back in a few minutes");
   });
@@ -418,6 +421,22 @@ describe("planGateWithoutAgent: a plan connected before its owner has any agent"
     const noCodex = { ...SERVER, brains: { claude_code: true, codex: false } };
     expect(at({ choice: "chatgpt", computers: [off, noCodex, SERVER] }).computer).toBe(SERVER);
     expect(at({ computers: [{ ...MAC, canAdd: false }, SERVER] }).computer).toBe(SERVER);
+  });
+
+  test("one more account for an agent signs in on that agent's computer only, never another one that fits", () => {
+    expect(at({ computers: [MAC, SERVER], machineId: SERVER.machineId }).computer).toBe(SERVER);
+    // That computer can't take it now: said for it, not signed in elsewhere.
+    const away = { ...SERVER, online: false };
+    expect(at({ computers: [MAC, away], machineId: SERVER.machineId })).toEqual({
+      gate: { state: "offline" },
+      computer: away,
+    });
+    const locked = { ...SERVER, canAdd: false };
+    const theirs = { id: "m2", pairedBy: { id: "u-ana", name: "Ana" }, execAllowed: true };
+    expect(at({ computers: [MAC, locked], machines: [theirs], machineId: SERVER.machineId })).toEqual({
+      gate: { state: "locked", who: "computer" },
+      computer: locked,
+    });
   });
 
   test("the Cloud's computer on its way waits in place; loading until the computers and the edition are known", () => {
@@ -1054,6 +1073,12 @@ describe("a card says the real cause, not that the agent has no AI", () => {
     );
     expect(planLineFix("plan_limit", lodi, "u2", { permissions: [] })).toBe("connectMine");
     expect(planLineFix("plan_limit", null, "u2", { permissions: [] })).toBeNull();
+    // A guard's stop is one turn, not the plan: trying again, for anyone, never a key.
+    expect(planLineFix("plan_tools", lodi, "u1", { permissions: ["manage_credentials"] })).toBe("retry");
+    expect(planLineFix("plan_tools", null, "u2", { permissions: [] })).toBe("retry");
+    expect(pt(planLineKey("plan_tools"), { name: "Lodi" })).toBe(
+      "Lodi parou: a IA do plano tentou usar uma ferramenta fora do agentes.chat.",
+    );
   });
 
   test("its computer with no such CLI, or no computer: the card and the agent's note each say so", () => {
@@ -1194,12 +1219,12 @@ describe("a notification of a body the server wrote", () => {
 describe("the right hand's stand-in line (ADR 0137 §7, amended 2026-11-15)", () => {
   const line = {
     bodyCode: "right_hand_stand_in",
-    bodyParams: { via: "Acme OpenAI", plan: "Claude Max", why: "needsComputer" },
+    bodyParams: { via: "Acme OpenAI", plan: "Claude Max", why: "needsComputer", viaKind: "key" },
     noAi: {
       agentId: "lodi",
       forUserId: "walter",
       reason: "no_computer",
-      standIn: { via: "Acme OpenAI", plan: "Claude Max", why: "needsComputer" },
+      standIn: { via: "Acme OpenAI", plan: "Claude Max", why: "needsComputer", viaKind: "key" },
       runId: "r",
     },
   };
@@ -1209,19 +1234,21 @@ describe("the right hand's stand-in line (ADR 0137 §7, amended 2026-11-15)", ()
       agentId: "lodi",
       forUserId: null,
       intent: "task",
-      standIn: { via: "Acme OpenAI", plan: "Claude Max", why: "needsComputer" },
+      standIn: { via: "Acme OpenAI", plan: "Claude Max", why: "needsComputer", viaKind: "key" },
     });
     expect(noAiCardShown(line)).toBeNull();
     const card = { bodyCode: "no_ai", noAi: { agentId: "lodi", reason: "no_key" } };
     expect(isStandInLine(card)).toBe(false);
     expect(noAiCardShown(card)).not.toBeNull();
-    // An unknown reason still reads as a line.
-    expect(noAiCardOf({ noAi: { agentId: "lodi", standIn: { via: "K", plan: "P", why: "??" } } })?.standIn?.why).toBe(
-      "cant",
-    );
+    // An unknown reason still reads as a line, and one from before `viaKind` reads as another plan.
+    const old = noAiCardOf({ noAi: { agentId: "lodi", standIn: { via: "K", plan: "P", why: "??" } } })?.standIn;
+    expect(old).toMatchObject({ why: "cant", viaKind: "plan" });
+    expect(old && standInKey(old)).toBe("chat.standIn.plan.cant");
   });
   test("its words in the reader's language, in previews too", () => {
-    expect(serverBody(enT, "Answered…", line, "en")).toBe("Answered with Acme OpenAI: Claude Max needs a computer.");
+    expect(serverBody(enT, "Answered…", line, "en")).toBe(
+      "The Claude Max account needs a computer, so I answered with the workspace's API key (billed by use).",
+    );
   });
   test("the plans it can't think with: a computer's own sign-in, and an account on a computer that is away", () => {
     const mac = { machineId: "mac", name: "MacBook", online: true, own: { claude_code: { plan: "max" } } };

@@ -1,3 +1,209 @@
+diff --git a/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt b/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
+index 2f29874..4f55f5b 100644
+--- a/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
++++ b/android/src/fabric/java/com/swmansion/rnscreens/NativeProxy.kt
+@@ -79,4 +79,14 @@ class NativeProxy {
+             Log.w("[RNScreens]", "Reference stored in NativeProxy for tag $screenTag no longer points to valid object.")
+         }
+     }
++
++    // agentes: called from native, on the thread that pulls the transaction, for each view it moves: see PendingMoves.
++    @DoNotStrip
++    public fun notifyViewMoved(
++        tag: Int,
++        parentTag: Int,
++        sameParent: Boolean,
++    ) {
++        PendingMoves.record(tag, parentTag, sameParent)
++    }
+ }
+diff --git a/android/src/main/cpp/NativeProxy.cpp b/android/src/main/cpp/NativeProxy.cpp
+index 3e32c09..8f8afe4 100644
+--- a/android/src/main/cpp/NativeProxy.cpp
++++ b/android/src/main/cpp/NativeProxy.cpp
+@@ -52,12 +52,18 @@ void NativeProxy::nativeAddMutationsListener(
+     // invalidateNative(). installMutex_ keeps the copy from racing the
+     // invalidation write and keeps the stored token matching the last install.
+     std::lock_guard<std::mutex> lock(installMutex_);
+-    removalListenerToken_ =
+-        removalListener()->setListener([javaPart = javaPart_](int tag) {
++    removalListenerToken_ = removalListener()->setListener(
++        [javaPart = javaPart_](int tag) {
+           static const auto method =
+               javaPart->getClass()->getMethod<void(jint)>(
+                   "notifyScreenRemoved");
+           method(javaPart, tag);
++        },
++        [javaPart = javaPart_](int tag, int parentTag, bool sameParent) {
++          static const auto method =
++              javaPart->getClass()->getMethod<void(jint, jint, jboolean)>(
++                  "notifyViewMoved");
++          method(javaPart, tag, parentTag, static_cast<jboolean>(sameParent));
+         });
+   }
+ 
+diff --git a/android/src/main/java/com/swmansion/rnscreens/PendingMoves.kt b/android/src/main/java/com/swmansion/rnscreens/PendingMoves.kt
+new file mode 100644
+index 0000000..033d0fe
+--- /dev/null
++++ b/android/src/main/java/com/swmansion/rnscreens/PendingMoves.kt
+@@ -0,0 +1,63 @@
++package com.swmansion.rnscreens
++
++import android.os.SystemClock
++import android.view.View
++import java.util.concurrent.ConcurrentHashMap
++
++/**
++ * agentes: the views a pulled mount transaction moves, until it is mounted (react-native-screens#5202).
++ *
++ * A popped screen holds its subtree in view transitions so that its content stays during the exit animation
++ * ([Screen.startRemovalTransition]), and that starts on a `post` that often runs before the frame that mounts the
++ * transactions pulled just before the pop. A view one of them moves (a flattening change, a keyed reorder: expo-router
++ * dispatches `back()` one commit after the state update of the same press) would then keep its old parent, and the
++ * move's insert would throw "The specified child already has a parent". Such a view is left out of the transition.
++ *
++ * Recorded on the thread that pulls the transaction ([NativeProxy.notifyViewMoved]), read on the UI thread.
++ */
++object PendingMoves {
++    // How long a move is taken as not yet mounted, when its view's parent can't tell (a move within one parent).
++    private const val MAX_AGE_MS = 1000L
++
++    // Past this many records, the ones older than MAX_AGE_MS are dropped.
++    private const val PRUNE_AT = 256
++
++    private class Move(
++        val parentTag: Int,
++        val sameParent: Boolean,
++        val at: Long,
++    )
++
++    private val moves = ConcurrentHashMap<Int, Move>()
++
++    fun record(
++        tag: Int,
++        parentTag: Int,
++        sameParent: Boolean,
++    ) {
++        val now = SystemClock.uptimeMillis()
++        moves[tag] = Move(parentTag, sameParent, now)
++        if (moves.size > PRUNE_AT) {
++            moves.entries.removeIf { now - it.value.at > MAX_AGE_MS }
++        }
++    }
++
++    /**
++     * Whether a transaction not yet mounted moves [view]. A move to another parent is mounted once the view is that
++     * parent's child; a move within one parent counts as pending for [MAX_AGE_MS].
++     */
++    fun isPending(view: View): Boolean {
++        val move = moves[view.id] ?: return false
++        val mounted =
++            if (move.sameParent) {
++                SystemClock.uptimeMillis() - move.at > MAX_AGE_MS
++            } else {
++                (view.parent as? View)?.id == move.parentTag ||
++                    SystemClock.uptimeMillis() - move.at > MAX_AGE_MS
++            }
++        if (mounted) {
++            moves.remove(view.id, move)
++        }
++        return !mounted
++    }
++}
+diff --git a/android/src/main/java/com/swmansion/rnscreens/Screen.kt b/android/src/main/java/com/swmansion/rnscreens/Screen.kt
+index 2f2133b..35a0751 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/Screen.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/Screen.kt
+@@ -77,8 +77,9 @@ class Screen(
+     var isBeingRemoved = false
+         private set
+
+-    // Keeps `startTransitionRecursive` / `endTransitionRecursive` calls paired. Should be used on UI thread only.
+-    private var isRemovalTransitionStarted = false
++    // agentes: Fabric removes children during the exit animation. By the time it finishes,
++    // walking the current hierarchy misses the removed views and leaves their transitions open.
++    private var removalTransitions: ArrayList<Pair<ViewGroup, View>>? = null
+
+     // Props for controlling modal presentation
+     var isSheetGrabberVisible: Boolean = false
+@@ -456,35 +457,28 @@ class Screen(
+
+     fun startRemovalTransition() {
+         isBeingRemoved = true
+-        if (!isRemovalTransitionStarted) {
+-            isRemovalTransitionStarted = true
+-            startTransitionRecursive(this)
++        if (removalTransitions == null) {
++            val transitions = ArrayList<Pair<ViewGroup, View>>()
++            removalTransitions = transitions
++            startTransitionRecursive(this, transitions)
+         }
+     }
+
+     fun endRemovalTransition() {
+-        if (isRemovalTransitionStarted) {
+-            isRemovalTransitionStarted = false
+-            isBeingRemoved = false
+-            endTransitionRecursive(this)
++        val transitions = removalTransitions ?: return
++        removalTransitions = null
++        isBeingRemoved = false
++        // End only transitions we started, descendants first, before detaching their parents.
++        for (index in transitions.indices.reversed()) {
++            val (parent, child) = transitions[index]
++            parent.endViewTransition(child)
+         }
+     }
+
+-    private fun endTransitionRecursive(parent: ViewGroup) {
+-        parent.children.forEach { childView ->
+-            parent.endViewTransition(childView)
+-
+-            if (childView is ScreenStackHeaderConfig) {
+-                endTransitionRecursive(childView.toolbar)
+-            }
+-
+-            if (childView is ViewGroup) {
+-                endTransitionRecursive(childView)
+-            }
+-        }
+-    }
+-
+-    private fun startTransitionRecursive(parent: ViewGroup?) {
++    private fun startTransitionRecursive(
++        parent: ViewGroup?,
++        transitions: ArrayList<Pair<ViewGroup, View>>,
++    ) {
+         parent?.let {
+             for (i in 0 until it.childCount) {
+                 val child = it.getChildAt(i)
+@@ -499,18 +493,21 @@ class Screen(
+                     // index `onMeasure` caches for it, which then outlives the child it points at.
+                     // TODO: find a better way to handle this scenario
+                     it.addView(View(context))
+-                } else {
+-                    child?.let { view -> it.startViewTransition(view) }
++                } else if (child != null && !PendingMoves.isPending(child)) {
++                    // agentes: a view that a transaction not yet mounted moves stays out: held here, it would keep
++                    // this parent and the move's insert would throw (see PendingMoves).
++                    it.startViewTransition(child)
++                    transitions.add(it to child)
+                 }
+
+                 if (child is ScreenStackHeaderConfig) {
+                     // we want to start transition on children of the toolbar too,
+                     // which is not a child of ScreenStackHeaderConfig
+-                    startTransitionRecursive(child.toolbar)
++                    startTransitionRecursive(child.toolbar, transitions)
+                 }
+
+                 if (child is ViewGroup) {
+-                    startTransitionRecursive(child)
++                    startTransitionRecursive(child, transitions)
+                 }
+             }
+         }
 diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt b/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt
 index 68b8d85..e587ad3 100644
 --- a/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderConfig.kt
@@ -21,6 +227,23 @@ index 68b8d85..e587ad3 100644
  
      val preferredContentInsetStartWithNavigation
          get() =
+diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderSubview.kt b/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderSubview.kt
+index d217bf0..0b77b00 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderSubview.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/ScreenStackHeaderSubview.kt
+@@ -11,6 +11,12 @@ class ScreenStackHeaderSubview(
+     private var reactWidth = 0
+     private var reactHeight = 0
+ 
++    init {
++        // agentes: what a slot draws past its box (a leading button pulled out to Material 3's navigation icon place)
++        // takes touches there too: React Native's touch search drops a touch outside a group that clips its children.
++        clipChildren = false
++    }
++
+     /**
+      * Semantics: true iff we **believe** that SurfaceMountingManager has measured this view during mount item
+      * execution. We recognize this case by checking measure mode in `onMeasure`. If Androidx
 diff --git a/android/src/main/java/com/swmansion/rnscreens/bottomsheet/DimmingViewManager.kt b/android/src/main/java/com/swmansion/rnscreens/bottomsheet/DimmingViewManager.kt
 index 885c2b0..edbf92f 100644
 --- a/android/src/main/java/com/swmansion/rnscreens/bottomsheet/DimmingViewManager.kt
@@ -35,6 +258,42 @@ index 885c2b0..edbf92f 100644
      private var dimmingViewCallback: BottomSheetCallback? = null
  
      /**
+diff --git a/android/src/main/java/com/swmansion/rnscreens/gamma/tabs/container/TabsContainer.kt b/android/src/main/java/com/swmansion/rnscreens/gamma/tabs/container/TabsContainer.kt
+index b72e709..4542970 100644
+--- a/android/src/main/java/com/swmansion/rnscreens/gamma/tabs/container/TabsContainer.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/gamma/tabs/container/TabsContainer.kt
+@@ -209,10 +209,31 @@ class TabsContainer internal constructor(
+      */
+     fun flushPendingUpdates() {
+         if (invalidationFlags.any() && isAttachedToWindow) {
++            // agentes: a mount can run inside a fragment lifecycle callback, while this FragmentManager is executing
++            // that state change: as the app comes back to the foreground, TabsScreenFragment.onStart sends an event
++            // and Reanimated mounts the pending items at once, which reaches here through TabsHost.didMountItems. The
++            // selection's commitNow would then throw "FragmentManager is already executing transactions"
++            // (react-native-screens#4199); the update waits for the FragmentManager instead.
++            if (!canCommitNow()) {
++                post { flushPendingUpdates() }
++                return
++            }
+             performContainerUpdate()
+         }
+     }
+ 
++    // agentes: whether a synchronous commit may run now: an empty one, which throws only when the FragmentManager is
++    // executing transactions (or off its thread), and returns at once when it is destroyed or has no host.
++    private fun canCommitNow(): Boolean {
++        val manager = fragmentManager ?: return true
++        return try {
++            manager.beginTransaction().commitNowAllowingStateLoss()
++            true
++        } catch (e: IllegalStateException) {
++            false
++        }
++    }
++
+     fun addNavigationStateObserver(observer: TabsNavigationStateObserver): Boolean = observerRegistry.add(observer)
+ 
+     fun removeNavigationStateObserver(observer: TabsNavigationStateObserver): Boolean = observerRegistry.remove(observer)
 diff --git a/common/cpp/react/renderer/components/rnscreens/RNSModalScreenComponentDescriptor.h b/common/cpp/react/renderer/components/rnscreens/RNSModalScreenComponentDescriptor.h
 index bd3decd..3d3a58d 100644
 --- a/common/cpp/react/renderer/components/rnscreens/RNSModalScreenComponentDescriptor.h
@@ -212,6 +471,126 @@ index 8e64c48..986885e 100644
  #pragma mark - ShadowNode overrides
  
  #ifdef ANDROID
+diff --git a/cpp/RNSScreenRemovalListener.cpp b/cpp/RNSScreenRemovalListener.cpp
+index 13b8545..e42dd33 100644
+--- a/cpp/RNSScreenRemovalListener.cpp
++++ b/cpp/RNSScreenRemovalListener.cpp
+@@ -1,12 +1,15 @@
+ #include "RNSScreenRemovalListener.h"
+ #include <react/renderer/mounting/ShadowViewMutation.h>
++#include <unordered_map>
+ #include <utility>
+ using namespace facebook::react;
+ 
+ uint64_t RNSScreenRemovalListener::setListener(
+-    std::function<void(int)> &&listenerFunction) {
++    std::function<void(int)> &&listenerFunction,
++    std::function<void(int, int, bool)> &&moveListenerFunction) {
+   std::lock_guard<std::mutex> lock(listenerMutex_);
+   listenerFunction_ = std::move(listenerFunction);
++  moveListenerFunction_ = std::move(moveListenerFunction);
+   return ++currentToken_;
+ }
+ 
+@@ -14,6 +17,7 @@ void RNSScreenRemovalListener::clearListener(uint64_t token) {
+   std::lock_guard<std::mutex> lock(listenerMutex_);
+   if (token == currentToken_) {
+     listenerFunction_ = nullptr;
++    moveListenerFunction_ = nullptr;
+   }
+ }
+ 
+@@ -25,9 +29,11 @@ std::optional<MountingTransaction> RNSScreenRemovalListener::pullTransaction(
+   // Copy under the lock, invoke outside it: the callback makes a JNI call and
+   // must not run while holding a lock the module thread also takes.
+   std::function<void(int)> listener;
++  std::function<void(int, int, bool)> moveListener;
+   {
+     std::lock_guard<std::mutex> lock(listenerMutex_);
+     listener = listenerFunction_;
++    moveListener = moveListenerFunction_;
+   }
+ 
+   if (!listener) {
+@@ -37,16 +43,46 @@ std::optional<MountingTransaction> RNSScreenRemovalListener::pullTransaction(
+         surfaceId, transactionNumber, std::move(mutations), telemetry};
+   }
+ 
++  // agentes: the views this transaction moves (removed from one parent and
++  // inserted into another, or into the same one at another index, without
++  // being deleted), told to Java before it is mounted. A screen whose removal
++  // transition starts before this transaction is mounted must leave them out
++  // of it: a view held in a view transition keeps its old parent, and the
++  // move's insert then throws "The specified child already has a parent"
++  // (react-native-screens#5202). Flattening changes (a wrapper whose
++  // pointerEvents or style changes) and keyed reorders move views this way.
++  std::unordered_map<Tag, Tag> removedFrom;
++  bool hasInsert = false;
+   for (const ShadowViewMutation &mutation : mutations) {
+     // When using RNSModalScreen on Android it should be added here.
+-    if (mutation.type == ShadowViewMutation::Type::Remove &&
+-        mutation.oldChildShadowView.componentName != nullptr &&
+-        std::strcmp(mutation.oldChildShadowView.componentName, "RNSScreen") ==
+-            0) {
+-      // We call the listener function even if this screen has not been owned
+-      // by RNSScreenStack as since RN 0.78 we do not have enough information
+-      // here. This final filter is applied later in NativeProxy.
+-      listener(mutation.oldChildShadowView.tag);
++    if (mutation.type == ShadowViewMutation::Type::Remove) {
++      removedFrom[mutation.oldChildShadowView.tag] = mutation.parentTag;
++      if (mutation.oldChildShadowView.componentName != nullptr &&
++          std::strcmp(
++              mutation.oldChildShadowView.componentName, "RNSScreen") == 0) {
++        // We call the listener function even if this screen has not been
++        // owned by RNSScreenStack as since RN 0.78 we do not have enough
++        // information here. This final filter is applied later in
++        // NativeProxy.
++        listener(mutation.oldChildShadowView.tag);
++      }
++    } else if (mutation.type == ShadowViewMutation::Type::Insert) {
++      hasInsert = true;
++    }
++  }
++
++  if (moveListener && hasInsert && !removedFrom.empty()) {
++    for (const ShadowViewMutation &mutation : mutations) {
++      if (mutation.type != ShadowViewMutation::Type::Insert) {
++        continue;
++      }
++      const auto removal = removedFrom.find(mutation.newChildShadowView.tag);
++      if (removal != removedFrom.end()) {
++        moveListener(
++            mutation.newChildShadowView.tag,
++            mutation.parentTag,
++            removal->second == mutation.parentTag);
++      }
+     }
+   }
+ 
+diff --git a/cpp/RNSScreenRemovalListener.h b/cpp/RNSScreenRemovalListener.h
+index f1868a3..5ae1542 100644
+--- a/cpp/RNSScreenRemovalListener.h
++++ b/cpp/RNSScreenRemovalListener.h
+@@ -18,7 +18,11 @@ struct RNSScreenRemovalListener : public MountingOverrideDelegate {
+   // ownership token keeps a stale proxy's teardown from clearing a newer
+   // proxy's listener.
+   // See https://github.com/software-mansion/react-native-screens/pull/4413
+-  uint64_t setListener(std::function<void(int)> &&listenerFunction);
++  // agentes: `moveListenerFunction` hears the views a transaction moves (tag,
++  // new parent's tag, whether that parent is the old one), see the .cpp.
++  uint64_t setListener(
++      std::function<void(int)> &&listenerFunction,
++      std::function<void(int, int, bool)> &&moveListenerFunction);
+   void clearListener(uint64_t token);
+ 
+   bool shouldOverridePullTransaction() const override;
+@@ -31,5 +35,6 @@ struct RNSScreenRemovalListener : public MountingOverrideDelegate {
+  private:
+   mutable std::mutex listenerMutex_;
+   std::function<void(int)> listenerFunction_;
++  std::function<void(int, int, bool)> moveListenerFunction_;
+   uint64_t currentToken_{0};
+ };
 diff --git a/ios/RNSScreenStack.mm b/ios/RNSScreenStack.mm
 index 5da1196..7769932 100644
 --- a/ios/RNSScreenStack.mm

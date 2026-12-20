@@ -120,6 +120,9 @@ const Notification = z
         .openapi({ description: "`join_request`: the first two people who asked, in the order they asked." }),
       diskUse: z.number().optional().openapi({ description: "`computer_disk_full`: the share of the disk in use." }),
       diskFreeGb: z.number().optional().openapi({ description: "`computer_disk_full`: the GB left on it." }),
+      storage: z.boolean().optional().openapi({
+        description: "`computer_disk_full`: the workspace's own Cloud computer, whose disk Settings › Storage shows.",
+      }),
       since: z
         .string()
         .optional()

@@ -1,9 +1,12 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Fragment, type ReactNode, useContext, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { cx } from "../cx";
 import { useMorph } from "../motion";
 import type { AgentColor } from "./AgentLook";
+import { WorkPlace } from "./Message";
 import { PixelDone, PixelFail, PixelStop } from "./PixelMarks";
 import { PixelSpinner } from "./PixelSpinner";
+import { Tip } from "./Tip";
 
 /** A line's state: working on it, done, it failed, or the run was stopped during it. */
 export type ToolBlockState = "run" | "done" | "fail" | "stop";
@@ -65,6 +68,7 @@ export function ToolBlock({
   onToggle,
   className,
   one = false,
+  quiet = false,
 }: {
   logos: ReactNode[];
   head: ToolBlockHead;
@@ -79,7 +83,13 @@ export function ToolBlock({
   className?: string;
   /** The work is one call: its line in place of the head ("Criou uma rotina", not "Usou 1 ferramenta"). */
   one?: boolean;
+  /**
+   * Done, in a message: one quiet line, `label` (a lone call's own words) and a chevron, on the name's line where the
+   * message has one, else where that line would be; open, its lines are a card under it, before the words.
+   */
+  quiet?: boolean;
 }) {
+  const place = useContext(WorkPlace);
   const [open, setOpen] = useState(defaultOpen);
   // Its work finishing (a head that changes, lines that come and go): the block glides to its new height.
   const box = useRef<HTMLElement>(null);
@@ -88,6 +98,22 @@ export function ToolBlock({
   const [shown, setShown] = useState(defaultOpen);
   const id = useId();
   const only = one ? items.find((i) => i.kind === "line") : undefined;
+  // Closed, it is a quiet line under the words; open, a card in the message's one frame.
+  const [lineOpen, setLineOpen] = useState(only?.kind === "line" && only.line.defaultOpen === true);
+  if (quiet && place !== undefined) {
+    return (
+      <QuietTools
+        place={place}
+        label={label}
+        head={head}
+        items={items}
+        color={color}
+        onToggle={onToggle}
+        className={className}
+        one={one}
+      />
+    );
+  }
   if (only?.kind === "line") {
     const notes = items.flatMap((i) => (i.kind === "note" ? [i] : []));
     const detail =
@@ -104,15 +130,26 @@ export function ToolBlock({
         only.line.detail
       );
     return (
-      <section ref={box} className={cx("ac-tools ac-tools--one", className)} aria-label={label}>
+      <section
+        ref={box}
+        className={cx("ac-tools ac-tools--one", lineOpen && "ac-msgcard", className)}
+        aria-label={label}
+      >
         <ol className="ac-tools__lines" aria-live="polite">
-          <Line line={{ ...only.line, detail }} color={color} onToggle={onToggle} />
+          <Line
+            line={{ ...only.line, detail }}
+            color={color}
+            onToggle={(next) => {
+              setLineOpen(next);
+              onToggle?.(next);
+            }}
+          />
         </ol>
       </section>
     );
   }
   return (
-    <section ref={box} className={cx("ac-tools", className)} aria-label={label}>
+    <section ref={box} className={cx("ac-tools", open && "ac-msgcard", className)} aria-label={label}>
       <button
         type="button"
         className="ac-tools__head"
@@ -133,9 +170,10 @@ export function ToolBlock({
             {head.text}
           </span>
         </span>
-        {head.count && <span className="ac-tools__count">{head.count}</span>}
+        {/* Open, its lines show the steps and the one at work: the head says neither again. */}
+        {head.count && !open && <span className="ac-tools__count">{head.count}</span>}
         {head.time && <span className="ac-tools__count">{head.time}</span>}
-        {head.state && <Mark state={head.state} color={color} />}
+        {head.state && !open && <Mark state={head.state} color={color} />}
         <Chevron className="ac-tools__chev" />
       </button>
       <div className="ac-tools__fold" id={id} data-folded={!open || undefined}>
@@ -159,6 +197,117 @@ export function ToolBlock({
   );
 }
 
+/**
+ * A done reply's work in a message (`ToolBlock`'s `quiet`, ADR 0273, addendum of 2026-12-14, second round): one quiet
+ * line, its words and a chevron, faint as the name's line it stands on (the message's `WorkPlace`) or where that line
+ * would be (a grouped row, a conversation with no names, Compact after the words). Open, its lines are a card under it,
+ * before the words; a lone call's line opens on what it was given and answered at once. Its lines stay once opened, so
+ * closing folds them away smoothly; closed on the name's line, it takes no room between the name and the words.
+ */
+function QuietTools({
+  place,
+  label,
+  head,
+  items,
+  color,
+  onToggle,
+  className,
+  one,
+}: {
+  place: HTMLElement | null;
+  label: string;
+  /** What the block's head would say ("Usou 4 ferramentas", "6 s"): the line's description for screen readers. */
+  head: ToolBlockHead;
+  items: ToolBlockItem[];
+  color: AgentColor | undefined;
+  onToggle: ((open: boolean) => void) | undefined;
+  className: string | undefined;
+  one: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState(false);
+  const box = useRef<HTMLElement>(null);
+  useMorph(box);
+  const id = useId();
+  const only = one ? items.find((i) => i.kind === "line") : undefined;
+  const lone = only?.kind === "line" ? only.line : null;
+  const notes = items.flatMap((i) => (i.kind === "note" ? [i] : []));
+  const lines: ToolBlockItem[] = lone
+    ? [
+        {
+          kind: "line",
+          line: {
+            ...lone,
+            defaultOpen: true,
+            detail:
+              notes.length > 0 ? (
+                <>
+                  {notes.map((n) => (
+                    <p key={n.key} className="ac-tools__note">
+                      {n.node}
+                    </p>
+                  ))}
+                  {lone.detail}
+                </>
+              ) : (
+                lone.detail
+              ),
+          },
+        },
+      ]
+    : items;
+  const via = (
+    <button
+      type="button"
+      className="ac-tools__via"
+      aria-expanded={open}
+      aria-controls={id}
+      aria-description={
+        lone ? undefined : [head.text === label ? null : head.text, head.time].filter(Boolean).join(", ") || undefined
+      }
+      onClick={() => {
+        setOpen(!open);
+        setShown(true);
+        onToggle?.(!open);
+      }}
+    >
+      {lone ? lone.label : label}
+      {lone?.state === "fail" && <Mark state="fail" color={color} />}
+      <Chevron className="ac-tools__chev" />
+    </button>
+  );
+  return (
+    <>
+      {place && createPortal(via, place)}
+      <section
+        ref={box}
+        className={cx("ac-tools ac-tools--quiet", place && "ac-tools--away", className)}
+        aria-label={label}
+        data-open={open || undefined}
+      >
+        {!place && via}
+        <div className={cx("ac-tools__fold", open && "ac-msgcard")} id={id} data-folded={!open || undefined}>
+          <div>
+            {shown && (
+              <ol className="ac-tools__lines">
+                {lines.map((item) =>
+                  item.kind === "note" ? (
+                    <li key={item.key} className="ac-tools__note">
+                      {item.node}
+                    </li>
+                  ) : (
+                    <Line key={item.line.key} line={item.line} color={color} />
+                  ),
+                )}
+              </ol>
+            )}
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
+
 function Line({
   line,
   color,
@@ -171,8 +320,12 @@ function Line({
   const [open, setOpen] = useState(line.defaultOpen === true);
   // Open while it runs (its code), it folds when the call ends; a click opens it again.
   const running = useRef(line.state === "run");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the call ending folds it, not a new callback
   useEffect(() => {
-    if (running.current && line.state !== "run") setOpen(false);
+    if (running.current && line.state !== "run" && open) {
+      setOpen(false);
+      onToggle?.(false);
+    }
     running.current = line.state === "run";
   }, [line.state]);
   const id = useId();
@@ -181,36 +334,63 @@ function Line({
     <>
       <span className="ac-tools__logo">{line.logo}</span>
       <span className="ac-tools__label">
+        {(line.meta || line.count) && (
+          // First, as it floats to the end of the words' first line: the words wrap under it, on the card's width.
+          <span className="ac-tools__meta">
+            {line.meta && <span className="ac-tools__time">{line.meta}</span>}
+            {line.count && <span className="ac-tools__time">{line.count}</span>}
+          </span>
+        )}
         <b className={line.state === "run" ? "ac-tools__shimmer" : undefined}>{line.label}</b>
         {line.target && (
-          <code className="ac-tools__target" title={line.target}>
-            {line.target}
-          </code>
+          <>
+            {" "}
+            <code className="ac-tools__target" title={line.target}>
+              {line.target}
+            </code>
+          </>
         )}
-        {line.hint && <small>{line.hint}</small>}
+        {line.hint && (
+          <>
+            {" "}
+            <small>
+              {/* A tool's snake_case name breaks after its underscores, never inside a word. */}
+              {[...line.hint.matchAll(/[^_]+_*|_+/g)].map((part) => (
+                <Fragment key={part.index}>
+                  {Boolean(part.index) && <wbr />}
+                  {part[0]}
+                </Fragment>
+              ))}
+            </small>
+          </>
+        )}
       </span>
-      {line.meta && <span className="ac-tools__time">{line.meta}</span>}
-      {line.count && <span className="ac-tools__time">{line.count}</span>}
-      {line.time && <span className="ac-tools__time">{line.time}</span>}
       <Mark state={line.state} color={color} />
       {opens ? <Chevron className="ac-tools__linechev" /> : <span className="ac-tools__linechev" />}
     </>
   );
   return (
     <li className="ac-tools__line" data-s={line.state}>
+      {/* How long it took is no glance fact: the kit's tip says it (hover, the keys' focus, a tap or a long press). */}
       {opens ? (
-        <button
-          type="button"
-          className="ac-tools__row"
-          aria-expanded={open}
-          aria-controls={open ? id : undefined}
-          onClick={() => {
-            setOpen(!open);
-            onToggle?.(!open);
-          }}
-        >
+        <Tip button look="ac-msg__tip" tip={line.time}>
+          <button
+            type="button"
+            className="ac-tools__row"
+            aria-expanded={open}
+            aria-controls={open ? id : undefined}
+            onClick={() => {
+              setOpen(!open);
+              onToggle?.(!open);
+            }}
+          >
+            {body}
+          </button>
+        </Tip>
+      ) : line.time ? (
+        <Tip look="ac-msg__tip" tip={line.time} className="ac-tools__row" tabIndex={0} aria-description={line.time}>
           {body}
-        </button>
+        </Tip>
       ) : (
         <p className="ac-tools__row">{body}</p>
       )}
@@ -239,7 +419,7 @@ export function ToolLink({
 }: {
   logo: ReactNode;
   label: string;
-  /** What it acted on, in mono after the label (an address). */
+  /** What it acted on (an address): in the line's tip (the kit's `Tip`), never spelled out on it. */
   target?: string | null;
   /** "Ver na Tela". */
   action: string;
@@ -250,19 +430,18 @@ export function ToolLink({
     <section className={cx("ac-tools ac-tools--one", className)} aria-label={target ? `${label} ${target}` : label}>
       <ol className="ac-tools__lines">
         <li className="ac-tools__line">
-          <button type="button" className="ac-tools__row" onClick={onClick}>
-            <span className="ac-tools__logo">{logo}</span>
-            <span className="ac-tools__label">
-              <b>{label}</b>
-              {target && (
-                <code className="ac-tools__target" title={target}>
-                  {target}
-                </code>
-              )}
-            </span>
-            <span className="ac-tools__time">{action}</span>
-            <Chevron className="ac-tools__linechev" />
-          </button>
+          <Tip button look="ac-msg__tip" tip={target ?? undefined}>
+            <button type="button" className="ac-tools__row" onClick={onClick}>
+              <span className="ac-tools__logo">{logo}</span>
+              <span className="ac-tools__label">
+                <span className="ac-tools__meta">
+                  <span className="ac-tools__time">{action}</span>
+                </span>
+                <b>{label}</b>
+              </span>
+              <Chevron className="ac-tools__linechev" />
+            </button>
+          </Tip>
         </li>
       </ol>
     </section>

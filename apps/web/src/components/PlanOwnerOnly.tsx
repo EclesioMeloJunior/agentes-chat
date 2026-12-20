@@ -81,7 +81,7 @@ export function PlanOwnerOnlyRow({ agent, resend }: { agent: Agent; resend?: boo
   const share = usePlanShare(agent, { row: true, resend });
   if (!share) return null;
   return (
-    <div className="ag-rc" role="status">
+    <div className="ag-rc ac-msgcard" role="status">
       <span className="ag-rc__ic" aria-hidden="true">
         <Icon name="lock" size={16} />
       </span>

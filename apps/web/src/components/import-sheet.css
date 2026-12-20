@@ -184,31 +184,16 @@
   flex: 1;
   min-width: 0;
 }
-/* Every row's first line is 20px tall: the box, the icon or face and the title share its middle. */
-.imp-choice .imp-row__title {
-  line-height: 20px;
-}
-.imp-choice .imp-row__lead {
-  min-height: 20px;
-}
-.imp-choice .imp-row > .ac-check,
-.imp-choice .imp-row > .ac-radio {
-  margin-top: 1px;
-}
-/* A row with a face: its first line is the face's height (24px), the box and the name on its middle. */
-.imp-choice .imp-row:has(> .imp-row__lead > .ac-avatar) .imp-row__title {
-  line-height: 24px;
-}
-.imp-choice .imp-row:has(> .imp-row__lead > .ac-avatar) > .ac-check,
-.imp-choice .imp-row:has(> .imp-row__lead > .ac-avatar) > .ac-radio {
-  margin-top: 3px;
+/* Every row's first line is 20px tall (a face's row keeps the face's 24px). */
+.imp-choice .imp-row {
+  --imp-line: 20px;
 }
 /* A row for several things: the box, then the rest one button that opens their list, its arrow on the title's line. */
 .imp-choice .imp-row.imp-row--opens {
   padding-block: 0;
 }
 .imp-choice .imp-row.imp-row--opens > .ac-check {
-  margin-top: calc(var(--row-py) + 1px);
+  margin-top: var(--row-py);
 }
 .imp-row__open {
   flex: 1;
@@ -234,7 +219,7 @@
   display: grid;
   place-items: center;
   width: 24px;
-  height: 20px;
+  height: var(--imp-line);
   color: var(--muted);
 }
 .imp-row__open:hover .imp-row__go {

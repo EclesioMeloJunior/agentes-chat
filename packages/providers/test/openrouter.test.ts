@@ -367,6 +367,16 @@ describe("OpenRouter adapter (Chat Completions, scripted transport)", () => {
     expect(body?.reasoning).toEqual({ effort: "low" });
   });
 
+  test("Claude with promptCache false: no cache breakpoints", async () => {
+    setOpenRouterModels(models());
+    const { fetcher, requests } = scripted({ body: sse([delta({ content: "ok" }, "stop")]) });
+    await call(
+      { model: "~anthropic/claude-sonnet-latest", system: [{ text: "org", cache: true }], promptCache: false },
+      fetcher,
+    ).result;
+    expect(JSON.stringify(requests[0]?.body)).not.toContain("cache_control");
+  });
+
   test("Claude's stable prefix for an hour; the stable tools first for every model", async () => {
     setOpenRouterModels(models());
     const { fetcher, requests } = scripted({ body: sse([delta({ content: "ok" }, "stop")]) });

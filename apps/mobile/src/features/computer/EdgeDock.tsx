@@ -1,6 +1,17 @@
 import type { ReactNode } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
-import { besideFold, Glass, Icon, IconButton, type IconName, PressScale, Text, useFoldRoom, useTheme } from "@/ui";
+import {
+  besideFold,
+  CHROME_MAX_SCALE,
+  Glass,
+  Icon,
+  IconButton,
+  type IconName,
+  PressScale,
+  Text,
+  useFoldRoom,
+  useTheme,
+} from "@/ui";
 
 /** How far the capsule hangs under the screen's edge: half its height, the rest over the picture. */
 export const DOCK_HANG = 24;
@@ -61,7 +72,7 @@ export function DockText({
       ) : icon ? (
         <Icon name={icon} size={17} color={colors.ink2} />
       ) : null}
-      <Text variant="small" tone="ink" style={styles.label} numberOfLines={1}>
+      <Text variant="small" tone="ink" style={styles.label} numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
         {label}
       </Text>
     </PressScale>
@@ -96,7 +107,12 @@ export function DockDone({
       ) : (
         <Icon name="check" size={17} color={colors.bg} />
       )}
-      <Text variant="small" style={[styles.label, { color: colors.bg }]} numberOfLines={1}>
+      <Text
+        variant="small"
+        style={[styles.label, { color: colors.bg }]}
+        numberOfLines={1}
+        maxFontSizeMultiplier={CHROME_MAX_SCALE}
+      >
         {label}
       </Text>
     </PressScale>

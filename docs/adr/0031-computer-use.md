@@ -6,12 +6,12 @@
 - Desktop slice: ADR 0058 (a desktop per agent on connected Linux computers that people watch and control, and a terminal), which supersedes the connected-Linux line of §6, the virtual desktop's part of §8 and the shared OS user of §10 in system mode
 - Desktop computer use: ADR 0062 (ADR 0054's screen layer on the agent's desktop), which supersedes §1, §1a and §6 for the agent's desktop on a connected Linux computer
 - The person's apps: ADR 0258, which amends §7 and §15: on every connected computer where agents work as the person, agents use the person's apps through the accessibility tree (headless, agentes.chat never), with no opt-in and no session approval
-- Cloud computers: ADR 0077, which supersedes every Daytona line here: an agent's screens are on connected computers only
+- Cloud computers: ADR 0077: an agent's screens are on connected computers only
 - Extends: ADR 0021 (code sandbox), ADR 0025 (connected computers), ADR 0027 (secrets), ADR 0030 (runner isolation), ADR 0036 (desktop app)
 
 ## Context
 
-Agents can run commands and move files on their computer (Daytona or a connected machine), but they can't see or drive a screen. Many tasks need one: a web app without an API, a login or checkout flow to test, a phone app in a simulator, an admin panel, a desktop program, checking that a UI the agent just built actually works.
+Agents can run commands and move files on their computer, but they can't see or drive a screen. Many tasks need one: a web app without an API, a login or checkout flow to test, a phone app in a simulator, an admin panel, a desktop program, checking that a UI the agent just built actually works.
 
 Computer use is, in short, a remote-control tool given to the agent: the computer captures the screen and executes clicks and keys, the model looks and decides. It is turn by turn (a frame, a decision, an action), not continuous video, so each step costs a model call.
 
@@ -23,7 +23,7 @@ What exists today:
 - On a connected machine, a Claude Code task can already browse with Playwright through its shell, drive an iOS simulator with `xcrun simctl` and `idb`, and read the screenshots it saves. Personal MCP servers (Playwright MCP, Claude in Chrome) are off by default: the brain runs with `--strict-mcp-config` unless `personalMcp` is on (`apps/server/runner/brain.ts`), which whoever connected the computer turns on per agent (ADR 0032 addendum of 2026-12-01).
 - The same task could improvise control of the owner's real desktop (`screencapture`, `osascript`), without any of the safeguards below and only if macOS permissions were granted to whatever launched it. We don't rely on it (§15).
 
-Comparable products give each bot a cloud computer (browser, files, terminal), use connectors where they exist and computer use otherwise, let the person watch and take over to log in, and keep working with the person's laptop off. That is our virtual desktop on Daytona plus take over (§6, §8).
+Comparable products give each bot a cloud computer (browser, files, terminal), use connectors where they exist and computer use otherwise, let the person watch and take over to log in, and keep working with the person's laptop off. That is our virtual desktop plus take over (§6, §8).
 
 Model side (checked 2026-10-16/18):
 
@@ -37,9 +37,9 @@ Model side (checked 2026-10-16/18):
 
 | Screen | Where | What the agent reaches | Isolation |
 |---|---|---|---|
-| **Agent browser** | Daytona computer or connected machine | A Chromium the runner starts, with a profile per agent in the agent's folder. Not logged in to anything of the owner's. | Works with every isolation level |
+| **Agent browser** | Connected machine | A Chromium the runner starts, with a profile per agent in the agent's folder. Not logged in to anything of the owner's. | Works with every isolation level |
 | **Simulator** | Connected Mac with Xcode (iOS) or any machine with the Android emulator | A simulator or emulator per agent, driven through its own command-line tools, not the mouse | The app runs in a box; commands still run as the OS user (§5) |
-| **Virtual desktop** | Daytona computer, or a VM/container on a connected machine | A full desktop on a virtual display, inside the box | The box is the boundary |
+| **Virtual desktop** | A connected machine, or a VM/container on one | A full desktop on a virtual display, inside the box | The box is the boundary |
 | **Owner's desktop** | Connected machine that supports it (`--desktop`), given to one agent at a time by the machine's owner | The real screen, mouse and keyboard of the person logged in | None: acts as the owner (§7) |
 
 The agent sees one tool family, `computer_*` (scope `computer:use`, outside "all tools", like `sandbox:run`). `computer_status` (already exists) says which screen it has, if any.
@@ -60,13 +60,13 @@ Each agent has two settings on its page, next to the computer it uses (`agents.m
 
 What can be chosen depends on the computer, and options that don't apply are shown disabled with the reason:
 
-| Screen | Cloud (Daytona) | Connected machine |
-|---|---|---|
-| `none` | yes | yes |
-| `browser` | yes | yes (runner protocol 4 with the `browser` capability) |
-| `simulator` | no | a Mac with Xcode (iOS) or a machine with the Android SDK, reported as the `simulator` capability |
-| `virtual_desktop` | yes | Linux (the runner starts a virtual display), or a VM/container that reports one |
-| `owner_desktop` | no | only on a machine paired with `--desktop`, and only set by the person who paired it (not even an admin) |
+| Screen | Connected machine |
+|---|---|
+| `none` | yes |
+| `browser` | yes (runner protocol 4 with the `browser` capability) |
+| `simulator` | a Mac with Xcode (iOS) or a machine with the Android SDK, reported as the `simulator` capability |
+| `virtual_desktop` | Linux (the runner starts a virtual display), or a VM/container that reports one |
+| `owner_desktop` | only on a machine paired with `--desktop`, and only set by the person who paired it (not even an admin) |
 
 - `owner_desktop` forces protected mode off for that agent; the page says "this agent acts as you on this computer". Turning protected mode on moves the screen back to `browser`.
 - The screen is a ceiling: the agent can't raise it, and the server only offers the tools it allows. Changes are audited.
@@ -77,7 +77,7 @@ What can be chosen depends on the computer, and options that don't apply are sho
 
 #### 2.1 The actions are ours
 
-The runner (and the Daytona image) implement one action set, unaware of which model asked: `screenshot`, `zoom`, `click` (left/right/double/middle), `move`, `drag`, `scroll`, `type`, `key`, `wait`; structure reads `read_page` (agent browser: text snapshot with element refs) and `read_ui` (accessibility tree of a simulator or desktop); and for the agent browser `navigate` and `back`. Actions can target an element ref from a structure read instead of coordinates. Safeguards (locks, caps, Stop, pausing when the person moves the mouse) live here, so they hold whatever the model or door.
+The runner implements one action set, unaware of which model asked: `screenshot`, `zoom`, `click` (left/right/double/middle), `move`, `drag`, `scroll`, `type`, `key`, `wait`; structure reads `read_page` (agent browser: text snapshot with element refs) and `read_ui` (accessibility tree of a simulator or desktop); and for the agent browser `navigate` and `back`. Actions can target an element ref from a structure read instead of coordinates. Safeguards (locks, caps, Stop, pausing when the person moves the mouse) live here, so they hold whatever the model or door.
 
 #### 2.2 Each adapter translates
 
@@ -119,7 +119,7 @@ Resolution order: first the structure (choose among the elements of `read_page` 
 ### 4. Agent browser
 
 - One Chromium per agent, profile and downloads in the agent's folder (`<handle>-<id8>/.agentes/browser`), headless; closed after it sits idle.
-- The runner drives it over the DevTools protocol (CDP) directly, using the Chrome already installed: no Playwright inside the compiled runner (`bun build --compile`, ADR 0036). Playwright's Chromium is the fallback when no Chrome is found (to test under the compiled binary). Daytona's image ships Chromium.
+- The runner drives it over the DevTools protocol (CDP) directly, using the Chrome already installed: no Playwright inside the compiled runner (`bun build --compile`, ADR 0036). Playwright's Chromium is the fallback when no Chrome is found (to test under the compiled binary).
 - `read_page` returns a text snapshot of the page with numbered element refs (fields, buttons, links, messages); actions take a ref. Screenshots are for visual checks.
 - `file://` and the owner's paths are blocked; an optional site allowlist per agent; page text is untrusted.
 - Logins: a test account with its password delivered through `request_secret` and typed by `type_into(…, secret)`; codes by e-mail through a test inbox the agent can read; "Sign in with Google" and similar through take over (§8). Checkout only in test mode (Stripe test cards for approve, decline, 3-D Secure); a real payment is a sensitive action and becomes an approval card.
@@ -131,14 +131,11 @@ Resolution order: first the structure (choose among the elements of `read_page` 
 - One simulator per agent (its own device ID) so two agents never install over each other's app; per-agent build caches (`xcodebuild -derivedDataPath` in the agent's folder).
 - Logins: a password test account in test builds; "Sign in with Apple" needs an Apple ID signed in to the simulator, so it is avoided in tests.
 - Isolation: the app runs inside the simulator, but `xcodebuild`, `simctl` and `idb` run as the OS user, and the Seatbelt profile of level 2 likely breaks them (they talk to system services; to test). For a QA agent the recommendation is a dedicated OS user, a rented Mac, or a **macOS VM** (Tart or UTM on Apple's Virtualization framework, at most two macOS VMs per Mac) with Xcode and the runner inside, reporting `simulator`. We document an image; we don't manage the VM.
-- Daytona can't run the iOS simulator.
 
 ### 6. Virtual desktop
 
-- **Daytona:** Xvfb + a window manager in our image, actions via `xdotool`. Network follows the org's mode.
 - **Connected Linux:** the runner starts one virtual display per agent (`:1`, `:2`…) without touching the person's screen.
 - **Connected Mac or Windows:** only inside a VM or container (macOS VM with Tart/UTM; Linux through OrbStack or Lima; Hyper-V or WSL2 on Windows), with the runner inside reporting the virtual display.
-- To evaluate: run our runner inside Daytona computers too, so one screen implementation serves both kinds of computer through the channel of ADR 0025.
 
 ### 7. The owner's real desktop
 
@@ -166,8 +163,8 @@ Take over is remote control by a person, of one agent's screen. The agent pauses
 - **Done:** the login stays in the agent's own profile (cookies) and the agent continues from there, also next time.
 - **Nothing reaches the model** during take over: no frames, no keys. The audit records who took over and when, not what was typed.
 - **One person per agent screen** at a time (others watch: "Ana is in control"). It is per agent, not per machine: two people can take over two agents' browsers on the same computer.
-- **Shortcut on a connected PC** with the person in front of it: the runner opens a visible Chrome window with the agent's profile; the person logs in normally and closes it. Passkeys, password managers and the home IP all work. Remote take over is for Daytona and for people away from the machine.
-- **Limits:** passkeys and hardware keys stay on the person's device and don't work in a remote browser (they choose another method); datacenter IPs (Daytona) can trigger extra verification on Google, banks and shops.
+- **Shortcut on a connected PC** with the person in front of it: the runner opens a visible Chrome window with the agent's profile; the person logs in normally and closes it. Passkeys, password managers and the home IP all work. Remote take over is for people away from the machine.
+- **Limits:** passkeys and hardware keys stay on the person's device and don't work in a remote browser (they choose another method); datacenter IPs can trigger extra verification on Google, banks and shops.
 - We never import cookies from the owner's own browser: that would hand the agent their sessions to everything.
 
 ### 9. Watching and stopping
@@ -196,7 +193,6 @@ Take over is remote control by a person, of one agent's screen. The agent pauses
 | **Level 1** (environment per agent) | Yes. Profile and downloads in the agent's folder. | Yes. Own device, own build caches. | n/a (lives in a box) | Yes, but level 1 isolates git, not the screen: every agent with desktop access sees everything. |
 | **Level 2** (Seatbelt / bubblewrap) | Yes, with an adjusted profile: Chromium needs its own cache dir, GPU/shm access and network (allowlist works). Chromium's sandbox inside ours needs testing on each OS; fall back to `--no-sandbox` only inside our sandbox. | Likely not (system services); to test. | n/a | **No.** Driving the real screen escapes any process sandbox: one click opens Terminal and types a command as the owner. So an agent has either the owner's desktop or protected mode, never both (§1a). Other agents on the same machine can still be protected. |
 | **Level 3** (dedicated user / VM / container) | Yes. | **Best fit**: a dedicated user, a rented Mac, or a macOS VM with Xcode. | **Best fit**: a VM or container with a virtual display. We document the images. | A dedicated OS user has no graphical session unless one is logged in; possible, not something we manage. |
-| **Daytona** | Yes (Chromium in the image). | No. | Yes. | n/a |
 
 So the safe default is: agent browser everywhere, simulator for phone apps, virtual desktop for full computer use, owner's desktop only as an explicit, per-agent, watched-by-default choice.
 
@@ -218,11 +214,11 @@ New ops, each with a `target` (a monitor, a browser id, a simulator device): `sc
 
 ## Order
 
-1. Agent browser, structure first: CDP on the runner and Chromium on Daytona, `read_page` with refs, intent tools resolved by structure, `type_into` with secrets, the MCP door for Claude Code and Codex, caps and Stop. No images needed yet. (A first try in hours: Playwright MCP in the config Claude Code tasks receive.)
+1. Agent browser, structure first: CDP on the runner, `read_page` with refs, intent tools resolved by structure, `type_into` with secrets, the MCP door for Claude Code and Codex, caps and Stop. No images needed yet. (A first try in hours: Playwright MCP in the config Claude Code tasks receive.)
 2. Gateway images: image tool results in file storage, the generic adapter, the Anthropic toolset mapping, OpenAI after checking its tool; live view. Then the validation gate and `ScreenJudge` (Jev) for `click_on`, `wait_until`, `check` on pixels.
 3. Take over: the visible window on a connected PC, then remote take over over CDP (web and phone).
 4. Simulator on a connected Mac (iOS), Android emulator; the documented macOS VM image.
-5. Virtual desktop: Daytona image, virtual displays on connected Linux, documented VM images.
+5. Virtual desktop: virtual displays on connected Linux, documented VM images.
 6. Explorations saved as tests and rerun by routines.
 7. Owner's desktop: macOS in the desktop app (after signing), then Windows, then Linux X11; per-agent choice that turns protected mode off; session approval card.
 

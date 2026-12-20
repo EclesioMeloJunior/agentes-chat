@@ -20,7 +20,6 @@ import {
   machineAgents,
   makeDefaultCredential,
   openPersonAgentDm,
-  PLAN_LENT_JOB,
   postPersonMessage,
   RIGHT_HAND,
   refreshWidgetNow,
@@ -290,7 +289,6 @@ test("someone else's plan: any that serves everyone, never one its owner keeps t
   const plan = await runIn(bia.id);
   expect(plan).toMatchObject({ kind: "claude_code", account: { id: ANAS } });
   expect(plan.unavailable).toBeUndefined();
-  expect(await fx.db.select().from(schema.outbox).where(eq(schema.outbox.kind, PLAN_LENT_JOB))).toEqual([]);
   // Only the person who connected it chooses who it serves.
   expect(await codeOf(setAccountServes(deps, caio.id, fx.org.id, ANAS, "owner"))).toBe("account.not_owner");
   await fx.db.insert(schema.notifications).values({

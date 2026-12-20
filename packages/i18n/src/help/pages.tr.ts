@@ -1,4 +1,5 @@
 import type { HelpSlug } from "./index";
+import { packageGuide } from "./package-guide";
 import type { HelpDocument } from "./types";
 
 /** The help pages in tr: a page not here shows in English. */
@@ -212,7 +213,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Ajanlar sırada beklediğinde",
         blocks: [
           "Bir ajanın her işi bilgisayarın belleğini kullanır. Boş bellek azaldığında sıradaki iş, bir başkası bitene kadar sırada bekler. Önce insanlar gelir. CPU sayısı bunu değiştirmez.",
-          "4 GB belleği olan bir bilgisayar aynı anda iki ya da üç iş çalıştırır, 8 GB olan yaklaşık dokuz. Bir Mac ya da PC en fazla sekiz iş çalıştırır. Ajanların açık bıraktığı tarayıcılar ve masaüstleri de bellek kullanır. Daha kısa bir sıra için daha fazla belleği olan bir bilgisayar kullanın ya da bir tane daha bağlayıp ajanları aralarında paylaştırın. Bir bilgisayarı paylaşan çalışma alanları belleğini de paylaşır.",
+          "4 GB belleği olan bir bilgisayar aynı anda iki ya da üç iş çalıştırır, 8 GB olan yaklaşık dokuz, 16 GB olan yaklaşık 22, 32 GB olan yaklaşık 48. Bir Mac ya da PC en fazla sekiz iş çalıştırır. Ajanların açık bıraktığı tarayıcılar ve masaüstleri de bellek kullanır. Daha kısa bir sıra için daha fazla belleği olan bir bilgisayar kullanın ya da bir tane daha bağlayıp ajanları aralarında paylaştırın. Bir bilgisayarı paylaşan çalışma alanları belleğini de paylaşır.",
         ],
       },
       {
@@ -281,6 +282,47 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
       },
     ],
   },
+  "agent-packages": packageGuide({
+    title: "Bir .agentes dosyası oluşturun",
+    summary: "Ekibinizi tek bir dosyada hazırlayın. Lodi eklenecekleri ve izin isteyen uygulamaları gösterir.",
+    skill: "Bir ajana paket hazırlamayı öğretin",
+    install:
+      "Aşağıdaki metni `SKILL.md` dosyasına kopyalayın. Yalnızca o dosyayı `create-agent-package.zip` olarak sıkıştırın. **Beceriler › Yeni bir şey öğret › .zip dosyası** (web) veya **Beceriler › Beceri yükle › .zip yükle** (telefon) bölümünde ZIP’i seçin, beceriyi yükleyin ve kullanacak ajanı seçin.",
+    ask: "Örneğin “İki video ajanı için kurgu panosu, wiki rehberi ve yalnızca senaristin Notion erişimi olan bir .agentes paketi oluştur” deyin.",
+    description:
+      "Lodi için ajanlar, beceriler, wiki, pano, rutinler, MCP istekleri ve eklentiler içeren .agentes paketleri oluştururken, denetlerken veya düzeltirken kullan.",
+    plan: "Her ajanın rolünü ve çıktısını, saat dilimini ve hangi uygulamaya kimin ihtiyacı olduğunu netleştir. Yalnızca bu ekibe ait dosyaları kullan.",
+    optional:
+      "Becerideki örnek isteğe bağlı alanları gösterir. İstenmeyenleri çıkar. En fazla 40 beceri, 100 sayfa, 40 sütun, 100 görev ve 20 rutin ekle. stage için todo, in_progress, in_review, done veya canceled kullan. HH:mm ve IANA saat dilimi seç. Her gün çalışması için weekdays alanını çıkar.",
+    files:
+      "Her beceriyi skills içinde ve kullanan ajanlarda belirt. skills/brief/SKILL.md içindeki ad brief olmalı. Ekleri aynı klasöre koy. Sayfayı wiki/studio.md içine yaz. folder alanı sayfanın wiki’deki yerini belirler.",
+    validate:
+      "Benzersiz adları, görev sütunlarını, ajanları ve yolları kontrol et. Gizli dosyaları, sembolik bağlantıları ve listede olmayanları hariç tut. Sıkıştırma öncesi ve sonrası en fazla 3.000 dosya ve 256 MiB.",
+    deliver:
+      "run_code veya bir sıkıştırma aracıyla kökünde manifest.json bulunan .agentes uzantılı bir ZIP oluştur. Tekrar aç, ZIP ve JSON’u doğrula ve upload_file ya da benzeriyle ekle. Araç yoksa içeriği ve paketleme adımlarını ver. Lodi’de onaylama ve her uygulamaya ayrı izin verme adımlarını açıkla.",
+    manifest: "manifest.json ile başlayın",
+    minimal:
+      "team adlı boş bir klasör oluşturup manifest.json dosyasını UTF-8 olarak kaydedin. version 1, name ve name, handle, instructions alanlarına sahip 1 ile 20 ajan ekleyin. Benzersiz handle, 2 ile 32 küçük ASCII harfi, rakam, kısa çizgi veya alt çizgiden oluşur. Harf ya da rakamla başlar.",
+    instructions: "Özeti oku ve video için bir sahne listesi hazırla.",
+    resources: "Beceri, wiki, pano ve rutin ekleyin",
+    connections: "MCP bağlantıları isteyin",
+    purpose: "Senaryoyu yazmadan önce onaylanmış özetleri okumak.",
+    safety:
+      "mcps içinde en fazla 10 bağlantı iste. agents alanında ajanları, why alanında amacı belirt. Katalog kimliği için connector, parametresiz herkese açık HTTPS adresi için url kullan. Anahtar, belirteç, parola, başlık veya komut ekleme.",
+    signIn:
+      "Yüklemeden sonra Lodi kartından **Bağla** seçeneğini seçip oturum açın. Anahtarı yalnızca bağlantı formuna girin. Yeni kişisel hesap belirtilen ajanlara okuma ve yazma izni verir. Mevcut hesap için **Erişimi incele** seçeneğini kullanın. Sonra geri dönebilirsiniz.",
+    plugins: "Eklenti isteyin",
+    pluginRule:
+      "plugins içinde her biri tek bir ajan için en fazla 10 eklenti iste. plugin alanında kimliği (heygen, whatsapp, x-api, telegram, app-store-connect veya google-play), agent alanında ajanı, why alanında amacı belirt. Anahtar, hesap, telefon numarası veya komut ekleme.",
+    pluginInstall:
+      "Yüklemeden sonra Lodi kartında her eklentinin yanındaki **Kur** seçeneğini seçin ve adımları izleyin. Bir eklenti kurmak, ajanı için **Kod çalıştırma** ayarını açar.",
+    video: "Onaylanmış senaryoları avatarlı videolara dönüştürmek.",
+    send: "Sıkıştırın ve Lodi’ye gönderin",
+    archive:
+      "team içeriğini, manifest.json kökte kalacak şekilde `team.agentes` olarak sıkıştırın. Bu kodu team klasörünün bulunduğu dizinde Python 3 ile de çalıştırabilirsiniz.",
+    review:
+      "Lodi’ye her mesajda tek dosya ekleyin veya kanalda @lodi diye bahsedin. **İçeriği incele** ile her öğeyi metniyle görün, istemediklerinizin işaretini kaldırın ve ajanları düzenleyin. Yalnızca gönderen **Paketi yükle** seçeneğini kullanabilir. Rutinler etkinleşir. @ adı kullanımda olan bir ajan, @luma-2 gibi bir sonraki boş adı alır. Bir beceri veya sütun adı kullanımdaysa hiçbir şey yüklenmez. O öğeyi çıkarın ya da paketi düzeltip yeniden gönderin.",
+  }),
   import: {
     title: "Ajanlarınızı getirin",
     summary:
@@ -308,6 +350,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           "Anahtarlar, şifreler, oturum bilgileri ve sohbet geçmişi asla gelmez: ajanlar çalışma alanının yapay zekasıyla düşünür. Bazı şeylerin burada henüz karşılığı yok ya da bir dosyada hiç taşınmamalı. Bunları sonra yeniden oluşturabilirsiniz.",
           "Dosyalar ve klasörler tarayıcınızda okunur. Bir GitHub bağlantısı çalışma alanının sunucusundan geçer. Anahtar ve oturum dosyaları asla açılmaz ve siz onaylayana kadar hiçbir şey değişmez.",
+          "[Bir beceriyle .agentes dosyası oluşturmayı öğrenin](/help/agent-packages#skill).",
         ],
       },
       {
@@ -411,14 +454,14 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "permissions",
         heading: "Bellek izin vermez",
         blocks: [
-          "Bellekteki hiçbir şey bir ajanın daha fazlasını yapmasına izin vermez. Neler yapabileceği **Araçlar ve erişim** bölümünde kalır.",
+          "Bellekteki hiçbir şey bir ajanın daha fazlasını yapmasına izin vermez. Neler yapabileceği **Uygulamalar** bölümünde kalır.",
         ],
       },
       {
         id: "proposals",
         heading: "Önerilen değişiklikler",
         blocks: [
-          "Bir ders tekrarlandığında ajan kendi talimatlarını ya da çalışma alanının bağlamını değiştirmeyi önerebilir. Biri kabul edene kadar hiçbir şey değişmez ve metin önce düzenlenebilir. Önceki sürüm geçmişte kalır. Reddedilen bir öneri ders olarak saklanır, böylece tekrar önerilmez.",
+          "Bir ders tekrarlandığında ajan kendi talimatlarını ya da çalışma alanının bağlamını değiştirmeyi önerebilir. Ajan öneriyi inceler ve değişikliği neden uyguladığını veya atladığını açıklar. Geçmişi görmek ve düzenleme yetkiniz olan değişiklikleri geri almak için **Gelen kutusu** bölümünde **Ajan iyileştirmeleri** filtresini seçin. Ajan geri alınan değişikliği bir ders olarak saklar ve tekrarlamaktan kaçınır.",
         ],
       },
     ],
@@ -431,7 +474,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "what",
         heading: "Neler önce sorar",
         blocks: [
-          "Bir ajan merge, deploy ya da geri alma yapmak, dışarıya bir şey göndermek veya veri silmek istediğinde, önce sorar. Bu, her ajanın başladığı **Yalnızca riskli olanlar** düzeyidir. Ajanın sayfasındaki **Onaylar** bölümünde **Her zaman sor** bir şeyi değiştirmeden önce sormasını sağlar, **Hiç sorma** ise merge, deploy, ödemeler ve rutinler dahil hiçbir şey sormamasını sağlar. İstek, tam işlem ve nedeniyle birlikte **Onaylar** bölümünde ve konuşmada görünür.",
+          "Bir ajan merge, deploy ya da geri alma yapmak, dışarıya bir şey göndermek veya veri silmek istediğinde, önce sorar. Bu, her ajanın başladığı **Yalnızca riskli olanlar** düzeyidir. Ajanın sayfasındaki **Onaylar** bölümünde **Her zaman sor** bir şeyi değiştirmeden önce sormasını sağlar, **Hiç sorma** ise merge, deploy ve ödemeler dahil hiçbir şey sormamasını sağlar. Tek istisna dışarıdan gelenlerdir: bir rutinin webhook'u ya da entegre bir uygulamanın mesajıyla başlayan bir çalıştırmada ajan bilgisayarında komut çalıştırmaz ve rutinin kendi işlemleri dışında bağlı uygulamalarda değişiklik yapmaz. O webhook'u yalnızca ekibinizin sistemleri çağırıyorsa, rutini oluşturan kişi webhook ayarlarında **Kendi sistemimizden geliyor** seçeneğini açabilir. Bu durumda çalıştırmaları diğer rutinlerinki gibi işler. İstek, tam işlem ve nedeniyle birlikte **Onaylar** bölümünde ve konuşmada görünür.",
         ],
       },
       {
@@ -439,14 +482,14 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         heading: "Bir kez ya da her zaman",
         blocks: [
           "Onaylamak, değerleriyle birlikte tek bir işlemi kapsar. Ajan herhangi bir şeyi değiştirirse yeniden sorar.",
-          "**Her zaman onayla**, ajanın bu tür bir işlemi bundan sonra her değerle, sormadan yapmasına izin verir. Bir rutinin isteğinde **Bu rutinde her zaman** aynısını yalnızca o rutin için yapar. **Her zaman onayla**, ajan **Yalnızca riskli olanlar** düzeyindeyken merge ve deploy dahil her tür işlem için sunulur. **Bu rutinde her zaman** merge, deploy, geri alma ve benzerleri için sunulmaz. Geri almak için ajanın sayfasındaki **Araçlar ve erişim** bölümüne ya da rutinin ayarlarına gidin.",
+          "**Her zaman onayla**, ajanın bu tür bir işlemi bundan sonra her değerle, sormadan yapmasına izin verir. Bir rutinin isteğinde **Bu rutinde her zaman** aynısını yalnızca o rutin için yapar. **Her zaman onayla**, kartın kendisinde değil, isteğin **⋯** menüsündedir. Yalnızca ajan **Yalnızca riskli olanlar** düzeyindeyken, merge ve deploy dahil sunulur, ama bir posta kutusundan gönderimler (sahibi karar verir), ajanın birinden istemeyi seçtiği istekler ve bir rutinin webhook'u gibi dışarıdan başlayan çalıştırmalar için hiç sunulmaz. **Bu rutinde her zaman** merge, deploy, geri alma ve benzerleri için sunulmaz. Geri almak için ajanın sayfasındaki **Uygulamalar** bölümüne ya da rutinin ayarlarına gidin.",
         ],
       },
       {
         id: "tool-levels",
         heading: "Bağlı bir uygulamanın her aracı",
         blocks: [
-          "Adresiyle bağlanan bir uygulamanın her aracının kendi seviyesi vardır. Bunu **Ayarlar\u00a0›\u00a0Bağlayıcılar ve MCP'ler** içinde, o bağlantının araçlarında seçersiniz. Ajanın sayfasında **Araçlar ve erişim**, hangi uygulamaları ve araçları kullanabileceğini gösterir.",
+          "Adresiyle bağlanan bir uygulamanın her aracının kendi seviyesi vardır. Bunu **Ayarlar\u00a0›\u00a0Uygulamalar** içinde, o bağlantının araçlarında seçersiniz. Ajanın sayfasında **Uygulamalar**, hangi uygulamaları ve araçları kullanabileceğini gösterir.",
           {
             list: [
               "**Yalnızca bakar**: okur ve hiçbir şeyi değiştirmez. Hiç sormaz.",
@@ -455,7 +498,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Kapalı**: ajanlar onu almaz.",
             ],
           },
-          "Ajanın sayfasındaki **Hiç sorma** bunların hepsinden önce gelir: bu seviyedeki bir ajan, **Onayınızı ister** seviyesindeki bir araçta bile hiçbir şey sormaz. İstekler beklerken bir seviye değişirse, artık sormayacak olanlar iptal edilir ve ajan bunları kart olmadan yeniden yapar.",
+          "Ajanın sayfasındaki **Hiç sorma** bunların hepsinden önce gelir: bu seviyedeki bir ajan, **Onayınızı ister** seviyesindeki bir araçta bile hiçbir şey sormaz. İstekler beklerken bir seviye değişirse, artık sormayacak olanlar iptal edilir ve ajan bunları kart olmadan yeniden yapar. Yukarıda anlatıldığı gibi dışarıdan gelenler ise reddedilir.",
         ],
       },
       {
@@ -627,7 +670,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
               "Bir ajanın kullandığı sayfa ya da ekran, ekran görüntüleri dahil",
             ],
           },
-          "TypeSafe, Jev'i Amerika Birleşik Devletleri'nde çalıştırır ve modellerini gönderdiklerinizle eğitmez. Verileri hizmeti sürdürmek için gerektiği kadar saklar. Kurumsal planlarında sıfır saklama seçeneği vardır.",
+          "TypeSafe, Jev'i Amerika Birleşik Devletleri'nde ve faaliyet gösterdiği diğer bölgelerde çalıştırır ve modellerini gönderdiklerinizle eğitmez. Verileri hizmeti sürdürmek için gerektiği kadar saklar. Kurumsal planlarında sıfır saklama seçeneği vardır.",
           "TypeSafe'in gizlilik politikası: https://typesafe.ai/legal/privacy-policy. Veri işleme sözleşmesi: https://typesafe.ai/legal/data-processing.",
           "OpenRouter anahtarıyla aynı istekler TypeSafe'e giderken OpenRouter'dan geçer. OpenRouter'ın koşulları ve oradaki gizlilik ayarlarınız geçerli olur: https://openrouter.ai/privacy.",
         ],
@@ -867,7 +910,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "Dökümü alan sürüme ya da daha yeni bir sürüme geri yükleyin.",
+          "Dökümü alan sürüme ya da daha yeni bir sürüme geri yükleyin. Herhangi bir ana geri dönebilen sürekli yedekler (`BACKUP_MODE=pitr`, WAL-G ile) için aşağıdaki tam kılavuza bakın.",
         ],
       },
       {
@@ -917,7 +960,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         blocks: [
           {
             list: [
-              "**Ayarlar › Bağlayıcılar ve MCP'ler › Entegrasyonlar** bölümünde **Uygulama bağla**'ya tıklayın, bir ad verin ve kanallarını seçin.",
+              "**Ayarlar › Uygulamalar › Entegrasyonlar** bölümünde **Uygulama bağla**'ya tıklayın, bir ad verin ve kanallarını seçin.",
               "İsterseniz bir webhook adresi ekleyin: kanallarındaki her ajan yanıtı [Standard Webhooks](https://www.standardwebhooks.com) ile imzalanarak oraya gönderilir.",
               "Tokeni ve webhook sırrını kopyalayın. Yalnızca bir kez gösterilirler.",
               "Dışarıdaki her konuşmanın ilk mesajını `thread_id` olmadan, gerisini onun `id` değerini `thread_id` yaparak paylaşın. O ileti dizisindeki yanıtları kişiye geri gönderin.",
@@ -1011,13 +1054,12 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "where",
         heading: "Ne nerede",
         blocks: [
-          "Kenar çubuğunda kanallar, ajanlar ve doğrudan mesajlarınız vardır; üstte göz önünde tuttuğunuz araçlar, gerisi **Daha fazla** altında. **Git…** (⌘K veya Ctrl+K) her birini adıyla açar.",
+          "Kenar çubuğunda kanallar, ajanlar ve doğrudan mesajlarınız vardır. Üstte göz önünde tuttuğunuz araçlar, gerisi **Daha fazla** altında. **Git…** (⌘K veya Ctrl+K) her birini adıyla açar.",
           {
             list: [
-              "**Gelen kutusu**: Yanıtınızı bekleyen her şey",
+              "**Gelen kutusu**: Yanıtınızı bekleyen her şey. Nelerin neden değiştiğini görmek için **Ajan iyileştirmeleri** filtresini kullanın.",
               "**Ana sayfa**: Günün: seni bekleyenler ve ajanlarının şu an yaptıkları",
               "**Onaylar**: Ajanların sizden izin istedikleri",
-              "**Ajan iyileştirmeleri**: Ajanların değiştirdikleri ve nedenleri",
               "**İleti dizileri**: Ayrılan konuşmalar ve misyonlar",
               "**Görevler**: Kişiler ve ajanlar için ekibin işleri",
               "**Wiki**: Ekibin bildikleri, herkes için yazılmış",
@@ -1037,8 +1079,25 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
         id: "agents",
         heading: "Ajanlar",
         blocks: [
-          "Kenar çubuğundaki **Ajan oluştur** yeni bir ajan oluşturur; ya da [başka bir uygulamadan ajan getirebilirsiniz](/help/import). Her ajanın adından açılan kendi sayfası vardır: talimatları, düşündüğü yapay zekâ, onunla kimin konuşabileceği ve kimin düzenleyebileceği, uygulamaları, bilgisayarı, bütçesi ve hafızası.",
-          "Bir ajan yalnızca erişiminin izin verdiğini kullanır (**Ayarlar\u00a0›\u00a0Ajanlar ve erişim**); [bir bilgisayarda](/help/computers) ise yalnızca o bilgisayardaki kişinin izin verdiğini.",
+          "Kenar çubuğundaki **Ajan oluştur** yeni bir ajan oluşturur. Ya da [başka bir uygulamadan ajan getirebilirsiniz](/help/import). Her ajanın adından açılan kendi sayfası vardır: talimatları, düşündüğü yapay zekâ, onunla kimin konuşabileceği ve kimin düzenleyebileceği, uygulamaları, bilgisayarı, bütçesi ve hafızası.",
+          "Bir ajan yalnızca erişiminin izin verdiğini kullanır (**Ayarlar\u00a0›\u00a0Ajanlar ve erişim**). [Bir bilgisayarda](/help/computers) ise yalnızca o bilgisayardaki kişinin izin verdiğini kullanır.",
+        ],
+      },
+      {
+        id: "skills",
+        heading: "Kişisel beceriler ve ekip becerileri",
+        blocks: [
+          "Herkes bir ajandan “Bunu ekip için bir beceriye dönüştür” veya “Bu beceriyi yalnızca benim için kaydet” diye isteyebilir. Çalışma alanında birden fazla kişi varsa ve kimin için olduğunu belirtmezsen ajan kaydetmeden önce sorar. **Yalnızca ben** veya **Tüm ekip** seçeneğini seç.",
+          "Kişisel bir beceriyi paylaşmak için “haftalik-rapor becerimi ekiple paylaş” diyebilirsin. Oluşturduğun bir ekip becerisini tekrar kişisel yapabilirsin. Bağlantı ve mevcut dosyalar korunur. Önceki sürümler ve kullanım geçmişi aktarılmaz.",
+          "Ekip becerilerini herkes **Beceriler** bölümünde görebilir. Bir ajan için becerileri yalnızca o ajanı düzenleyebilen kişiler açabilir. Ajan, kişisel beceriyi yalnızca sahibi için kullanır.",
+        ],
+      },
+      {
+        id: "sectors",
+        heading: "Departmanlar",
+        blocks: [
+          "Departman, ajanları ve kanalları alana, müşteriye ya da başka bir şeye göre gruplar ve hiçbir izni değiştirmez. **Ekip\u00a0›\u00a0Departmanlar** hepsini her birinin lideri, ajanları ve kanallarıyla listeler. Bir kanalın ya da ajanın **Departman** seçimi, bu listeyi açan **Departmanları yönet** ile biter.",
+          "Ajanları yöneten kişi, orada her kartın menüsünden departman oluşturur, düzenler, birleştirir ve siler. İki departman asla aynı adı taşımaz. Yinelenen iki departmanı birleştirmek için birinde **Başka biriyle birleştir** seçin: ajanları ve kanalları diğerine geçer ve kendisi silinir. Bir departmanı silmek ajanları ya da kanalları silmez: hepsi **Departman yok** altına geçer.",
         ],
       },
       {
@@ -1058,7 +1117,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
               "**Ayarlar\u00a0›\u00a0Roller**: Her rol izin, kanal ve ajan ekler.",
               "**Ayarlar\u00a0›\u00a0Vault**: Ajanlarınızın parolaları, anahtarları ve kişileri. Parolaları asla görmezler.",
               "**Ayarlar\u00a0›\u00a0Ajanlar ve erişim**: Her ajanın neleri kullanabileceği: bağlayıcı başına bir düzey.",
-              "**Ayarlar\u00a0›\u00a0Bağlayıcılar ve MCP'ler**: Ekip için ya da yalnızca senin için bağlanan hizmetler ve MCP sunucuları.",
+              "**Ayarlar\u00a0›\u00a0Uygulamalar**: Ekip için ya da yalnızca senin için bağlanan hizmetler ve MCP sunucuları.",
               "**Ayarlar\u00a0›\u00a0Beceriler**: Ajanların ihtiyaç duyduklarında açtıkları Markdown talimatları.",
               "**Ayarlar\u00a0›\u00a0Depolama**: Çalışma alanının dosyalarının durduğu yer.",
               "**Ayarlar\u00a0›\u00a0Cihazlar**: Ajanların üzerinde çalıştığı bilgisayarlar, sunucular ve telefonlar.",
@@ -1083,7 +1142,7 @@ export const helpTr: Partial<Record<HelpSlug, HelpDocument>> = {
             list: [
               "Birini davet etmek: çalışma alanı menüsünde **Kişileri davet et** ya da **Ayarlar\u00a0›\u00a0Davetler**.",
               "Ajanlara bir yapay zekâ vermek: **Ayarlar\u00a0›\u00a0Yapay zeka ve kullanım**, zaten ödediğiniz bir planla ya da bir API anahtarıyla ([yapay zekâ planları ve hesapları](/help/ai-plans)).",
-              "E-posta, takvim ya da GitHub gibi bir uygulama bağlamak: **Ayarlar\u00a0›\u00a0Bağlayıcılar ve MCP'ler**, sonra **Ayarlar\u00a0›\u00a0Ajanlar ve erişim** bölümünde hangi ajanların kullanacağını seçin.",
+              "E-posta, takvim ya da GitHub gibi bir uygulama bağlamak: **Ayarlar\u00a0›\u00a0Uygulamalar**, sonra **Ayarlar\u00a0›\u00a0Ajanlar ve erişim** bölümünde hangi ajanların kullanacağını seçin.",
               'Bir işi belirli saatlerde yaptırmak: bir ajandan isteyin ("her pazartesi 9\'da, …"), o da bir rutin oluşturur. **Rutinler** hepsini listeler.',
               "Bir ajana üzerinde çalışacağı bir bilgisayar vermek: **Ayarlar\u00a0›\u00a0Cihazlar** ([bilgisayarlarınız ve telefonlarınız](/help/computers)).",
               "Çalışma alanını bilgisayarınızda ya da telefonunuzda kullanmak: **Ayarlar\u00a0›\u00a0agentes.chat uygulamaları**.",

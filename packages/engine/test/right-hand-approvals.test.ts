@@ -8,6 +8,7 @@ import {
   createAgent,
   createSetupToolSource,
   createToolGateway,
+  decideProposal,
   decisionPrompt,
   drainOutbox,
   ForbiddenError,
@@ -247,7 +248,11 @@ describe("the right hand approves for a person (ADR 0139 §2)", () => {
   test("never its own: its own card, or a card from a chain it is in", async () => {
     const { lodi } = await world();
     await on();
-    const own = await proposeAndDecide(await runFor({ userId: f.owner.id }, lodi.id));
+    // A first task keeps its card ("Criar e testar"): asked plainly, the right hand makes the agent at once.
+    const own = await proposeAndDecide(await runFor({ userId: f.owner.id }, lodi.id), {
+      ...TRIAGEM,
+      first_task: "Olhe a fila.",
+    });
     expect(own.delegate?.state).toBe("own");
     // Ana asked the right hand, the right hand asked @dev, @dev proposed: still its own chain.
     const lodiCtx = await runFor({ userId: f.owner.id }, lodi.id);
@@ -338,6 +343,17 @@ describe("the right hand approves for a person (ADR 0139 §2)", () => {
     expect(decisionCalls()).toHaveLength(0);
   });
 
+  test("outside the kind: a new agent with settings past who talks to it goes to Ana with no call", async () => {
+    await world();
+    await on();
+    const rich = await proposeAndDecide(await runFor({ userId: f.owner.id }), {
+      ...TRIAGEM,
+      settings: { budget_usd: 5000, approvals: "never" },
+    });
+    expect(rich.delegate?.state).toBe("outside");
+    expect(decisionCalls()).toHaveLength(0);
+  });
+
   test("it approves or passes, never refuses: a pass, a reply that isn't JSON and a failed call all reach Ana", async () => {
     await world();
     await on();
@@ -371,7 +387,7 @@ describe("the right hand approves for a person (ADR 0139 §2)", () => {
     expect(child.delegate?.state).toBe("outside");
   });
 
-  test("settings cards are the review's, not the right hand's: no decision call, applied as Ana, with Desfazer", async () => {
+  test("settings changes are never the right hand's to decide: Ana's question, then her tap applies it, with Desfazer", async () => {
     await world(withReview({ apply: true, why: "O Dev para no limite todo mês." }, reply));
     await on();
     const ops = await createAgent(
@@ -405,9 +421,12 @@ describe("the right hand approves for a person (ADR 0139 §2)", () => {
     expect((m?.meta.actionCard as { delegate?: CardDelegate } | undefined)?.delegate).toBeUndefined();
     expect(decisionCalls()).toHaveLength(0);
     expect(await decisions()).toEqual([]);
-    expect((await getAgent(f.db, f.org.id, f.agent.id))?.monthlyBudgetNanoUsd).toBe(25 * USD);
+    // Her words ("the queue is huge") never named a budget: one question for her, nothing applied before her tap.
+    expect((await getAgent(f.db, f.org.id, f.agent.id))?.monthlyBudgetNanoUsd).toBe(10 * USD);
     const [row] = await f.db.select().from(schema.contextProposals).where(eq(schema.contextProposals.orgId, f.org.id));
-    expect(row).toMatchObject({ status: "accepted", decidedByUserId: null, decidedByAgentId: ops.id });
+    expect(row).toMatchObject({ status: "rejected", decidedByUserId: null });
+    await decideProposal(f.db, f.owner.id, f.org.id, row?.id ?? "", "accept", { pubsub: f.pubsub });
+    expect((await getAgent(f.db, f.org.id, f.agent.id))?.monthlyBudgetNanoUsd).toBe(25 * USD);
     await undoProposal({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, row?.id ?? "");
     expect((await getAgent(f.db, f.org.id, f.agent.id))?.monthlyBudgetNanoUsd).toBe(10 * USD);
   });

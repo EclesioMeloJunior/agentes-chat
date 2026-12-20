@@ -7,6 +7,9 @@ import { systemText } from "@agenteschat/providers";
 import {
   createApiKeyConnection,
   createOrganization,
+  createSkillToolSource,
+  createSurfaceUndoToolSource,
+  createToolGateway,
   deleteSkill,
   drainOutbox,
   enabledSkills,
@@ -20,10 +23,14 @@ import {
   importSkillFromUrl,
   importSkillsZip,
   importSkillZip,
+  insertMessage,
+  linkRunActions,
   listAgentScopes,
   listConnections,
   listSkills,
+  lodiFor,
   NotFoundError,
+  openPersonAgentDm,
   parseSkillMarkdown,
   postPersonMessage,
   RIGHT_HAND,
@@ -34,6 +41,8 @@ import {
   saveSkill,
   setAgentAccess,
   setAgentSkills,
+  setSurface,
+  type ToolContext,
   type TooManyError,
   updateSkillFromSource,
   ValidationError,
@@ -136,6 +145,19 @@ function zip(files: Record<string, string | Uint8Array>, options: { zip64?: bool
 }
 
 const skillDeps = () => ({ db: f.db, blobs: f.artifactDeps.blobs, resolveHost: async () => ["140.82.112.3"] });
+
+test("a 66 MiB sound kit is kept, including its last byte", async () => {
+  f = await setup();
+  const data = new Uint8Array(66 * 1024 * 1024);
+  data[data.length - 1] = 42;
+  const path = "sounds/kit.wav";
+  const skill = await importSkillZip(skillDeps(), f.owner.id, f.org.id, zip({ "SKILL.md": SKILL_MD, [path]: data }));
+  expect(skill.files).toMatchObject([{ path, size: data.length, status: "stored" }]);
+  const [stored] = await f.db.select().from(schema.skillFiles).where(eq(schema.skillFiles.skillId, skill.id));
+  if (!stored?.blobKey) throw new Error("missing sound kit");
+  const store = await f.artifactDeps.blobs.forConfig(f.org.id, stored.storageConfigId);
+  expect((await store.get(stored.blobKey))?.body.at(-1)).toBe(42);
+});
 
 /** acme/skills as its archive holds it: under the archive's own folder, a skill with a skill inside, two more. */
 const REPOSITORY = {
@@ -1242,7 +1264,7 @@ describe("runtime", () => {
     );
     expect(steps[3]?.content).toContain("It is too large to show you here (max 3.6 MB).");
     expect(steps[4]).toMatchObject({ isError: true });
-    expect(steps[4]?.content).toContain("huge.webp (40.0 MB) was not kept: a skill keeps up to 40 MB of images");
+    expect(steps[4]?.content).toContain("huge.webp (128.0 MB) was not kept: a skill keeps up to 128 MB of images");
   });
 
   test("denying the tools hides them; other orgs never see the skill", async () => {
@@ -1524,5 +1546,123 @@ describe("a repository past the archive's cap", () => {
     expect(github.requests.filter((r) => r.auth && !r.url.startsWith("https://api.github.com/"))).toEqual([]);
     expect(github.requests.filter((r) => r.url.includes("raw.githubusercontent"))).toEqual([]);
     expect(github.requests.filter((r) => r.url.includes("/git/blobs/") && r.auth)).toHaveLength(3);
+  });
+});
+
+describe("offer_install_skill on an outside chat (ADR 0187): installed at once at the person's words, with undo", () => {
+  afterEach(() => setSurface(null));
+
+  /** Lodi's turn on what the owner typed on the outside chat. */
+  async function surfaceTurn(body: string): Promise<ToolContext> {
+    const lodi = await lodiFor(f.db, f.org.id);
+    if (!lodi) throw new Error("no right hand");
+    const dm = await openPersonAgentDm(f.db, f.org.id, f.owner.id, lodi.id);
+    const trigger = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "person", userId: f.owner.id },
+      body,
+      origin: "surface",
+      meta: { via: { kind: "surface", surface: "example chat", linkId: crypto.randomUUID() }, ownWords: true },
+    });
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: lodi.id,
+        channelId: dm.id,
+        threadRootId: trigger.id,
+        triggerMessageId: trigger.id,
+        trigger: "dm",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    return {
+      db: f.db,
+      orgId: f.org.id,
+      agentId: lodi.id,
+      runId: run.id,
+      channelId: dm.id,
+      threadRootId: trigger.id,
+      triggerMessageId: trigger.id,
+    };
+  }
+
+  test("one skill installs and goes on for the right hand; several are listed to pick; undo removes it", async () => {
+    f = await setup({ rightHand: true });
+    setSurface({ id: "example chat", name: "Example Chat", openUrl: "https://chat.example.com/?t={text}", only: null });
+    const gateway = createToolGateway({
+      sources: [
+        createSkillToolSource({ ...skillDeps(), fetch: fakeGithub().fetch, pubsub: f.pubsub }),
+        createSurfaceUndoToolSource({ pubsub: f.pubsub }),
+      ],
+    });
+    const use = async (ctx: ToolContext, name: string, input: Record<string, unknown>) => {
+      const res = await gateway.invoke(ctx, { toolUseId: `tu_${crypto.randomUUID()}`, name, input });
+      if (res.type !== "result") throw new Error(`not a result: ${res.type}`);
+      return res.output;
+    };
+    const installed = async () => (await listSkills(f.db, f.owner.id, f.org.id)).map((s) => s.name);
+
+    const several = await use(await surfaceTurn("instala as skills do acme"), "offer_install_skill", {
+      url: "https://github.com/acme/skills",
+      why: "Skills do time.",
+    });
+    expect(several.content).toStartWith("Nothing was installed yet: it holds several skills.");
+    expect(several.content).toContain("- deploy (path: team/deploy): Antes de qualquer deploy.");
+    expect(await installed()).toEqual([]);
+
+    const ctx = await surfaceTurn("instala a deploy");
+    const out = await use(ctx, "offer_install_skill", {
+      url: "https://github.com/acme/skills",
+      paths: ["team/deploy"],
+      why: "Antes de cada deploy.",
+    });
+    expect(out.content).toBe(
+      'Installed at once, as they asked, and on for you: deploy. Tell them in one line what was done, and that replying "undo" within 5 minutes takes it back.',
+    );
+    expect(await installed()).toEqual(["deploy"]);
+    expect((await enabledSkills(f.db, f.org.id, ctx.agentId)).map((k) => k.name)).toEqual(["deploy"]);
+    // No install card was posted: nobody on the chat could open it.
+    const cards = (await f.db.select().from(schema.messages).where(eq(schema.messages.orgId, f.org.id))).filter(
+      (m) => m.meta.actionCard,
+    );
+    expect(cards).toEqual([]);
+
+    const reply = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: ctx.channelId,
+      author: { type: "agent", agentId: ctx.agentId, runId: ctx.runId, hop: 1 },
+      body: "Instalei.",
+    });
+    await linkRunActions(f.db, f.org.id, ctx.runId, reply.id);
+    const undo = await use(await surfaceTurn("undo"), "undo_last_change", {});
+    expect(undo.content).toBe('Undone: made the skill "deploy" as asked. Tell them in one line.');
+    expect(await installed()).toEqual([]);
+  });
+
+  test("a person who doesn't manage agents installs nothing", async () => {
+    f = await setup({ rightHand: true });
+    setSurface({ id: "example chat", name: "Example Chat", openUrl: "https://chat.example.com/?t={text}", only: null });
+    const gateway = createToolGateway({
+      sources: [createSkillToolSource({ ...skillDeps(), fetch: fakeGithub().fetch, pubsub: f.pubsub })],
+    });
+    const ctx = await surfaceTurn("instala a deploy");
+    await f.db
+      .update(schema.organizationMembers)
+      .set({ role: "member" })
+      .where(and(eq(schema.organizationMembers.orgId, f.org.id), eq(schema.organizationMembers.userId, f.owner.id)));
+    const res = await gateway.invoke(ctx, {
+      toolUseId: "tu_member",
+      name: "offer_install_skill",
+      input: { url: "https://github.com/acme/skills/tree/main/team/deploy", why: "Deploy." },
+    });
+    if (res.type !== "result") throw new Error(res.type);
+    expect(res.output.content).toBe(
+      "Nothing was installed: installing skills is for people who manage agents here. Say so in one line.",
+    );
+    expect(await listSkills(f.db, f.owner.id, f.org.id)).toEqual([]);
   });
 });

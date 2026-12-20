@@ -126,8 +126,10 @@ export function ErrorState({ error, onRetry }: { error?: unknown; onRetry?: () =
         ? (knownErrorText(t, error, i18n.language) ?? t("common.gone"))
         : errorText(t, error, i18n.language);
   return (
+    // The dashed box of a notice in a frame, on a page too (`error-state`: the geometry rule `pagebox` lets it be).
     <EmptyState
       icon="alert"
+      className="error-state"
       actions={
         onRetry && !final ? (
           <Button size="sm" onClick={onRetry}>

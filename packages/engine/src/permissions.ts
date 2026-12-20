@@ -15,8 +15,8 @@ import { type SQL, sql } from "@agenteschat/db";
 export const PERMISSION_AREAS = [
   {
     id: "chat",
-    use: ["post", "create_channels"],
-    keys: ["post", "create_channels", "mention_everyone", "manage_channels"],
+    use: ["post", "create_channels", "record_calls"],
+    keys: ["post", "create_channels", "record_calls", "mention_everyone", "manage_channels"],
   },
   {
     id: "agents",
@@ -115,11 +115,12 @@ export const isRolePermission = (v: unknown): v is RolePermission =>
 /**
  * What the `everyone` role ("Todos") holds in a new workspace: what any member could do before roles, now as
  * keys (the same list as migration 0130, with `own_computers` from migration 0211, `create_agents` from 0272,
- * `view_all_agents` from 0275 and `dm_agents` from 0386).
+ * `view_all_agents` from 0275, `dm_agents` from 0386 and `record_calls` from 0457).
  */
 export const EVERYONE_DEFAULTS: readonly RolePermission[] = [
   "post",
   "create_channels",
+  "record_calls",
   "talk_to_agents",
   "dm_agents",
   "view_all_agents",

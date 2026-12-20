@@ -11,6 +11,9 @@ test("an agent's gender is an i18next context: female for names ending in a, non
   expect(agentGrammar("GABI")).toEqual({ name: "GABI", context: "female" });
   expect(agentGrammar("Theo")).toEqual({ name: "Theo", context: undefined });
   expect(agentGrammar("Caio")).toEqual({ name: "Caio", context: undefined });
+  // A full name or one with words after it: its first name decides, so one agent is never "she" here and "he" there.
+  expect(agentGrammar("Ada Lovelace, research and quarterly reports").context).toBe("female");
+  expect(agentGrammar("Theo Costa").context).toBeUndefined();
 });
 
 test("a pt-BR `key_female` reads through `t`; English and a language without it keep the base key", () => {

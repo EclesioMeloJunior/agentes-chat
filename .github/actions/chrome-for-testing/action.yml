@@ -1,0 +1,30 @@
+name: Chrome for Testing
+description: >-
+  A fixed Chrome for Testing, cached, and CHROME_BIN pointing at it (scripts/geometry/check.ts `findChrome`): a runner
+  image update must not change every picture, nor what the picture scripts' tests see.
+inputs:
+  version:
+    description: "The Chrome for Testing build"
+    required: false
+    default: "158.0.8127.107"
+runs:
+  using: composite
+  steps:
+    - name: Cache Chrome for Testing
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/chrome-for-testing
+        key: chrome-for-testing-${{ inputs.version }}-${{ runner.os }}-${{ runner.arch }}
+    - name: Chrome for Testing
+      shell: bash
+      env:
+        CHROME_VERSION: ${{ inputs.version }}
+      run: |
+        dir="$HOME/chrome-for-testing"
+        if [ ! -x "$dir/chrome-linux64/chrome" ]; then
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/chrome.zip" \
+            "https://storage.googleapis.com/chrome-for-testing-public/${CHROME_VERSION}/linux64/chrome-linux64.zip"
+          unzip -q "$RUNNER_TEMP/chrome.zip" -d "$dir"
+        fi
+        "$dir/chrome-linux64/chrome" --version
+        echo "CHROME_BIN=$dir/chrome-linux64/chrome" >> "$GITHUB_ENV"

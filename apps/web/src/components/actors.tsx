@@ -48,14 +48,3 @@ export function useActors() {
   ];
   return { dir, name, options, avatar, meId: me.user.id };
 }
-
-/** Avatar + name, inline. */
-export function ActorLabel({ actor }: { actor: Actor }) {
-  const { name, avatar } = useActors();
-  return (
-    <span className="actor-label">
-      {avatar(actor)}
-      <span>{name(actor)}</span>
-    </span>
-  );
-}

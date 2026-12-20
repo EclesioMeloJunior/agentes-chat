@@ -6,14 +6,14 @@ import { useOrgId } from "../shared/hooks";
  * The devices list (`GET …/devices`) and its changes. `devices.changed` refetches `machines`, which holds this key,
  * so the list stays live; `pollMs` adds a refetch while a screen waits on a computer (a phone being plugged in).
  */
-export function useDevices(pollMs: number | false = false) {
+export function useDevices(pollMs: number | false | "browsers" = false) {
   const api = useApi();
   const orgId = useOrgId();
   return useQuery({
     queryKey: keys.devices(orgId),
     queryFn: () => api.devices.list(orgId),
     retry: false,
-    refetchInterval: pollMs,
+    refetchInterval: pollMs === "browsers" ? (q) => (q.state.data?.browsers?.length ? 25_000 : false) : pollMs,
     meta: { quiet: true },
   });
 }

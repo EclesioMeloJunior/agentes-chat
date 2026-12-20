@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { TFunction } from "i18next";
-import type { RunConsultation } from "../src/api/types";
+import type { RunConsultation, WorkView } from "../src/api/types";
 import {
-  asExchanges,
+  byExchange,
   consultAskedKey,
   consultBlocksNearEnd,
   consultChoiceKey,
+  consultChoiceLabel,
   consultChoiceOf,
   consultChoices,
+  consultExchangeKey,
   consultGroupSummary,
   consultLineKey,
   consultLineState,
@@ -15,19 +17,23 @@ import {
   consultNoticeFolds,
   consultPair,
   consultReasonText,
+  consultRows,
   consultSeconds,
   consultsForLine,
-  EXCHANGE_GAP_MS,
-  exchangeIds,
   firstOfRun,
   foldsNotice,
   groupsByRun,
   handOffOf,
+  lineItems,
+  newestPerPair,
   pairItemOf,
+  placeConsults,
   relayedAnswers,
   shownConsultations,
+  thoughtWithLine,
 } from "../src/lib/consult-group";
 import { consultTimeText } from "../src/lib/consultations";
+import { clockAt } from "../src/lib/format";
 
 const T0 = Date.parse("2026-10-29T10:00:00Z");
 const iso = (s: number) => new Date(T0 + s * 1000).toISOString();
@@ -62,6 +68,11 @@ describe("consultLineState", () => {
   test("open, parked because its AI provider is down: still out, not working and not on a person", () => {
     expect(consultLineState(q({ waiting: "outage" }), now)).toBe("offline");
     expect(consultLineKey("offline", q({ waiting: "outage" }))).toBe("chat.consultGroup.waitingProvider");
+  });
+  test("open, parked at its plan's or budget's limit: says so, never that it waits on an answer", () => {
+    expect(consultLineState(q({ waiting: "plan" }), now)).toBe("offline");
+    expect(consultLineKey("offline", q({ waiting: "plan" }))).toBe("chat.consultGroup.waitingPlan");
+    expect(consultLineKey("offline", q({ waiting: "budget" }))).toBe("chat.consultGroup.waitingBudget");
   });
   test("open past its deadline reads as expired before the worker closes it", () => {
     expect(consultLineState(q(), T0 + 901_000)).toBe("expired");
@@ -129,55 +140,35 @@ describe("groupsByRun", () => {
   });
 });
 
-describe("an exchange between two agents: one row, one conversation", () => {
-  // Lia asks Theo, Theo hands Lia a note while answering, Lia hands Theo a note into that same run: three asking runs.
-  const exchange = [
-    q({ id: "ask", runId: "r1", status: "answered", answer: "ok", answeredAt: iso(187) }),
-    q({
-      id: "back",
-      kind: "note",
-      runId: "r2",
-      agentId: "theo",
-      consultedAgentId: "lia",
-      status: "answered",
-      answer: "ok",
-      createdAt: iso(41),
-      answeredAt: iso(97),
-    }),
-    q({
-      id: "into",
-      kind: "note",
-      runId: "r3",
-      status: "answered",
-      answer: "ok",
-      createdAt: iso(55),
-      answeredAt: iso(187),
-    }),
-  ];
-
-  test("its questions draw on the first asking run's reply, with the whole exchange's time and the other face", () => {
-    const groups = groupsByRun(asExchanges(exchange));
-    expect([...groups.keys()]).toEqual(["r1"]);
-    expect(groups.get("r1")?.map((c) => c.id)).toEqual(["ask", "back", "into"]);
-    const pair = consultPair(groups.get("r1") ?? [], T0 + 300_000, "lia");
-    expect(pair?.faces).toEqual([{ agentId: "theo", off: false }]);
-    expect(pair?.seconds).toBe(187);
+describe("consultRows", () => {
+  test("several agents asked at once share a row; a second question to one of them is another", () => {
+    const asks = [
+      q({ id: "a" }),
+      q({ id: "b", consultedAgentId: "rio" }),
+      q({ id: "c", kind: "note" }),
+      q({ id: "d", agentId: "iris" }),
+    ];
+    expect(consultRows(asks).map((r) => r.map((c) => c.id))).toEqual([["a", "b", "d"], ["c"]]);
+    expect(consultRows([])).toEqual([]);
   });
 
-  test("its row opens all of it, whichever question opens it", () => {
-    expect(exchangeIds(exchange, "into")).toEqual(["ask", "back", "into"]);
-    expect(exchangeIds(exchange, "missing")).toEqual(["missing"]);
-  });
-
-  test("another pair, or the same pair a while after it ended, is its own row", () => {
-    const later = q({ id: "later", runId: "r4", createdAt: iso(187 + EXCHANGE_GAP_MS / 1000 + 1) });
-    const others = q({ id: "others", runId: "r5", agentId: "lia", consultedAgentId: "rio", createdAt: iso(60) });
-    const groups = groupsByRun(asExchanges([...exchange, later, others]));
-    expect([...groups.keys()].sort()).toEqual(["r1", "r4", "r5"]);
-    // While one is still out, the next between the same two joins it.
-    const open = q({ id: "open", runId: "r6", createdAt: iso(1000) });
-    const joins = q({ id: "joins", runId: "r7", agentId: "theo", consultedAgentId: "lia", createdAt: iso(5000) });
-    expect(asExchanges([open, joins]).map((c) => c.runId)).toEqual(["r6", "r6"]);
+  test("a second exchange with the same agent joins the row once the first closed; the row says the newest", () => {
+    const answered = q({ id: "a", status: "answered", answer: "Done." });
+    const open = q({ id: "b", kind: "note", createdAt: iso(60) });
+    expect(consultRows([answered, open]).map((r) => r.map((c) => c.id))).toEqual([["a", "b"]]);
+    expect(newestPerPair([answered, open]).map((c) => c.id)).toEqual(["b"]);
+    expect(byExchange([answered, open])).toBe(true);
+    // The first still out, failed or unanswered: each is a row of its own, the failure saying itself.
+    expect(consultRows([q({ id: "a" }), open]).map((r) => r.map((c) => c.id))).toEqual([["a"], ["b"]]);
+    for (const status of ["failed", "expired"] as const) {
+      const ended = q({ id: "a", status, answeredAt: iso(30) });
+      expect(consultRows([ended, open]).map((r) => r.map((c) => c.id))).toEqual([["a"], ["b"]]);
+      expect(byExchange([ended, open])).toBe(false);
+    }
+    // Another pair: one row of two agents, nothing folds.
+    const rio = q({ id: "c", consultedAgentId: "rio" });
+    expect(newestPerPair([answered, rio])).toHaveLength(2);
+    expect(byExchange([answered, rio])).toBe(false);
   });
 });
 
@@ -373,17 +364,32 @@ describe("consultChoices (the dialog of a row of several)", () => {
   const now = T0 + 60_000;
   test("one choice per asked agent, in the order asked, the one still out first: every agent the row shows", () => {
     const group = [
-      q({ status: "answered", answer: "Up 6 bp.", answeredAt: iso(30) }),
+      q({ status: "open", createdAt: iso(45) }),
       q({ id: "q2", consultedAgentId: "iris", consultedRunId: "r-iris" }),
       q({ id: "q3", status: "answered", answer: "Done.", answeredAt: iso(40) }),
-      q({ id: "q4", status: "open", createdAt: iso(45) }),
     ];
     const choices = consultChoices(group, now, "lia");
     expect(choices.map((c) => [c.agentId, c.opens, c.state])).toEqual([
-      ["theo", "q4", "working"],
+      ["theo", "q1", "working"],
       ["iris", "q2", "working"],
     ]);
     expect(consultPair(group, now, "lia")?.faces.map((f) => f.agentId)).toEqual(choices.map((c) => c.agentId));
+  });
+
+  test("the same two talked again after the first closed: one choice per exchange, opening on its own", () => {
+    const group = [
+      q({ status: "answered", answer: "Up 6 bp.", answeredAt: iso(30) }),
+      q({ id: "q2", kind: "note", createdAt: iso(45) }),
+    ];
+    const choices = consultChoices(group, now, "lia");
+    expect(choices.map((c) => [c.agentId, c.opens, c.state])).toEqual([
+      ["theo", "q1", "answered"],
+      ["theo", "q2", "working"],
+    ]);
+    expect(consultChoiceOf(choices, group, "q2")?.opens).toBe("q2");
+    expect(consultExchangeKey(group[1] as RunConsultation)).toBe("chat.consultPair.exchangeNote");
+    // The line says the newest exchange's state.
+    expect(consultPair(newestPerPair(group), now, "lia")?.word?.key).toBe("chat.consultPair.working");
   });
 
   test("in an exchange the other agent asked back: it is still that agent's choice, not the asker's", () => {
@@ -400,6 +406,52 @@ describe("consultChoices (the dialog of a row of several)", () => {
     // The row may open on the question back: it is still that agent's choice.
     expect(consultChoiceOf(choices, group, "q2")?.agentId).toBe("theo");
     expect(consultChoiceOf(choices, group, "nope")).toBeUndefined();
+  });
+
+  test("a row that mixes agents and repeats a pair: each exchange's choice keeps its agent's name", () => {
+    const t = ((key: string, v: Record<string, string>) =>
+      key.endsWith("exchangeOf")
+        ? `${v.name} · ${v.exchange}`
+        : `${key.endsWith("exchangeNote") ? "Tarefa" : "Pergunta"} ${v.time}`) as unknown as TFunction;
+    const names: Record<string, string> = { theo: "Theo", iris: "Iris" };
+    const nameOf = (id: string) => names[id] ?? id;
+    const at = (s: number) => clockAt("pt-BR", iso(s));
+    const done = { status: "answered", answer: "ok", answeredAt: iso(30) } as const;
+    const mixed = [
+      q({ id: "a", ...done }),
+      q({ id: "b", consultedAgentId: "iris", ...done }),
+      q({ id: "c", createdAt: iso(120) }),
+    ];
+    const choices = consultChoices(mixed, now, "lia");
+    expect(choices.map((ch) => consultChoiceLabel(t, "pt-BR", ch, choices, nameOf))).toEqual([
+      `Theo · Pergunta ${at(0)}`,
+      `Iris · Pergunta ${at(0)}`,
+      `Theo · Pergunta ${at(120)}`,
+    ]);
+    // One agent, several exchanges: the exchange alone. Several agents once each: the name alone.
+    const one = consultChoices(
+      [mixed[0] as RunConsultation, q({ id: "d", kind: "note", createdAt: iso(60) })],
+      now,
+      "lia",
+    );
+    expect(one.map((ch) => consultChoiceLabel(t, "pt-BR", ch, one, nameOf))).toEqual([
+      `Pergunta ${at(0)}`,
+      `Tarefa ${at(60)}`,
+    ]);
+    const two = consultChoices(mixed.slice(0, 2), now, "lia");
+    expect(two.map((ch) => consultChoiceLabel(t, "pt-BR", ch, two, nameOf))).toEqual(["Theo", "Iris"]);
+  });
+
+  test("a line's exchanges as the list has them, else as the line had them, in the line's order", () => {
+    const own = new Map([["old", q({ id: "old", status: "answered" })]]);
+    const listed = [q({ id: "new", status: "answered" }), q({ id: "old", status: "answered", answer: "listed" })];
+    expect(lineItems(["old", "new"], listed, (id) => own.get(id)).map((c) => [c.id, c.answer])).toEqual([
+      ["old", "listed"],
+      ["new", null],
+    ]);
+    // Past the list's end, or while it loads: the line's own; one known nowhere has no choice.
+    expect(lineItems(["old", "gone"], [], (id) => own.get(id)).map((c) => c.id)).toEqual(["old"]);
+    expect(lineItems(["old"], undefined, (id) => own.get(id)).map((c) => c.id)).toEqual(["old"]);
   });
 
   test("each says where it stands in a word: answered, at work, waiting, unanswered", () => {
@@ -434,6 +486,8 @@ describe("consultPair (the row before the reply)", () => {
     expect(consultPair([q({ waiting: "input" })], now)?.word?.key).toBe("chat.consultPair.waitingInput");
     expect(consultPair([q({ waiting: "computer" })], now)?.word?.key).toBe("chat.consultPair.waitingComputer");
     expect(consultPair([q({ waiting: "outage" })], now)?.word?.key).toBe("chat.consultPair.waitingProvider");
+    expect(consultPair([q({ waiting: "plan" })], now)?.word?.key).toBe("chat.consultPair.waitingPlan");
+    expect(consultPair([q({ waiting: "budget" })], now)?.word?.key).toBe("chat.consultPair.waitingBudget");
     expect(consultPair([q({ waiting: "agents" })], now)?.word?.key).toBe("chat.consultPair.handedOn");
   });
   test("a note delivered with nothing to answer: 'entregue', its face lit, never 'não terminou'", () => {
@@ -488,7 +542,7 @@ describe("consultPair (the row before the reply)", () => {
       ],
       // The first still out opens.
       opens: "b",
-      word: { key: "chat.consultGroup.progress", values: { done: 1, total: 3 } },
+      word: { key: "chat.consultPair.someAnswered", values: { done: 1, total: 3 } },
       tone: "live",
       seconds: 42,
     });
@@ -653,6 +707,201 @@ describe("a consulted agent's words its asker passes on (relayedAnswers)", () =>
   });
 });
 
+describe("one question or hand-off is one row (placeConsults)", () => {
+  type Row = Parameters<typeof placeConsults>[0][number];
+  const row = (id: string, who: string, runId: string | null, more: Partial<Row> = {}): Row => ({
+    id,
+    author: { type: who === "ana" ? "person" : "agent", id: who },
+    agentRunId: runId,
+    body: "words",
+    ...more,
+  });
+  const chat = (n: number) => Array.from({ length: n }, (_, i) => row(`p${i}`, "ana", null));
+  const ask = (over: Partial<RunConsultation> = {}) =>
+    q({ id: "q1", runId: "lodi", agentId: "lodi", consultedAgentId: "atlas", consultedRunId: "atlas-run", ...over });
+  const work = (id = "q1", over: Partial<WorkView> = {}) =>
+    ({
+      id: `w-${id}`,
+      status: "live",
+      resultMessageId: null,
+      askerRunId: "lodi",
+      handedBy: { agentId: "lodi", consultationId: id },
+      ...over,
+    }) as WorkView;
+  const notice = (id: string, consultationId = "q1") =>
+    row(id, "lodi", null, { meta: { notice: { kind: "consult_reply", text: "…", refs: { consultationId } } } });
+  const answered = { status: "answered", answer: "ok", answeredAt: iso(80) } as const;
+
+  /** Every row each question draws: on its work's line, in its asking run's pair row, or where a sign of it landed. */
+  const drawn = (rows: Row[], list: RunConsultation[], anchor: "first" | "last" = "last", live?: Set<string>) => {
+    const places = placeConsults(rows, list, live, anchor);
+    const out: string[] = [];
+    for (const [at, works] of places.works) for (const w of works) out.push(`${at} work ${w.handedBy?.consultationId}`);
+    for (const c of list) {
+      const own = rows.filter((r) => r.agentRunId === c.runId);
+      const home = anchor === "first" ? own[0] : own.at(-1);
+      if (home && !live?.has(c.runId) && !places.elsewhere.has(c.id)) out.push(`${home.id} pair ${c.id}`);
+    }
+    for (const [at, c] of places.standIns) out.push(`${at} landed ${c.id}`);
+    for (const [at, f] of places.folds) if (f.fold !== "hide") out.push(`${at} landed`);
+    return out.sort();
+  };
+
+  for (const anchor of ["first", "last"] as const)
+    test(`one ask_agent inside background work: one row, the helper's work, whichever message carries it (${anchor})`, () => {
+      // The card, the asker's update in its thread, and the helper's two updates there.
+      const thread = (onRoot: boolean) => [
+        row("card", "lodi", "lodi", onRoot ? { handedWorks: [work()] } : {}),
+        row("u1", "atlas", "atlas-run"),
+        row("note", "lodi", "lodi", onRoot ? {} : { handedWorks: [work()] }),
+        row("u2", "atlas", "atlas-run"),
+      ];
+      expect(drawn(thread(true), [ask()], anchor)).toEqual(["note work q1"]);
+      expect(drawn(thread(false), [ask()], anchor)).toEqual(["note work q1"]);
+      // The asker still at work in that thread, and once the answer's notice came.
+      expect(drawn(thread(true), [ask()], anchor, new Set(["lodi"]))).toEqual(["note work q1"]);
+      expect(drawn([...thread(true), notice("n")], [ask(answered)], anchor)).toEqual(["note work q1"]);
+    });
+
+  test("before its helper moves it to the background, and outside background work: the pair row alone", () => {
+    expect(drawn([row("card", "lodi", "lodi")], [ask()])).toEqual(["card pair q1"]);
+    expect(drawn([row("card", "lodi", "lodi"), row("u1", "atlas", "atlas-run")], [ask()])).toEqual(["card pair q1"]);
+    expect(drawn([row("r", "lodi", "lodi"), ...chat(6), row("u1", "atlas", "atlas-run")], [ask()])).toEqual([
+      "r pair q1",
+    ]);
+  });
+
+  test("two pages that each carry the work draw it once", () => {
+    const rows = [
+      row("old", "lodi", "lodi", { handedWorks: [work()] }),
+      ...chat(1),
+      row("new", "lodi", "lodi", { handedWorks: [work()] }),
+    ];
+    expect(drawn(rows, [ask()])).toEqual(["new work q1"]);
+  });
+
+  test("an answer far below its question moves the row there, words and notice together", () => {
+    const list = [ask(answered)];
+    expect(drawn([row("r", "lodi", "lodi"), ...chat(4), notice("n")], list)).toEqual(["n landed"]);
+    const both = [row("r", "lodi", "lodi"), ...chat(4), row("u", "atlas", "atlas-run"), notice("n")];
+    expect(drawn(both, list)).toEqual(["n landed"]);
+    expect(drawn(both.slice(0, -1), list)).toEqual(["u landed q1"]);
+    expect(drawn([row("r", "lodi", "lodi"), notice("n")], list)).toEqual(["r pair q1"]);
+  });
+
+  test("handed work that reported far below: its row is where the report landed; a failed one stays", () => {
+    const done = (over: Partial<WorkView> = {}) => [
+      row("r", "lodi", "lodi", { handedWorks: [work("q1", { status: "done", resultMessageId: "end", ...over })] }),
+      ...chat(4),
+      row("end", "atlas", "atlas-run"),
+      notice("n"),
+    ];
+    const list = [ask({ ...answered, kind: "note" })];
+    expect(drawn(done(), list)).toEqual(["end landed q1"]);
+    expect(drawn(done({ status: "failed" }), list)).toEqual(["r work q1"]);
+  });
+
+  test("the asking reply isn't here: the first sign of it, once", () => {
+    expect(
+      drawn([row("u1", "atlas", "atlas-run"), row("u2", "atlas", "atlas-run"), notice("n")], [ask(answered)]),
+    ).toEqual(["u1 landed q1"]);
+    // Older than the list goes back, its reply names it.
+    const named = row("r", "lodi", "lodi", {
+      meta: {
+        consulted: [{ agentId: "atlas", consultationId: "q1", status: "answered", question: "?", answer: "ok" }],
+      },
+    });
+    expect(drawn([named, notice("n")], [])).toEqual([]);
+  });
+
+  test("two real asks to the same agent stay two", () => {
+    const list = [ask(), ask({ id: "q2", consultedRunId: "atlas-run-2" })];
+    const rows = (works: WorkView[]) => [row("r", "lodi", "lodi", { handedWorks: works })];
+    expect(drawn(rows([]), list)).toEqual(["r pair q1", "r pair q2"]);
+    expect(drawn(rows([work("q1"), work("q2")]), list)).toEqual(["r work q1", "r work q2"]);
+    expect(drawn(rows([work("q1")]), list)).toEqual(["r pair q2", "r work q1"]);
+    // Asked again a minute after the answer, from the next turn: on that turn's reply, not the first one's.
+    const again = [ask(answered), ask({ id: "q2", runId: "lodi-2", createdAt: iso(140) })];
+    expect(drawn([row("r", "lodi", "lodi"), row("r2", "lodi", "lodi-2")], again)).toEqual(["r pair q1", "r2 pair q2"]);
+  });
+
+  test("a helper that asks another: its own hand-off never draws the first one again", () => {
+    const rows = [
+      row("card", "lodi", "lodi", { handedWorks: [work()] }),
+      row("u1", "atlas", "atlas-run", { handedWorks: [work("nested", { askerRunId: "atlas-run" })] }),
+    ];
+    const { works, relayed } = placeConsults(rows, [ask({ waiting: "agents" })]);
+    expect([...works].filter(([at]) => !relayed.has(at)).map(([at, w]) => [at, w.length])).toEqual([["card", 1]]);
+  });
+
+  test("a hand-off a reach line shows is that line's", () => {
+    const meta = { reach: [{ agentId: "atlas", handle: "atlas", reason: "not_in_channel", consultationId: "q1" }] };
+    const rows = [row("r", "lodi", "lodi", { meta, handedWorks: [work()] }), ...chat(5), notice("n")];
+    expect(drawn(rows, [ask(answered)])).toEqual([]);
+  });
+
+  describe("a hand-off line takes in the answered exchanges between the same two right above it", () => {
+    const note = (id: string, runId: string, over: Partial<RunConsultation> = {}) =>
+      ask({ id, runId, kind: "note", createdAt: iso(200), ...over });
+    const handOff = (id: string, over: Partial<WorkView> = {}) => work(id, { agentId: "atlas", ...over });
+    /** The asked question's own line far above (on its answer's notice), then the reply that hands work over. */
+    const shape = (between: Row[] = []) => [
+      row("r", "lodi", "lodi"),
+      ...chat(4),
+      notice("n"),
+      ...between,
+      row("m", "lodi", "lodi-2", { handedWorks: [handOff("q2")] }),
+    ];
+    const list = [ask(answered), note("q2", "lodi-2")];
+
+    test("the answered question's line and the later hand-off, the asker's reply between: one line, the newest", () => {
+      const places = placeConsults(shape(), list);
+      expect(places.earlier.get("w-q2")?.map((c) => c.id)).toEqual(["q1"]);
+      expect(drawn(shape(), list)).toEqual(["m work q2"]);
+      // The asker's other words between them don't keep them apart either.
+      expect(drawn(shape([row("more", "lodi", null)]), list)).toEqual(["m work q2"]);
+    });
+
+    test("asked and handed in one turn: the pair row above the reply folds into the line under it", () => {
+      const rows = [row("m", "lodi", "lodi", { handedWorks: [handOff("q2")] }), notice("n")];
+      const places = placeConsults(rows, [ask(answered), note("q2", "lodi")]);
+      expect(places.earlier.get("w-q2")?.map((c) => c.id)).toEqual(["q1"]);
+      expect(places.elsewhere.has("q1")).toBe(true);
+    });
+
+    test("a person's or another agent's message between keeps them apart", () => {
+      expect(drawn(shape([row("p", "ana", null)]), list)).toEqual(["m work q2", "n landed"]);
+      expect(drawn(shape([row("x", "rio", "rio-run")]), list)).toEqual(["m work q2", "n landed"]);
+      expect(placeConsults(shape([row("p", "ana", null)]), list).earlier.size).toBe(0);
+    });
+
+    test("an exchange that failed keeps its line, and a failed hand-off takes none in", () => {
+      const failed = [ask({ status: "failed", answer: "no", answeredAt: iso(80) }), note("q2", "lodi-2")];
+      expect(drawn(shape(), failed)).toEqual(["m work q2", "n landed"]);
+      const rows = [
+        ...shape().slice(0, -1),
+        row("m", "lodi", "lodi-2", { handedWorks: [handOff("q2", { status: "failed" })] }),
+      ];
+      expect(drawn(rows, list)).toEqual(["m work q2", "n landed"]);
+    });
+
+    test("another pair stays its own line", () => {
+      const other = [ask({ ...answered, consultedAgentId: "rio" }), note("q2", "lodi-2")];
+      expect(drawn(shape(), other)).toEqual(["m work q2", "n landed"]);
+    });
+
+    test("an earlier done hand-off to the same agent on an earlier reply of the asker's", () => {
+      const rows = [
+        row("m1", "lodi", "lodi-1", { handedWorks: [handOff("q1", { status: "done", askerRunId: "lodi-1" })] }),
+        row("m2", "lodi", "lodi-2", { handedWorks: [handOff("q2")] }),
+      ];
+      const places = placeConsults(rows, [note("q1", "lodi-1", answered), note("q2", "lodi-2")]);
+      expect(places.earlier.get("w-q2")?.map((c) => c.id)).toEqual(["q1"]);
+      expect([...places.works.keys()]).toEqual(["m2"]);
+    });
+  });
+});
+
 describe("consultReasonText (why one came back with nothing)", () => {
   const t = ((key: string, values?: Record<string, unknown>) =>
     values ? `${key} ${JSON.stringify(values)}` : key) as unknown as TFunction;
@@ -666,6 +915,38 @@ describe("consultReasonText (why one came back with nothing)", () => {
     expect(consultReasonText(t, { closeReason: "never_started", failure: null }, "Dev")).toContain(
       "chat.consultReason.neverStarted",
     );
+  });
+  test("a no-AI end with why says that cause (a guard's stop is no missing AI), else the plain no-AI line", () => {
+    const failure = { errorCode: "run.no_ai", errorParams: { why: "plan_tools" } };
+    expect(consultReasonText(t, { closeReason: "run_failed", failure }, "Dev")).toContain(
+      "agentPage.activity.errors.no_ai_plan_tools",
+    );
+    // No line of its own for that cause: the plain no-AI one.
+    const none = ((key: string, v?: { why?: string }) =>
+      key.endsWith("no_ai_computer_away")
+        ? ""
+        : key === "chat.consultReason.again"
+          ? v?.why
+          : key) as unknown as TFunction;
+    const away = { errorCode: "run.no_ai", errorParams: { why: "computer_away" } };
+    expect(consultReasonText(none, { closeReason: "run_failed", failure: away }, "Dev")).toBe(
+      "agentPage.activity.errors.no_ai",
+    );
+  });
+  test("whom the right hand worked for and whose AI it took, in one line; names the viewer lacks stay out", () => {
+    const names: Record<string, string> = { "u-walter": "Walter", "u-ada": "Ada" };
+    const nameOf = (id: string) => names[id];
+    const say = (took: RunConsultation["thoughtWith"]) => thoughtWithLine(t, took, nameOf);
+    expect(say({ personId: "u-walter", plan: "Grok", planOwnerId: "u-ada" })).toBe(
+      `chat.consultWho.for {"name":"Walter"} · chat.consultWho.planOf {"plan":"Grok","owner":"Ada"}`,
+    );
+    expect(say({ personId: null, plan: null, planOwnerId: null })).toBe("chat.consultWho.nobody · chat.consultWho.key");
+    // Their own plan: the name once.
+    expect(say({ personId: "u-walter", plan: "Grok", planOwnerId: "u-walter" })).toBe(
+      `chat.consultWho.for {"name":"Walter"} · Grok`,
+    );
+    expect(say({ personId: "u-gone", plan: "Grok", planOwnerId: "u-gone" })).toBe("Grok");
+    expect(say(null)).toBeNull();
   });
   test("a person's stop says so, with no way out to try again; delivered and unknown say nothing", () => {
     expect(consultReasonText(t, { closeReason: "stopped", failure: null }, "Dev")).toBe("chat.consultReason.stopped");

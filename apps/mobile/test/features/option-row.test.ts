@@ -22,10 +22,9 @@ describe("OptionRow (#46, A11)", () => {
     expect(src("features/chat/ChannelPicker.tsx")).toContain("minHeight: OPTION_ROW.height,");
   });
 
-  test("every list to pick people or agents from draws its faces at that one size", () => {
+  test("compact people and agent pickers draw their faces at the option size", () => {
     for (const file of [
       "features/issues/NewIssueForm.tsx",
-      "features/routines/RoutineForm.tsx",
       "features/chat/NewMissionScreen.tsx",
       "features/outages/SwitchComputerSheet.tsx",
     ]) {
@@ -45,12 +44,12 @@ describe("OptionRow (#46, A11)", () => {
     );
     expect(screen).toContain("? { leading: <Face who={i.assignees[0]} size={20} live={false} /> }");
     expect(screen).toContain(': { icon: "person" as const })}');
-    // The new task's Quem faz and a routine's agent lead with the chosen face too.
+    // A new task's compact picker and a routine's grouped settings both lead with the chosen face.
     expect(src("features/issues/NewIssueForm.tsx")).toContain(
       "leading={only ? <Face who={only} size={OPTION_ROW.face} live={false} /> : undefined}",
     );
     expect(src("features/routines/RoutineForm.tsx")).toContain(
-      "leading={agent ? <AgentFace agentId={agent.id} size={OPTION_ROW.face} live={false} /> : undefined}",
+      "leading={agent ? <AgentFace agentId={agent.id} size={ROW_TILE} live={false} /> : undefined}",
     );
   });
 

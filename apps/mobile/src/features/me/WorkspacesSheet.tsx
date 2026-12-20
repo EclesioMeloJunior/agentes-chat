@@ -32,7 +32,8 @@ export function WorkspacesSheet() {
           }}
         />
       </GroupedList>
-      <GroupedFooter>{t("mobile.me.workspacesSheetFoot")}</GroupedFooter>
+      {/* The page's own line: one way to say it, in the sheet and on the page. */}
+      <GroupedFooter>{t("mobile.me.workspacesFoot")}</GroupedFooter>
     </SheetScreen>
   );
 }

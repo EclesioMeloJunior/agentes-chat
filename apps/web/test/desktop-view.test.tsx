@@ -167,8 +167,14 @@ async function backend(desktop: Partial<DesktopStatus>, cloud = false) {
 const adaOf = async (b: Awaited<ReturnType<typeof backend>>) =>
   (await b.api.agents.list(ORG_ID)).find((a) => a.id === ADA_ID) as Agent;
 
-async function dialog(desktop: Partial<DesktopStatus> = RUNNING, cloud = false) {
+/** Ada has a run going: taking control interrupts her, so a click asks first. */
+const atWork = (api: ReturnType<typeof createFakeApi>) => {
+  api.agents.runs = async () => [{ id: "r-ada" }] as never;
+};
+
+async function dialog(desktop: Partial<DesktopStatus> = RUNNING, cloud = false, working = false) {
   const b = await backend(desktop, cloud);
+  if (working) atWork(b.api);
   const ada = await adaOf(b);
   let closed = 0;
   const r = await renderPage(<ComputerDialog agent={ada} open onClose={() => closed++} />, {
@@ -216,12 +222,6 @@ function fullScreen() {
 }
 /** The dialog's classes. */
 const classes = () => [...(document.querySelector(".cmp-dialog")?.classList ?? [])];
-/** Past the time the full-screen bar stays once nothing asks for it (2.5 s). */
-const barTime = () => act(() => new Promise((r) => setTimeout(r, 2_600)));
-/** Past the time the pointer rests at the display's top edge before the bar comes back in control (0.5 s). */
-const edgeTime = () => act(() => new Promise((r) => setTimeout(r, 600)));
-/** The pointer moves over the page at this height. */
-const pointerAt = (clientY: number) => act(async () => void fireEvent.pointerMove(document.body, { clientY }));
 
 /** Ada's screen in this person's control, live: the field over it has the person's keys. */
 async function controlled(cloud = false) {
@@ -362,6 +362,7 @@ describe("the agent's screen in the computer dialog", () => {
     // The Cloud's computer in system mode, Ada on her owner's plan, and a role that controls computers but doesn't
     // manage agents: only her owner and admins who manage agents drive the screen (ADR 0059 §8).
     const b = await backend({ ...RUNNING, canControl: false, controlRefusal: "owner_plan" }, true);
+    atWork(b.api);
     b.state.scopes[ADA_ID] = [...(b.state.scopes[ADA_ID] ?? []), { connectionId: null, scope: "browser:use" }];
     b.fake.settings.set(ADA_ID, { allowedDomains: null, available: true, reason: null, detail: null, machine: null });
     const ada = await adaOf(b);
@@ -457,7 +458,8 @@ describe("the agent's screen in the computer dialog", () => {
     await settle(4);
     const cursor = document.querySelector(".dsk-screen .brw-cur") as HTMLElement | null;
     expect(cursor).not.toBeNull();
-    expect(cursor?.textContent).toContain("Ada");
+    // Its face, and what it does in the person's words.
+    expect(cursor?.textContent).toContain("Clicando");
   });
 
   test("Live once a picture is there: a screen that just started stays black a moment, and says Opening meanwhile", async () => {
@@ -1293,9 +1295,10 @@ describe("the agent's screen in the computer dialog", () => {
     expect(leaving()).toBe(true);
   });
 
-  test("full screen is the page's and shows the computer alone; Esc leaves it, and Devolver works on its first click", async () => {
+  test("full screen fills the app's window, never the display: the screen on its ground over the dock, Esc leaves it", async () => {
     const page = fullScreen();
-    const t = await controlled();
+    const t = await dialog();
+    await connected();
     /** The glyph the full-screen button draws. */
     const glyph = (name: string) => view().getByRole("button", { name }).querySelector("path")?.getAttribute("d");
     // Corners pulled apart to go in, pushed together to come out: never an external link's arrow.
@@ -1303,97 +1306,51 @@ describe("the agent's screen in the computer dialog", () => {
     await click(view().getByRole("button", { name: "Tela cheia" }));
     expect(glyph("Sair da tela cheia")).toBe(icons.shrink[0]?.[1].d);
     expect(view().getByRole("button", { name: "Sair da tela cheia" }).hasAttribute("aria-pressed")).toBe(false);
-    // The page goes full screen, not the dialog: noVNC's capture layer on the page stays inside it.
-    expect(page.requested).toEqual([document.documentElement]);
-    expect(classes()).toEqual(expect.arrayContaining(["is-full", "is-screen-only"]));
-    expect(classes()).not.toContain("is-bar-hidden");
-    // The screen and what floats over it alone: anything else in the dialog (its sky strip) is hidden by the class
-    // it really has, or it would take a row of the display.
+    // The app's window, not the display: nothing asks the browser for its full screen, so the person keeps the rest of
+    // their screen (ADR 0058 §19).
+    expect(page.requested).toEqual([]);
+    expect(document.fullscreenElement).toBeNull();
+    expect(classes()).toContain("is-full");
+    // The screen and the dock under it alone, on the agent's night (ADR 0058 §19), which lies under them and takes no
+    // row: anything else in the dialog (its head, its sky strip) is hidden by a class it really has, or it would take a
+    // row of the window.
+    expect(document.querySelector(".cmp-dialog > .cmp-dock-band > .cmp-dock")).not.toBeNull();
+    expect(document.querySelector(".cmp-dialog > canvas.ac-night")).not.toBeNull();
     const css = await Bun.file(new URL("../src/components/computer/computer.css", import.meta.url).pathname).text();
     const others = [...(document.querySelector(".cmp-dialog")?.children ?? [])].filter(
-      (el) => !el.matches(".ac-dialog__head, .cmp-body"),
+      (el) => !el.matches(".cmp-body, .cmp-dock-band, .ac-night"),
     );
-    expect(others.length).toBeGreaterThan(0);
+    expect(others.length).toBeGreaterThan(1);
     for (const el of others) {
-      expect(css).toMatch(
-        new RegExp(`\\.cmp-dialog\\.is-screen-only > \\.${el.classList[0]}[,\\s][^{]*\\{\\s*display: none;`),
+      const hidden = [...el.classList].some((name) =>
+        new RegExp(`\\.cmp-dialog\\.is-full > \\.${name}[,\\s][^{]*\\{\\s*display: none;`).test(css),
       );
+      expect(`${el.className}: ${hidden}`).toBe(`${el.className}: true`);
     }
-    // Without Keyboard Lock, Esc leaves full screen, even in control.
+    // Watching, Esc leaves full screen for the window, the dialog staying open.
     await act(async () => fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" }));
     await settle(2);
     expect(classes()).not.toContain("is-full");
-    expect(document.fullscreenElement).toBeNull();
     expect(t.closed()).toBe(0);
-    await click(view().getByRole("button", { name: "Devolver" }));
-    expect(calls(t, "browser.done")).toEqual([[ORG_ID, "takeover-1"]]);
   });
 
-  test("Devolver in full screen: there in the bar under the screen, and one click hands back and leaves it", async () => {
-    fullScreen();
+  test("Devolver in full screen: in the dock, and one click hands back and leaves it", async () => {
+    const page = fullScreen();
     const t = await controlled();
     await click(view().getByRole("button", { name: "Tela cheia" }));
-    expect(classes()).toContain("is-screen-only");
-    // The dialog's head has only full screen and the close: Devolver is the bar's, under the screen.
+    expect(classes()).toContain("is-full");
+    // The actions brought into the dock have no Devolver: it is the hand-back row's, in the dock beside the face.
     expect(
-      within(document.querySelector(".cmp-acts") as HTMLElement).queryByRole("button", { name: "Devolver" }),
+      within(document.querySelector(".cmp-dock .cmp-acts") as HTMLElement).queryByRole("button", { name: "Devolver" }),
     ).toBeNull();
-    const foot = document.querySelector(".brw-ac__back") as HTMLElement;
+    const foot = document.querySelector(".cmp-dock .brw-ac__back") as HTMLElement;
     await click(within(foot).getByRole("button", { name: "Devolver" }));
     expect(calls(t, "browser.done")).toEqual([[ORG_ID, "takeover-1"]]);
     expect(classes()).not.toContain("is-full");
-    expect(document.fullscreenElement).toBeNull();
+    expect(page.requested).toEqual([]);
   });
 
-  // Real time past the bar's 2.5 s: these tests say how long they may take, as the run's later files get 5 s.
-  test("the full-screen bar hides itself; in control only a rest at the display's top edge, or a tap, brings it back", async () => {
-    fullScreen();
-    await controlled();
-    await click(view().getByRole("button", { name: "Tela cheia" }));
-    expect(classes()).not.toContain("is-line-hidden");
-    await barTime();
-    expect(classes()).toEqual(expect.arrayContaining(["is-bar-hidden", "is-line-hidden"]));
-    // The pointer is the computer's: a move over the screen leaves it hidden.
-    await pointerAt(400);
-    expect(classes()).toContain("is-bar-hidden");
-    // On its way to the computer's own top bar the pointer stops at the edge a moment: that brings nothing.
-    await pointerAt(4);
-    await pointerAt(30);
-    await edgeTime();
-    expect(classes()).toContain("is-bar-hidden");
-    // Resting there brings the head back, alone: the line under it would cover more of the computer's top bar.
-    await pointerAt(4);
-    expect(classes()).toContain("is-bar-hidden");
-    await edgeTime();
-    expect(classes()).not.toContain("is-bar-hidden");
-    expect(classes()).toContain("is-line-hidden");
-    // On the bar it stays.
-    await act(
-      async () => void fireEvent.pointerMove(document.querySelector(".ac-dialog__head") as Element, { clientY: 30 }),
-    );
-    await barTime();
-    expect(classes()).not.toContain("is-bar-hidden");
-    // A phone has no pointer to bring to the edge: a tap anywhere brings all of it back, its Keyboard button too.
-    await pointerAt(400);
-    await barTime();
-    expect(classes()).toContain("is-bar-hidden");
-    await act(async () => void fireEvent.pointerDown(document.body, { clientY: 400, pointerType: "touch" }));
-    expect(classes()).not.toContain("is-bar-hidden");
-    expect(classes()).not.toContain("is-line-hidden");
-  }, 20_000);
-
-  test("watching in full screen, any move brings the bar back", async () => {
-    fullScreen();
-    await dialog();
-    await connected();
-    await click(view().getByRole("button", { name: "Tela cheia" }));
-    await barTime();
-    expect(classes()).toContain("is-bar-hidden");
-    await pointerAt(400);
-    expect(classes()).not.toContain("is-bar-hidden");
-  }, 10_000);
-
-  test("Keyboard Lock in control: Esc goes to the computer, and the lock goes with full screen", async () => {
+  test("in control, Esc goes to the computer and full screen stays: the dock's button leaves it, the keys still there", async () => {
     fullScreen();
     const lock = { locked: 0, unlocked: 0 };
     replaceOn(navigator, "keyboard", {
@@ -1401,12 +1358,11 @@ describe("the agent's screen in the computer dialog", () => {
       unlock: () => void lock.unlocked++,
     });
     const t = await controlled();
-    // Only full screen locks it.
-    expect(lock.locked).toBe(0);
     // The keys still go to the computer after a click on the button, which takes the browser's focus.
     await clickFocusing(view().getByRole("button", { name: "Tela cheia" }));
-    expect(lock.locked).toBe(1);
     expect(document.activeElement === t.field()).toBe(true);
+    // The app's full screen leaves the browser's keys alone: no Keyboard Lock to ask for, Esc being the page's.
+    expect(lock.locked).toBe(0);
     await act(async () =>
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape", code: "Escape" }),
     );
@@ -1414,11 +1370,11 @@ describe("the agent's screen in the computer dialog", () => {
     expect(classes()).toContain("is-full");
     expect(t.closed()).toBe(0);
     expect(rfb().log).toContain("keydown Escape Escape");
-    // Leaving it from the bar's button gives the keys back to the computer too, and lets go of the lock.
+    // Leaving it from the dock gives the keys back to the computer too.
     await clickFocusing(view().getByRole("button", { name: "Sair da tela cheia" }));
     expect(classes()).not.toContain("is-full");
     expect(document.activeElement === t.field()).toBe(true);
-    expect(lock.unlocked).toBe(1);
+    expect(lock.unlocked).toBe(0);
   });
 
   test("a page kept for the Back button lets its screen go, and opens it again when the person comes back", async () => {
@@ -1474,9 +1430,11 @@ describe("the dialog's size (computer.css)", () => {
     // In control and in full screen alike: nothing outranks the stage's own measure.
     expect(text).not.toMatch(/is-control \.dsk-screen\s*\{[^}]*width/);
     expect(text).not.toMatch(/is-full \.(dsk-screen|cmp-stage__box)/);
+    // Full screen is the app's window under the desktop app's title bar: no size of its own.
     const full = rule(text, ".ac-dialog.cmp-dialog.is-full");
-    expect(full).toContain("width: 100%");
-    expect(full).toContain("height: 100%");
+    expect(full).toContain("inset: var(--window-top) 0 0");
+    expect(full).toContain("width: auto");
+    expect(full).toContain("height: auto");
   });
 
   test("one frame for the screen, its covers, the agent's page and the wait: one size and one place in every state", async () => {
@@ -1495,7 +1453,8 @@ describe("the dialog's size (computer.css)", () => {
     expect(text).toContain(".ac-dialog.cmp-dialog {\n  --cmp-line: 22px;\n}");
     // No state sizes the dialog on its own: no rule but the frame's (and full screen's) gives it a height.
     expect(text.match(/\n {0,2}height: calc\(var\(--cmp-screen\)[^;]*;/g)).toHaveLength(1);
-    expect(rule(text, ".cmp-body")).toContain("padding: 20px");
+    // Its 20 px named, for a foot that spans it from side to side.
+    expect(rule(text, ".cmp-body")).toMatch(/--cmp-pad: 20px;[\s\S]*padding: var\(--cmp-pad\);/);
     // The wait fills that box, its words in the middle (on a phone it is as tall as its words). Auto margins centre
     // them, so a box shorter than the words starts them at its top and scrolls all of them: `justify-content: center`
     // would push their top out of reach.
@@ -1524,15 +1483,16 @@ describe("the dialog's size (computer.css)", () => {
     expect(rule(desk, ".dsk-line")).toContain("min-height: 22px");
     // In the window its words stay one 22 px line, whatever the window's width: what programs there can see first
     // (the Cloud's ⓘ with it), cut short only where nothing else fits, and the keys after it only when they fit whole
-    // (they wrap to a second row it never shows). The phone's sheet and full screen keep no line's room: there it wraps.
+    // (they wrap to a second row it never shows), in full screen too. The phone's sheet keeps no line's room: there it
+    // wraps.
     const frame = desk.split("@media (min-width: 721px) {")[1]?.split("\n}\n")[0] ?? "";
     const inFrame = (selector: string) => frame.split(`\n  ${selector} {`)[1]?.split("}")[0] ?? "";
-    const words = inFrame(".cmp-dialog:not(.is-screen-only) .dsk-words");
+    const words = inFrame(".cmp-dialog .dsk-words");
     for (const d of ["display: flex", "flex-wrap: wrap", "height: 22px", "overflow: hidden", "min-width: 0"]) {
       expect(words).toContain(d);
     }
-    expect(inFrame(".cmp-dialog:not(.is-screen-only) .dsk-words > *")).toContain("min-width: 0");
-    const each = inFrame(".cmp-dialog:not(.is-screen-only) .dsk-words .muted");
+    expect(inFrame(".cmp-dialog .dsk-words > *")).toContain("min-width: 0");
+    const each = inFrame(".cmp-dialog .dsk-words .muted");
     for (const d of ["min-width: 0", "overflow: hidden", "white-space: nowrap", "text-overflow: ellipsis"]) {
       expect(each).toContain(d);
     }
@@ -1553,16 +1513,27 @@ describe("the dialog's size (computer.css)", () => {
   });
 
   /** A phone's rule: one of `@media (max-width: 640px)`. */
-  const phoneRule = async (selector: string) =>
-    (await css()).split("@media (max-width: 640px) {")[1]?.split(`\n  ${selector} {`)[1]?.split("}")[0] ?? "";
+  /** A rule in any of the sheet's phone blocks (the window's head has one, the full screen's dock another). */
+  const phoneRule = async (selector: string) => {
+    for (const block of (await css()).split("@media (max-width: 640px) {").slice(1)) {
+      const body = block.split(`\n  ${selector} {`)[1];
+      if (body !== undefined) return body.split("}")[0] ?? "";
+    }
+    return "";
+  };
 
   test("a phone's head keeps one row and one height: an action its icon alone, the face aside", async () => {
-    // No second row for the actions: the head is the kit's one flex row.
-    expect(await css()).not.toContain("grid-template-columns: auto minmax(0, 1fr) auto");
-    const square = await phoneRule(".cmp-acts > .ac-btn:has(> .ac-icon)");
+    // No second row for the actions: the head is the kit's one flex row. (The full screen's dock, in a band of its own,
+    // may take two.)
+    const rules = [...(await css()).replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const head = rules.filter(([, selector]) => selector?.includes(".ac-dialog__head"));
+    expect(head.length).toBeGreaterThan(0);
+    for (const [, , body] of head) expect(body).not.toContain("grid-template");
+    // The head's alone: the full screen's dock keeps their words, an icon alone saying nothing there.
+    const square = await phoneRule(".cmp-acts:not(.cmp-dock *) > .ac-btn:has(> .ac-icon)");
     expect(square).toContain("width: var(--control-h-sm)");
     expect(square).toContain("padding: 0");
-    const words = await phoneRule(".cmp-acts > .ac-btn .cmp-act-label");
+    const words = await phoneRule(".cmp-acts:not(.cmp-dock *) > .ac-btn .cmp-act-label");
     expect(words).toContain("position: absolute");
     expect(words).toContain("clip: rect(0 0 0 0)");
     // The name and the line under it keep a line each beside the controls: the title names the agent, so the face goes,
@@ -1575,13 +1546,13 @@ describe("the dialog's size (computer.css)", () => {
     // A failed action's words in the line's place wrap whole instead, for the moment they show.
     expect(await phoneRule(".cmp-dialog .ac-dialog__sub:has(> .cmp-said)")).toContain("white-space: normal");
     // An icon alone sits in the middle of its square: no reaching out by its drawing's air there.
-    const square2 = await phoneRule(".cmp-acts > .cmp-take");
+    const square2 = await phoneRule(".cmp-acts:not(.cmp-dock *) > .cmp-take");
     expect(square2).toContain("--lead-air: initial");
     expect(square2).toContain("--lead-rise: initial");
     // On a phone the body takes the head's 16 px inset, as the kit's head does there.
     expect(await phoneRule(".cmp-body")).toContain("padding: 16px");
     // The words that give way are the button's name.
-    await dialog();
+    await dialog(RUNNING, false, true);
     await connected();
     const take = view().getByRole("button", { name: "Assumir o controle" });
     expect(take.querySelector(".cmp-act-label")?.textContent).toBe("Assumir o controle");
@@ -1629,15 +1600,15 @@ describe("the dialog's size (computer.css)", () => {
     // helped with right under it, then the line or the note, a banner after the steps. The same room over the block
     // and under it gives: where they would run past the foot, the block rises that much. A cover keeps the screen's
     // line under it, so the screen opens in its place.
-    expect(inSheet(".cmp-dialog:not(.is-screen-only) > .cmp-body")).toContain("container-type: size");
-    const over = inSheet(".cmp-dialog:not(.is-screen-only) > .cmp-body:has(> :is(.dsk, .cmp-stage))::before");
+    expect(inSheet(".cmp-dialog > .cmp-body")).toContain("container-type: size");
+    const over = inSheet(".cmp-dialog > .cmp-body:has(> :is(.dsk, .cmp-stage))::before");
     for (const d of ['content: ""', "flex: 1 1 0"]) expect(over).toContain(d);
     expect(over).not.toContain("max-height");
-    const under = inSheet(".cmp-dialog:not(.is-screen-only) > .cmp-body:has(> :is(.dsk, .cmp-stage))::after");
+    const under = inSheet(".cmp-dialog > .cmp-body:has(> :is(.dsk, .cmp-stage))::after");
     for (const d of ['content: ""', "order: 1", "flex: 1 1 0"]) expect(under).toContain(d);
     // Watching, the box keeps the place where it and its line's room sit in the middle, whatever the agent's steps and
     // a banner under it take: the room over it no more than that, none given to the room under it.
-    const watching = ".cmp-dialog:not(.is-screen-only) > .cmp-body:has(.dsk-line):not(:has(> .dsk.is-control))";
+    const watching = ".cmp-dialog > .cmp-body:has(.dsk-line):not(:has(> .dsk.is-control))";
     expect(inSheet(`${watching}::before`)).toContain(
       "max-height: calc((100cqh - 100cqw * 900 / 1280 - 8px - var(--cmp-line) + 4px) / 2)",
     );
@@ -1647,12 +1618,12 @@ describe("the dialog's size (computer.css)", () => {
     expect(under).toContain("margin-top: -8px");
     expect(rule(text, ".cmp-body")).toContain("gap: 8px");
     expect(sheet).not.toContain("margin-top: max(0px");
-    expect(inSheet(".cmp-dialog:not(.is-screen-only) .dsk > .dsk-stage")).toContain("order: -1");
-    expect(inSheet(".cmp-dialog:not(.is-screen-only) .cmp-body > .cmp-banner")).toContain("order: 1");
+    expect(inSheet(".cmp-dialog .dsk > .dsk-stage")).toContain("order: -1");
+    expect(inSheet(".cmp-dialog .cmp-body > .cmp-banner")).toContain("order: 1");
     // The phone's keyboard up, the screen rises to the sheet's top, over it; with less motion asked, it moves at once.
     const keyboard = text.split("@media (max-width: 720px) and (pointer: coarse) {")[1]?.split("\n}\n")[0] ?? "";
     expect(keyboard).toContain(
-      "\n  .cmp-dialog:not(.is-screen-only) > .cmp-body:has(:is(.dsk-keys, .brw-ac__note):focus)::before {\n    flex-grow: 0;\n  }",
+      "\n  .cmp-dialog > .cmp-body:has(:is(.dsk-keys, .brw-ac__note):focus)::before {\n    flex-grow: 0;\n  }",
     );
     const glide = text.split("@media (max-width: 720px) and (prefers-reduced-motion: no-preference) {")[1] ?? "";
     expect(glide.split("\n}\n")[0]).toContain("transition: flex-grow 0.2s var(--out)");
@@ -1691,9 +1662,9 @@ describe("the dialog's size (computer.css)", () => {
     const desk = await Bun.file(new URL("../src/components/desktop/desktop.css", import.meta.url).pathname).text();
     const frame = desk.split("@media (min-width: 721px) {")[1]?.split("\n}\n")[0] ?? "";
     const inFrame = (selector: string) => frame.split(`\n  ${selector} {`)[1]?.split("}")[0] ?? "";
-    expect(inFrame(".cmp-dialog:not(.is-screen-only) .dsk-line")).toContain("min-height: var(--cmp-line)");
+    expect(inFrame(".cmp-dialog .dsk-line")).toContain("min-height: var(--cmp-line)");
     const middle = "margin-top: calc((var(--cmp-line) - 22px) / 2)";
-    expect(inFrame(".cmp-dialog:not(.is-screen-only) .dsk-line > :first-child:not(.ac-btn)")).toContain(middle);
+    expect(inFrame(".cmp-dialog .dsk-line > :first-child:not(.ac-btn)")).toContain(middle);
     const wide = text.split("\n@media (min-width: 721px) {").slice(1).join("");
     expect(wide.split("\n  .cmp-body:has(> .dsk) > .cmp-steps-row > .cmp-steps {")[1]?.split("}")[0]).toContain(middle);
 
@@ -1713,14 +1684,17 @@ describe("the dialog's size (computer.css)", () => {
     expect(t.sockets.desktops.length).toBeGreaterThan(1);
   });
 
-  test("watching in full screen the screen floats alone: no line under it, nothing to keep a frame for", async () => {
+  test("watching in full screen no line goes under the screen, and the dock's says nothing while the agent has it", async () => {
     fullScreen();
     await dialog();
     await connected();
     expect(quiet()).toBe("");
     await click(view().getByRole("button", { name: "Tela cheia" }));
-    expect(classes()).toContain("is-screen-only");
+    expect(classes()).toContain("is-full");
     expect(document.querySelector(".dsk-line")).toBeNull();
+    // A screen that moves says it is live: no "Ao vivo" beside the agent's name, nor a second face of the agent.
+    expect(document.querySelector(".cmp-dock .cmp-sub")?.textContent).toBe("");
+    expect(document.querySelectorAll(".cmp-dock .ac-avatar")).toHaveLength(1);
   });
 
   test("the head's icon buttons are whole 32 px squares 8 apart, with every icon button's plate under the pointer", async () => {
@@ -1734,6 +1708,7 @@ describe("the dialog's size (computer.css)", () => {
     expect(rule(kit, ".ac-actline:has(> .ac-dialog__acts) + .ac-dialog__close > .ac-btn--glyph")).toContain(
       "--glyph-air: 0px",
     );
+    // Its actions end in a portal's `display: contents` row whose last button, full screen, is a ghost: the default.
     expect(rule(kit, ".ac-actline:has(> .ac-dialog__acts) + .ac-dialog__close")).toContain(
       "margin-inline-start: calc(var(--space-2) + 2 * var(--ghost-plate) - var(--space-3))",
     );
@@ -1779,7 +1754,7 @@ describe("the dialog's size (computer.css)", () => {
     const take = rule(text, ".cmp-acts > .cmp-take");
     expect(take).toContain("--lead-air: calc(var(--control-icon-sm) * 3.4 / 20)");
     expect(take).toContain("--lead-rise: calc(var(--control-icon-sm) * 0.4 / 20 + var(--cap-mid))");
-    await dialog();
+    await dialog(RUNNING, false, true);
     await connected();
     expect(view().getByRole("button", { name: "Assumir o controle" }).classList.contains("cmp-take")).toBe(true);
   });
@@ -1798,9 +1773,10 @@ describe("the dialog's size (computer.css)", () => {
   });
 
   test("the head's gaps read even by what shows: Take control's ring and shadow get their room", async () => {
-    // A raised button shows past its box (the default's ring); the glyphs beside it don't.
+    // A raised button shows past its box (the default's ring); the glyphs beside it don't. In the full screen's dock the
+    // buttons beside it are raised as it is: it keeps their edges there.
     const text = await css();
-    expect(rule(text, ".cmp-acts > .cmp-take")).toContain("margin-inline: 1.5px");
+    expect(rule(text, ".cmp-acts:not(.cmp-dock *) > .cmp-take")).toContain("margin-inline: 1.5px");
     const tokens = await Bun.file(
       new URL("../../../packages/ui/src/styles/tokens.css", import.meta.url).pathname,
     ).text();
@@ -1886,18 +1862,21 @@ describe("the dialog's size (computer.css)", () => {
     expect(note).toContain("max-height: 110px");
   });
 
-  test("full screen on the agent's screen: the screen alone on its ground, what floats over it hidden after a while", async () => {
+  test("full screen on the agent's screen: the screen on its ground, its foot over the dock's band, never under it", async () => {
     const text = await css();
-    const dialog = rule(text, ".ac-dialog.cmp-dialog.is-screen-only");
-    expect(dialog).toContain("display: grid");
+    const dialog = rule(text, ".ac-dialog.cmp-dialog.is-full");
     expect(dialog).toContain("background: var(--screen-bg)");
-    const stage = rule(text, ".cmp-dialog.is-screen-only .dsk-stage");
-    // The screen ends over the hand-back bar's row: the bar never covers its foot.
-    expect(dialog).toContain("grid-template: auto auto auto auto 1fr auto / minmax(0, 1fr)");
-    expect(stage).toContain("grid-area: 1 / 1 / 6 / -1");
-    expect(rule(text, ".cmp-dialog.is-screen-only .brw-ac__back")).toContain("grid-area: 6 / 1");
-    expect(stage).toContain("container-type: size");
-    expect(rule(text, ".cmp-dialog.is-screen-only .dsk-screen")).toContain("width: min(100cqw, 100cqh * 1280 / 900)");
+    expect(dialog).toContain("border-radius: 0");
+    // The head and the window's sky strip step aside: the dock carries the face and the actions.
+    expect(rule(text, ".cmp-dialog.is-full > .ac-dialog__head,\n.cmp-dialog.is-full > .cmp-strip")).toContain(
+      "display: none",
+    );
+    // The dock's band is a row of its own after the body, clear of the home bar: nothing covers the screen's foot,
+    // where the agent's desktop keeps its own dock.
+    const band = rule(text, ".cmp-dock-band");
+    expect(band).toContain("flex: none");
+    expect(band).not.toContain("position");
+    expect(band).toContain("env(safe-area-inset-bottom, 0px)");
     // The ground is the screen's own in both themes: one token, no dark value of its own.
     const tokens = await Bun.file(
       new URL("../../../packages/ui/src/styles/tokens.css", import.meta.url).pathname,
@@ -1905,47 +1884,38 @@ describe("the dialog's size (computer.css)", () => {
     expect(tokens.match(/--screen-bg: #1f2128;/g)).toHaveLength(1);
   });
 
-  test("the bar over the full screen: what hides with it, what keeps it, and over any cover", async () => {
+  test("the full screen's movement names its parts only while it runs, and moves them as the kit moves things", async () => {
     const text = await css();
-    // The head hides with it; the request and the line under it also while the head alone came back.
-    const hide = rule(
-      text,
-      ".cmp-dialog.is-bar-hidden > .ac-dialog__head,\n.cmp-dialog.is-line-hidden :is(.cmp-asked, .dsk-line)",
-    );
-    expect(hide).toContain("opacity: 0");
-    expect(hide).toContain("pointer-events: none");
-    // Sliding up as it fades, which reduced motion keeps to the fade.
-    expect(hide).toContain("translate: 0 var(--bar-slide, -8px)");
-    expect(text).toMatch(
-      /@media \(prefers-reduced-motion: reduce\) \{\s*\.cmp-dialog\.is-screen-only \{\s*--bar-slide: 0px;/,
-    );
-    // A banner or the computer's copy waiting for the person keeps it, and so does focus a key put there; not the
-    // focus a click leaves on the button it pressed.
-    const keeps =
-      ".cmp-dialog:has(.cmp-banner, .dsk-got, .ac-dialog__head :focus-visible) :is(.ac-dialog__head, .cmp-asked, .dsk-line)";
-    const keep = rule(text, keeps);
-    expect(keep).toContain("opacity: 1");
-    expect(keep).toContain("translate: none");
-    expect(keep).toContain("pointer-events: auto");
-    // What the clipboard just did shows the line alone for a moment, after the rule that hides it at the same weight.
-    const said = rule(text, ".cmp-dialog:has(.dsk-said) .dsk-line");
-    expect(said).toContain("opacity: 1");
-    expect(said).not.toContain("pointer-events");
-    expect(text.indexOf("\n.cmp-dialog:has(.dsk-said) .dsk-line {")).toBeGreaterThan(
-      text.indexOf(
-        "\n.cmp-dialog.is-bar-hidden > .ac-dialog__head,\n.cmp-dialog.is-line-hidden :is(.cmp-asked, .dsk-line) {",
-      ),
-    );
-    // An action that failed brings the bar back, its buttons live, while the head says so.
-    const failed = rule(text, ".cmp-dialog:has(.cmp-said) > .ac-dialog__head");
-    expect(failed).toContain("opacity: 1");
-    expect(failed).toContain("pointer-events: auto");
-    expect(text.indexOf("\n.cmp-dialog:has(.cmp-said) > .ac-dialog__head {")).toBeGreaterThan(
-      text.indexOf("\n.cmp-dialog.is-bar-hidden > .ac-dialog__head,"),
-    );
-    expect(text).not.toContain(":focus-within");
-    // A cover over the screen (z-index 5) stays in the screen's own layer, under the bar.
-    expect(rule(text, ".cmp-dialog.is-screen-only .dsk-stage")).toContain("isolation: isolate");
+    // Every view-transition-name is under `html[data-cmp-morph]`: a name left on the page would join, and break, any
+    // other view transition, and two of one name skip the movement.
+    const bare = text.replace(/\/\*[\s\S]*?\*\//g, "");
+    const named = [...bare.matchAll(/\n([^{}]+)\{[^{}]*view-transition-name:/g)].map((m) => m[1]?.trim() ?? "");
+    expect(named.length).toBeGreaterThan(4);
+    /** A selector list's selectors: its commas outside parentheses. */
+    const each = (list: string) => {
+      const out = [""];
+      let depth = 0;
+      for (const c of list) {
+        depth += c === "(" ? 1 : c === ")" ? -1 : 0;
+        if (c === "," && depth === 0) out.push("");
+        else out[out.length - 1] += c;
+      }
+      return out.map((one) => one.trim());
+    };
+    for (const one of named.flatMap(each)) expect(one).toMatch(/^html(\[data-cmp-morph[\]=]|:is\(\[data-cmp-morph=)/);
+    // What stays on screen moves over the kit's morph, eased as what moves in place.
+    const groups = rule(text, "html[data-cmp-morph]::view-transition-group(*)");
+    expect(groups).toContain("animation-duration: var(--dur-morph)");
+    expect(groups).toContain("animation-timing-function: var(--move)");
+    // The dock arrives once the screen has its room, and leaves fast: its group moves, carrying its glass.
+    expect(
+      rule(text, 'html:is([data-cmp-morph="open"], [data-cmp-morph="grow"])::view-transition-group(cmp-dock)'),
+    ).toContain("animation: cmp-dock-in var(--dur-base) var(--out) calc(var(--dur-morph) - var(--dur-base)) both");
+    expect(
+      rule(text, 'html:is([data-cmp-morph="close"], [data-cmp-morph="shrink"])::view-transition-group(cmp-dock)'),
+    ).toContain("animation: cmp-dock-out var(--dur-fast) var(--out) both");
+    // The card left in the conversation under the dialog it became is never drawn twice.
+    expect(rule(text, "html[data-cmp-morph]::view-transition-group(cmp-behind)")).toContain("display: none");
   });
 });
 
@@ -1966,7 +1936,7 @@ describe("watching offers control after deliberate interaction", () => {
   const prompt = () => document.querySelector(".dsk-ask") as HTMLElement | null;
   const press = () => act(async () => fireEvent.pointerDown(rfb().canvas, { pointerType: "mouse", button: 0 }));
   test("a first screen click offers control without passing input; Escape dismisses before closing", async () => {
-    const t = await dialog();
+    const t = await dialog(RUNNING, false, true);
     await connected();
     await press();
     await settle(3);
@@ -1975,7 +1945,8 @@ describe("watching offers control after deliberate interaction", () => {
     expect(prompt()?.classList.contains("is-clear")).toBe(true);
     // Stacked: the title, take control, then Cancelar under it.
     const acts = prompt()?.querySelector(".brw-dim__box > .brw-dim__acts");
-    expect(acts?.previousElementSibling?.classList.contains("brw-dim__row")).toBe(true);
+    expect(acts?.parentElement?.firstElementChild?.classList.contains("brw-dim__row")).toBe(true);
+    expect(acts?.parentElement?.lastElementChild).toBe(acts ?? null);
     expect([...(acts?.children ?? [])].map((b) => b.textContent)).toEqual(["Assumir o controle", "Cancelar"]);
     expect(rfb().viewOnly).toBe(true);
     expect(rfb().log).toEqual([]);
@@ -1988,8 +1959,23 @@ describe("watching offers control after deliberate interaction", () => {
     await settle(2);
     expect(prompt()).not.toBeNull();
   });
+  test("a press on the stage's ground round the screen asks nothing, a mouse's or a finger's", async () => {
+    await dialog(RUNNING, false, true);
+    await connected();
+    const ground = document.querySelector(".dsk-stage") as HTMLElement;
+    await act(async () => fireEvent.pointerDown(ground, { pointerType: "mouse", button: 0 }));
+    await act(async () => {
+      fireEvent.pointerDown(ground, { pointerType: "touch", clientX: 5, clientY: 5 });
+      fireEvent.pointerUp(ground, { pointerType: "touch", clientX: 5, clientY: 5 });
+    });
+    await settle(2);
+    expect(prompt()).toBeNull();
+    await press();
+    await settle(2);
+    expect(prompt()).not.toBeNull();
+  });
   test("the question stays through more clicks, on the screen and on its dim; Cancelar closes it", async () => {
-    await dialog();
+    await dialog(RUNNING, false, true);
     await connected();
     await press();
     await settle(2);
@@ -2005,7 +1991,7 @@ describe("watching offers control after deliberate interaction", () => {
     expect(prompt()).not.toBeNull();
   });
   test("a key or a paste on the focused screen asks, sends nothing, and leaves shortcuts to the browser", async () => {
-    await dialog();
+    await dialog(RUNNING, false, true);
     await connected();
     const stage = document.querySelector(".dsk-stage") as HTMLElement;
     // A click on the screen puts the keys there.
@@ -2045,7 +2031,7 @@ describe("watching offers control after deliberate interaction", () => {
 });
 
 test("confirming the watching prompt takes control once and never replays the first click", async () => {
-  const t = await dialog();
+  const t = await dialog(RUNNING, false, true);
   await connected();
   const watching = rfb();
   await act(async () => fireEvent.pointerDown(watching.canvas, { pointerType: "mouse", button: 0 }));
@@ -2059,8 +2045,21 @@ test("confirming the watching prompt takes control once and never replays the fi
   expect(rfb().log).toEqual([]);
 });
 
+test("an idle agent: Take control is on the picture, and one click anywhere on it takes it, with no question", async () => {
+  const t = await dialog();
+  await connected();
+  expect(document.querySelector(".dsk-stage > .cmp-over button")?.textContent).toBe("Assumir o controle");
+  expect(document.querySelector(".cmp-take")).toBeNull();
+  const watching = rfb();
+  await act(async () => fireEvent.pointerDown(watching.canvas, { pointerType: "mouse", button: 0 }));
+  await settle(3);
+  expect(document.querySelector(".dsk-ask")).toBeNull();
+  expect(calls(t, "browser.takeover")).toEqual([[ORG_ID, ADA_ID, "desktop"]]);
+  expect(watching.log).toEqual([]);
+});
+
 test("a touch scroll does not offer control; a later tap does", async () => {
-  await dialog();
+  await dialog(RUNNING, false, true);
   await connected();
   const canvas = rfb().canvas;
   await act(async () => {
@@ -2189,6 +2188,35 @@ describe("a browser card's view of the screen (ADR 0058 §7)", () => {
     await settle(2);
     expect(root.querySelector(".dsk-ask")).toBeNull();
     expect(rfb().log).toEqual([]);
+  });
+
+  test("a card only peeks at the computer; a screen an agent shows in a call wakes it", async () => {
+    for (const wake of [false, true]) {
+      cleanup();
+      const b = await backend(RUNNING);
+      const peeks: (boolean | undefined)[] = [];
+      const status = b.api.desktop.status.bind(b.api.desktop);
+      b.api.desktop.status = (org, agent, seat, peek) => {
+        peeks.push(peek);
+        return status(org, agent, seat, peek);
+      };
+      await renderPage(
+        <DesktopView
+          preview
+          wake={wake}
+          agentId={ADA_ID}
+          name="Ada"
+          computer=""
+          edition="selfhost"
+          machine={null}
+          canTakeOver={false}
+        />,
+        { api: b.api, org: true, createSocket: b.sockets.factory },
+      );
+      await settle(6);
+      expect(peeks.length).toBeGreaterThan(0);
+      expect(peeks.every((p) => p === !wake)).toBe(true);
+    }
   });
 
   test("a close it can't wait out ends it at once: the card shows the frames, no socket opens again", async () => {

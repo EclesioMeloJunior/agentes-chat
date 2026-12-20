@@ -1,8 +1,9 @@
 import type { ApiClient, MessageCard } from "@agenteschat/client";
 import { messagePath } from "@agenteschat/client/lib/message-links";
+import { isSurfaceLinkResult } from "@agenteschat/client/lib/surface-links";
 import { liveActivityTargetOf } from "../live-activity/props";
 import { isSafeId } from "../shared/logic";
-import { chatHref, notificationHref } from "./logic";
+import { chatHref, IMPROVEMENTS_HREF, notificationHref } from "./logic";
 import { workspaceOnScreen } from "./on-screen";
 
 /**
@@ -23,6 +24,7 @@ export type AppLink = { href: string } | { web: string } | null;
 export const SETTINGS_SCREENS: Record<string, string> = {
   account: "/me/account",
   notifications: "/me/notifications",
+  links: "/me/linked-accounts",
   apps: "/settings/apps",
   general: "/settings/general",
   members: "/me/members",
@@ -31,8 +33,8 @@ export const SETTINGS_SCREENS: Record<string, string> = {
   access: "/settings/access",
   connectors: "/connectors",
   skills: "/settings/skills",
-  // AI accounts became part of AI and usage: its old address opens that.
-  keys: "/usage",
+  // The old AI accounts address still opens the accounts (ADR 0296).
+  keys: "/ai-accounts",
   storage: "/settings/storage",
   computers: "/settings/devices",
   devices: "/settings/devices",
@@ -109,22 +111,26 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
     case "agents":
       if (id === "new") return "/new-agent";
       if (!isSafeId(id)) return null;
+      if (!sub && q.tab === "usage") return `/agent-usage/${id}`;
       return sub === "memory" ? `/memory?agent=${id}` : `/agent/${id}`;
     case "approvals":
       return open ? `/approval/${open}` : "/activity";
     case "notifications":
-      return open ? { notification: open } : "/activity";
+      if (open) return { notification: open };
+      return q.filter === "proposals" ? IMPROVEMENTS_HREF : "/activity";
     case "issues": {
       const number = id ?? open;
       if (number === undefined || number === null) return "/issues";
       return /^\d{1,9}$/.test(number) ? `/issues/${number}` : null;
     }
     case "proposals":
-      return "/proposals";
+      return IMPROVEMENTS_HREF;
     case "task-manager":
       return isSafeId(q.task) ? `/task-manager/${q.task}` : "/task-manager";
     case "routines":
       return open ? `/routines/${open}` : "/routines";
+    case "team":
+      return "/team";
     case "search":
       return "/search";
     case "drive":
@@ -143,8 +149,16 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
     case "settings":
       if (id === undefined) return "/settings";
       if (WEB_ONLY_QUERIES.some((key) => key in q)) return null;
+      if (id === "usage") {
+        if (isSafeId(q.person)) return `/person-usage/${q.person}`;
+        if (q.tab === "accounts") return "/ai-accounts";
+      }
       // A join request's Approve/Deny in its email: that request, on top of the requests (Convites on the web now).
       if ((id === "members" || id === "invites") && isSafeId(q.request)) return `/join-requests?request=${q.request}`;
+      // A surface's link sheet, open: the chat app's (`asked`: from a link request's email, which says when it ran out,
+      // and its old address on Notificações too), or the one a surface's sign-in page sent the person back to.
+      if ((id === "links" || id === "notifications") && (q.link !== undefined || q.surface !== undefined))
+        return linkedAccountsHref(q);
       if ((id === "computers" || id === "devices") && sub !== undefined) {
         // A phone's guide (the web's and the desktop app's QR codes name it `computer`), for the computer it plugs into.
         if (sub === "android-setup" || sub === "iphone-setup") {
@@ -153,10 +167,22 @@ function workspaceScreen(rest: string[], q: Record<string, string>): Record<stri
         }
         return isSafeId(sub) ? `/settings/devices/${sub}` : null;
       }
+      // The app store over Apps (ADR 0016, addendum of 2026-12-13): the phone's own store screen.
+      if (id === "connectors" && q.apps === "store") return "/connectors/store";
       return SETTINGS_SCREENS[id] ?? null;
     default:
       return null;
   }
+}
+
+/** Linked accounts with a surface's sheet open, from a web address's query: `surface` (with `result`) or `link`. */
+function linkedAccountsHref(q: Record<string, string>): string {
+  if (q.surface !== undefined) {
+    if (!q.surface) return "/me/linked-accounts";
+    const result = isSurfaceLinkResult(q.result) ? `&result=${q.result}` : "";
+    return `/me/linked-accounts?surface=${encodeURIComponent(q.surface)}${result}`;
+  }
+  return `/me/linked-accounts?link=${q.link === "asked" ? "asked" : 1}`;
 }
 
 /**
@@ -171,6 +197,8 @@ export function appLinkFromUrl(url: string, current: string | null = null): AppL
   const path = match[1] || "/";
   const query = match[2] ?? "";
   if (OWN_PATHS.test(path)) return { href: query ? `${path}?${query}` : path };
+  // Back from a surface's own sign-in page (ADR 0322 §6): its sheet in Linked accounts, in the workspace on screen.
+  if (/^\/surface-link\/?$/.test(path)) return { href: linkedAccountsHref({ surface: "", ...queryOf(query) }) };
   const web = { web: query ? `${path}?${query}` : path };
   const parts = path.split("/").filter(Boolean).map(decode);
   if (parts[0] !== "org" || !isSafeId(parts[1])) return web;

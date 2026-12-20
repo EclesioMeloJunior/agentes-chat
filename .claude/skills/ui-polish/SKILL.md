@@ -7,6 +7,9 @@ description: agentes.chat UI rules and routine. Use before any UI, CSS, layout, 
 
 Measure, don't eyeball. Vision misses 1 to 2 px errors, source review can't see pixels, and a screenshot diff shows what changed, not what's wrong. Check the rendered screen.
 
+First read the AGENTS.md of each folder you touch (`packages/ui`, `apps/web`, `apps/mobile`, `apps/desktop`): the rules every tool reads, each naming the check that enforces it. `bun scripts/ui-check.ts <files>` reports what a web change adds against them.
+Every new state gets a story (`packages/ui/stories`, `apps/web/stories`).
+
 ## The kit's numbers (packages/ui tokens)
 
 - Three control heights: 32 (toolbars, list filters, in-row actions, composer), 40 (forms, page and dialog buttons, search, selects, sidebar items), 48 (only the main action of a full screen). Radius is 30% of the height. Pills only for labels you don't press.
@@ -28,7 +31,7 @@ Layout
 
 Alignment and spacing
 7. Controls side by side share one height. Shrink the taller one.
-8. Gaps between buttons are even and never zero: plated buttons 8 apart, icon buttons' plates 8 apart, header glyph boxes 32 and 8 apart. Every icon button shows its plate on hover and press, in headers too, over its whole box (a glyph's air moves its ink, never shrinks its plate).
+8. Gaps between buttons are even and never zero: plated buttons 8 apart, icon buttons' plates 8 apart, header glyph boxes 32 and 8 apart. Every icon button shows its plate on hover and press, in headers too, over its whole box (a glyph's air moves its ink, never shrinks its plate). A toggle that is on (the members column open) keeps its plate. Never only the icon's colour, except two on purpose: a sidebar row's actions (over the row's own plate) and a toast's × (no plate fits its corner). `headplate` in `scripts/geometry` checks headers.
 9. Faces, tiles and controls stay at least 8 from every row edge and divider, also inside a highlighted or bordered row. Top padding equals bottom, left equals right.
 10. Icons, ⓘ and count badges centre on the capitals' middle within 1 px (`.ac-iconline`, `0.5lh - var(--cap-mid)`), also inside a line of words. A face beside one line centres on it. Words right after an inline face share its baseline. Initials sit optically centred in their tile.
 11. A picture taller than 1.25 lines beside 2 or more lines: the first line's capitals start at its top (`.ac-captop`). A step badge beside a name and a subtitle centres on the whole two-line block.

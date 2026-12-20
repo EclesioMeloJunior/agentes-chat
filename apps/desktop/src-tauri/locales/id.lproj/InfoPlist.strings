@@ -1,4 +1,5 @@
-"NSMicrophoneUsageDescription" = "agentes.chat memakai mikrofon untuk merekam pesan suara.";
+"NSMicrophoneUsageDescription" = "agentes.chat memakai mikrofon untuk panggilan dan pesan suara.";
+"NSCameraUsageDescription" = "agentes.chat memakai kamera saat kamu menyalakannya dalam panggilan.";
 "NSDesktopFolderUsageDescription" = "Membuat agen yang bekerja di Mac ini bisa membuka file di Desktop-mu.";
 "NSDocumentsFolderUsageDescription" = "Membuat agen yang bekerja di Mac ini bisa membuka file di folder Dokumen.";
 "NSDownloadsFolderUsageDescription" = "Membuat agen yang bekerja di Mac ini bisa membuka file di folder Unduhan.";

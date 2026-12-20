@@ -117,6 +117,23 @@ describe("pricing", () => {
     expect(MODEL_CATALOG["gpt-6.2-astra"]?.tier).toBeUndefined();
   });
 
+  test("GPT-6.3 Astra: $8 / $0.40 / $10 / $40, 2× and 1.5× above 272K; no tier, GPT-6.2 Sol stays suggested", () => {
+    expect(costNanoUsd("gpt-6.3-astra", usage(100_000, 1000, 100_000, 72_000))).toBe(
+      100_000 * 8000 + 1000 * 40000 + 100_000 * 400 + 72_000 * 10000,
+    );
+    expect(costNanoUsd("gpt-6.3-astra", usage(100_001, 1000, 100_000, 72_000))).toBe(
+      100_001 * 16000 + 1000 * 60000 + 100_000 * 800 + 72_000 * 20000,
+    );
+    expect(MODEL_CATALOG["gpt-6.3-astra"]).toMatchObject({
+      provider: "openai",
+      label: "GPT-6.3 Astra",
+      reasoning: true,
+    });
+    expect(contextWindowOf("gpt-6.3-astra")).toBe(1_050_000);
+    expect(MODEL_CATALOG["gpt-6.3-astra"]?.tier).toBeUndefined();
+    expect(MODEL_CATALOG["gpt-6.3-astra"]?.recommended).toBeUndefined();
+  });
+
   test("GPT-6.1 Terra: $1 / $0.05 / $1.25 / $5, and $2 / $0.10 / $2.50 / $7.50 above 272K prompt tokens", () => {
     expect(costNanoUsd("gpt-6.1-terra", usage(100_000, 1000, 100_000, 72_000))).toBe(
       100_000 * 1000 + 1000 * 5000 + 100_000 * 50 + 72_000 * 1250,

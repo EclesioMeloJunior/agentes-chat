@@ -4,7 +4,8 @@ import { type ReactNode, Suspense, useCallback, useMemo, useState } from "react"
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lazyDialog } from "@/lib/lazy-dialog";
-import { type OpenComputer, OpenComputerContext, OpenedComputerContext } from "./open";
+import { markFrom, morph } from "./morph";
+import { type OpenComputer, OpenComputerContext, type OpenComputerOptions, OpenedComputerContext } from "./open";
 
 // The dialog (the agent's screen, its browser and desktop views) comes when a computer opens, not with the shell.
 const LazyComputerDialog = lazyDialog(() => import("./ComputerDialog").then((m) => m.ComputerDialog));
@@ -16,9 +17,24 @@ const LazyComputerDialog = lazyDialog(() => import("./ComputerDialog").then((m) 
 export function ComputerDialogProvider({ children }: { children: ReactNode }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const [opened, setOpened] = useState<{ agentId: string; seat?: Seat } | null>(null);
+  const [opened, setOpened] = useState<{ agentId: string; seat?: Seat; start?: OpenComputerOptions } | null>(null);
   const agent = opened ? dir.agentById.get(opened.agentId) : undefined;
-  const open = useCallback<OpenComputer>((agentId, seat) => setOpened({ agentId, ...(seat ? { seat } : {}) }), []);
+  const open = useCallback<OpenComputer>((agentId, seat, start) => {
+    const show = () => setOpened({ agentId, ...(seat ? { seat } : {}), ...(start ? { start } : {}) });
+    const from = start?.from;
+    if (!from) return show();
+    // Grown out of a card (ADR 0058 §19): the dialog's code first, so the movement's last picture is the dialog
+    // itself and not the empty place a suspended one leaves. Without it, the dialog opens as it can.
+    void LazyComputerDialog.load().then(
+      () =>
+        morph("grow", show, {
+          before: () => markFrom(from, "frame"),
+          after: () => markFrom(from, "behind"),
+          done: () => markFrom(from, null),
+        }),
+      show,
+    );
+  }, []);
   const close = useCallback(() => setOpened(null), []);
   const seatOf = useMemo(
     () => (opened?.seat ? { agentId: opened.agentId, seat: opened.seat } : undefined),
@@ -32,7 +48,13 @@ export function ComputerDialogProvider({ children }: { children: ReactNode }) {
         // goes to the one it was opened for.
         <SeatContext.Provider value={seatOf}>
           <Suspense fallback={null}>
-            <LazyComputerDialog key={screenId(agent.id, opened?.seat)} agent={agent} open onClose={close} />
+            <LazyComputerDialog
+              key={screenId(agent.id, opened?.seat)}
+              agent={agent}
+              open
+              onClose={close}
+              {...(opened?.start ? { start: opened.start } : {})}
+            />
           </Suspense>
         </SeatContext.Provider>
       )}

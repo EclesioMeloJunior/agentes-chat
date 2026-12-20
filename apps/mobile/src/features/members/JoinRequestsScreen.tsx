@@ -17,7 +17,7 @@ import {
   type RefusedPick,
 } from "@agenteschat/client/lib/invite-start";
 import { approvalNews, JOIN_REASON_MAX, waitsForRoom } from "@agenteschat/client/lib/join-requests";
-import { membersFull } from "@agenteschat/client/lib/limits";
+import { approveWaitsPhoneText, membersFull } from "@agenteschat/client/lib/limits";
 import { can } from "@agenteschat/client/lib/permissions";
 import { Fragment, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -86,7 +86,15 @@ export function JoinRequestsScreen({ focus }: { focus?: string | undefined }) {
         // The shape of what is coming, never a bare spinner.
         <SkeletonList rows={2} />
       );
-  else if (list.data.length === 0) body = <EmptyState size="inline" title={t("members.requests.empty")} />;
+  else if (list.data.length === 0)
+    body = (
+      <EmptyState
+        size={handOffs.length || full ? "inline" : "page"}
+        agent
+        mood="deal"
+        title={t("members.requests.empty")}
+      />
+    );
   else
     body = focusedFirst(list.data, focus).map((r) => (
       <RequestCard
@@ -156,7 +164,7 @@ function RequestCard({
   onSend: (url: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const { orgId } = useOrg();
+  const { orgId, org } = useOrg();
   const c = useColors();
   const surface = useSurface();
   const reduced = useReducedMotion();
@@ -188,6 +196,8 @@ function RequestCard({
   const [reason, setReason] = useState("");
   const busy = approve.isPending || deny.isPending;
   const linkFull = r.link?.full === true;
+  const waits = waitsForRoom(r, full);
+  const limits = useWorkspaceLimits(orgId).data;
   // Someone else answered first, or it ran out: said in words, and the list refreshes (the hooks refetch).
   const failed = (e: unknown) => {
     errorHaptic();
@@ -279,6 +289,7 @@ function RequestCard({
             <View style={styles.grow}>
               <Button
                 variant="primary"
+                size="card"
                 wide
                 label={t("members.requests.deny")}
                 loading={deny.isPending}
@@ -290,6 +301,7 @@ function RequestCard({
               {/* Not denying after all: the card's answer comes back (a word for what it does, never a "Back"). */}
               <Button
                 variant="ghost"
+                size="card"
                 wide
                 label={t("mobile.common.cancel")}
                 disabled={busy}
@@ -318,22 +330,29 @@ function RequestCard({
             <Note icon="lock">{t("invites.roleLeftOut", { count: leftOut.length, roles: joinNames(leftOut, t) })}</Note>
           ) : null}
           {linkFull ? <Note icon="x">{t("errors.join.linkFullApproval")}</Note> : null}
+          {/* No way to a purchase on the phone (App Store 3.1.1): whoever manages billing reads why, not where. */}
+          {waits ? (
+            <Note icon="x">{approveWaitsPhoneText(t, limits, can(org, "manage_billing"), org?.standing)}</Note>
+          ) : null}
           {r.outsideOf ? <Note icon="info">{t("members.requests.outsideSeat")}</Note> : null}
           <View style={styles.acts}>
             <View style={styles.grow}>
+              {/* A card's answer: the in-card size, as a request's in the conversation. */}
               <Button
                 variant="primary"
+                size="card"
                 wide
                 icon="check"
                 label={t("members.requests.approve")}
                 loading={approve.isPending}
-                disabled={busy || waitsForRoom(r, full) || linkFull || !draft}
+                disabled={busy || waits || linkFull || !draft}
                 onPress={() => void approveIt()}
               />
             </View>
             <View style={styles.grow}>
               <Button
                 variant="secondary"
+                size="card"
                 wide
                 label={t("members.requests.deny")}
                 disabled={busy}

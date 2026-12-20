@@ -1,6 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, type Database, desc, eq, gte, inArray, isNull, lt, schema, sql } from "@agenteschat/db";
-import { MODEL_TIERS, type ModelTier } from "@agenteschat/providers";
+import { MODEL_TIERS, type ModelTier, nanoUsdToUsd } from "@agenteschat/providers";
 import { othersPersonalTools } from "./agent-audit";
 import { getAgent } from "./agents";
 import { decidableBySql } from "./approvals";
@@ -69,6 +69,16 @@ const {
 } = schema;
 
 // ── Organization settings ────────────────────────────────────────────────────
+
+/**
+ * Settings as this person may see them: the default budget is money, so admins only; what the agents know of the
+ * workspace (`context`) only for who configures it (empty for everyone else).
+ */
+export const orgSettingsFor = (s: OrgSettings, seesCost: boolean, configures: boolean) => {
+  const { defaultAgentBudgetNanoUsd, ...rest } = s;
+  const shown = configures ? rest : { ...rest, context: "" };
+  return seesCost ? { ...shown, defaultAgentBudgetUsd: nanoUsdToUsd(defaultAgentBudgetNanoUsd) } : shown;
+};
 
 /**
  * With the GIF and sticker switches (ADR 0091 §5): `gifs`, `gifRating`, `agentStickers`, `agentMedia`.
@@ -181,7 +191,9 @@ export async function updateOrgSettings(
     for (const [tier, model] of Object.entries(tiers ?? {})) {
       if (!MODEL_TIERS.includes(tier as ModelTier)) throw new ValidationError(`autoModels has no tier ${tier}`);
       if (model === null) continue;
-      if ((await modelInfoFor(db, model, orgId))?.provider !== provider)
+      const info = await modelInfoFor(db, model, orgId);
+      // Automático picks only models with real prices: an estimated one is chosen by hand.
+      if (info?.provider !== provider || info.estimated)
         throw new ValidationError(`autoModels.${provider}.${tier} must be one of ${provider}'s models`);
     }
   }
@@ -381,51 +393,53 @@ export async function agentDetail(db: Database, actorId: string, orgId: string, 
   const agent = await getAgent(db, orgId, agentId);
   if (!agent) throw new NotFoundError("Agent not found");
   const since = monthStartUtc(now);
-  const [usage] = await db
-    .select({
-      tokens: sql<string>`coalesce(sum(${usageRecords.inputTokens} + ${usageRecords.outputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens}), 0)`,
-    })
-    .from(usageRecords)
-    .where(and(eq(usageRecords.orgId, orgId), eq(usageRecords.agentId, agentId), gte(usageRecords.createdAt, since)));
-  // Runs and failures per day of the month (UTC, like the month itself): the Atividade tab draws them.
-  const byDay = await db
-    .select({
-      day: sql<number>`extract(day from ${agentRuns.createdAt} at time zone 'UTC')::int`,
-      runs: sql<number>`count(*)::int`,
-      failed: sql<number>`(count(*) filter (where ${agentRuns.status} = 'failed'))::int`,
-    })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.agentId, agentId), gte(agentRuns.createdAt, since)))
-    .groupBy(sql`1`)
-    .orderBy(sql`1`);
-  const [last] = await db
-    .select({ at: sql<Date | null>`max(${agentRuns.createdAt})` })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.agentId, agentId)));
-  // Who made it: the person its `agent.created` audit row names. That row is written with the agent, so the minute
-  // around its creation keeps the read on the log's (org, time) index.
-  const [made] = await db
-    .select({ userId: auditLog.actorId })
-    .from(auditLog)
-    .where(
-      and(
-        eq(auditLog.orgId, orgId),
-        gte(auditLog.createdAt, new Date(agent.createdAt.getTime() - 60_000)),
-        lt(auditLog.createdAt, new Date(agent.createdAt.getTime() + 60_000)),
-        eq(auditLog.action, "agent.created"),
-        eq(auditLog.actorType, "person"),
-        eq(auditLog.targetId, agentId),
-      ),
-    )
-    .limit(1);
-  const [pending] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(approvals)
-    .where(and(eq(approvals.agentId, agentId), eq(approvals.status, "pending")));
-  const channelsOf = await listAgentChannels(db, actorId, orgId, agentId);
-  // What its budget paid (its own calls and pictures): the gateway's counter, as `agentBudgetsThisMonth` reads it.
-  const budget = await agentBudgetState(db, orgId, agentId, now);
-  const budgetNanoUsd = await effectiveAgentBudget(db, agent);
+  const [[usage], byDay, [last], [made], [pending], channelsOf, budget, budgetNanoUsd] = await Promise.all([
+    db
+      .select({
+        tokens: sql<string>`coalesce(sum(${usageRecords.inputTokens} + ${usageRecords.outputTokens} + ${usageRecords.cacheReadTokens} + ${usageRecords.cacheWriteTokens}), 0)`,
+      })
+      .from(usageRecords)
+      .where(and(eq(usageRecords.orgId, orgId), eq(usageRecords.agentId, agentId), gte(usageRecords.createdAt, since))),
+    // Runs and failures per day of the month (UTC, like the month itself): the Atividade tab draws them.
+    db
+      .select({
+        day: sql<number>`extract(day from ${agentRuns.createdAt} at time zone 'UTC')::int`,
+        runs: sql<number>`count(*)::int`,
+        failed: sql<number>`(count(*) filter (where ${agentRuns.status} = 'failed'))::int`,
+      })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.agentId, agentId), gte(agentRuns.createdAt, since)))
+      .groupBy(sql`1`)
+      .orderBy(sql`1`),
+    db
+      .select({ at: sql<Date | null>`max(${agentRuns.createdAt})` })
+      .from(agentRuns)
+      .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.agentId, agentId))),
+    // Who made it: the person its `agent.created` audit row names. That row is written with the agent, so the minute
+    // around its creation keeps the read on the log's (org, time) index.
+    db
+      .select({ userId: auditLog.actorId })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.orgId, orgId),
+          gte(auditLog.createdAt, new Date(agent.createdAt.getTime() - 60_000)),
+          lt(auditLog.createdAt, new Date(agent.createdAt.getTime() + 60_000)),
+          eq(auditLog.action, "agent.created"),
+          eq(auditLog.actorType, "person"),
+          eq(auditLog.targetId, agentId),
+        ),
+      )
+      .limit(1),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(approvals)
+      .where(and(eq(approvals.orgId, orgId), eq(approvals.agentId, agentId), eq(approvals.status, "pending"))),
+    listAgentChannels(db, actorId, orgId, agentId),
+    // What its budget paid (its own calls and pictures): the gateway's counter, as `agentBudgetsThisMonth` reads it.
+    agentBudgetState(db, orgId, agentId, now),
+    effectiveAgentBudget(db, agent),
+  ]);
   const spentNanoUsd = budget.spentNanoUsd;
   return {
     agent,
@@ -715,17 +729,17 @@ export async function updateChannel(
         if (!member)
           throw new ValidationError("The responsible agent must be in the channel", "channel.lead_not_member");
       }
-      const [row] = await tx
-        .update(channels)
-        .set({
-          ...(name !== undefined ? { name } : {}),
-          ...(input.topic !== undefined ? { topic: input.topic } : {}),
-          ...(input.replyInThreads !== undefined ? { replyInThreads: input.replyInThreads } : {}),
-          ...(input.leadAgentId !== undefined ? { leadAgentId: input.leadAgentId } : {}),
-          ...access,
-        })
-        .where(eq(channels.id, channelId))
-        .returning();
+      const set = {
+        ...(name !== undefined ? { name } : {}),
+        ...(input.topic !== undefined ? { topic: input.topic } : {}),
+        ...(input.replyInThreads !== undefined ? { replyInThreads: input.replyInThreads } : {}),
+        ...(input.leadAgentId !== undefined ? { leadAgentId: input.leadAgentId } : {}),
+        ...access,
+      };
+      // Nothing to write (a move into a sector alone): Drizzle refuses an empty `set` with "No values to set".
+      const [row] = Object.keys(set).length
+        ? await tx.update(channels).set(set).where(eq(channels.id, channelId)).returning()
+        : await tx.select().from(channels).where(eq(channels.id, channelId));
       return { row, leavers: row ? await dropRoleLeavers(tx, orgId, { channelId, roleIds: dropped }) : [] };
     });
     if (!row) throw new NotFoundError("Channel not found");

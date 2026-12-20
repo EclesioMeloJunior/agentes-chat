@@ -38,7 +38,12 @@ export interface AnalyticsTrack extends AnalyticsCallBase {
   properties: Record<string, string | number | boolean>;
 }
 
-export type AnalyticsCall = AnalyticsIdentify | AnalyticsTrack;
+/** Their account is gone: the collector deletes the person (by `userId`, else `context.traits.email`) and their data. */
+export interface AnalyticsDelete extends AnalyticsCallBase {
+  type: "delete";
+}
+
+export type AnalyticsCall = AnalyticsIdentify | AnalyticsTrack | AnalyticsDelete;
 
 /**
  * Where a tracker call came from: the visitor's address as this server read it (null when it couldn't), and their
@@ -132,7 +137,7 @@ export function createProductAnalyticsSender(
  * `url` without the slashes it ends with, read from the end. Not by `/\/+$/`, which reads each run of slashes that
  * doesn't end the string again from each of its slashes: quadratic in its length.
  */
-function withoutTrailingSlashes(url: string): string {
+export function withoutTrailingSlashes(url: string): string {
   let end = url.length;
   while (end > 0 && url.charAt(end - 1) === "/") end--;
   return url.slice(0, end);

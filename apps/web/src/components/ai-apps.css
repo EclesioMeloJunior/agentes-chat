@@ -1,17 +1,5 @@
 /* Configurações → Apps de IA and the consent page (ADR 0119). */
 
-/* A card's head: the title and its line on the left, its action on the right; the action wraps under on a phone. */
-.apps-server__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-.apps-server__head > .list-col {
-  flex: 1 1 240px;
-  gap: 2px;
-}
-
 /*
  * The server's card: its title and line with "Conectar um app" on the right, the address under both. On a phone the
  * button goes under the address, so "Cole no app…" sits right above what it names.
@@ -24,7 +12,7 @@
 }
 .apps-server__text {
   grid-area: 1 / 1;
-  gap: 2px;
+  min-width: 0;
 }
 .apps-server__connect {
   grid-area: 1 / 2;
@@ -93,9 +81,17 @@ html:not([data-pointer]) .apps-client:focus-visible {
 .apps-client__go {
   color: var(--faint);
 }
+/* Two to a row, where it runs goes under the name, so cards side by side say the same two lines: on the name's line,
+   one that wrapped stretched its neighbour around a blank line. One to a row (a phone), they share a line. */
+.apps-client .ac-mediarow__head > .small {
+  flex-basis: 100%;
+}
 @media (max-width: 520px) {
   .apps-clients {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .apps-client .ac-mediarow__head > .small {
+    flex-basis: auto;
   }
 }
 
@@ -124,6 +120,7 @@ html:not([data-pointer]) .apps-client:focus-visible {
 .apps-step code,
 .ac-setnote code {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 0.92em;
 }
 .apps-watch {
@@ -160,25 +157,28 @@ html:not([data-pointer]) .apps-client:focus-visible {
 .consent-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-4);
 }
 .consent {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--form-gap);
 }
-/* The app's mark on a line of its own, what it asks under it at the column's width: a mark never owns a column beside
-   a title that wraps. */
+/* What the app asks, at the column's width (its mark is on the band above). */
 .consent__app {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 12px;
+  gap: var(--space-3);
 }
-.consent__app > .list-col {
+/* A name is shown whole (64 characters at most): with no space in it, it breaks where it must, in the title and under it. */
+.consent__names {
+  display: flex;
+  flex-direction: column;
   align-self: stretch;
+  gap: var(--space-1);
   min-width: 0;
-  gap: 4px;
+  overflow-wrap: anywhere;
 }
 .consent__title {
   margin: 0;
@@ -186,6 +186,7 @@ html:not([data-pointer]) .apps-client:focus-visible {
   line-height: 26px;
   font-weight: 500;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 /* The name or address moves to the next line whole (never split at its hyphen), and breaks only when it can't fit. */
 .consent__title b {
@@ -198,55 +199,56 @@ html:not([data-pointer]) .apps-client:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
   margin: 0;
 }
-.consent__lists {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+/* An address with no break in it breaks where it must at 320 instead of running out of the card. */
+.consent__account > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-@media (max-width: 520px) {
-  .consent__lists {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.consent__list {
+/* One access asked for: its title and its line, no card to pick. */
+.consent__only {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-1);
+}
+.consent__never {
   margin: 0;
-  padding: 0;
-  list-style: none;
 }
-.consent__list--can > li > .ac-icon {
-  color: var(--ok);
-}
-.consent__list--never > li > .ac-icon {
-  color: var(--faint);
-}
-.consent__returns {
+/* The one quiet note before the buttons: when to go on, and where the browser goes back. `pretty`: a program's name
+   never leaves its last word alone on a line ("Claude / Code."). */
+.consent__note {
   margin: 0;
   overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+/* The team and the app's mark on the night sky, across the card's top edge to edge. */
+.consent__band {
+  height: 112px;
+  margin: calc(-1 * var(--card-pad)) calc(-1 * var(--card-pad)) 0;
+  overflow: hidden;
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+}
+.consent__workspace {
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.consent__outcome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
 }
 .consent__actions {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
-}
-/* An end state is the card's content: no dashed box inside the card. */
-.consent__state {
-  border: 0;
-  padding: 16px 8px;
-}
-.consent__state--ok .ac-empty__icon {
-  color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  gap: var(--space-2);
 }
 .consent__lang {
   display: flex;
   justify-content: center;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 /* Settings › Integrations (ADR 0251): a channel and what the app does there, on one row. */

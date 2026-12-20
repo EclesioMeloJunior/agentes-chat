@@ -9,6 +9,7 @@ export type RolePermission =
   | "administrator"
   | "post"
   | "create_channels"
+  | "record_calls"
   | "mention_everyone"
   | "manage_channels"
   | "talk_to_agents"

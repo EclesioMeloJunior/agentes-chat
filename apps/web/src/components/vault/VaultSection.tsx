@@ -9,8 +9,8 @@ import {
   EmptyState,
   Icon,
   List,
-  Menu,
   MenuItem,
+  MoreMenu,
   SearchField,
   Segmented,
   Select,
@@ -19,6 +19,7 @@ import {
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, LoadingList } from "@/components/Loading";
+import { PersonalLock } from "@/components/OwnerScope";
 import { useOrg } from "@/components/org-context";
 import { SettingsHeadActions } from "@/components/SettingsHead";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -97,28 +98,33 @@ function VaultRow({ item, onOpen, picked }: { item: VaultItem; onOpen: () => voi
   const id = useId();
   const body = (
     <>
-      <VaultTile kind={item.kind} />
+      <VaultTile kind={item.kind} website={item.website} />
       <span className="vlt-row__text">
         <span className="vlt-row__name">
-          <span className="vlt-row__title">{item.title}</span>
+          <span className="vlt-row__title" title={item.title}>
+            {item.title}
+          </span>
           <ItemChips item={item} />
         </span>
         <Subtitle item={item} />
       </span>
-      <span className="vlt-row__who">
-        {agents ? (
-          <>
-            <AgentFaces access={item.access} />
-            <span>{agents}</span>
-          </>
-        ) : (
-          <span className="vlt-row__none">{t("vault.access.noAgents")}</span>
-        )}
-      </span>
-      <span className="vlt-row__used">
-        {item.lastUsedAt
-          ? t("vault.row.used", { when: relativeTime(t, i18n.language, item.lastUsedAt) })
-          : t("vault.row.never")}
+      {/* Who may use it and when it was last used: two columns of the list, or one line under the name when narrow. */}
+      <span className="vlt-row__meta">
+        <span className="vlt-row__who">
+          {agents ? (
+            <>
+              <AgentFaces access={item.access} />
+              <span>{agents}</span>
+            </>
+          ) : (
+            <span className="vlt-row__none">{t("vault.access.noAgents")}</span>
+          )}
+        </span>
+        <span className="vlt-row__used">
+          {item.lastUsedAt
+            ? t("vault.row.used", { when: relativeTime(t, i18n.language, item.lastUsedAt) })
+            : t("vault.row.never")}
+        </span>
       </span>
     </>
   );
@@ -251,21 +257,17 @@ export function VaultSection() {
   };
 
   return (
-    <div className="vlt">
+    <div className="vlt ac-bulkbar-room">
       <SettingsHeadActions>
         {/* Two things come from a file: a passwords export (logins) and a .env (keys). */}
-        <Menu
-          align="end"
-          label={t("vault.import.open")}
-          trigger={<Button icon="upload">{t("vault.import.open")}</Button>}
-        >
+        <MoreMenu plain>
           <MenuItem icon="globe" onSelect={open("import")}>
             {t("vault.import.title")}
           </MenuItem>
           <MenuItem icon="key" onSelect={open("env")}>
             {t("vault.env.open")}
           </MenuItem>
-        </Menu>
+        </MoreMenu>
         {/* The empty list takes over this button: one way in, in the middle of the page. */}
         {!addsInList && (
           <Button variant="primary" icon="plus" onClick={open("new")}>
@@ -279,26 +281,23 @@ export function VaultSection() {
         <ErrorState error={vault.error} onRetry={() => void vault.refetch()} />
       ) : (
         <div className="vlt-body">
-          <Segmented<Tab>
-            label={t("vault.tab.label")}
-            value={current}
-            onValueChange={pickTab}
-            options={[
-              { value: "team", label: teamTab, count: team.length },
-              { value: "personal", label: t("vault.tab.personal"), count: personal.length },
-              { value: "connections", label: t("vault.tab.connections"), count: data.connections.length },
-            ]}
-          />
+          <div className="owner-tabs">
+            <Segmented<Tab>
+              label={t("vault.tab.label")}
+              value={current}
+              onValueChange={pickTab}
+              options={[
+                { value: "team", label: teamTab, count: team.length },
+                { value: "personal", label: t("vault.tab.personal"), count: personal.length },
+                { value: "connections", label: t("vault.tab.connections"), count: data.connections.length },
+              ]}
+            />
+            {current === "personal" && personal.length > 0 && <PersonalLock text={t("vault.list.personalNote")} />}
+          </div>
           {current === "connections" ? (
             <VaultConnections overview={data} />
           ) : (
             <>
-              {current === "personal" && personal.length > 0 && (
-                <p className="vlt-tabnote ac-iconline">
-                  <Icon name="lock" size={14} />
-                  <span>{t("vault.list.personalNote")}</span>
-                </p>
-              )}
               {inTab.length > 0 && (
                 <Toolbar
                   search={

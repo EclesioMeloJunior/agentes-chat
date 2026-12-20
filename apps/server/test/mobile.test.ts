@@ -175,8 +175,19 @@ describe("push devices", () => {
     expect((await register(owner, { token: TOKEN, platform: "ios", locale: "pt-BR" })).status).toBe(204);
     expect((await register(owner, { token: TOKEN, platform: "ios", locale: "en" })).status).toBe(204);
     const rows = await t.db.select().from(schema.pushDevices);
-    expect(rows.map((r) => [r.token, r.platform, r.locale])).toEqual([[TOKEN, "ios", "en"]]);
+    expect(rows.map((r) => [r.token, r.platform, r.locale, r.appVersion])).toEqual([[TOKEN, "ios", "en", null]]);
     const ownerId = rows[0]?.userId;
+    // The app's version, from its header, is kept with the registration: anything not shaped like one is dropped.
+    const versioned = (version: string) =>
+      owner("/api/app/push/devices", {
+        json: { token: TOKEN, platform: "ios", locale: "en" },
+        origin: null,
+        headers: { ...MOBILE, "x-agentes-app-version": version },
+      });
+    expect((await versioned("0.1.30")).status).toBe(204);
+    expect((await t.db.select().from(schema.pushDevices))[0]?.appVersion).toBe("0.1.30");
+    expect((await versioned("<script>")).status).toBe(204);
+    expect((await t.db.select().from(schema.pushDevices))[0]?.appVersion).toBeNull();
 
     // Someone else can't remove it; signing in on the same phone moves it to them.
     const other = browser(t);

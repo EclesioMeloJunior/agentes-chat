@@ -5,7 +5,6 @@ import { webSettingsUrl } from "./server";
 
 /** Mirror of `INTEGRATION_LIMITS` (packages/engine/src/integrations/apps.ts). */
 export const INTEGRATION_NAME_MAX = 64;
-export const INTEGRATION_CHANNELS_MAX = 50;
 
 /** Where an integration app calls (ADR 0251): the public API and the MCP endpoint, on this server. */
 export const integrationAddresses = (serverUrl: string) => {

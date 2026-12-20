@@ -256,6 +256,19 @@ switch (args.replace(/^auth login --email \S+$/, "auth login")) {
       end(0, "You are logged in with grok.com.\n\nDefault model: grok-4.6\n");
     else end(0, "You are not authenticated.\n\nDefault model: grok-4.6\n");
     break;
+  case "app-server": {
+    // Codex's usage probe (`probeCodexUsage`): its limits while signed in, refused once signed out.
+    const lines = createInterface({ input: process.stdin });
+    lines.on("line", (line) => {
+      const { id, method } = JSON.parse(line);
+      if (id === undefined) return;
+      const reply = (body) => process.stdout.write(`${JSON.stringify({ id, ...body })}\n`);
+      if (method === "initialize") reply({ result: {} });
+      else if (!existsSync(marker)) reply({ error: { code: -32603, message: "401 Unauthorized" } });
+      else reply({ result: { rateLimits: { primary: { usedPercent: 12, windowDurationMins: 300 } } } });
+    });
+    break;
+  }
   case "auth logout":
   case "logout":
     rmSync(marker, { force: true });

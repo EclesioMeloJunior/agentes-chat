@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import { Keyboard } from "react-native";
 import { STORED } from "@/lib/storage";
 import { useOrgId, usePullRefresh } from "../shared/hooks";
+import { useLatest } from "../shared/parts";
 import { useConversations } from "../shared/queries";
 import { useRecentSearches, useSearchDirectory } from "./hooks";
 import { searchQueryRoot, typeSearch } from "./logic";
@@ -73,11 +74,15 @@ export function useSearchModel(words: SearchWords) {
     setChips(next.chips);
     setQ(next.q);
   };
-  // A filter word starts its operator in the field ("de:"), and the picker under it takes over.
-  const startOp = (op: SearchOp) => {
-    setQ(`${searchingWords.ops[op]}:`);
+  // Only an explicit edit asks for the keyboard, even when the field's owner is the native search bar.
+  const editWords = (value: string) => {
+    setQ(value);
     words.focus();
   };
+  // A filter word starts its operator in the field ("de:"), and the picker under it takes over.
+  const startOp = (op: SearchOp) => editWords(`${searchingWords.ops[op]}:`);
+  // Preserve the memoized result list while a new keystroke is still in the field.
+  const clearWords = useLatest(() => editWords(""));
   const cancel = () => {
     setQ("");
     setChips([]);
@@ -113,6 +118,7 @@ export function useSearchModel(words: SearchWords) {
     pickRecent,
     change,
     startOp,
+    clearWords,
     cancel,
     list,
     places,

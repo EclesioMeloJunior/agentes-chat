@@ -1,5 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gt, gte, inArray, ne, schema, sql } from "@agenteschat/db";
+import { OWN_SIGN_IN } from "@agenteschat/providers/plans";
 import { planCheckedAt } from "@agenteschat/ui/plan-state";
 import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
@@ -258,7 +259,7 @@ async function planKeyRead(
 ): Promise<{ checkedAt: string | null; account: { id: string; label: string } | null } | null> {
   const [, machineId, kind, account] = key.split(":");
   if (!machineId || !kind || !account) return null;
-  if (account !== "own") {
+  if (account !== OWN_SIGN_IN) {
     const [row] = await db
       .select({ usage: schema.machineAccounts.usage, ...accountNameColumns })
       .from(schema.machineAccounts)

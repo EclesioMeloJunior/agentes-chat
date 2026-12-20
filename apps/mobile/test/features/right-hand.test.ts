@@ -107,14 +107,14 @@ test("its greeting's cards beside the checklist: one question at a time (ADR 015
   // On a billing hold an AI comes after the plan, a saved key reading ready changes nothing: no card asks.
   expect(introCards({ ...base, noAi: true, held: true })).toEqual([]);
   expect(introCards({ ...base, held: true })).toEqual([]);
-  // On a hold the greeting says how the team comes only while there is none; then what it does, on web and phone.
+  // On a hold the greeting says how the team comes only while there is none; otherwise the greeting stands alone.
   expect(introLeadKey(true, false)).toBe("rightHand.intro.heldLead");
-  expect(introLeadKey(true, true)).toBe("rightHand.intro.lead");
-  expect(introLeadKey(false, false)).toBe("rightHand.intro.lead");
+  expect(introLeadKey(true, true)).toBeNull();
+  expect(introLeadKey(false, false)).toBeNull();
   const src = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
   // A personal workspace reads its own sibling (ADR 0159), on both.
   for (const f of ["../../src/features/right-hand/Intro.tsx", "../../../web/src/components/RightHandIntro.tsx"])
-    expect(src(f)).toContain("t(modeKey(org, introLeadKey(held, team.length > 0)))");
+    expect(src(f)).toContain("const lead = introLeadKey(held, team.length > 0);");
 });
 
 test("how agents should talk waits for the team's first answer, so it never stands beside the first task", () => {
@@ -278,7 +278,7 @@ test("its DM, cards and profile treat it apart through the one shared helper", (
   expect(profile).toContain("{details ? <AgentComputerCard agentId={id} style={styles.computer} /> : null}");
   expect(profile).toContain("const mailboxes = useAgentMailboxes(id, details);");
   expect(profile).toContain("{thinks && !rightHand ? (");
-  // No coordinator anywhere on the phone (ADR 0093, superseded by 0137).
+  // No coordinator anywhere on the phone (retired by ADR 0137).
   for (const f of [
     "agents/AgentEditScreen.tsx",
     "agents/edit.ts",
@@ -308,7 +308,7 @@ test("it waves on the person's first visit only: its DM never read by them, on a
 });
 
 test("its wave moves, then ends on its still frame, so stopping shows no jump", () => {
-  const look = { color: "teal", eyes: "happy", accessory: "headset" };
+  const look = { color: "sky", eyes: "round", accessory: "headset" };
   const still = JSON.stringify(stickerFrame(look, "wave", 110, STICKER_STILL_T));
   expect(JSON.stringify(stickerFrame(look, "wave", 110, 0.1))).not.toBe(still);
   expect(JSON.stringify(stickerFrame(look, "wave", 110, WAVE_SECONDS))).toBe(still);

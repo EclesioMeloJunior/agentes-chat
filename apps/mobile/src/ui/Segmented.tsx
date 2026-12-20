@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, Text as RNText, View } from "react-native";
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
+import { useEffect, useState } from "react";
+import { Platform, Pressable, Text as RNText, View, type ViewStyle } from "react-native";
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { Count } from "./Count";
-import type { FilterItem, FiltersProps } from "./Filters";
+import type { FiltersProps } from "./Filters";
 import { haptics } from "./haptics";
 import { Icon } from "./Icon";
-import { RADIUS } from "./radius";
+import { controlRadius } from "./radius";
 import { TOUCH } from "./rhythm";
 import { rippleOf } from "./ripple";
 import { systemText } from "./Text";
+import { useFontScale } from "./text-scale";
 import { useTheme } from "./theme";
-import { CHROME_MAX_SCALE, weights } from "./type-scale";
+import { CHROME_MAX_SCALE, stackSegmentCounts, weights } from "./type-scale";
 
 export type SegmentedProps = FiltersProps & {
   /**
@@ -18,7 +19,7 @@ export type SegmentedProps = FiltersProps & {
    * `fit`: each as wide as its words first, so long labels stay on one line (a form's choice).
    */
   wide?: boolean | "fit";
-  /** `page`: the views of a whole screen (a proposal's or a document's views): 44 tall, a finger's target whole. */
+  /** A whole screen's views: a 44pt track on iOS and 48dp secondary tabs on Android. */
   size?: "page";
 };
 
@@ -31,52 +32,51 @@ const PAGE_SEGMENT_H = 38;
 const ANDROID = Platform.OS === "android";
 
 /**
- * A segmented control, touch first. iOS: a capsule track in the tonal fill a finger presses (`tonal`), the chosen
- * segment a raised capsule that slides to a new choice; 40 tall (a screen's views 44), each segment's target grown to
- * 44. Android: Material 3's connected button group (`ConnectedButtons`).
+ * On iOS the raised selection slides along a tonal track. Android uses an indicator under page tabs
+ * and separate buttons for compact choices, both with a native ripple.
+ * The corners stay the same as the choice changes, including while a finger is down.
  */
 export function Segmented(props: SegmentedProps) {
-  return ANDROID ? <ConnectedButtons {...props} /> : <SlidingSegments {...props} />;
+  return ANDROID && props.size !== "page" ? <ConnectedButtons {...props} /> : <SlidingSegments {...props} />;
 }
 
 function SlidingSegments({ items, value, onChange, wide = false, size }: SegmentedProps) {
+  const stack = stackSegmentCounts(useFontScale(), items);
   const page = size === "page";
-  const segment = page ? PAGE_SEGMENT_H : SEGMENT_H;
-  const height = segment + 2 * PAD;
-  const radius = RADIUS.full;
-  const { colors, shadows, motion, reducedMotion } = useTheme();
-  const [boxes, setBoxes] = useState<Record<string, { x: number; width: number }>>({});
+  const segment = ANDROID ? TOUCH : page ? PAGE_SEGMENT_H : SEGMENT_H;
+  const inset = ANDROID ? 0 : PAD;
+  const height = segment + 2 * inset;
+  const radius = controlRadius(height);
+  const insetRadius = radius - inset;
+  const { colors, shadows } = useTheme();
+  const [boxes, setBoxes] = useState<Record<string, SegmentBox>>({});
   const at = boxes[value];
-  const x = useSharedValue(0);
-  const width = useSharedValue(0);
-  // The first place is taken at once; only a change of choice slides.
-  const placed = useRef(false);
-  useEffect(() => {
-    if (!at) return;
-    const timing = { duration: reducedMotion || !placed.current ? 0 : motion.base, easing: motion.easeOut };
-    x.value = withTiming(at.x, timing);
-    width.value = withTiming(at.width, timing);
-    placed.current = true;
-  }, [at, x, width, reducedMotion, motion]);
-  const plate = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }], width: width.value }));
-  const raised = { backgroundColor: colors.raised, boxShadow: `${shadows.e1}, ${shadows.top}` };
+  const selection = ANDROID
+    ? { bottom: 0, height: 2, backgroundColor: colors.ink }
+    : {
+        top: PAD,
+        bottom: PAD,
+        borderRadius: insetRadius,
+        backgroundColor: colors.raised,
+        boxShadow: `${shadows.e1}, ${shadows.top}`,
+      };
   return (
     <View
       style={{
         flexDirection: "row",
-        padding: PAD,
-        borderRadius: radius,
-        backgroundColor: colors.tonal,
-        alignSelf: wide ? "stretch" : "flex-start",
+        padding: inset,
+        ...(!ANDROID && { borderRadius: radius, backgroundColor: colors.tonal }),
+        alignSelf: wide || stack ? "stretch" : "flex-start",
       }}
       accessibilityRole="tablist"
     >
-      {at ? (
-        <Animated.View
+      {ANDROID ? (
+        <View
           pointerEvents="none"
-          style={[{ position: "absolute", left: 0, top: PAD, bottom: PAD, borderRadius: radius }, raised, plate]}
+          style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 1, backgroundColor: colors.line }}
         />
       ) : null}
+      {at ? <SlidingMark at={at} style={selection} /> : null}
       {items.map((item) => {
         const on = item.key === value;
         const off = item.disabled === true && !on;
@@ -88,7 +88,9 @@ function SlidingSegments({ items, value, onChange, wide = false, size }: Segment
               if (!on) haptics.selection();
               onChange(item.key);
             }}
-            accessibilityRole="tab"
+            // UIKit exposes each segment as a selectable button. RN's tab maps to a generic iOS element.
+            accessibilityRole={ANDROID ? "tab" : "button"}
+            android_ripple={rippleOf(colors.ripple)}
             accessibilityState={{ selected: on, disabled: off }}
             accessibilityLabel={item.accessibilityLabel}
             onLayout={(e) => {
@@ -98,38 +100,47 @@ function SlidingSegments({ items, value, onChange, wide = false, size }: Segment
               );
             }}
             style={({ pressed }) => [
-              wide === "fit" ? { flexGrow: 1 } : wide ? { flex: 1 } : null,
-              pressed && !on ? { opacity: 0.6 } : null,
-              off ? { opacity: 0.45 } : null,
+              segmentWidth(stack && !wide ? "fit" : wide),
+              !ANDROID && pressed && !on ? { opacity: 0.6 } : null,
             ]}
             // The slop gives a segment the 44 a finger needs, past the track's own padding.
             hitSlop={{
-              top: Math.max(0, (TOUCH - height) / 2) + PAD,
-              bottom: Math.max(0, (TOUCH - height) / 2) + PAD,
+              top: Math.max(0, (TOUCH - height) / 2) + inset,
+              bottom: Math.max(0, (TOUCH - height) / 2) + inset,
             }}
           >
             <View
               style={[
                 {
+                  flexGrow: 1,
                   minHeight: segment,
-                  paddingHorizontal: 14,
-                  borderRadius: radius,
-                  flexDirection: "row",
+                  paddingHorizontal: items.length > 2 ? 8 : 12,
+                  borderRadius: insetRadius,
+                  flexDirection: stack ? "column" : "row",
+                  paddingVertical: stack ? 4 : 0,
                   alignItems: "center",
                   justifyContent: "center",
-                  gap: 6,
+                  gap: stack ? 0 : 6,
                 },
-                on && !at ? raised : null,
               ]}
             >
+              {on && !at ? (
+                <View
+                  pointerEvents="none"
+                  style={[{ position: "absolute", left: 0, right: 0 }, selection, !ANDROID && { top: 0, bottom: 0 }]}
+                />
+              ) : null}
               {item.icon ? <Icon name={item.icon} size={13} color={on ? colors.ink : colors.muted} /> : null}
               <RNText
                 maxFontSizeMultiplier={CHROME_MAX_SCALE}
-                style={[systemText("subhead", weights.semibold), { color: on ? colors.ink : colors.muted }]}
+                style={[
+                  systemText("subhead", off ? weights.regular : weights.semibold),
+                  { color: on ? colors.ink : off ? colors.muted : colors.ink2, textAlign: "center", flexShrink: 1 },
+                ]}
               >
                 {item.label}
               </RNText>
-              {item.count !== undefined ? <Count value={item.count} size={15} color={colors.faint} /> : null}
+              {item.count !== undefined ? <Count value={item.count} size={15} color={colors.muted} /> : null}
             </View>
           </Pressable>
         );
@@ -138,117 +149,92 @@ function SlidingSegments({ items, value, onChange, wide = false, size }: Segment
   );
 }
 
-/**
- * Android's group (Material 3's connected button group, ConnectedButtonGroupSmallTokens, and its buttons'
- * ButtonSmallTokens): 40 tall, 2 apart, the group's outer corners full and the inner ones 8, full on the chosen one and
- * 4 under the finger; 16 at the sides, 20dp icons 8 from the words. Each target grows to Material's 48 above and below
- * (4 each way), the group carrying the same slop so a touch there reaches its buttons.
- */
-const GROUP = { height: 40, gap: 2, inner: 8, pressedInner: 4, padX: 16, icon: 20, iconGap: 8 } as const;
-const GROUP_SLOP = { top: 4, bottom: 4 } as const;
-/** A button's words: Material's LabelLarge (14/20, medium, 0.1 of tracking). */
-const LABEL_LARGE = { ...systemText("subhead", weights.medium), letterSpacing: 0.1 };
-/** How a button's corners morph: Material's fast spatial spring (damping ratio 0.9, stiffness 1400, unit mass). */
-const SHAPE_SPRING = { mass: 1, stiffness: 1400, damping: 2 * 0.9 * Math.sqrt(1400) };
+type SegmentBox = { x: number; width: number };
 
-/**
- * The chosen button is filled in ink with the page's color on it, the others in the tonal fill with the muted words.
- * No thumb slides, no tick: each button answers with the system's ripple, clipped to its shape.
- */
+/** The first measured frame has the same size as the selection already inside the pressed segment.
+ * Start at that box so there is no frame with a zero-width mark while JS catches up. */
+function SlidingMark({ at, style }: { at: SegmentBox; style: ViewStyle }) {
+  const { motion, reducedMotion } = useTheme();
+  const x = useSharedValue(at.x);
+  const width = useSharedValue(at.width);
+  useEffect(() => {
+    const timing = { duration: motion.base, easing: motion.easeOut };
+    x.value = reducedMotion ? at.x : withTiming(at.x, timing);
+    width.value = reducedMotion ? at.width : withTiming(at.width, timing);
+  }, [at, x, width, reducedMotion, motion]);
+  const plate = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }], width: width.value }));
+  return <Animated.View pointerEvents="none" style={[{ position: "absolute", left: 0 }, style, plate]} />;
+}
+
+/** Fit to the labels first, but keep long translations inside the control and let them wrap. */
+function segmentWidth(wide: boolean | "fit") {
+  if (wide === true) return { flex: 1, minWidth: 0 };
+  return { flexGrow: wide ? 1 : 0, flexShrink: 1, minWidth: 0 };
+}
+
+const GROUP = { height: 40, gap: 4, icon: 20, iconGap: 8 } as const;
+const GROUP_RADIUS = controlRadius(GROUP.height);
+const SLOP = (TOUCH - GROUP.height) / 2;
+const GROUP_SLOP = { top: SLOP, bottom: SLOP };
+const LABEL_LARGE = {
+  ...systemText("subhead", weights.medium),
+  letterSpacing: 0.1,
+  textAlign: "center",
+  flexShrink: 1,
+} as const;
+
 function ConnectedButtons({ items, value, onChange, wide = false }: SegmentedProps) {
+  const { colors } = useTheme();
+  const stack = stackSegmentCounts(useFontScale(), items);
   return (
     <View
       hitSlop={GROUP_SLOP}
-      style={{ flexDirection: "row", gap: GROUP.gap, alignSelf: wide ? "stretch" : "flex-start" }}
+      style={{ flexDirection: "row", gap: GROUP.gap, alignSelf: wide || stack ? "stretch" : "flex-start" }}
       accessibilityRole="tablist"
     >
-      {items.map((item, i) => {
+      {items.map((item) => {
         const on = item.key === value;
         const off = item.disabled === true && !on;
+        const ink = on ? colors.bg : off ? colors.muted : colors.ink2;
         return (
-          <ConnectedButton
+          <Pressable
             key={item.key}
-            item={item}
-            on={on}
-            off={off}
-            first={i === 0}
-            last={i === items.length - 1}
-            wide={wide}
+            disabled={off}
             onPress={() => onChange(item.key)}
-          />
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on, disabled: off }}
+            accessibilityLabel={item.accessibilityLabel}
+            hitSlop={GROUP_SLOP}
+            android_ripple={rippleOf(colors.ripple, { foreground: true })}
+            style={[
+              segmentWidth(stack && !wide ? "fit" : wide),
+              {
+                minHeight: GROUP.height,
+                paddingHorizontal: items.length > 2 ? 8 : 16,
+                flexDirection: stack ? "column" : "row",
+                paddingVertical: stack ? 4 : 0,
+                alignItems: "center",
+                justifyContent: "center",
+                gap: stack ? 0 : GROUP.iconGap,
+                borderRadius: GROUP_RADIUS,
+                overflow: "hidden",
+                backgroundColor: on ? colors.ink : off ? colors.plate : colors.tonal,
+              },
+            ]}
+          >
+            {item.icon ? <Icon name={item.icon} size={GROUP.icon} color={ink} /> : null}
+            <RNText
+              maxFontSizeMultiplier={CHROME_MAX_SCALE}
+              style={[LABEL_LARGE, { color: ink }, off ? { fontWeight: weights.regular } : null]}
+            >
+              {item.label}
+            </RNText>
+            {item.count !== undefined ? (
+              <Count value={item.count} size={14} weight={weights.medium} color={ink} />
+            ) : null}
+          </Pressable>
         );
       })}
     </View>
-  );
-}
-
-function ConnectedButton({
-  item,
-  on,
-  off,
-  first,
-  last,
-  wide,
-  onPress,
-}: {
-  item: FilterItem;
-  on: boolean;
-  off: boolean;
-  first: boolean;
-  last: boolean;
-  wide: boolean | "fit";
-  onPress: () => void;
-}) {
-  const { colors, reducedMotion } = useTheme();
-  const [pressed, setPressed] = useState(false);
-  const full = GROUP.height / 2;
-  // As Material's toggle buttons: the finger's shape first, then the chosen one's.
-  const inner = pressed ? GROUP.pressedInner : on ? full : GROUP.inner;
-  const corner = useSharedValue(inner);
-  useEffect(() => {
-    corner.value = reducedMotion ? inner : withSpring(inner, SHAPE_SPRING);
-  }, [inner, reducedMotion, corner]);
-  // Every corner named: the group's ends keep theirs full, the inner ones morph.
-  const shape = useAnimatedStyle(() => ({
-    borderTopLeftRadius: first ? full : corner.value,
-    borderBottomLeftRadius: first ? full : corner.value,
-    borderTopRightRadius: last ? full : corner.value,
-    borderBottomRightRadius: last ? full : corner.value,
-  }));
-  const ink = on ? colors.bg : colors.muted;
-  return (
-    // The clip carries the shape (a ripple fills its view's box) and the slop, so a touch above or below reaches in.
-    <Animated.View
-      hitSlop={GROUP_SLOP}
-      style={[wide === "fit" ? { flexGrow: 1 } : wide ? { flex: 1 } : null, { overflow: "hidden" }, shape]}
-    >
-      <Pressable
-        disabled={off}
-        onPress={onPress}
-        onPressIn={() => setPressed(true)}
-        onPressOut={() => setPressed(false)}
-        accessibilityRole="tab"
-        accessibilityState={{ selected: on, disabled: off }}
-        accessibilityLabel={item.accessibilityLabel}
-        hitSlop={GROUP_SLOP}
-        android_ripple={rippleOf(colors.ripple)}
-        style={{
-          minHeight: GROUP.height,
-          paddingHorizontal: GROUP.padX,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: GROUP.iconGap,
-          backgroundColor: on ? colors.ink : colors.tonal,
-          opacity: off ? 0.45 : 1,
-        }}
-      >
-        {item.icon ? <Icon name={item.icon} size={GROUP.icon} color={ink} /> : null}
-        <RNText maxFontSizeMultiplier={CHROME_MAX_SCALE} style={[LABEL_LARGE, { color: ink }]}>
-          {item.label}
-        </RNText>
-        {item.count !== undefined ? <Count value={item.count} size={14} weight={weights.medium} color={ink} /> : null}
-      </Pressable>
-    </Animated.View>
   );
 }

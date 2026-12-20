@@ -112,7 +112,6 @@ export function IntegrationsScreen() {
   return (
     <SettingsPage title={title} frozen={settingsFrozen(org, "connectors")}>
       <Loaded>
-        <GroupedFooter>{t("settings.sectionText.integrations")}</GroupedFooter>
         {shown ? (
           <>
             <GroupedHeader>{t("integrations.tokenTitle", { name: shown.name })}</GroupedHeader>
@@ -123,18 +122,19 @@ export function IntegrationsScreen() {
             </GroupedList>
           </>
         ) : null}
-        <GroupedHeader>{t("integrations.api")}</GroupedHeader>
+        <GroupedHeader
+          hint={{ name: t("common.about", { label: t("integrations.api") }), text: t("integrations.apiHelp") }}
+        >
+          {t("integrations.api")}
+        </GroupedHeader>
         <CommandBlock command={addresses.api} copiedTitle={t("integrations.apiCopied")} />
         <Gap />
         <CommandBlock command={addresses.mcp} copiedTitle={t("integrations.apiCopied")} />
-        <GroupedFooter>{t("integrations.apiHelp")}</GroupedFooter>
         <Gap />
         <GroupedList>
           <GroupedRow icon="plus" label={t("integrations.connect")} chevron onPress={onWeb} />
         </GroupedList>
-        {apps.length === 0 ? (
-          <GroupedFooter>{t("integrations.empty")}</GroupedFooter>
-        ) : (
+        {apps.length === 0 ? null : (
           <>
             <GroupedHeader>{title}</GroupedHeader>
             <GroupedList>

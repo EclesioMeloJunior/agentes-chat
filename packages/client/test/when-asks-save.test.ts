@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MutationObserver, QueryClient } from "@tanstack/react-query";
-import type { Agent, ApiClient, ApprovalsLevel, OrgSettings, WhenAsksChange } from "../src/index";
+import type { Agent, ApiClient, Approval, ApprovalsLevel, OrgSettings, WhenAsksChange } from "../src/index";
 import { changeWhenAsksMutation, keys, undoWhenAsksMutation } from "../src/index";
 import type { LevelsBefore } from "../src/lib/approvals-level";
 
@@ -48,6 +48,7 @@ function setup(agents: Agent[], workspace: ApprovalsLevel) {
         .getQueryData<Agent[]>(keys.agents("o1"))
         ?.map((a) => [a.id, a.approvalsLevel, a.approvalsLevelOwn ? "own" : "workspace"]),
     workspace: () => qc.getQueryData<OrgSettings>(keys.settings("o1"))?.approvalsLevel,
+    qc,
   };
 }
 
@@ -88,6 +89,44 @@ describe("a change of when an agent asks shows the saved choice from the save on
     expect(s.shown()).toEqual([
       ["ada", "always", "workspace"],
       ["bia", "risky", "own"],
+    ]);
+  });
+});
+
+describe("a change of when an agent asks moves what its waiting requests offer (ADR 0273 addendum of 2026-12-16)", () => {
+  const kind = { tool: "mailer_send_email", actions: [] };
+  const request = (id: string, agentId: string, approveAlwaysOff: Approval["approveAlwaysOff"] = null) =>
+    ({ id, agentId, status: "pending", canDecide: true, approveAlways: kind, approveAlwaysOff }) as unknown as Approval;
+  const offs = (qc: QueryClient, key: readonly unknown[]) =>
+    (qc.getQueryData<Approval[]>(key) ?? []).map((a) => [a.id, a.approveAlwaysOff ?? null]);
+
+  test("set to always ask from a card's ⋯: its cards show Aprovar sempre faint at once, and read again", async () => {
+    const s = setup([agent("mila", "risky", false), agent("theo", "risky", false)], "risky");
+    const card = [...keys.approvals("o1"), "card", "m1"];
+    s.qc.setQueryData(keys.approvals("o1"), [
+      request("a1", "mila"),
+      request("a2", "theo"),
+      request("a3", "mila", "cover"),
+    ]);
+    s.qc.setQueryData(card, [request("a1", "mila")]);
+    s.qc.setQueryData(keys.approval("o1", "a1"), request("a1", "mila"));
+    const before = await s.change({ agentId: "mila", level: "always" });
+    // Hers only, and a reason the server says first stays.
+    expect(offs(s.qc, keys.approvals("o1"))).toEqual([
+      ["a1", "level"],
+      ["a2", null],
+      ["a3", "cover"],
+    ]);
+    expect(offs(s.qc, card)).toEqual([["a1", "level"]]);
+    expect(s.qc.getQueryData<Approval>(keys.approval("o1", "a1"))?.approveAlwaysOff).toBe("level");
+    // The server's own reasons are read again.
+    expect(s.qc.getQueryState(keys.approvals("o1"))?.isInvalidated).toBe(true);
+    // Undo: offered again at once.
+    await s.undo({ before });
+    expect(offs(s.qc, keys.approvals("o1"))).toEqual([
+      ["a1", null],
+      ["a2", null],
+      ["a3", "cover"],
     ]);
   });
 });

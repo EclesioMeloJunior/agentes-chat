@@ -131,7 +131,7 @@ describe("team memory every agent reads (ADR 0167)", () => {
       kind: "fact",
       content: "The weekly meeting is at 9.",
     });
-    expect(out.content).toContain("Sent for the team: a quick review adds it");
+    expect(out.content).toContain("a quick review makes it");
     expect(await f.db.select().from(schema.contextItems)).toEqual([]);
     const [card] = await f.db.select().from(schema.contextProposals);
     expect([card?.target, card?.requestedByUserId, card?.status]).toEqual(["org_context", bia.id, "pending"]);

@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type AxisTick,
   areaCells,
   areaClip,
+  axisOffsets,
   barCells,
   cellPaths,
   chartRamp,
   chartSlices,
+  curvePieces,
   linePoints,
   lineTops,
   nearestPoint,
@@ -94,11 +97,95 @@ describe("chart cells (C · Traço + trama)", () => {
     expect(Number.isNaN(tops[0] as number)).toBe(true);
   });
 
+  test("the curve never runs back nor past its points, however unevenly they are spaced", () => {
+    // A total that only grows, as a plan's window does: a long quiet stretch, then an hour by hour climb to its limit
+    // (y 20), then flat. A Catmull-Rom curve looped back at the first close points and rose over the limit after them.
+    const pts: [number, number][] = [
+      [0, 200],
+      [300, 198],
+      [306, 170],
+      [312, 120],
+      [318, 20],
+      [700, 20],
+    ];
+    let from = pts[0] as readonly [number, number];
+    for (const { c1, c2, to } of curvePieces(pts)) {
+      for (const c of [c1, c2]) {
+        if (!c) continue;
+        expect(c[0]).toBeGreaterThanOrEqual(from[0]);
+        expect(c[0]).toBeLessThanOrEqual(to[0]);
+        expect(c[1]).toBeGreaterThanOrEqual(Math.min(from[1], to[1]));
+        expect(c[1]).toBeLessThanOrEqual(Math.max(from[1], to[1]));
+      }
+      from = to;
+    }
+    const tops = lineTops(pts, 701);
+    // Every column under the line has its top: no gap in the area, and nothing over the limit.
+    expect(tops.filter((v) => Number.isNaN(v))).toHaveLength(0);
+    expect(Math.min(...tops)).toBeGreaterThanOrEqual(20 - 1e-9);
+    expect(tops[500]).toBeCloseTo(20, 9);
+  });
+
+  test("points with no width between them join straight", () => {
+    const d = smoothPath([
+      [0, 50],
+      [10, 40],
+      [10, 10],
+      [20, 5],
+    ]);
+    expect(d).toBe("M0,50 L10,40 L10,10 L20,5");
+    expect(lineTops([[4, 30]], 10)[4]).toBe(30);
+  });
+
   test("cells become one rectangle per run", () => {
     const paths = cellPaths([1, 1, 0, 2, -1, -1], 3, 2, 2, true);
     expect(paths.get(1)).toBe("M0 0h4v2h-4Z");
     expect(paths.get(2)).toBe("M0 2h2v2h-2Z");
     expect(paths.has(0)).toBe(false);
+  });
+});
+
+describe("the dates under a chat line chart", () => {
+  test("two weeks keep both ends and fit the dates between them at the reader's text size", () => {
+    const values = [12, 8, 11, 9, 5, 8, 7, 10, 12, 13, 7, 14, 19, 16];
+    const shown = (width: number, labelWidth: number) => {
+      const ticks: AxisTick[] = linePoints(values, width, 150).map(([x], i) => ({ x, label: `${10 + i}/12` }));
+      const sizes = Object.fromEntries(ticks.map(({ label }) => [label, labelWidth]));
+      const offsets = axisOffsets(ticks, sizes, width);
+      let right = 0;
+      for (const [i, tick] of ticks.entries()) {
+        const left = offsets.get(tick);
+        if (i === 0) expect(left).toBe(0);
+        else if (i === ticks.length - 1) expect(left).toBe(width - labelWidth);
+        else if (left !== undefined) expect(left + labelWidth / 2).toBeCloseTo(tick.x);
+        if (left === undefined) continue;
+        if (i > 0) expect(left - right).toBeGreaterThanOrEqual(8);
+        right = left + labelWidth;
+      }
+      return offsets.size;
+    };
+    const narrow = shown(276, 36);
+    expect(narrow).toBeGreaterThan(2);
+    expect(narrow).toBeLessThan(values.length);
+    expect(shown(276, 68)).toBeLessThan(narrow);
+    expect(shown(768, 36)).toBe(values.length);
+  });
+
+  test("repeated labels share a measurement but keep their own positions", () => {
+    const first = { x: 20, label: "Mon" };
+    const next = { x: 56, label: "Mon" };
+    const offsets = axisOffsets([first, next], { Mon: 28 }, 100);
+    expect(offsets.get(first)).toBe(6);
+    expect(offsets.get(next)).toBe(42);
+    expect(axisOffsets([first, { ...next, x: 55 }], { Mon: 28 }, 100).size).toBe(1);
+  });
+
+  test("a label waits for a measurement and enough room for the whole word", () => {
+    const ticks = [{ x: 50, label: "September" }];
+    expect(axisOffsets(ticks, {}, 100).size).toBe(0);
+    expect(axisOffsets(ticks, { September: 0 }, 100).size).toBe(0);
+    expect(axisOffsets(ticks, { September: 101 }, 100).size).toBe(0);
+    expect(axisOffsets(ticks, { September: 100 }, 100).size).toBe(1);
   });
 });
 

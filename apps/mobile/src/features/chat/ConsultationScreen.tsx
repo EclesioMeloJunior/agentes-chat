@@ -1,17 +1,20 @@
 import { useConsultations, useExchangeConversation } from "@agenteschat/client";
 import {
   consultChoiceKey,
+  consultChoiceLabel,
   consultChoiceOf,
   consultChoices,
   consultLineState,
   consultPivot,
   consultReasonText,
+  lineItems,
   openableConsultation,
+  thoughtWithLine,
 } from "@agenteschat/client/lib/consult-group";
-import { namesText } from "@agenteschat/client/lib/format";
+import { firstName, namesText } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { groupsWith } from "@agenteschat/client/lib/timeline";
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, type ScrollViewInstance, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -40,6 +43,7 @@ import { SheetHostProvider } from "../shared/SheetHost";
 import { ChatSkeleton } from "./ChatSkeleton";
 import { consultLineLabel } from "./ConsultGroup";
 import { requestComposerText } from "./composer-request";
+import { lineOwnItem } from "./logic";
 import { RowLookContext, useConversationLook } from "./look";
 import { MessageRow } from "./MessageRow";
 import { MessageText } from "./MessageText";
@@ -51,7 +55,8 @@ import { ConversationRowData } from "./row-data";
  * agent wrote and the cards it posted in the conversation (an approval, a question, a secret), drawn as the
  * conversation draws them. Read only: people don't write in the agents' DM; "Falar com o Theo" goes back to the
  * conversation with the agent that asked mentioned in its field. The DM sends the app no events: it reloads while
- * the question is out. From a row of several asked agents (`group`): named as the row is ("Theo ⇄ Atlas e mais 1"),
+ * the question is out. It holds what was said for that question alone, with its own count and time; "Ver a conversa
+ * inteira" puts the two agents' other questions from here around it, staying on this one. From a row of several asked agents (`group`): named as the row is ("Theo ⇄ Atlas e mais 1"),
  * with one choice per agent saying where it stands.
  */
 export function ConsultationScreen({
@@ -90,7 +95,7 @@ function Consultation({
   channelId: string;
   group?: readonly string[];
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const orgId = useOrgId();
   const meId = useMeId();
   const dir = useDirectory();
@@ -103,7 +108,9 @@ function Consultation({
   const several = Boolean(group && group.length > 1);
   const listed = useConsultations(orgId, channelId, several && Boolean(channelId));
   const items = useMemo(
-    () => (several ? (listed.data ?? []).filter((x) => group?.includes(x.id)) : []),
+    // In the line's order (the list's is newest first): the choices read as asked. One the list lacks (past its end,
+    // or while it loads) as the line had it, as on the web.
+    () => (several ? lineItems(group ?? [], listed.data, lineOwnItem) : []),
     [several, group, listed.data],
   );
   // Several agents asking one ("Theo and Iris ⇄ Atlas"): one choice per asker, the agent they asked naming the screen.
@@ -114,34 +121,49 @@ function Consultation({
   // On the chosen agent's own exchange as its asker asked it, so the title and "Falar com" stay on the asker.
   const consultationId = choices.length > 1 && picked ? picked.opens : pick;
   const nameOf = (id: string) => dir.agentById.get(id)?.name ?? t("mobile.chat.someone");
-  // The whole exchange its row stands for: the other questions between the same two agents come in it too.
-  const query = useExchangeConversation(orgId, channelId, consultationId && channelId ? consultationId : null);
+  // Each agent once: several exchanges with one agent name the screen as the one exchange does.
+  const agents = [...new Set(choices.map((ch) => ch.agentId))];
+  // The question whose two agents' whole conversation was asked for: another choice opens on its own exchange again.
+  const [wholeOf, setWholeOf] = useState<string | null>(null);
+  const query = useExchangeConversation(
+    orgId,
+    channelId,
+    consultationId && channelId ? consultationId : null,
+    wholeOf === consultationId,
+  );
   const q = query.data?.consultation;
-  const list = query.data?.messages ?? [];
+  const list = query.messages ?? [];
+  const { own, all } = query;
+  const whole = wholeOf === consultationId && Boolean(all.data);
+  const openWhole = () => {
+    setWholeOf(consultationId);
+    if (all.isError) void all.refetch();
+  };
+  const firstOwn = list.find((m) => own.has(m.id))?.id;
+  const lastOwn = list.findLast((m) => own.has(m.id))?.id;
   const asker = q ? dir.agentById.get(q.agentId) : undefined;
-  const pivotName = pivot && pivot !== q?.agentId && choices.length > 1 ? dir.agentById.get(pivot)?.name : undefined;
+  const pivotName = pivot && pivot !== q?.agentId && agents.length > 1 ? dir.agentById.get(pivot)?.name : undefined;
   const consulted = q ? dir.agentById.get(q.consultedAgentId) : undefined;
   const from = agentGrammar(asker?.name ?? t("mobile.chat.someone"));
   const to = agentGrammar(consulted?.name ?? t("mobile.chat.someone"));
   const state = q ? consultLineState(q, Date.now()) : null;
   const reason = q ? consultReasonText(t, q, from.name) : null;
+  const memberName = (id: string) => {
+    const name = dir.memberById.get(id)?.name;
+    return name ? firstName(name) : undefined;
+  };
+  // The team's right hand: whom it worked for and whose AI it took, so a stop on someone's plan reads as theirs.
+  const thought = q ? thoughtWithLine(t, q.thoughtWith, memberName) : null;
   // The consulted agent's own words came: its last one is the answer. Left out (its run also answers a question
   // from another conversation), the answer shows on its own.
-  const said = list.some((m) => m.author.id === q?.consultedAgentId && m.channelId !== channelId);
+  const said = query.data?.messages.some((m) => m.author.id === q?.consultedAgentId && m.channelId !== channelId);
   // The two agents' names are the sheet's header, above the list and outside it: a drag on them always moves the sheet
   // (pinned inside the list, it scrolled the list unless it was at its very top). The foot lies over the list's end on
   // the sheet's own color, with its height kept free under the last row. The list is the sheet's scroll view.
   const title = q
     ? t("chat.consultPanel.title", {
         from: pivotName ?? from.name,
-        to:
-          choices.length > 1
-            ? namesText(
-                t,
-                choices.map((ch) => nameOf(ch.agentId)),
-                1,
-              )
-            : to.name,
+        to: agents.length > 1 ? namesText(t, agents.map(nameOf), 1) : to.name,
       })
     : "";
   const head = useMemo(
@@ -162,6 +184,52 @@ function Consultation({
     if (asker) requestComposerText(channelId, `@${asker.handle} `);
     goBack(chatHref(channelId));
   };
+  // Where the question stands, right under its last words (later exchanges come after it).
+  const outcome = (
+    <>
+      {thought ? (
+        <Text variant="caption" tone="faint" style={styles.pad}>
+          {thought}
+        </Text>
+      ) : null}
+      {q?.status === "answered" && q.answer && !said ? (
+        <View style={[styles.answer, styles.pad]}>
+          <Text variant="caption" tone="faint" style={styles.bold}>
+            {t("chat.consultation.answerOf", { name: to.name, context: to.context })}
+          </Text>
+          <MessageText body={q.answer} />
+        </View>
+      ) : null}
+      {/* An answer kept with the agents (its run answers agents only) still says it came. */}
+      {q && state && (state !== "answered" || !q.answer) ? (
+        <View style={[styles.line, styles.pad]} accessibilityLiveRegion="polite">
+          {state === "working" ? (
+            // The consulted agent at work: its face in its aura, not a spinner in its colour (ADR 0084 §26).
+            <LineIcon variant="caption" size={16} mark>
+              <AgentFace agentId={q.consultedAgentId} size={16} mode="run" live={false} />
+            </LineIcon>
+          ) : (
+            <LineIcon
+              name={
+                state === "delivered" || state === "answered"
+                  ? "check"
+                  : state === "waiting" || state === "offline" || state === "handedOn"
+                    ? "wait"
+                    : "clock"
+              }
+              size={12}
+              color={c.faint}
+              variant="caption"
+            />
+          )}
+          <Text variant="caption" tone="faint" style={styles.grow}>
+            {consultLineLabel(t, state, q, to)}
+            {reason ? `\n${reason}` : ""}
+          </Text>
+        </View>
+      ) : null}
+    </>
+  );
   // The screen's `SheetSurface` holds this (one surface: a second one stepped the sheet's colors twice in dark mode).
   return (
     <>
@@ -174,13 +242,13 @@ function Consultation({
         {choices.length > 1 && picked ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.pad}>
             <Segmented
-              value={picked.agentId}
-              onChange={(agentId) => setPick(choices.find((ch) => ch.agentId === agentId)?.opens ?? pick)}
+              value={picked.opens}
+              onChange={setPick}
               items={choices.map((ch) => ({
-                key: ch.agentId,
+                key: ch.opens,
                 label: (
                   <>
-                    {nameOf(ch.agentId)}{" "}
+                    {consultChoiceLabel(t, i18n.language, ch, choices, nameOf)}{" "}
                     <Text variant="footnote" tone="faint">
                       {t(consultChoiceKey(ch.state, ch.item))}
                     </Text>
@@ -201,56 +269,47 @@ function Consultation({
           query.isError ? (
             <LoadFailed onRetry={() => void query.refetch()} />
           ) : (
-            <EmptyState size="inline" title={t("chat.consultPanel.missing")} />
+            <EmptyState
+              size="inline"
+              title={t("chat.consultPanel.missing")}
+              subtitle={t("chat.consultPanel.missingWhy")}
+            />
           )
+        ) : null}
+        {query.data?.others && !whole ? (
+          <View style={styles.whole}>
+            <Button
+              variant="ghost"
+              size="sm"
+              label={t("chat.consultPanel.whole")}
+              loading={all.isFetching}
+              onPress={openWhole}
+            />
+          </View>
         ) : null}
         <RowLookContext.Provider value={look}>
           {list.map((m, i) => (
-            <MessageRow
-              key={m.id}
-              message={m}
-              grouped={groupsWith(list[i - 1], m.author, m.createdAt)}
-              meId={meId}
-              readOnly
-            />
+            <Fragment key={m.id}>
+              {m.id === firstOwn ? (
+                // What came before lands above: the exchange keeps its place. Made again then, so its place is told.
+                <View
+                  key={whole ? "whole" : "own"}
+                  onLayout={(e) => {
+                    if (whole) scroll.current?.scrollTo({ y: e.nativeEvent.layout.y, animated: false });
+                  }}
+                />
+              ) : null}
+              <MessageRow
+                message={m}
+                grouped={m.id !== firstOwn && groupsWith(list[i - 1], m.author, m.createdAt)}
+                meId={meId}
+                readOnly
+              />
+              {m.id === lastOwn ? outcome : null}
+            </Fragment>
           ))}
         </RowLookContext.Provider>
-        {q?.status === "answered" && q.answer && !said ? (
-          <View style={[styles.answer, styles.pad]}>
-            <Text variant="caption" tone="faint" style={styles.bold}>
-              {t("chat.consultation.answerOf", { name: to.name, context: to.context })}
-            </Text>
-            <MessageText body={q.answer} />
-          </View>
-        ) : null}
-        {/* An answer kept with the agents (its run answers agents only) still says it came. */}
-        {q && state && (state !== "answered" || !q.answer) ? (
-          <View style={[styles.line, styles.pad]} accessibilityLiveRegion="polite">
-            {state === "working" ? (
-              // The consulted agent at work: its face in its aura, not a spinner in its colour (ADR 0084 §26).
-              <LineIcon variant="caption" size={16} mark>
-                <AgentFace agentId={q.consultedAgentId} size={16} mode="run" live={false} />
-              </LineIcon>
-            ) : (
-              <LineIcon
-                name={
-                  state === "delivered" || state === "answered"
-                    ? "check"
-                    : state === "waiting" || state === "offline" || state === "handedOn"
-                      ? "wait"
-                      : "clock"
-                }
-                size={12}
-                color={c.faint}
-                variant="caption"
-              />
-            )}
-            <Text variant="caption" tone="faint" style={styles.grow}>
-              {consultLineLabel(t, state, q, to)}
-              {reason ? `\n${reason}` : ""}
-            </Text>
-          </View>
-        ) : null}
+        {lastOwn ? null : outcome}
       </ScrollView>
       <View
         style={[
@@ -262,15 +321,19 @@ function Consultation({
         ]}
         onLayout={(e) => setFootHeight(e.nativeEvent.layout.height)}
       >
-        <View style={[styles.note, { backgroundColor: c.sunken }]}>
-          <LineIcon variant="footnote" name="lock" size={16} color={c.muted} />
-          <Text variant="footnote" tone="muted" style={styles.grow}>
-            <Text variant="footnote" tone="ink2" style={styles.bold}>
-              {t("chat.consultPanel.readOnly")}
-            </Text>{" "}
-            {t("chat.consultPanel.steer", { name: from.name, context: from.context })}
-          </Text>
-        </View>
+        {/* With an agent to talk to, its button alone says the way to change course (there is no composer here);
+            with none, a plain line says it is read only. */}
+        {asker ? null : (
+          <View style={styles.line}>
+            <LineIcon variant="footnote" name="lock" size={16} color={c.muted} />
+            <Text variant="footnote" tone="muted" style={styles.grow}>
+              <Text variant="footnote" tone="ink2" style={styles.bold}>
+                {t("chat.consultPanel.readOnly")}
+              </Text>
+              {` ${t("chat.consultPanel.steer", { name: from.name, context: from.context })}`}
+            </Text>
+          </View>
+        )}
         {asker ? (
           <Button
             variant="secondary"
@@ -304,6 +367,7 @@ const styles = StyleSheet.create({
   pad: { paddingHorizontal: SCREEN_X },
   // Room for a few turns of the skeleton, which sits at the bottom of what it is given (cut at its top).
   loading: { height: 320 },
+  whole: { alignItems: "center" },
   // Sentences that wrap: the icon stays on their first line (`LineIcon`), not between the lines.
   line: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingVertical: 6 },
   grow: { flex: 1, minWidth: 0 },
@@ -311,5 +375,4 @@ const styles = StyleSheet.create({
   answer: { gap: 4, paddingVertical: 8 },
   // The screen's side inset, as the title and the lines above it.
   foot: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: SCREEN_X, paddingTop: 8, gap: 8 },
-  note: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 12, borderRadius: 14 },
 });

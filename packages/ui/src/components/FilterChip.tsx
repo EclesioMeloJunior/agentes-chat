@@ -2,6 +2,7 @@ import { Popover as RPopover } from "radix-ui";
 import { type KeyboardEvent, type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { cx } from "../cx";
 import { EDGE_ROOM } from "../floating";
+import { usePullToFit } from "../hooks/usePullToFit";
 import { Icon, type IconName } from "../icons/Icon";
 import { Button } from "./Button";
 import { CountChip } from "./Chip";
@@ -77,6 +78,8 @@ export function FilterChip({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
+  // Its rows whole where the window holds them, as `Menu`'s: on the other side, else over the trigger.
+  const fit = usePullToFit("--radix-popover-content-available-height", { scroller: ".ac-filter__list" });
   const selected = options.filter((o) => value.includes(o.value));
   const active = selected.length > 0;
   const text = !active
@@ -116,7 +119,14 @@ export function FilterChip({
         }}
       >
         <RPopover.Trigger asChild>
-          <button type="button" className="ac-filter__trigger" aria-haspopup="listbox" aria-expanded={open}>
+          <button
+            type="button"
+            className="ac-filter__trigger"
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            // A long value ends in "…" on the chip: whole here.
+            title={active ? text : undefined}
+          >
             {(valueLeading && selected.length === 1 && selected[0]?.leading) || <Icon name={icon} size={14} />}
             <span className="ac-filter__text">{text}</span>
             <svg className="ac-filter__chev" viewBox="0 0 20 20" aria-hidden="true">
@@ -126,9 +136,11 @@ export function FilterChip({
         </RPopover.Trigger>
         <RPopover.Portal>
           <RPopover.Content
+            ref={fit.ref}
             className="ac-menu ac-filter__menu"
             align="start"
-            sideOffset={6}
+            side={fit.side}
+            sideOffset={6 - fit.pull}
             collisionPadding={EDGE_ROOM}
           >
             {options.length > FILTER_SEARCH_AFTER && (

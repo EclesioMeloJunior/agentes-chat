@@ -13,6 +13,11 @@ const ANDROID = Platform.OS === "android";
  * (30% of it, as every tile).
  */
 export const ROW_TILE = ANDROID ? 40 : 30;
+/**
+ * A face or a mark leading a list row: on Android as wide as the row's tile (Material 3's 40dp avatar), so faces and
+ * tiles in one list share one column and one left edge; on iOS the size the list gives (`ios`).
+ */
+export const rowFace = (ios: number) => (ANDROID ? ROW_TILE : ios);
 /** The icon in a row's tile on Android: a Material 3 list item's 24dp icon (the dither's own fit stops at 20). */
 const ROW_GLYPH = 24;
 

@@ -313,6 +313,17 @@ test("the list shows threads of the channels you read: private channel members a
   ]);
 });
 
+test("opening a thread under a channel request leaves the agent's work in the channel", async () => {
+  const root = await post(f.owner.id, f.general.id, "@dev check the release");
+  await post(f.owner.id, f.general.id, "Notes about this release", root.id);
+  const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.triggerMessageId, root.id));
+  expect(run).toMatchObject({ status: "queued", threadRootId: root.id, replyInThread: false });
+  const view = () => getThread(f.db, f.owner.id, f.org.id, root.id);
+  expect(await view()).toMatchObject({ working: false, worker: null, wait: null });
+  expect(await listed(f.owner.id, { tab: "working" })).toEqual([]);
+  expect(await listed(f.owner.id, { agentId: f.agent.id })).toEqual([]);
+});
+
 test("filters: working, agent, mine, words, needs you; pages by cursor", async () => {
   const bia = await addMember(f.db, f.org.id, "member", "bia");
   await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: bia.id });

@@ -60,6 +60,10 @@ function markWhat(t: T, selection: LiveSelection): string {
 export function aboutWords(t: T, kind: TalkKind, selection: LiveSelection): string {
   const label = selection.label;
   if (isMediaKind(kind)) {
+    // A page's element (marked on the web): "About element 4 of the page".
+    if (kind === "page" && selection.element) {
+      return t("live.conversation.about.pageElement", { n: pinNumber(selection) });
+    }
     if (kind === "video" && selection.time !== undefined) {
       return t("live.conversation.about.videoAt", { time: videoClock(selection.time) });
     }
@@ -98,6 +102,13 @@ export function aboutParts(t: T, ref: LiveRef): { what: string; where: string } 
   if (isMediaKind(ref.kind)) {
     const where = t(`live.conversation.where.${ref.kind}`);
     if (!selection) return { what: title, where };
+    if (ref.kind === "page" && selection.element) {
+      const n = pinNumber(selection);
+      return {
+        what: n ? t("live.conversation.what.element", { n }) : t("live.conversation.what.anElement"),
+        where,
+      };
+    }
     if (ref.kind === "video" && selection.time !== undefined) {
       const time = videoClock(selection.time);
       return { what: selection.mark ? `${time} · ${markWhat(t, selection).toLowerCase()}` : time, where };
@@ -119,7 +130,20 @@ export function aboutParts(t: T, ref: LiveRef): { what: string; where: string } 
 /** Two selections are the same part of the file. */
 export const selectionKey = (s: LiveSelection | null | undefined) =>
   s
-    ? JSON.stringify([s.label, s.sheet, s.range, s.slide, s.shapes, s.point, s.text, s.block, s.mark, s.time, s.page])
+    ? JSON.stringify([
+        s.label,
+        s.sheet,
+        s.range,
+        s.slide,
+        s.shapes,
+        s.point,
+        s.text,
+        s.block,
+        s.mark,
+        s.time,
+        s.page,
+        s.element,
+      ])
     : "";
 
 // ── The line under the file ───────────────────────────────────────────────────────────────────────────────────────

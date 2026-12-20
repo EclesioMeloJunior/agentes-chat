@@ -1,4 +1,12 @@
-import { type Expression, idlePose, type Pose, sleepPose } from "@agenteschat/ui/agent/engine";
+import {
+  ACCESSORIES,
+  type AccessoryName,
+  callPose,
+  type Expression,
+  idlePose,
+  type Pose,
+  sleepPose,
+} from "@agenteschat/ui/agent/engine";
 
 /**
  * How an agent looks in each state: pure, so tests can check it.
@@ -21,6 +29,15 @@ export function poseFor(mode: AgentMode, t: number, seed: number, reduced = fals
   }
   if (mode === "rest" || mode === "sleep") return sleepPose(reduced ? undefined : t, seed);
   return idlePose(t, seed, { every: 12, expressions: IDLE_EXPRESSIONS });
+}
+
+/**
+ * The pose with a nod its call sent at `nod.at` (the clock's seconds) playing on it, as the web's call faces play it;
+ * as it was once the nod is over, and with reduced motion.
+ */
+export function nodded(pose: Pose, t: number, nod: { at: number; amp: number } | undefined, reduced = false): Pose {
+  if (!nod || reduced) return pose;
+  return callPose(pose, { gesture: { kind: "nod", elapsed: t - nod.at, amp: nod.amp } }).pose;
 }
 
 /** A stable seed per agent (keeps several agents out of step), from any string such as its id. */
@@ -63,6 +80,29 @@ export function framedLayout(size: number, hasAccessory: boolean) {
     inner,
     withAccessory,
     cells: size <= 32 ? 12 : undefined,
+  };
+}
+
+/**
+ * A transparent portrait draws the complete body at the photo's size. When it wears something, fit the
+ * union of the body and that accessory on the engine's 16-cell grid, including a cap's brim or a scarf below.
+ */
+export function memberLayout(size: number, accessory?: string) {
+  const art = accessory && Object.hasOwn(ACCESSORIES, accessory) ? ACCESSORIES[accessory as AccessoryName] : undefined;
+  const cells = size <= 32 ? 12 : undefined;
+  if (!art) return { x: 0, y: 0, inner: size, withAccessory: false, cells };
+  const left = Math.min(0, art.ox);
+  const top = Math.min(0, art.oy);
+  const width = Math.max(16, art.ox + Math.max(...art.rows.map((row) => row.length))) - left;
+  const height = Math.max(16, art.oy + art.rows.length) - top;
+  // A half cell either side keeps the outermost pixels inside the canvas.
+  const unit = size / (Math.max(width, height) + 1);
+  return {
+    x: (size - width * unit) / 2 - left * unit,
+    y: (size - height * unit) / 2 - top * unit,
+    inner: 16 * unit,
+    withAccessory: true,
+    cells,
   };
 }
 

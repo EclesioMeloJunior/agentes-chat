@@ -436,7 +436,7 @@ describe("the choices pushed over a form", () => {
     const picks = src("features/members/InvitePickers.tsx");
     expect(picks).toContain("const [held] = useState(draft.roleIds);");
     expect(picks).toContain("cargoPicks(t, roles, draft.roleIds, personal, held)");
-    expect(picks).toMatch(/sub=\{p\.sub\}\s*checked=\{p\.on\}\s*disabled=\{p\.disabled\}/);
+    expect(picks).toMatch(/sub=\{p\.sub\}\s*checked=\{p\.on\}\s*many\s*disabled=\{p\.disabled\}/);
   });
 
   test("the lines under Agentes: no talking, an Administrador, restricted agents that start answering", async () => {
@@ -533,8 +533,13 @@ describe("Convidar pessoas on the phone", () => {
     expect(invite).toContain("const renewing = plain && !shown && (renew.isIdle || renew.isPending);");
     expect(invite).toContain('const ADDRESS_PENDING = "…\\n\\u00a0\\n\\u00a0";');
     // A long host wraps the address whole, never cut, here and on Editar link.
-    expect(invite).toContain("label={shown?.url ?? ADDRESS_PENDING} labelLines={0}");
-    expect(src("features/members/InviteEdit.tsx")).toContain('<GroupedRow icon="link" label={url} labelLines={0} />');
+    // Broken after its slashes, never at a hyphen.
+    expect(invite).toMatch(
+      /label=\{shown \? breaksAfterSlashes\(heldWhole\(shown\.url\)\) : ADDRESS_PENDING\}\s*labelLines=\{0\}/,
+    );
+    expect(src("features/members/InviteEdit.tsx")).toMatch(
+      /label=\{breaksAfterSlashes\(heldWhole\(url\)\)\}\s*labelLines=\{0\}/,
+    );
     // Never "Crie o link para copiar." while no Criar link row is there.
     expect(invite).toMatch(/: renewing\s*\? "\\u00a0"\s*: t\("invites\.linkEmpty"\)/);
     // Opening renews the workspace's link to 30 days: only the defaults renew it, an empty body returns it as it is.
@@ -599,7 +604,8 @@ describe("Configurações › Pessoas: Membros · Convites · Cargos", () => {
   test("a request's review starts on its link's choices, and a full link waits for a bigger maximum", () => {
     const sheet = src("features/members/JoinRequestsScreen.tsx");
     expect(sheet).toContain("const { given, leftOut } = approvalCargos(roles, r.link?.roleIds ?? []);");
-    expect(sheet).toContain("disabled={busy || waitsForRoom(r, full) || linkFull || !draft}");
+    expect(sheet).toContain("const waits = waitsForRoom(r, full);");
+    expect(sheet).toContain("disabled={busy || waits || linkFull || !draft}");
     expect(sheet).toContain('t("errors.join.linkFullApproval")');
     // A link's cargo the approver can't give stays out, and the card says which, as the web's row.
     expect(sheet).toContain(

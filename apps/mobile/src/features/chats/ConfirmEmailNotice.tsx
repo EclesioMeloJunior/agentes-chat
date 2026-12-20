@@ -57,7 +57,7 @@ export function ConfirmEmailNotice() {
           onPress={() => void resend()}
         />
         <Button
-          variant="secondary"
+          variant="ghost"
           size="sm"
           wide
           label={t("auth.confirm.change")}

@@ -2,8 +2,8 @@
  * The first screen (ADR 0265 §2): sign in to agentes.chat first, in this window (Google and Apple through the browser,
  * e-mail on the site's own page), the team's sky behind it. A server found on this computer or the person's Tailscale
  * network shows on top with Sign in. Under the sign-in, the other ways: run agentes.chat free on this computer (where
- * the build carries the server) and a server by its address (one the person or their team runs); installing on a server
- * is the line at the end. `adding` (the site's "Add a workspace", ADR 0154): its own title, the same layout; with
+ * the build carries the server) and a server by its address (one the person or their team runs), whose screen offers
+ * installing one. `adding` (the site's "Add a workspace", ADR 0154): its own title, the same layout; with
  * agentes.chat signed in here already, making a new workspace there is the one button. With a server open under the
  * layer, Back at the foot returns to it, as Esc does.
  *
@@ -35,7 +35,6 @@ export function Welcome({
   onCloud,
   onHere,
   onCompany,
-  onInstall,
   onLeave,
 }: {
   adding: boolean;
@@ -50,7 +49,6 @@ export function Welcome({
   onCloud: (page: string) => void;
   onHere: () => void;
   onCompany: () => void;
-  onInstall: () => void;
   /** Back to the server open under the layer (what Esc does here), when one is open. */
   onLeave?: () => void;
 }) {
@@ -117,7 +115,6 @@ export function Welcome({
             </div>
           )}
           <h1 className="dk-first__h1">{t(adding ? "desktop.first.addTitle" : "desktop.first.welcome.title")}</h1>
-          <p className="dk-first__lead">{t(adding ? "desktop.first.addLead" : "desktop.first.welcome.lead")}</p>
           <div className="dk-welcome__signin">
             {makeFirst ? (
               <Button
@@ -186,7 +183,6 @@ export function Welcome({
                       value: "here",
                       leading: <ComputerIcon kind={host.platform} size={20} />,
                       title: t("desktop.first.welcome.here"),
-                      description: t("desktop.first.welcome.hereText"),
                       onSelect: onHere,
                     },
                   ]
@@ -195,17 +191,10 @@ export function Welcome({
                 value: "company",
                 leading: <Icon name="globe" size={20} />,
                 title: t("desktop.first.welcome.company"),
-                description: t("desktop.first.welcome.companyText"),
                 onSelect: onCompany,
               },
             ]}
           />
-          <p className="dk-first__foot">
-            {t("desktop.first.welcome.install")}{" "}
-            <button type="button" className="ac-link dk-link" onClick={onInstall}>
-              {t("desktop.first.welcome.installLink")}
-            </button>
-          </p>
           {onLeave && (
             <div className="dk-flow__foot">
               <Button onClick={onLeave}>{t("desktop.common.back")}</Button>

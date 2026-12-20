@@ -6,19 +6,21 @@ import {
   useStorage,
   useStorageMigration,
   useTestStorage,
+  useWorkspaceLimits,
 } from "@agenteschat/client";
 import { mayAsk } from "@agenteschat/client/lib/audience";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatBytes } from "@agenteschat/client/lib/files";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { STORAGE_PARTS, storageLevel, storageUse } from "@agenteschat/client/lib/limits";
 import { computerStorage } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { storageUsageLine } from "@agenteschat/client/lib/storage";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, TextInput, View } from "react-native";
+import { Platform, StyleSheet, TextInput, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
   Button,
@@ -35,15 +37,16 @@ import {
   useTheme,
   useToast,
 } from "@/ui";
-import { Note } from "../ai/parts";
 import { useOpenDm } from "../new/useOpenDm";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useEdition } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
 import { platformText, type S3Form, s3FormOf, s3Missing, storageKey, toS3Input } from "./logic";
-import { confirmAction, Gap, Meter, NEXT_FIELD, SettingsPage, useUnsavedGuard } from "./parts";
+import { confirmAction, Gap, Meter, NEXT_FIELD, ReadOnlyNote, SettingsPage, useUnsavedGuard } from "./parts";
 
 type Choice = "agentes" | "s3";
+
+const ANDROID = Platform.OS === "android";
 
 const STEP_ICON: Record<"ok" | "failed" | "skipped", IconName> = { ok: "check", failed: "x", skipped: "info" };
 
@@ -68,24 +71,27 @@ export function StorageScreen() {
   const cloud = edition === "cloud";
   const place = t(cloud ? "storage.place.agentes" : "storage.place.server");
   const usage = config ? storageUsageLine(t, i18n.language, config) : null;
-  const inUse = { value: t("storage.current"), belowText: usage ?? undefined };
+  const where = cloud ? t("storage.agentesText") : config ? platformText(t, config.platform) : null;
+  // Android says the value under the label: "In use" and what the files take on one line there, not three.
+  const inUse = ANDROID
+    ? { value: t("storage.current"), valueNote: usage ?? undefined }
+    : { value: t("storage.current"), belowText: usage ?? undefined };
   // With the bucket's six fields open, the bar over the keyboard walks them.
   return (
     <SettingsPage title={t("storage.title")} frozen={settingsFrozen(org, "storage")} toolbar={choice === "s3"}>
-      {!admin ? (
-        <View style={styles.note}>
-          <Note icon="lock">{t("settings.readOnly")}</Note>
-        </View>
-      ) : null}
+      {!admin ? <ReadOnlyNote /> : null}
+      {admin ? <StorageUse /> : null}
       {admin && (storage.isLoading || (storage.data && !edition)) ? <SkeletonList rows={2} /> : null}
-      {admin && storage.isError && !storage.data ? <LoadFailed onRetry={() => void storage.refetch()} /> : null}
+      {admin && storage.isError && !storage.data ? (
+        <LoadFailed onRetry={() => void storage.refetch()} size="page" />
+      ) : null}
       {config && edition ? (
         <>
           <GroupedHeader>{t("storage.options")}</GroupedHeader>
           <GroupedList>
             <GroupedRow
               label={t(storageKey("agentes", edition))}
-              sub={cloud ? t("storage.agentesText") : platformText(t, config.platform)}
+              {...(where ? { sub: where } : {})}
               subLines={3}
               {...(config.kind === "agentes" ? inUse : {})}
               checked={choice === "agentes"}
@@ -110,8 +116,71 @@ export function StorageScreen() {
 }
 
 /**
+ * The plan's storage as one bar, as the web's: Drive's files and the workspace's Cloud computer as its two parts, a row
+ * each with its amount, then what is free, and near the limit or full by the files' own count (uploads are what pause).
+ * Nothing without a limit. No way to buy more here (App Store 3.1.1).
+ */
+function StorageUse() {
+  const { t, i18n } = useTranslation();
+  const { orgId } = useOrg();
+  const { scheme } = useTheme();
+  const { sunken } = useColors();
+  const limits = useWorkspaceLimits(orgId).data;
+  const computer = computerStorage(useMachines(orgId).data?.find((m) => m.kind === "managed")?.disk ?? null);
+  const use = storageUse(limits, computer?.usedGb ?? null);
+  if (!limits || !use) return null;
+  const own = limits.storage.ownStorage;
+  const size = (n: number) => formatBytes(i18n.language, n);
+  const used = size(use.usedBytes);
+  const limit = size(use.limitBytes);
+  const level = storageLevel(limits)?.level;
+  const bytes = { files: use.filesBytes, computer: use.computerBytes };
+  const parts = STORAGE_PARTS.filter((p) => (p.key === "files" ? !own : computer !== null)).map((p) => ({
+    key: p.key,
+    bytes: bytes[p.key],
+    color: scheme === "dark" ? p.dark : p.light,
+  }));
+  return (
+    <>
+      <GroupedHeader>{t("billing.storage")}</GroupedHeader>
+      <GroupedList>
+        <View style={styles.progress}>
+          <Meter
+            value={use.usedBytes}
+            max={Math.max(use.limitBytes, use.usedBytes)}
+            label={t("billing.storage")}
+            segments={parts.map((p) => ({ key: p.key, value: p.bytes, color: p.color }))}
+          />
+          <Text variant="footnote" tone="muted">
+            {level === "full"
+              ? t("limits.storage.full", { limit })
+              : t(level === "near" ? "limits.storage.near" : "limits.storage.meter", { used, limit })}
+          </Text>
+        </View>
+        {parts.map((p) => (
+          <GroupedRow
+            key={p.key}
+            leading={<View style={[styles.swatch, { backgroundColor: p.color }]} />}
+            label={t(`storage.split.${p.key}`)}
+            value={size(p.bytes)}
+          />
+        ))}
+        <GroupedRow
+          leading={<View style={[styles.swatch, { backgroundColor: sunken }]} />}
+          label={t("storage.computer.part.free")}
+          value={size(use.freeBytes)}
+        />
+      </GroupedList>
+      {own ? <GroupedFooter>{t("billing.ownBucket")}</GroupedFooter> : null}
+    </>
+  );
+}
+
+/**
  * The workspace's own Cloud computer's disk, as the web's: a bar by what takes it, a row per kind with its amount, then
- * what is free; near full, the way out (the right hand asked to clear caches and temporary files).
+ * what is free; near full, the way out (the right hand asked to clear caches and temporary files). Under a storage
+ * limit, `StorageUse`'s bar is the one bar, the computer one of its parts: here only what takes that part, by kind,
+ * with no bar or colors of its own.
  */
 function ComputerStorage() {
   const { t, i18n } = useTranslation();
@@ -121,6 +190,7 @@ function ComputerStorage() {
   const openDm = useOpenDm();
   const lodi = rightHandOf(useDirectory().agents);
   const storage = computerStorage(useMachines(orgId).data?.find((m) => m.kind === "managed")?.disk ?? null);
+  const counted = useWorkspaceLimits(orgId).data?.storage.limitBytes != null;
   if (!storage) return null;
   const size = (gb: number) => formatBytes(i18n.language, gb * 2 ** 30);
   const color = (p: (typeof storage.parts)[number]) => (scheme === "dark" ? p.dark : p.light);
@@ -128,26 +198,28 @@ function ComputerStorage() {
     <>
       <GroupedHeader>{t("storage.computer.title")}</GroupedHeader>
       <GroupedList>
-        <View style={styles.progress}>
-          <Meter
-            value={storage.usedGb}
-            max={storage.sizeGb}
-            label={t("storage.computer.bar")}
-            segments={storage.parts.map((p) => ({ key: p.key, value: p.gb, color: color(p) }))}
-          />
-          <Text variant="footnote" tone="muted">
-            {t("storage.computer.used", { used: size(storage.usedGb), size: size(storage.sizeGb) })}
-          </Text>
-        </View>
+        {counted ? null : (
+          <View style={styles.progress}>
+            <Meter
+              value={storage.usedGb}
+              max={storage.sizeGb}
+              label={t("storage.computer.bar")}
+              segments={storage.parts.map((p) => ({ key: p.key, value: p.gb, color: color(p) }))}
+            />
+            <Text variant="footnote" tone="muted">
+              {t("storage.computer.used", { used: size(storage.usedGb), size: size(storage.sizeGb) })}
+            </Text>
+          </View>
+        )}
         {storage.parts.map((p) => (
           <GroupedRow
             key={p.key}
-            leading={<View style={[styles.swatch, { backgroundColor: color(p) }]} />}
+            {...(counted ? {} : { leading: <View style={[styles.swatch, { backgroundColor: color(p) }]} /> })}
             label={t(`storage.computer.part.${p.key}`)}
             value={size(p.gb)}
           />
         ))}
-        {storage.parts.length > 0 ? (
+        {storage.parts.length > 0 && !counted ? (
           // Free in the track's own color, so its label starts where the kinds' do.
           <GroupedRow
             leading={<View style={[styles.swatch, { backgroundColor: sunken }]} />}
@@ -441,7 +513,6 @@ function TestSteps({ result }: { result: StorageTestResult }) {
 }
 
 const styles = StyleSheet.create({
-  note: { paddingHorizontal: 4, paddingTop: 10 },
   input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0 },
   progress: { gap: 8, paddingHorizontal: 14, paddingVertical: 14 },
   swatch: { width: 10, height: 10, borderRadius: 2 },

@@ -156,6 +156,16 @@ describe("a mission's thread: the header is the mission's", () => {
     expect(line.textContent).toContain("A missão ficou sem computador");
     const choose = within(note).getByRole("button", { name: "Escolher computador" });
     expect(line.contains(choose)).toBe(false);
+    // The note says it: no "Sem computador" chip in the strip too.
+    expect(header.querySelector(".mh__strip")?.textContent).not.toContain("Sem computador");
+  });
+
+  test("on a phone the no-computer note runs the header's whole width, as the strip above it, not under the title", async () => {
+    const css = (
+      await Bun.file(new URL("../src/components/missions/missions.css", import.meta.url).pathname).text()
+    ).replace(/\/\*[\s\S]*?\*\//g, "");
+    const phone = /@media \(max-width: 760px\) \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    expect(phone).toMatch(/\.mh__strip,\s*\.mh__note \{\s*grid-column: 1 \/ -1;/);
   });
 
   test("N sessões opens the sessions dialog: filters with counts, a session opens O que mudou and Ver saída", async () => {

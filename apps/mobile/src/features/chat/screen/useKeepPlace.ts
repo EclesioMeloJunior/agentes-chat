@@ -25,9 +25,12 @@ export function useKeepPlace({
   follow,
 }: {
   sheet: ReturnType<typeof useSheet>;
-  follow: Pick<FollowEnd, "aimed" | "dragging" | "glide" | "holding" | "listRef" | "setGlide">;
+  follow: Pick<
+    FollowEnd,
+    "aimed" | "dragging" | "glide" | "gliding" | "holding" | "letGo" | "listRef" | "setGlide" | "toReadRef"
+  >;
 }) {
-  const { aimed, dragging, glide, holding, listRef, setGlide } = follow;
+  const { aimed, dragging, glide, gliding, holding, letGo, listRef, setGlide, toReadRef } = follow;
   // ── Keeping the place ──
   // Something opening over the conversation must not move it: on iOS it jumped when a header button opened a sheet
   // or the agent's computer. Where the person was (the end, or a row on screen) is taken before it opens, and given
@@ -119,6 +122,15 @@ export function useKeepPlace({
     }, GLIDE_MS);
     return () => clearTimeout(timer);
   }, [glide, freeze, setGlide]);
+  // The finger takes over even in the first few frames of a send. Release the keyboard too, unless a sheet owns it.
+  const takeOver = useCallback(() => {
+    letGo();
+    toReadRef.current = null;
+    if (!gliding.current) return;
+    gliding.current = false;
+    setGlide(0);
+    if (!covered.current) freeze.value = false;
+  }, [letGo, toReadRef, gliding, setGlide, freeze]);
   // Every sheet of this screen says when it opens (before the keyboard leaves) and closes: one place for all of
   // them (the header's, a message's, the composer's).
   useEffect(() => {
@@ -161,6 +173,7 @@ export function useKeepPlace({
   return {
     freeze,
     leavePlace,
+    takeOver,
     // Where the person is, for the same conversation opened on the other display (ADR 0212, `reading-place.ts`).
     placeNow,
     stickers,

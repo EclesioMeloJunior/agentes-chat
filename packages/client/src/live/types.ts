@@ -171,20 +171,24 @@ export interface LiveSelection {
   crop?: string;
   /** The app's picture of the whole picture, frame or page with the mark drawn. */
   frame?: string;
+  /** A page's element, as a CSS selector (its words go in `text`). */
+  element?: string;
+  /** That element's markup as the browser had it, cut short (for the agents). */
+  snippet?: string;
 }
 
-/** Uploaded files with a page and a conversation of their own (ADR 0208): a picture, a video, a PDF. */
-export type FileMediaKind = "image" | "video" | "pdf";
+/** Files with comments in the viewer (ADR 0208): a picture, a video, a PDF, a page (an HTML file or an agent's). */
+export type FileMediaKind = "image" | "video" | "pdf" | "page";
 /** What a file's conversation is about: a live file's kind, or a `FileMediaKind`. */
 export type TalkKind = LiveKind | FileMediaKind;
 
-const MEDIA_KIND_NAMES: readonly string[] = ["image", "video", "pdf"] satisfies readonly FileMediaKind[];
+const MEDIA_KIND_NAMES: readonly string[] = ["image", "video", "pdf", "page"] satisfies readonly FileMediaKind[];
 export const isMediaKind = (kind: unknown): kind is FileMediaKind =>
   typeof kind === "string" && MEDIA_KIND_NAMES.includes(kind);
 
-/** A comment that points at a place in a picture, a video or a PDF: it has a numbered pin there (ADR 0208). */
+/** A comment that points at a place in a picture, a video, a PDF or a page: it has a numbered pin there (ADR 0208). */
 export const isPinnedSelection = (s: LiveSelection | undefined | null): boolean =>
-  Boolean(s && (s.mark || s.time !== undefined || s.page !== undefined));
+  Boolean(s && (s.mark || s.time !== undefined || s.page !== undefined || s.element));
 
 /** Who resolved a comment, and when (`meta.resolved`, ADR 0208). */
 export interface ResolvedMark {
@@ -202,20 +206,6 @@ export function resolvedOf(meta: Record<string, unknown> | null | undefined): Re
     return null;
   }
   return { by: { type: by.type, id: by.id }, at: o.at };
-}
-
-/** "Perguntar a um agente" from inside a file (ADR 0196 §6). */
-export interface AskAgentInput {
-  agentId: string;
-  text: string;
-  selection?: LiveSelection;
-}
-
-/** The message that went: in the file's conversation, or a DM with the agent when the file lives in the Drive. */
-export interface AskAgentResult {
-  id: string;
-  channelId: string;
-  threadId: string | null;
 }
 
 /**
@@ -304,6 +294,10 @@ export function liveSelectionOf(raw: unknown): LiveSelection | undefined {
   const frame = text(o.frame, 64);
   if (crop) sel.crop = crop;
   if (frame) sel.frame = frame;
+  const element = text(o.element, 300);
+  const snippet = text(o.snippet, 1_000);
+  if (element) sel.element = element;
+  if (element && snippet) sel.snippet = snippet;
   return sel;
 }
 

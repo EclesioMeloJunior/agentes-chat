@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { composerLift, listKeyboardRoom } from "../../src/features/chat/dock-height";
+import { afterLayout } from "../../src/features/chat/scroll";
 import { chatScreenSource } from "./chat-screen-source";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
@@ -9,17 +10,34 @@ const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", pa
 test("the dock grows at the conversation's end (a request out of view, the reply bar): the conversation keeps ending above it", () => {
   const chat = chatScreenSource();
   expect(chat).toContain("followingEnd.current = atEnd && !readHold;");
-  // One place does it: two frames on, only a list the grown dock left short (still scrolling down) goes on to the end.
-  expect(chat).toMatch(
-    /if \(followsEnd\(\) && state && state\.distanceFromEnd > END_SLACK\)\s*void listRef\.current\?\.scrollToEnd\(\{ animated: true \}\);/,
-  );
   // Following the end is the list's own follow too: a message just sent is still scrolling down (the screen's `atEnd`
   // is false then) when the agent's working line grows the dock, and it must not stay under it.
   expect(chat).toContain("return !!state && (state.isFollowingEnd || state.isAtEnd);");
   // While a send glides, the list's own follow takes the grown dock into the same motion.
   expect(chat).toContain("if (grew && followsEnd() && !gliding.current)");
-  // The second scroll that ran over the list's own shift is gone.
-  expect(chat).not.toContain("boxHeightRef");
+});
+
+test("a new destination or drag wins over a send or a delayed correction for the dock", () => {
+  const queue: (() => void)[] = [];
+  const frame = (run: () => void) => queue.push(run);
+  const aimed = { current: 1 };
+  const moves: string[] = [];
+  afterLayout(aimed, () => moves.push("dock"), 2, frame);
+  queue.shift()?.();
+  expect(moves).toEqual([]);
+  aimed.current++;
+  queue.shift()?.();
+  expect(moves).toEqual([]);
+  afterLayout(aimed, () => moves.push("send"), 1, frame);
+  aimed.current++;
+  afterLayout(aimed, () => moves.push("pin"), 1, frame);
+  while (queue.length) queue.shift()?.();
+  expect(moves).toEqual(["pin"]);
+  afterLayout(aimed, () => moves.push("settled"), 2, frame);
+  queue.shift()?.();
+  expect(moves).toEqual(["pin"]);
+  queue.shift()?.();
+  expect(moves).toEqual(["pin", "settled"]);
 });
 
 test("the dock's height redraws only what is drawn from it, never the whole conversation", () => {
@@ -76,9 +94,9 @@ test("the dock rides the keyboard library's values alone: nothing rewrites them 
   expect(chat).toContain("contentInsetEndAdjustment={listEnd}");
   // A drag holds the list's room while the keys follow the finger.
   expect(chat).toMatch(
-    /showDay\(\);\s*\/\/[^\n]*\n\s*keyboardDragStarted\(\);\s*\}, \[showDay, still, keyboardDragStarted, dragging\]\);/,
+    /const onDragStart = useCallback\([\s\S]{0,400}takeOver\(\);[\s\S]{0,200}keyboardDragStarted\(\);/,
   );
-  expect(chat).toMatch(/hideDay\(\);\s*keyboardDragSettled\(\);/);
+  expect(chat).toMatch(/hideDay\(\);\s*dragging\.current = false;\s*keyboardDragSettled\(\);/);
 });
 
 test("the list follows the dock when the keys' top moves with no notification, and rests with it once they are gone", () => {
@@ -171,8 +189,6 @@ test("who is working is the conversation's last line, scrolling with it: above t
   );
   expect(chat).toContain("<WorkLineContext.Provider value={workLine}>");
   expect(chat).toMatch(/member && showList\s*\? \{\s*runs,/);
-  // The list follows the footer's size as it follows a new row (Legend List does, unless told only some changes).
-  expect(chat).toContain("const GLIDE = { animated: true } as const;");
   // Over the composer only while the conversation has nothing to end with.
   expect(chat).toContain("{member && !awayAsk && !waitingFirst && !showList ? (");
   // People typing are always the line right above the composer, never in the agents' line at the conversation's end.
@@ -181,8 +197,8 @@ test("who is working is the conversation's last line, scrolling with it: above t
   // Someone stays a moment past their last frame, so a pause doesn't make the line blink.
   expect(src("features/chat/screen/work-line.tsx")).toContain("Date.now() - TYPING_LINGER_MS");
   expect(src("features/chat/live.ts")).toContain("typing.expire(Date.now() - TYPING_LINGER_MS)");
-  // The composer's edges and a turn's gap on both sides, only while the line says something (a return at rest too):
-  // under it the list's end air and the composer's box give way to that gap.
+  // A return at rest: the composer's edges and a turn's gap on both sides, under it the list's end air and the
+  // composer's box giving way to that gap.
   expect(chat).toMatch(
     /const lineInList = useMemo\(\s*\(\) => \(\{\s*paddingHorizontal: DOCK_SIDE,\s*paddingTop: rhythm\.turn,\s*paddingBottom: 0,\s*marginBottom: rhythm\.turn - LIST_END_AIR - DOCK_TOP,\s*\}\),\s*\[rhythm\.turn\],\s*\);/,
   );
@@ -191,6 +207,14 @@ test("who is working is the conversation's last line, scrolling with it: above t
   expect(dock).toContain("const BOX_TOP = 6;");
   expect(dock).toContain("composer: { paddingHorizontal: DOCK_SIDE, paddingTop: BOX_TOP },");
   expect(chat).toContain("onOpen={openReturns} style={lineInList} />");
+  // Someone at work: the line docks over the field, its sides the field's as the keyboard moves them, its own 8 the
+  // only gap between it, and the box's soft edge starting at the box's top while it shows there.
+  expect(chat).toContain(
+    "const lineRest = useAnimatedStyle(() => ({ paddingHorizontal: DOCK_SIDE + restSide.get() }));",
+  );
+  expect(chat).toContain("() => [{ paddingTop: rhythm.turn, marginBottom: -(LIST_END_AIR + DOCK_TOP) }, lineRest],");
+  expect(chat).toContain("style: lineDocked,");
+  expect(dock).toContain("lead={!lineAtEnd}");
   expect(src("features/chat/LiveRows.tsx")).toContain("<View style={[styles.dock, style]}>");
   expect(src("features/chat/Returns.tsx")).toContain("<View style={[styles.dock, style]}>");
 });

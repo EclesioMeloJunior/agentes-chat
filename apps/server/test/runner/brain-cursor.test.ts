@@ -391,6 +391,33 @@ test.skipIf(!posix)(
 );
 
 test.skipIf(!posix)(
+  "resume asked but no chat stored: the new chat reads the whole conversation (promptFresh), said with session_fresh",
+  async () => {
+    const root = tempDir("brain-cursor-");
+    dirs.push(root);
+    const { ctx } = turnContext(root);
+    mkdirSync(path.join(root, ".cursor"));
+    writeFileSync(path.join(root, ".cursor", "auth.json"), "{}");
+    const log = path.join(root, "cursor.log");
+    process.env.FAKE_CURSOR_LOG = log;
+    const whole = "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?";
+    const frames: { type: string; event?: CodexBrainEvent }[] = [];
+    const scope = { signal: new AbortController().signal, output: () => {}, emit: (f: never) => frames.push(f) };
+    const req = turn({ session: { id: SESSION, resume: true }, prompt: "and now?", promptFresh: whole });
+    await handleRequest(ctx, req, scope as never);
+    expect(logOf(log)[0]?.args.at(-1)).toBe(`You are Dev, the team's developer.\n\n${whole}`);
+    const events = frames.flatMap((f) => (f.type === "brain.event" && f.event ? [f.event] : []));
+    expect(events[0]).toEqual({ type: "session_fresh" });
+    // Stored now: the next turn resumes the chat with only what is new.
+    frames.length = 0;
+    await handleRequest(ctx, { ...req, runId: RUN.replace(/1$/, "2") } as MachineRequest, scope as never);
+    expect(logOf(log)[1]?.args.at(-1)).toBe("and now?");
+    expect(frames.some((f) => f.event?.type === "session_fresh")).toBe(false);
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
   "an account's turn: its folder signs Cursor in, or its sealed key; gone is account_missing, signed out is not_logged_in, a limit is plan_limit",
   async () => {
     const root = tempDir("brain-cursor-");

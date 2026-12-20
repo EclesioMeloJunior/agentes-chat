@@ -60,14 +60,26 @@ export function AgentWho({
   agentId,
   name,
   appearance,
+  state,
 }: {
   agentId?: string;
   name: string;
   appearance?: AgentAppearance;
+  state?: AgentState;
 }) {
   return (
     <span className="ac-who" ref={markLead}>
-      <AgentAvatar agentId={agentId} size="xs" name={name} appearance={appearance} />
+      <AgentAvatar agentId={agentId} size="xs" name={name} appearance={appearance} state={state} />
+      <b>{name}</b>
+    </span>
+  );
+}
+
+/** A person named in a line of text outside the workspace's directory (a toast): their photo or initials, their name. */
+export function PersonWho({ name, image }: { name: string; image?: string | null }) {
+  return (
+    <span className="ac-who" ref={markLead}>
+      <Avatar kind="person" name={name} imageUrl={image} size="xs" />
       <b>{name}</b>
     </span>
   );
@@ -152,26 +164,48 @@ function PresentAgentAvatar(props: AgentAvatarProps & { agentId: string }) {
   );
 }
 
-function LiveAgentAvatar({
+type LiveAvatarProps = Omit<AgentAvatarProps, "presence"> & { agentId: string; presence: AgentFace | null };
+
+function LiveAgentAvatar(props: LiveAvatarProps) {
+  // Explicit state (e.g. historical timeline messages with `state="idle"`) skips the `useStreams` subscription completely.
+  if (props.state !== undefined) return <StaticAgentAvatar {...props} resolvedState={props.state} />;
+  return <StreamingAgentAvatar {...props} />;
+}
+
+function StreamingAgentAvatar({ agentId, channelId, running, asleep, ...rest }: LiveAvatarProps) {
+  const live = useStreams((s) => agentStateIn(s, agentId, channelId));
+  const idle = running ? "thinking" : asleep ? "sleeping" : "idle";
+  return (
+    <StaticAgentAvatar
+      agentId={agentId}
+      channelId={channelId}
+      running={running}
+      asleep={asleep}
+      resolvedState={live === "idle" ? idle : live}
+      {...rest}
+    />
+  );
+}
+
+function StaticAgentAvatar({
   agentId,
   agent,
   appearance,
-  channelId,
-  state,
-  running,
+  channelId: _channelId,
+  state: _state,
+  running: _running,
   presence,
-  asleep,
+  asleep: _asleep,
+  resolvedState,
   ...rest
-}: Omit<AgentAvatarProps, "presence"> & { agentId: string; presence: AgentFace | null }) {
-  const live = useStreams((s) => agentStateIn(s, agentId, channelId));
+}: LiveAvatarProps & { resolvedState: NonNullable<AgentAvatarProps["state"]> }) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const known = dir.anyAgent(agentId);
-  const idle = running ? "thinking" : asleep ? "sleeping" : "idle";
   return (
     <Avatar
       kind="agent"
-      state={state ?? (live === "idle" ? idle : live)}
+      state={resolvedState}
       appearance={appearance ?? lookOf(known ?? agent)}
       initials={dir.agentInitials(agentId)}
       presence={presence}
@@ -202,8 +236,8 @@ export function WorkingFace({ agentId, label }: { agentId: string | null | undef
 }
 
 /**
- * Anyone's avatar by actor: agents get the living symbol with their look,
- * people their photo or initials.
+ * An author or participant identifies who is there. Only a caller showing presence or work in this
+ * particular conversation should animate the agent, even when that agent is busy elsewhere.
  */
 export function ActorAvatar({
   actor,
@@ -217,7 +251,10 @@ export function ActorAvatar({
   /** An agent at work: its face in its aura (ADR 0084 §26). A person's face has none. */
   running?: boolean;
 }) {
-  if (actor.type === "agent") return <AgentAvatar agentId={actor.id} name={name} running={running} {...rest} />;
+  if (actor.type === "agent") {
+    const state = running === undefined && rest.presence ? undefined : running ? "thinking" : "idle";
+    return <AgentAvatar agentId={actor.id} name={name} state={state} {...rest} />;
+  }
   return <PersonAvatar id={actor.id} name={name} {...rest} />;
 }
 

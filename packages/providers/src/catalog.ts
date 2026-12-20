@@ -1,4 +1,7 @@
+import { listedEffort, type ReasoningEffort } from "./model-limits";
 import type { ModelRequest, ModelUsage } from "./types";
+
+export { listedEffort, REASONING_EFFORTS } from "./model-limits";
 
 /**
  * Prices in nano-USD per token (1e-9 USD), i.e. USD per million tokens × 1000,
@@ -9,6 +12,12 @@ import type { ModelRequest, ModelUsage } from "./types";
  * 1-hour writes cost `LONG_CACHE_WRITE` × input.
  * Update this table when prices change: usage records store the computed cost,
  * so history is never repriced.
+ * New models: the `model-catalog` workflow (`scripts/model-catalog.ts`) reads
+ * OpenRouter's public model list daily and opens one draft pull request,
+ * "Catalog: new models", adding a row for each model a provider here gained,
+ * with the list's prices and window and no tier or `recommended`. A person
+ * checks each row on the provider's own pages before merging; a model not to
+ * carry goes in the script's `IGNORED`.
  */
 export interface TokenPrices {
   input: number;
@@ -121,10 +130,14 @@ export interface ModelInfo {
   /** The most output tokens one call may ask for; the gateway caps each call at it. */
   maxOutputTokens?: number;
   /**
-   * The reasoning efforts it takes, highest first: a request's effort goes as the nearest. Absent: any up to `high`
+   * The reasoning efforts it takes. A request's effort goes as the nearest. Absent: any up to `high`
    * (`effortWithin`); on OpenRouter's list, any.
    */
   efforts?: readonly string[];
+  /** The endpoint requires Chat Completions' reasoning_content back during tool use. */
+  reasoningContent?: true;
+  /** The key's cached model list already supplied any output limit it knows. */
+  endpointListed?: true;
   /** It can't follow an `outputSchema`: never a pick for routing, the judge or summaries. */
   structuredOutput?: false;
   /**
@@ -141,6 +154,14 @@ export interface ModelInfo {
   unpriced?: true;
   /** A workspace endpoint's name (ADR 0146), which the pickers group its models under. */
   endpoint?: string;
+  /**
+   * Listed by a workspace's own key but not in the catalog yet (`estimatedModelInfo`): priced at its family's dearest
+   * known rates (else its tier's, else its provider's), never a pick for Automático, routing, the judge or summaries,
+   * never run on the platform key.
+   */
+  estimated?: true;
+  /** An estimated model's keys that list it (credential ids): a picker offers it where one of them is. */
+  listedBy?: string[];
 }
 
 /** The sizes "Automático" chooses between: a fast cheap model, the everyday one, the strongest. */
@@ -156,13 +177,15 @@ export const isAutoModel = (model: string | null | undefined) => model === AUTO_
 
 type Effort = NonNullable<ModelRequest["effort"]>;
 
-/** The effort a model is sent: `xhigh` and `max` go as `high` unless its row lists them (`efforts`). */
+/** An endpoint's nearest listed level. Otherwise `xhigh` and `max` go as `high` unless the catalog lists them. */
 export function effortWithin<E extends Effort>(effort: E | undefined): Exclude<E, "xhigh" | "max"> | "high" | undefined;
 export function effortWithin<E extends Effort>(
   effort: E | undefined,
   info: ModelInfo | undefined,
-): E | "high" | undefined;
+): E | ReasoningEffort | undefined;
 export function effortWithin(effort: Effort | undefined, info?: ModelInfo): Effort | undefined {
+  if (effort && effort !== "none" && info?.provider === "custom" && info.efforts)
+    return listedEffort(effort, info.efforts);
   return (effort === "xhigh" || effort === "max") && !info?.efforts?.includes(effort) ? "high" : effort;
 }
 
@@ -171,12 +194,14 @@ export function effortWithin(effort: Effort | undefined, info?: ModelInfo): Effo
  * 16K cut long answers and big tool inputs at high effort: 64K (128K at `max`), within the most the model's row says
  * it may write. A model whose limit no row knows is asked the same: the gateway learns its limit from its provider's
  * list or from the refusal, and sends the call again within it. At most a quarter of the window (16K at least): the
- * cap is held back from the input budget, and a listed row's limit is often its window.
+ * cap is held back from the input budget, and a listed row's limit is often its window. A small workspace
+ * endpoint may have less than 16K in all, so it always gets the quarter-window ceiling.
  */
 export function agentOutputTokens(model: string, effort?: ModelRequest["effort"]): number {
   const info = modelInfo(model);
   const target = effortWithin(effort, info) === "max" ? 128_000 : 64_000;
-  return Math.min(info?.maxOutputTokens ?? target, target, Math.max(16_000, Math.floor(contextWindowOf(model) / 4)));
+  const floor = info?.provider === "custom" ? 1 : 16_000;
+  return Math.min(info?.maxOutputTokens ?? target, target, Math.max(floor, Math.floor(contextWindowOf(model) / 4)));
 }
 
 /** Context window assumed for a model without one in the catalog: the smallest current one, so runs stay inside it. */
@@ -254,11 +279,25 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     tier: "small",
   },
   // OpenAI, Standard tier, checked on developers.openai.com/api/docs/pricing (2026-10-20, GPT-6.1 Terra
-  // 2026-10-31, GPT-6 Astra 2026-11-09, GPT-6.2 Sol and Astra 2026-11-17); cache writes at the 30-minute rate.
-  // Above 272K prompt tokens, input, cached input and cache writes cost 2×, output 1.5×. Context windows from each
-  // model's page (2026-10-26, Terra's 2026-10-31, Astra's 2026-11-09, 6.2's 2026-11-17).
-  // GPT-6.2 Astra, OpenAI's flagship ("our most capable model"), 4× GPT-6.2 Sol's prices: like GPT-6 Astra, no tier
+  // 2026-10-31, GPT-6 Astra 2026-11-09, GPT-6.2 Sol and Astra 2026-11-17, GPT-6.3 Astra 2026-12-11); cache writes at
+  // the 30-minute rate. Above 272K prompt tokens, input, cached input and cache writes cost 2×, output 1.5×. Context
+  // windows from each model's page (2026-10-26, Terra's 2026-10-31, Astra's 2026-11-09, 6.2's 2026-11-17, 6.3 Astra's
+  // 2026-12-11).
+  // GPT-6.3 Astra, OpenAI's flagship, at GPT-6.2 Astra's prices (4× GPT-6.2 Sol's): like the earlier Astras, no tier
   // and no pick for routing or system tasks, so Automatic never chooses it, people do.
+  "gpt-6.3-astra": {
+    provider: "openai",
+    label: "GPT-6.3 Astra",
+    prices: { input: 8000, output: 40000, cacheRead: 400, cacheWrite: 10000 },
+    longContext: {
+      aboveInputTokens: 272_000,
+      prices: { input: 16000, output: 60000, cacheRead: 800, cacheWrite: 20000 },
+    },
+    contextWindow: 1_050_000,
+    serverSideFallback: false,
+    reasoning: true,
+  },
+  // OpenAI's previous flagship, priced like GPT-6.3 Astra.
   "gpt-6.2-astra": {
     provider: "openai",
     label: "GPT-6.2 Astra",
@@ -796,12 +835,103 @@ export const customModelsOf = (orgId: string): [string, ModelInfo][] => [...(cus
 export const customModelOf = (orgId: string, id: string) => custom.get(orgId)?.get(id);
 
 /**
- * A model of the catalog, of a list read at run time or of an endpoint loaded in this process (also one removed
- * since, for the cost of a call still running); undefined for any other id.
+ * Models a workspace's own provider key lists that the catalog doesn't have yet, by organization, under the provider's
+ * own ids: the day a catalog row lands, the catalog wins. Never in `listedModels`, so no tier, router or cheap pick.
+ */
+const estimated = new Map<string, Map<string, ModelInfo>>();
+/** Every estimated model this process has loaded, for `modelInfo` (pricing); who may call one is `estimatedModelOf`. */
+const lastEstimated = new Map<string, ModelInfo>();
+
+/** Replaces an organization's estimated models; catalog ids are dropped, an empty record forgets them. */
+export function setEstimatedModels(orgId: string, models: Record<string, ModelInfo>) {
+  const entries = Object.entries(models).filter(([id]) => !Object.hasOwn(MODEL_CATALOG, id));
+  if (entries.length === 0) {
+    estimated.delete(orgId);
+    return;
+  }
+  for (const [id, info] of entries) lastEstimated.set(id, info);
+  estimated.set(orgId, new Map(entries));
+}
+
+export const estimatedModelsOf = (orgId: string): [string, ModelInfo][] => [...(estimated.get(orgId) ?? [])];
+
+/** One estimated model of this organization; undefined for a catalog model or another workspace's. */
+export const estimatedModelOf = (orgId: string, id: string) => estimated.get(orgId)?.get(id);
+
+/**
+ * Lines older than the catalog's rows that providers still list, as id prefixes (up to a `-` or `.`). A key's list
+ * leaves them out (`parseProviderModels`): an estimate follows its family's catalog rows (`estimatedModelInfo`), and
+ * an older line can cost more than its family's newest, as Claude Opus 4 and 4.1 do at $15 / $75 against Opus 5.5's
+ * $4 / $20.
+ */
+export const OLDER_MODEL_LINES: Partial<Record<ProviderId, readonly string[]>> = {
+  anthropic: [
+    "claude-instant",
+    "claude-1",
+    "claude-2",
+    "claude-3",
+    "claude-opus-4",
+    "claude-sonnet-4",
+    "claude-haiku-4",
+  ],
+  openai: ["gpt-3", "gpt-4", "gpt-4o", "gpt-5", "o1", "o3", "o4"],
+  gemini: ["gemini-1", "gemini-2"],
+  moonshot: ["kimi-k1", "kimi-k2"],
+};
+
+export const isOlderModelLine = (provider: ProviderId, id: string) =>
+  (OLDER_MODEL_LINES[provider] ?? []).some(
+    (line) => id === line || id.startsWith(`${line}-`) || id.startsWith(`${line}.`),
+  );
+
+/**
+ * A listed model without a catalog row, priced so budgets err high: each rate is the highest of its family's catalog
+ * rows (`estimatedPriceRows`), so never below the family's newest, else of its tier's, else of all its provider's rows;
+ * long-context prices kept from the dearest above the lowest threshold. Null when the provider has no catalog row:
+ * nothing to price it by. No reasoning, effort or thinking flags: the adapters send it plain. Its window is what the
+ * list said, else `DEFAULT_CONTEXT_WINDOW`.
+ */
+export function estimatedModelInfo(
+  provider: ProviderId,
+  model: { id: string; label?: string; contextWindow?: number; maxOutputTokens?: number },
+): ModelInfo | null {
+  const rows = estimatedPriceRows(model.id, provider).rows.flatMap((id) => MODEL_CATALOG[id] ?? []);
+  if (rows.length === 0) return null;
+  const top = (all: TokenPrices[]): TokenPrices => ({
+    input: Math.max(...all.map((p) => p.input)),
+    output: Math.max(...all.map((p) => p.output)),
+    cacheRead: Math.max(...all.map((p) => p.cacheRead)),
+    cacheWrite: Math.max(...all.map((p) => p.cacheWrite)),
+  });
+  const base = rows.map((m) => m.prices);
+  const long = rows.flatMap((m) => (m.longContext ? [m.longContext] : []));
+  return {
+    provider,
+    label: model.label ?? model.id,
+    prices: top(base),
+    ...(long.length > 0
+      ? {
+          longContext: {
+            aboveInputTokens: Math.min(...long.map((l) => l.aboveInputTokens)),
+            prices: top([...base, ...long.map((l) => l.prices)]),
+          },
+        }
+      : {}),
+    contextWindow: model.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+    ...(model.maxOutputTokens ? { maxOutputTokens: model.maxOutputTokens } : {}),
+    serverSideFallback: false,
+    structuredOutput: false,
+    estimated: true,
+  };
+}
+
+/**
+ * A model of the catalog, of a list read at run time, of an endpoint or a key's list loaded in this process (also one
+ * removed since, for the cost of a call still running); undefined for any other id.
  */
 export function modelInfo(model: string): ModelInfo | undefined {
   if (Object.hasOwn(MODEL_CATALOG, model)) return MODEL_CATALOG[model];
-  return isCustomModel(model) ? lastKnown.get(model) : listed.get(model);
+  return isCustomModel(model) ? lastKnown.get(model) : (listed.get(model) ?? lastEstimated.get(model));
 }
 
 /** Every model: the catalog's, then the listed ones in their list's order. */
@@ -848,7 +978,11 @@ export function modelForTier(provider: string, tier: ModelTier): string | null {
 /** The model's context window in tokens (`DEFAULT_CONTEXT_WINDOW` when the catalog doesn't say). */
 export const contextWindowOf = (model: string) => modelInfo(model)?.contextWindow ?? DEFAULT_CONTEXT_WINDOW;
 
-export const isKnownModel = (model: string) => modelInfo(model) !== undefined;
+/** A model with real prices: the catalog's, a list's or an endpoint's, never an estimated one. */
+export const isKnownModel = (model: string) => {
+  const info = modelInfo(model);
+  return info !== undefined && !info.estimated;
+};
 
 /**
  * `name` without a closing `[…]` (`claude-opus-5-5[1m]` → `claude-opus-5-5`), as `/\[[^\]]*\]$/` would cut it: from
@@ -869,6 +1003,91 @@ export function catalogModelOf(model: string | null | undefined): string | null 
   return base && isKnownModel(base) ? base : null;
 }
 
+const MAKER_NAMES: readonly (readonly [RegExp, string])[] = [
+  [/^(claude-|(fable|opus|sonnet|haiku)$)/i, "anthropic"],
+  [/^(gpt-|o\d)/i, "openai"],
+  [/^gemini-/i, "gemini"],
+  [/^grok-/i, "xai"],
+];
+
+/** Whose model a name is, by its family or the catalog; null for a name neither knows. */
+export const makerOfModel = (v: string): string | null =>
+  MAKER_NAMES.find(([names]) => names.test(v))?.[1] ?? MODEL_CATALOG[catalogModelOf(v) ?? ""]?.provider ?? null;
+
+/**
+ * Each maker's family words, in the order a name is matched (`flash-lite` is a `lite` before a `flash`), with the
+ * tier a family priced by none of its own rows takes (`mini` at the small model's price).
+ */
+const FAMILIES: Record<string, readonly (readonly [string, ModelTier?])[]> = {
+  anthropic: [["haiku", "small"], ["sonnet", "medium"], ["opus", "large"], ["fable"]],
+  openai: [["luna", "small"], ["terra", "medium"], ["sol", "medium"], ["astra"], ["mini", "small"], ["nano", "small"]],
+  gemini: [
+    ["lite", "small"],
+    ["flash", "small"],
+    ["pro", "large"],
+  ],
+};
+
+const nameWords = (name: string) => name.toLowerCase().split(/[^a-z0-9]+/);
+/** A catalog id's version, by its numbers in order (`gpt-6.2-sol` → 6, 2; `claude-fable-5-2` → 5, 2). */
+const versionOf = (id: string) => (id.match(/\d+/g) ?? []).map(Number);
+function newer(a: string, b: string) {
+  const [x, y] = [versionOf(a), versionOf(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++)
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+}
+const newest = (ids: string[]) =>
+  ids.reduce<string | undefined>((best, id) => (!best || newer(id, best) ? id : best), undefined);
+
+/**
+ * The catalog rows a model the catalog lacks is priced by: its family's (a new `claude-haiku-6` by Haiku's), else that
+ * family's tier's, else all its maker's (`kin` false); none for a maker with no rows.
+ */
+function estimatedPriceRows(model: string, maker: string | null): { rows: string[]; kin: boolean } {
+  const own = Object.keys(MODEL_CATALOG).filter((id) => MODEL_CATALOG[id]?.provider === maker);
+  const words = nameWords(model);
+  const families = FAMILIES[maker ?? ""] ?? [];
+  const at = families.findIndex(([w]) => words.includes(w));
+  const family = families[at];
+  // A row of an earlier word is that family's (`gemini-3-flash-lite` is no `flash`). So a `*-sol-mini` row never
+  // prices a new `mini` model, which takes the small tier's row instead.
+  const earlier = families.slice(0, at).map(([w]) => w);
+  const ofFamily = (id: string) => {
+    const w = nameWords(id);
+    return w.includes(family?.[0] ?? "") && !earlier.some((e) => w.includes(e));
+  };
+  const byFamily = family ? own.filter(ofFamily) : [];
+  if (byFamily.length > 0) return { rows: byFamily, kin: true };
+  const tier = family?.[1];
+  const byTier = tier ? own.filter((id) => MODEL_CATALOG[id]?.tier === tier) : [];
+  return byTier.length > 0 ? { rows: byTier, kin: true } : { rows: own, kin: false };
+}
+
+/**
+ * The catalog row a model the catalog lacks is priced at until its row lands: the newest of `estimatedPriceRows`, or
+ * its maker's dearest by output when nothing closer is known, so a budget errs high then. Null for a maker with no
+ * rows.
+ */
+export function estimatedPriceRow(model: string, maker: string | null = makerOfModel(model)): string | null {
+  const { rows, kin } = estimatedPriceRows(model, maker);
+  if (rows.length === 0) return null;
+  if (kin) return newest(rows) ?? null;
+  const output = (id: string) => MODEL_CATALOG[id]?.prices.output ?? 0;
+  return rows.reduce((top, id) => (output(id) > output(top) ? id : top));
+}
+
+/**
+ * The catalog row a model's tokens are priced at: its own, else (a model newer than the catalog) `estimatedPriceRow`,
+ * `estimated`, so a person's AI limit still counts it; null for a name of no known maker.
+ */
+export function pricedModelOf(model: string | null | undefined): { id: string; estimated: boolean } | null {
+  const id = catalogModelOf(model);
+  if (id) return { id, estimated: false };
+  const row = model ? estimatedPriceRow(model) : null;
+  return row ? { id: row, estimated: true } : null;
+}
+
 /** A model's prices, or a throw: we never make a call we can't price. */
 function infoOf(model: string): ModelInfo {
   const info = modelInfo(model);
@@ -879,7 +1098,8 @@ function infoOf(model: string): ModelInfo {
 /** What a 1-hour cache write costs, in times the input price (Anthropic's extended TTL; only Claude is asked for one). */
 export const LONG_CACHE_WRITE = 2;
 
-const tokensCost = (p: TokenPrices, u: ModelUsage) =>
+/** Cost in nano-USD of `u` at prices `p`, with no catalog row (`costNanoUsd` for a model's). */
+export const tokensCost = (p: TokenPrices, u: ModelUsage) =>
   u.inputTokens * p.input +
   u.outputTokens * p.output +
   u.cacheReadTokens * p.cacheRead +

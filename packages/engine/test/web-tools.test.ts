@@ -106,24 +106,95 @@ describe("web_search", () => {
     expect((await down.run("web_search", { query: "x" })).data).toMatchObject({ provider: "searxng" });
   });
 
-  test("the agent's browser: Google, then Bing on a captcha; DuckDuckGo's page when it has none", async () => {
+  test("the agent's browser only when DuckDuckGo's page fails: Google, then Bing on a captcha", async () => {
+    const opened: string[] = [];
+    const BING = 'link "Banco Azul: conta digital" [ref=e30]\n  - cite "https://bancoazul.example.com › conta"';
+    const w = web(
+      { "https://html.duckduckgo.com/": () => new Response("anomaly-modal") },
+      {
+        browser: async (_ctx, url) => {
+          opened.push(url);
+          return url.includes("google")
+            ? { text: "Our systems have detected unusual traffic", url: "https://www.google.com/sorry/index" }
+            : { text: BING, url };
+        },
+      },
+    );
+    const out = await w.run("web_search", { query: "banco azul" });
+    expect(w.asked[0]).toStartWith("https://html.duckduckgo.com/");
+    expect(opened.map((u) => new URL(u).host)).toEqual(["www.google.com", "www.bing.com"]);
+    expect(out.content).toContain("bancoazul.example.com");
+    // The results page is handed over as data: nothing sends the agent on to its browser.
+    expect(out.content).not.toContain("browser");
+    // A consent wall the browser couldn't get past is no results page either.
+    opened.length = 0;
+    const walled = web(
+      {},
+      {
+        browser: async (_ctx, url) => {
+          opened.push(url);
+          return url.includes("google")
+            ? { text: 'heading "Antes de ir a la Búsqueda de Google"', url: "https://consent.google.com/ml?continue=x" }
+            : { text: BING, url };
+        },
+      },
+    );
+    expect((await walled.run("web_search", { query: "banco azul" })).content).toContain("bancoazul.example.com");
+    expect(opened).toHaveLength(2);
+  });
+
+  test("DuckDuckGo's page answers before the browser is ever opened", async () => {
+    const opened: string[] = [];
+    const w = web(
+      { "https://html.duckduckgo.com/": () => new Response(DDG) },
+      {
+        browser: async (_ctx, url) => {
+          opened.push(url);
+          return { text: "x https://a.example.com/", url };
+        },
+      },
+    );
+    expect((await w.run("web_search", { query: "x" })).data).toMatchObject({ provider: "duckduckgo" });
+    expect(opened).toEqual([]);
+    const none = web({ "https://html.duckduckgo.com/": () => new Response(DDG) }, { browser: async () => null });
+    expect((await none.run("web_search", { query: "x" })).data).toMatchObject({ provider: "duckduckgo" });
+  });
+
+  test("an engine's page with no other site's address on it is no results page: the next engine is tried", async () => {
+    // A bot page with the engine's own frame alone: its search box, its menus, its footer, not one result.
+    const frame = (engine: string) =>
+      `- banner\n  - link "Back to ${engine} search" [ref=e7]\n  - textbox "Enter your search here": banco azul\n  - link "Images" [ref=e17]\n- contentinfo\n  - link "Privacy" [ref=e22]\n  - link "https://www.${engine.toLowerCase()}.com/privacy" [ref=e23]`;
     const opened: string[] = [];
     const w = web(
       {},
       {
         browser: async (_ctx, url) => {
           opened.push(url);
-          return url.includes("google")
-            ? { text: "Our systems have detected unusual traffic", url: "https://www.google.com/sorry/index" }
-            : { text: "Resultados do Bing: Banco Azul", url };
+          const host = new URL(url).host;
+          if (host === "www.google.com") return { text: frame("Google"), url };
+          if (host === "www.bing.com") return { text: frame("Bing"), url };
+          return { text: 'link "Banco Azul" [ref=e3]\n  - link "https://bancoazul.example.com/"', url };
         },
       },
     );
     const out = await w.run("web_search", { query: "banco azul" });
-    expect(opened.map((u) => new URL(u).host)).toEqual(["www.google.com", "www.bing.com"]);
-    expect(out.content).toContain("Resultados do Bing");
-    const none = web({ "https://html.duckduckgo.com/": () => new Response(DDG) }, { browser: async () => null });
-    expect((await none.run("web_search", { query: "x" })).data).toMatchObject({ provider: "duckduckgo" });
+    expect(opened.map((u) => new URL(u).host)).toEqual(["www.google.com", "www.bing.com", "html.duckduckgo.com"]);
+    expect(out.content).toContain("bancoazul.example.com");
+    const empty = web(
+      {},
+      { browser: async (_ctx, url) => ({ text: frame(new URL(url).host.split(".")[1] ?? ""), url }) },
+    );
+    const nothing = await empty.run("web_search", { query: "banco azul" });
+    expect(nothing.content).toContain("Nothing found");
+    expect(nothing.content).not.toContain("browser if you have one");
+  });
+
+  test("neither tool sends the agent to its browser; search names the brain's own web search first", async () => {
+    const tools = await createWebToolSource({}).tools(ctx);
+    const described = (name: string) => tools.find((t) => t.name === name)?.description ?? "";
+    expect(described("web_search")).not.toContain("browser");
+    expect(described("web_fetch")).not.toContain("browser");
+    expect(described("web_search")).toContain("web search of your own");
   });
 
   test("nothing anywhere: says what failed and what to try instead", async () => {
@@ -150,12 +221,76 @@ describe("web_fetch", () => {
     expect((await w.run("web_fetch", { url: "https://127.0.0.1/" })).isError).toBe(true);
   });
 
+  test("a long page says where it was cut; offset reads on and find returns the passages that match", async () => {
+    const filler = "lorem ipsum ".repeat(2_500);
+    const page = `${filler}Preço do plano Pro: 49 por mês.${filler}fim`;
+    const w = web({ "https://site.example.com/long": () => new Response(page) });
+    const url = "https://site.example.com/long";
+    const first = (await w.run("web_fetch", { url })).content;
+    expect(first).toContain(`[page continues: ${page.length - 20_000} characters more; call again with offset 20000`);
+    expect(first).not.toContain("Preço");
+
+    const next = (await w.run("web_fetch", { url, offset: 20_000 })).content;
+    expect(next).toContain(`(characters 20000 to 40000 of ${page.length})`);
+    expect(next).toContain("call again with offset 40000");
+    const last = (await w.run("web_fetch", { url, offset: page.length - 100 })).content;
+    expect(last).toContain(`(characters ${page.length - 100} to ${page.length} of ${page.length})`);
+    expect(last.endsWith("fim")).toBe(true);
+    expect((await w.run("web_fetch", { url, offset: page.length })).content).toContain("past its end");
+
+    // The phrase first, compact passages with their offsets; any of the words when the phrase isn't there.
+    const at = page.indexOf("Preço");
+    const found = (await w.run("web_fetch", { url, find: "plano  pro" })).content;
+    expect(found).toContain(`[offset ${at + "Preço do ".length - 300}] …`);
+    expect(found).toContain("Preço do plano Pro: 49 por mês.");
+    expect(found.length).toBeLessThan(1_000);
+    expect((await w.run("web_fetch", { url, find: "mensal preço" })).content).toContain("Preço do plano Pro");
+    expect((await w.run("web_fetch", { url, find: "Preço", offset: at + 1 })).content).toContain("Nothing in the text");
+
+    // A word on every line: a few passages that don't overlap, then where the next matches start.
+    const many = (await w.run("web_fetch", { url, find: "ipsum" })).content;
+    const offsets = [...many.matchAll(/\[offset (\d+)\]/g)].map((m) => Number(m[1]));
+    expect(offsets).toHaveLength(6);
+    // A passage spans a match and its 300 characters after: the next one starts past that.
+    for (let i = 1; i < offsets.length; i++) expect(offsets[i] ?? 0).toBeGreaterThan((offsets[i - 1] ?? 0) + 300);
+    const moreAt = Number(
+      many.match(/\[more matches from offset (\d+): call again with the same find and offset \1\]$/)?.[1],
+    );
+    expect(moreAt).toBeGreaterThan((offsets.at(-1) ?? 0) + 300);
+
+    // Every call after the first reads the same download.
+    expect(w.asked).toEqual([url]);
+  });
+
+  test("find: whole words, any accents, and the rare words win over the common ones", async () => {
+    const common = "The site of the company for the people. ".repeat(600);
+    const page = `Our process and our provider approach. ${common}Pro plan costs 49 per month. ${common}`;
+    const w = web({ "https://site.example.com/p": () => new Response(page) });
+    const url = "https://site.example.com/p";
+
+    const price = (await w.run("web_fetch", { url, find: "price of the pro plan" })).content;
+    expect(price).toContain("where most of them meet, best first");
+    expect(price.match(/\[offset \d+\]/g)).toHaveLength(1);
+    expect(price).toContain("Pro plan costs 49 per month.");
+
+    // "pro" alone is the one word, never inside "process" or "provider".
+    const pro = (await w.run("web_fetch", { url, find: "pro" })).content;
+    expect(pro.match(/\[offset \d+\]/g)).toHaveLength(1);
+    expect(pro).toContain("Pro plan costs 49");
+    expect(pro).not.toContain("Our process");
+
+    const accents = web({ "https://site.example.com/a": () => new Response(`${"x ".repeat(500)}Preço: 49 por mês.`) });
+    const plain = (await accents.run("web_fetch", { url: "https://site.example.com/a", find: "preco mes" })).content;
+    expect(plain).toContain("Preço: 49 por mês.");
+  });
+
   test("a block says so and names the other ways", async () => {
     const w = web({ "https://shop.example.com/": () => new Response("Forbidden", { status: 403 }) });
     const out = await w.run("web_fetch", { url: "https://shop.example.com/" });
     expect(out.isError).toBe(true);
     expect(out.content).toContain("answered 403");
-    expect(out.content).toContain("your browser");
+    expect(out.content).toContain("Try another source or a search");
+    expect(out.content).not.toContain("browser");
   });
 
   test("on a self-hosted server, pages and DuckDuckGo go through the lending computer first (ADR 0237)", async () => {
@@ -282,8 +417,26 @@ describe("the controller's untried verdict", () => {
     expect(d).toMatchObject({ outcome: "continue", rule: "untried" });
     expect(d.nudge).toContain("the web: `web_search`");
     expect(d.nudge).toContain("find_tools(search the web)");
-    expect(await decideTurnEnd(turn("untried", 1, 1))).toMatchObject({ outcome: "done", rule: "untried_cap" });
-    expect(await decideTurnEnd(turn("untried", 2, 9))).toMatchObject({ outcome: "done", rule: "untried_cap" });
+    // Out of tries: told once to take its own step or hand the person's over, then its question is the card; a
+    // routine's give-up ends as it is.
+    const out = await decideTurnEnd(turn("untried", 1, 1));
+    expect(out).toMatchObject({ outcome: "continue", rule: "ask" });
+    expect(out.nudge).toContain("If the next step is your own");
+    expect(out.nudge).toContain("in the language they write in");
+    const told = { ...turn("untried", 2, 9), state: advance({ count: 2, executedAtNudge: 9 }, out, 9) };
+    expect(await decideTurnEnd(told)).toMatchObject({ outcome: "ask_card", rule: "ask_card" });
+    expect(await decideTurnEnd({ ...told, state: { ...told.state, askPending: false } })).toEqual({
+      outcome: "done",
+      rule: "cap",
+    });
+    expect(await decideTurnEnd({ ...turn("untried", 1, 2), kind: "routine" })).toMatchObject({
+      outcome: "done",
+      rule: "untried_cap",
+    });
+    expect(await decideTurnEnd({ ...turn("untried", 1, 1), relayed: true })).toMatchObject({
+      outcome: "done",
+      rule: "untried_cap",
+    });
     expect(await decideTurnEnd(turn("done"))).toMatchObject({ outcome: "done", rule: "judged" });
   });
 
@@ -395,5 +548,6 @@ describe("asking a person (ADR 0109 addendum)", () => {
     expect(HOW_YOU_WORK).toContain("Before asking a person, find what you can");
     expect(HOW_YOU_WORK).toContain("A secret or a key always through `request_secret`");
     expect(HOW_YOU_WORK).toContain("with no `request_secret`, say which key is needed and where it is set up");
+    expect(HOW_YOU_WORK).toContain("read its current docs first, then give short numbered steps with direct links");
   });
 });

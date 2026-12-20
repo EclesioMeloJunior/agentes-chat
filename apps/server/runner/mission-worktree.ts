@@ -9,17 +9,22 @@ import {
   readFileSync,
   realpathSync,
   rmdirSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import type {
+  AgentScope,
+  MachineErrorCode,
   MachineReplies,
   MissionWorktreeEnsured,
   MissionWorktreeRequest,
+  WorktreeSaved,
 } from "@agenteschat/adapters/machine-protocol";
 import { RunnerError } from "./errors";
 import { CONFIG_LIST_ARGS, HARDENED_GIT_ARGS, unsafeConfigMessage, unsafeRepoConfig } from "./git-guard";
 import { isInside, normalizeRequestPath, resolveInWorkspace } from "./paths";
+import { KeyedQueue } from "./queue";
 
 /**
  * `mission.worktree` (protocol 14, ADR 0044): the mission's one worktree and
@@ -27,6 +32,11 @@ import { isInside, normalizeRequestPath, resolveInWorkspace } from "./paths";
  * no "commands" switch; `ensure` is new work and is refused while paused
  * (`handlers.ts`). Setup (installs) is never run here: `ensure` only says
  * what to run (`setupCommand`) and the server starts it as a shell task.
+ *
+ * A code session's worktree is one too (ADR 0215): `ensure` may start its
+ * branch at the remote's default-branch tip (`startFrom`, §3), and `remove`
+ * may first keep what wasn't committed in it (`save`, §17). Calls for one
+ * worktree folder run one after another (`worktreeLines`).
  */
 
 /** Each git command of an `ensure` / `remove` (a checkout of a big repository takes a while). */
@@ -100,16 +110,20 @@ export function git(
  * fsmonitor: `git-guard.ts`). `git` itself stays as it is for a task's end-of-item commit,
  * which runs with the "commands" switch and runs the repository's hooks on purpose.
  */
-const safeGit = (cwd: string, args: string[]) => git(cwd, [...HARDENED_GIT_ARGS, ...args]);
+const safeGit = (cwd: string, args: string[], env?: Record<string, string>) =>
+  git(cwd, [...HARDENED_GIT_ARGS, ...args], env ? { env } : {});
 
-/** Refuses a repository (or worktree) whose own config holds a key that can run a program (`git-guard.ts`). */
-async function refuseUnsafeConfig(dir: string) {
+/**
+ * Refuses a repository (or worktree) whose own config holds a key that can run a program (`git-guard.ts`), with
+ * `code` (`save_failed` where what wasn't committed was to be kept first: nothing is removed then).
+ */
+async function refuseUnsafeConfig(dir: string, code: MachineErrorCode = "bad_request") {
   const listed = await safeGit(dir, CONFIG_LIST_ARGS);
   if (listed.code !== 0) {
-    throw new RunnerError("bad_request", gitWhy(listed, "git couldn't read the repository's config"));
+    throw new RunnerError(code, gitWhy(listed, "git couldn't read the repository's config"));
   }
   const key = unsafeRepoConfig(listed.stdout);
-  if (key) throw new RunnerError("bad_request", unsafeConfigMessage(key));
+  if (key) throw new RunnerError(code, unsafeConfigMessage(key));
 }
 
 /** git's last meaningful line, for people. */
@@ -176,9 +190,10 @@ async function checkBranch(cwd: string, branch: unknown): Promise<string> {
 /**
  * The repository at `repo` (relative to the agent's folder): its top level,
  * which must be inside the agent's folder (a folder that only sits inside a
- * bigger repository, such as a workspace kept in git, is not one).
+ * bigger repository, such as a workspace kept in git, is not one). Its config
+ * is checked (`refuseUnsafeConfig`, refused with `unsafe`).
  */
-async function repoRoot(folder: string, repo: unknown): Promise<string> {
+async function repoRoot(folder: string, repo: unknown, unsafe: MachineErrorCode = "bad_request"): Promise<string> {
   const resolved = await resolveInWorkspace(folder, typeof repo === "string" ? repo : "");
   if (!resolved.exists) throw new RunnerError("not_found", `The folder ${String(repo)} doesn't exist`);
   const top = await safeGit(resolved.abs, ["rev-parse", "--show-toplevel"]);
@@ -202,7 +217,7 @@ async function repoRoot(folder: string, repo: unknown): Promise<string> {
       `${String(repo) || "The folder"} is inside a git repository that starts outside the agent's folder`,
     );
   }
-  await refuseUnsafeConfig(real);
+  await refuseUnsafeConfig(real, unsafe);
   return real;
 }
 
@@ -229,6 +244,51 @@ const commonDir = async (dir: string) => {
     return "";
   }
 };
+
+/** Whether `target` (a real path) is a worktree of `root`'s repository: its own top level, on that git dir. */
+async function isWorktreeOf(root: string, target: string): Promise<boolean> {
+  const top = out(await safeGit(target, ["rev-parse", "--show-toplevel"]));
+  let topReal = "";
+  try {
+    topReal = top ? realpathSync(top) : "";
+  } catch {}
+  return topReal === target && (await commonDir(target)) === (await commonDir(root));
+}
+
+/** Where the last fetch left the remote's branches. */
+const REMOTE_BRANCHES = "refs/remotes/origin/";
+
+/**
+ * The tip of the remote's default branch as the last fetch left it (ADR 0215 §3): the branch `origin/HEAD` names and
+ * its commit. Null when the repository has no `origin/HEAD`, it names no branch git takes, or that branch has no
+ * commit here.
+ */
+export async function remoteDefaultTip(root: string): Promise<{ branch: string; sha: string } | null> {
+  // Its full name: `--short` answers `remotes/origin/…` when a local branch is also called `origin/…`.
+  const head = out(await safeGit(root, ["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]));
+  const branch = head.startsWith(REMOTE_BRANCHES) ? head.slice(REMOTE_BRANCHES.length) : "";
+  if (!branch || branch.length > 200 || branch.startsWith("-")) return null;
+  // Taken as it is, never expanded (`@{-1}` names the branch checked out before).
+  if (out(await safeGit(root, ["check-ref-format", "--branch", branch])) !== branch) return null;
+  const sha = out(await safeGit(root, ["rev-parse", "--verify", "-q", `${REMOTE_BRANCHES}${branch}^{commit}`]));
+  return SHA.test(sha) ? { branch, sha } : null;
+}
+
+/**
+ * `git worktree add` of a new `branch` at `sha` (the remote's tip, ADR 0215 §3). False when it failed (a partial
+ * clone that can't fetch that commit's files now), with what the add left undone: the branch it made before its
+ * checkout failed and an empty folder (neither was there before), so an add from the checkout can follow.
+ */
+async function addAtTip(root: string, branch: string, target: string, sha: string): Promise<boolean> {
+  mkdirSync(path.dirname(target), { recursive: true });
+  if ((await safeGit(root, ["worktree", "add", "-b", branch, target, sha])).code === 0) return true;
+  try {
+    if (readdirSync(target).length === 0) rmdirSync(target);
+  } catch {}
+  await safeGit(root, ["worktree", "prune"]);
+  if (await branchExists(root, branch)) await safeGit(root, ["branch", "-D", branch]);
+  return false;
+}
 
 /** Where a worktree lists the files `ensure` copied into it (in its own git dir, so per worktree). */
 const COPIED_LIST = "agentes-copied";
@@ -364,6 +424,11 @@ export function excludeLocally(cwd: string, pattern: string) {
   }
 }
 
+/**
+ * `ensure`: the worktree at `path` on `branch`, there already, added again from its branch, or a new branch made at
+ * the checkout's HEAD. With `startFrom: "remote"` (`WORKTREE_START_PROTOCOL`, ADR 0215 §3) a new branch starts at the
+ * remote's default-branch tip instead, and `startedFrom` answers where it did start.
+ */
 export async function ensureMissionWorktree(
   folder: string,
   req: Extract<MissionWorktreeRequest, { action: "ensure" }>,
@@ -373,6 +438,9 @@ export async function ensureMissionWorktree(
   const target = await worktreeTarget(folder, root, req.path);
   const baseSha = typeof req.baseSha === "string" && SHA.test(req.baseSha.trim()) ? req.baseSha.trim() : undefined;
   if (req.baseSha !== undefined && !baseSha) throw new RunnerError("bad_request", "baseSha is not a commit id");
+  if (req.startFrom !== undefined && req.startFrom !== "remote") {
+    throw new RunnerError("bad_request", `Unknown startFrom ${String(req.startFrom).slice(0, 40)}`);
+  }
   const relPath = path.relative(folder, target).split(path.sep).join("/");
   const repoBranch = await currentBranch(root);
   excludeLocally(root, ".worktrees/");
@@ -380,6 +448,9 @@ export async function ensureMissionWorktree(
 
   let created = false;
   let newBase: string | undefined;
+  let baseBranch = repoBranch;
+  // `startFrom` (ADR 0215 §3) counts for a branch made now, and for one made by an ensure whose answer was lost (below).
+  let startedFrom: MissionWorktreeEnsured["startedFrom"];
   if (existsSync(target)) {
     // An empty folder left behind (a crash before the checkout) counts as gone.
     let empty = false;
@@ -389,12 +460,7 @@ export async function ensureMissionWorktree(
     if (empty) rmdirSync(target);
   }
   if (existsSync(target)) {
-    const top = out(await safeGit(target, ["rev-parse", "--show-toplevel"]));
-    let topReal = "";
-    try {
-      topReal = top ? realpathSync(top) : "";
-    } catch {}
-    if (topReal !== target || (await commonDir(target)) !== (await commonDir(root))) {
+    if (!(await isWorktreeOf(root, target))) {
       throw new RunnerError("bad_request", `${relPath} exists and is not a worktree of this repository`);
     }
     const on = await currentBranch(target);
@@ -411,13 +477,41 @@ export async function ensureMissionWorktree(
   } else if (baseSha) {
     throw new RunnerError("branch_missing", `Neither ${relPath} nor the branch ${branch} exists any more`);
   } else {
-    const head = out(await safeGit(root, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]));
-    if (!head) throw new RunnerError("bad_request", "The repository has no commits yet");
-    mkdirSync(path.dirname(target), { recursive: true });
-    const add = await safeGit(root, ["worktree", "add", "-b", branch, target, head]);
-    if (add.code !== 0) throw new RunnerError("bad_request", `git worktree add failed: ${gitWhy(add, "unknown")}`);
+    // A code session's new branch starts at the newest code the remote had at the last fetch (ADR 0215 §3); when that
+    // can't be read or used here, at the checkout's branch, as every branch did before.
+    const tip = req.startFrom === "remote" ? await remoteDefaultTip(root) : null;
+    if (tip && (await addAtTip(root, branch, target, tip.sha))) {
+      newBase = tip.sha;
+      baseBranch = tip.branch;
+      startedFrom = "remote";
+    } else {
+      const head = out(await safeGit(root, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]));
+      if (!head) throw new RunnerError("bad_request", "The repository has no commits yet");
+      mkdirSync(path.dirname(target), { recursive: true });
+      const add = await safeGit(root, ["worktree", "add", "-b", branch, target, head]);
+      if (add.code !== 0) throw new RunnerError("bad_request", `git worktree add failed: ${gitWhy(add, "unknown")}`);
+      newBase = head;
+      if (req.startFrom === "remote") startedFrom = "checkout";
+    }
     created = true;
-    newBase = head;
+  }
+
+  // Asked again with no base known yet, the ensure whose answer was lost made this branch, at the remote's tip or at the
+  // checkout: its base is where it leaves the nearer of the two lines, so the remote's newer commits never read as the
+  // session's changes (ADR 0215 §3).
+  if (newBase === undefined && !baseSha && req.startFrom === "remote") {
+    const tip = await remoteDefaultTip(root);
+    const fromRemote = tip ? out(await safeGit(root, ["merge-base", `${REMOTE_BRANCHES}${tip.branch}`, branch])) : "";
+    if (tip && SHA.test(fromRemote)) {
+      const fromCheckout = repoBranch ? out(await safeGit(root, ["merge-base", repoBranch, branch])) : "";
+      const remoteNearer =
+        !fromCheckout || (await safeGit(root, ["merge-base", "--is-ancestor", fromCheckout, fromRemote])).code === 0;
+      if (remoteNearer) {
+        newBase = fromRemote;
+        baseBranch = tip.branch;
+        startedFrom = "remote";
+      }
+    }
   }
 
   // A worktree may have config of its own (`extensions.worktreeConfig`): the same check before `status`.
@@ -433,45 +527,196 @@ export async function ensureMissionWorktree(
   return {
     path: relPath,
     branch,
-    baseBranch: repoBranch,
+    baseBranch,
     baseSha: reportedBase,
     created,
     dirty,
     setupCommand: setupCommandFor(target, config),
     copied,
+    ...(startedFrom ? { startedFrom } : {}),
   };
 }
 
+/** Where `remove`'s `save` may keep work (ADR 0215 §17): under `refs/agentes/`, in characters every ref takes. */
+const SAVE_REF = /^refs\/agentes\/[A-Za-z0-9._/-]{1,200}$/;
+/** The longest message `save` keeps its commit with. */
+const SAVE_MESSAGE_MAX = 2000;
+/** The index `save` builds its commit in, in the worktree's own git dir: never the worktree's own index. */
+const SAVE_INDEX = "agentes-save-index";
+
+/** `remove`'s `save`, checked: a ref under `refs/agentes/` that git takes, and a commit message. */
+async function checkSave(root: string, save: unknown): Promise<{ ref: string; message: string }> {
+  const asked = (typeof save === "object" && save !== null ? save : {}) as Record<string, unknown>;
+  const ref = typeof asked.ref === "string" ? asked.ref : "";
+  if (!SAVE_REF.test(ref) || (await safeGit(root, ["check-ref-format", ref])).code !== 0) {
+    throw new RunnerError("bad_request", `save.ref must be a ref under refs/agentes/, not ${ref.slice(0, 220)}`);
+  }
+  const message = typeof asked.message === "string" ? asked.message : "";
+  if (!message.trim() || message.length > SAVE_MESSAGE_MAX || message.includes("\0")) {
+    throw new RunnerError("bad_request", `save.message must be a message of ${SAVE_MESSAGE_MAX} characters at most`);
+  }
+  return { ref, message };
+}
+
+/** How many files the commit `sha` changes from its parent (0 when git can't say). */
+async function filesChanged(cwd: string, sha: string): Promise<number> {
+  // Counted by git: a big snapshot's file names run past the output `git` keeps, so counting them here comes out low.
+  const stat = out(await safeGit(cwd, ["diff-tree", "-r", "--shortstat", "--no-commit-id", sha]));
+  return Number(/(\d+) files? changed/.exec(stat)?.[1] ?? 0);
+}
+
+/** The commit `ref` keeps already (an earlier `save` made it) and the files it changes; null when there is none. */
+async function keptOn(root: string, ref: string): Promise<WorktreeSaved | null> {
+  const sha = out(await safeGit(root, ["rev-parse", "--verify", "-q", `${ref}^{commit}`]));
+  return SHA.test(sha) ? { sha, files: await filesChanged(root, sha) } : null;
+}
+
+/** Deletes `save`'s own index and its lock (best effort): a runner stopped midway may have left them. */
+function dropSaveIndex(index: string) {
+  for (const file of [index, `${index}.lock`]) {
+    try {
+      rmSync(file, { force: true });
+    } catch {}
+  }
+}
+
+/**
+ * Keeps what wasn't committed in the worktree at `target` (ADR 0215 §17): tracked changes, staged or not, and the
+ * untracked files git doesn't ignore, never the files `ensure` copied in (`commitPathspecs`) nor what is uncommitted
+ * inside a submodule, as one commit on top of its HEAD, kept on `save.ref` and never pushed. Nothing else moves: its
+ * branch, its index and its files stay as they were (the commit is built in an index of its own, `SAVE_INDEX`). Null
+ * when there is nothing to keep. Any failure is `save_failed`, and then the worktree is left alone.
+ */
+async function saveUncommitted(
+  root: string,
+  target: string,
+  save: { ref: string; message: string },
+  agent: AgentScope | undefined,
+): Promise<WorktreeSaved | null> {
+  const failed = (why: string) => new RunnerError("save_failed", why);
+  if (!(await isWorktreeOf(root, target))) throw failed("the folder is no longer a worktree of this repository");
+  // Its own config too (`extensions.worktreeConfig`): checked before git reads its files, as `ensure` does.
+  await refuseUnsafeConfig(target, "save_failed");
+  const specs = await commitPathspecs(target);
+  const only = specs.length ? ["--", ...specs] : [];
+  const status = await safeGit(target, [
+    "--no-optional-locks",
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all",
+    "--ignore-submodules=dirty",
+    ...only,
+  ]);
+  if (status.code !== 0) throw failed(gitWhy(status, "git status failed"));
+  if (!status.stdout.replaceAll("\0", "").trim()) return null;
+  const gitDir = await ownGitDir(target);
+  if (!gitDir) throw failed("git couldn't find the worktree's own git folder");
+  const index = path.join(gitDir, SAVE_INDEX);
+  const env = { GIT_INDEX_FILE: index };
+  const run = async (args: string[], what: string) => {
+    const r = await safeGit(target, args, env);
+    if (r.code !== 0) throw failed(gitWhy(r, `${what} failed`));
+    return r.stdout.trim();
+  };
+  dropSaveIndex(index);
+  try {
+    const head = out(await safeGit(target, ["rev-parse", "--verify", "-q", "HEAD^{commit}"]));
+    if (!SHA.test(head)) throw failed("the worktree's branch has no commit to keep the work on");
+    // From the worktree's own index, so git reads again only the files that changed; HEAD's when it has none.
+    const own = path.join(gitDir, "index");
+    if (existsSync(own)) copyFileSync(own, index);
+    else await run(["read-tree", head], "git read-tree");
+    await run(["add", "-A", ...only], "git add");
+    const tree = await run(["write-tree"], "git write-tree");
+    // Whoever the repository names (a code session names its agent there), else the agent by its handle: only the
+    // keys git has no value for.
+    const handle = (agent?.handle ?? "").replace(/[^a-zA-Z0-9_-]/g, "") || "agent";
+    const author: string[] = [];
+    if (!out(await safeGit(target, ["config", "user.name"]))) author.push("-c", `user.name=${handle}`);
+    if (!out(await safeGit(target, ["config", "user.email"]))) author.push("-c", `user.email=${handle}@agents.local`);
+    // Never signed: the commit is only kept here, and a signing program could wait for a passphrase.
+    const commit = ["commit-tree", "-p", head, "--no-gpg-sign", "-m", save.message, tree];
+    const sha = await run([...author, ...commit], "git commit-tree");
+    if (!SHA.test(sha)) throw failed("git commit-tree answered no commit");
+    // Made only where nothing is yet: work kept on a ref is never replaced.
+    await run(["update-ref", save.ref, sha, ""], "git update-ref");
+    return { sha, files: await filesChanged(target, sha) };
+  } catch (err) {
+    if (err instanceof RunnerError && err.code === "save_failed") throw err;
+    throw failed(err instanceof Error ? err.message : String(err));
+  } finally {
+    dropSaveIndex(index);
+  }
+}
+
+/**
+ * `remove`: the worktree's folder goes (`git worktree remove --force`), its branch stays unless `deleteBranch`.
+ *
+ * With `save` (`WORKTREE_SAVE_PROTOCOL`, ADR 0215 §17), what wasn't committed is kept first (`saveUncommitted`) and
+ * answered in `saved`; when it can't be, `save_failed` and nothing is removed. Asked again for a worktree whose work
+ * is already on the ref (an earlier call kept it, and its remove didn't end or its answer was lost), it answers that
+ * commit and keeps nothing again: what a remove stopped partway left behind never replaces the work. A folder already
+ * gone answers the ref's commit too, or null when nothing was kept.
+ */
 export async function removeMissionWorktree(
   folder: string,
   req: Extract<MissionWorktreeRequest, { action: "remove" }>,
+  agent?: AgentScope,
 ): Promise<MachineReplies["mission.worktree"]> {
-  const root = await repoRoot(folder, req.repo);
+  const root = await repoRoot(folder, req.repo, req.save === undefined ? "bad_request" : "save_failed");
   const branch = await checkBranch(root, req.branch);
   const target = await worktreeTarget(folder, root, req.path);
+  const save = req.save === undefined ? null : await checkSave(root, req.save);
   let removed = false;
+  let saved: WorktreeSaved | null = null;
   if (existsSync(target)) {
+    if (save) saved = (await keptOn(root, save.ref)) ?? (await saveUncommitted(root, target, save, agent));
     const rm = await safeGit(root, ["worktree", "remove", "--force", target]);
     if (rm.code !== 0) throw new RunnerError("bad_request", `git worktree remove failed: ${gitWhy(rm, "unknown")}`);
     removed = true;
+  } else if (save) {
+    saved = await keptOn(root, save.ref);
   }
   await safeGit(root, ["worktree", "prune"]);
   if (req.deleteBranch === true && (await branchExists(root, branch))) {
     const del = await safeGit(root, ["branch", "-D", branch]);
     if (del.code !== 0) throw new RunnerError("bad_request", `git branch -D failed: ${gitWhy(del, "unknown")}`);
   }
-  return { removed };
+  return save ? { removed, saved } : { removed };
 }
 
-/** `op: "mission.worktree"` for the agent's folder (a real path). */
-export function missionWorktree(
+/**
+ * `mission.worktree` calls, one at a time per worktree folder (`lineKey`): a close's save and remove, a retry of it
+ * the server asked meanwhile, and an `ensure` never work on one worktree at once (ADR 0215 §17).
+ */
+const worktreeLines = new KeyedQueue();
+
+/** The worktree folder a request names, as its line's key (the request itself checks the path where it acts). */
+function lineKey(folder: string, input: unknown): string {
+  try {
+    return path.join(folder, normalizeRequestPath(typeof input === "string" ? input : ""));
+  } catch {
+    return folder;
+  }
+}
+
+/**
+ * `op: "mission.worktree"` for the agent's folder (a real path), one call at a time per worktree folder
+ * (`worktreeLines`). `agent`: whom `save`'s commit is by where the repository names no author.
+ */
+export async function missionWorktree(
   folder: string,
   req: MissionWorktreeRequest,
+  agent?: AgentScope,
 ): Promise<MachineReplies["mission.worktree"]> {
-  if (req.action === "ensure") return ensureMissionWorktree(folder, req);
-  if (req.action === "remove") return removeMissionWorktree(folder, req);
-  throw new RunnerError(
-    "bad_request",
-    `Unknown mission.worktree action ${String((req as { action?: unknown }).action)}`,
+  if (req.action !== "ensure" && req.action !== "remove") {
+    throw new RunnerError(
+      "bad_request",
+      `Unknown mission.worktree action ${String((req as { action?: unknown }).action)}`,
+    );
+  }
+  return worktreeLines.run<MachineReplies["mission.worktree"]>(lineKey(folder, req.path), () =>
+    req.action === "ensure" ? ensureMissionWorktree(folder, req) : removeMissionWorktree(folder, req, agent),
   );
 }

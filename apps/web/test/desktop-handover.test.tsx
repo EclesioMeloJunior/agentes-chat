@@ -55,8 +55,8 @@ describe("/desktop/handover", () => {
       window.history.replaceState(null, "", `/desktop/handover#token=${TOKEN}`);
       await renderApp(`/desktop/handover#token=${TOKEN}`, { api: createFakeApi(seedState({ me: null })), auth });
       await settle(6);
-      expect(screen().getByRole("heading").textContent).toBe("O código expirou ou já foi usado.");
-      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Continuar" })));
+      expect(screen().getByRole("heading").textContent).toBe("Este código não vale mais.");
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Entrar" })));
       expect(assign.urls).toEqual(["/login"]);
     } finally {
       assign.restore();
@@ -78,8 +78,8 @@ describe("/desktop/handover", () => {
       window.history.replaceState(null, "", url);
       await renderApp(url, { api: createFakeApi(seedState({ me: null })), auth });
       await settle(6);
-      expect(screen().getByRole("heading").textContent).toBe("O código expirou ou já foi usado.");
-      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Continuar" })));
+      expect(screen().getByRole("heading").textContent).toBe("Este código não vale mais.");
+      await act(async () => fireEvent.click(screen().getByRole("button", { name: "Entrar" })));
       expect(assign.urls).toEqual([`/login?${new URLSearchParams({ redirect: to })}`]);
     } finally {
       assign.restore();
@@ -213,7 +213,7 @@ describe("/desktop/handover", () => {
     await renderApp("/desktop/handover#token=<script>", { api: createFakeApi(seedState({ me: null })), auth });
     await settle(6);
     expect(calls.some((c) => c.method === "signInOneTime")).toBe(false);
-    expect(screen().getByRole("heading").textContent).toBe("O código expirou ou já foi usado.");
+    expect(screen().getByRole("heading").textContent).toBe("Este código não vale mais.");
   });
 });
 
@@ -283,6 +283,23 @@ describe("the desktop app's notifications", () => {
       title: "An agent is using Pixel 8",
       body: "For Rui",
     });
+  });
+
+  test("a call ringing me: who calls, a click opens its conversation, and the app keeps ringing (ADR 0298)", () => {
+    const ringing = n({
+      kind: "call_incoming",
+      waiting: true,
+      actors: [{ type: "user", id: "u_ana" }],
+      source: { channelId: "c1" },
+      latest: {},
+    });
+    expect(desktopNotice(t, "o1", ringing, undefined, (id) => (id === "u_ana" ? "Ana" : undefined))).toEqual({
+      title: "Ana is calling",
+      body: "Voice call",
+      path: "/org/o1/c/c1",
+      ring: true,
+    });
+    expect(desktopNotice(t, "o1", ringing)?.title).toBe("Incoming call");
   });
 
   test("merged into one already shown, read, done, or not worth a notification: none", () => {

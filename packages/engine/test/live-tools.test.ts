@@ -22,6 +22,7 @@ import {
   type LiveImages,
   liveFilesLine,
   liveImageJobHandlers,
+  openDm,
   openFileConversation,
   postPersonMessage,
   type ToolContext,
@@ -150,11 +151,12 @@ describe("the tools and their group", () => {
     const run = await runFor();
     const listed = await lazy.tools(ctxOf(run));
     const names = listed.map((t) => t.name).sort();
-    // No image model in this workspace (an Anthropic key only): generate_image isn't offered. `image_search` is in the
-    // group too, but the web's tool source offers it; so are a picture's, a video's or a PDF's comment tools, which
-    // their own source offers only in such a file's conversation (ADR 0208).
+    // No image or video model in this workspace (an Anthropic key only): generate_image and generate_video aren't
+    // offered. `image_search` is in the group too, but the web's tool source offers it; so are a picture's, a video's
+    // or a PDF's comment tools, which their own source offers only in such a file's conversation (ADR 0208).
     const elsewhere = new Set([
       "generate_image",
+      "generate_video",
       "image_search",
       "look_at_comment",
       "comment_on_file",
@@ -443,7 +445,9 @@ describe("who may read and change what", () => {
   test("a file the agent reads but doesn't reach: read, never changed; another kind says which tool", async () => {
     const hidden = await createChannel(f.db, f.owner.id, f.org.id, { name: "board-room", visibility: "private" });
     const file = await makeLiveFile(f, "spreadsheet", { title: "Salaries", channelId: hidden.id });
-    const run = await runFor();
+    // In their DM with it: in #general everyone would read what it says of the file, so it doesn't open there.
+    expect((await call(await runFor(), "read_spreadsheet", { file: file.id })).content).toContain("is private");
+    const run = await runFor((await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id })).id);
     const read = await ok(run, "read_spreadsheet", { file: file.id });
     expect(read.content).toContain("Salaries");
     const edit = await call(run, "edit_spreadsheet", {

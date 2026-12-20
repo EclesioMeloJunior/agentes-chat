@@ -9,8 +9,9 @@
  * gap, so the words start at 32 (the first screen's rows and buttons carry it 16 in, their words at 48).
  */
 
-/* The Mac's title bar floats over the first run: the sky reaches the window's top edge, as the site's own pages do, and
-   the bar still drags the window (the window's buttons sit on the sky). */
+/* The window's title bar (a Mac's, Windows' where the system's is gone) floats over the first run: the sky reaches the
+   window's top edge, as the site's own pages do, and the bar still drags the window (the window's buttons sit on the
+   sky). */
 .dk-layer[data-mode="full"]:has(> .dk-layer__page > .dk-first) {
   position: relative;
 }
@@ -116,6 +117,20 @@
   align-items: center;
   gap: var(--space-2);
 }
+/* A long list of optional programs scrolls inside the card so the person can always skip it. */
+.dk-flow[data-step="programs"] .dk-first__card {
+  max-height: 100%;
+}
+.dk-flow[data-step="programs"] .dk-flow__body {
+  overflow-y: auto;
+}
+.dk-flow[data-step="programs"] :is(.dk-flow__foot, .dk-flow__acts) {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.dk-flow[data-step="programs"] .dk-flow__acts {
+  justify-content: flex-end;
+}
 
 /* ── type ── */
 .dk-first__h1 {
@@ -131,13 +146,13 @@
 .dk-first__h1:focus {
   outline: none;
 }
-/* One or two lines: balanced, as older Mac web views ignore `pretty` (no word left alone on the last line). */
+/* The card's full width: balanced, two lines would end at half of it. */
 .dk-first__lead {
   margin: var(--space-2) 0 0;
   color: var(--muted);
   font-size: 14.5px;
   line-height: 21px;
-  text-wrap: balance;
+  text-wrap: pretty;
 }
 .dk-first__hint,
 .dk-first__foot {
@@ -159,6 +174,8 @@
 }
 .dk-first__problem {
   margin: 0;
+  /* No word alone on its last line. */
+  text-wrap: pretty;
 }
 /* Waiting on something, its spinner in the icon column. */
 .dk-first__looking {
@@ -194,8 +211,7 @@
   width: 20px;
   color: var(--muted);
 }
-.dk-first__rows,
-.dk-first__picks {
+.dk-first__rows {
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--line);
@@ -357,20 +373,38 @@ label.dk-first__pick {
   grid-template-columns: 1fr 1fr;
   gap: var(--space-4);
 }
-/* The usage line: the checkbox in the icon column, centred on the first line. */
+/* The two consequences of installing stay visible. Details of anonymous usage are behind the hint. */
+.dk-first__notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.dk-first__notice {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  text-wrap: pretty;
+}
 .dk-first__check {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
+  align-items: center;
+  gap: var(--space-1);
+}
+.dk-first__check label {
   cursor: pointer;
-}
-.dk-first__check > .dk-first__glyph {
-  height: 20px;
-}
-.dk-first__check > .dk-first__rowtext {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--text-md);
+  line-height: 1.4;
   font-weight: 600;
+}
+/* Run here's three actions may wrap with a long translation. The main one stays last on the right. */
+.dk-flow:is([data-step="net"], [data-step="setup"]) .dk-flow__acts {
+  flex-wrap: wrap;
+  min-width: 0;
+  justify-content: flex-end;
+}
+.dk-flow:is([data-step="owner"], [data-step="where"]) .dk-first__lead {
+  overflow-wrap: anywhere;
 }
 
 /* ── the setup's steps: the shared list (`.dk-fr__steps`), its lines in the first run's sizes ── */
@@ -407,12 +441,6 @@ label.dk-first__pick {
   color: var(--ink);
   font-weight: 600;
 }
-.dk-first__askacts {
-  flex-wrap: wrap;
-  row-gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
 /* ── the phone's code: the code, its steps beside it from its top, the address under ── */
 .dk-first__phone {
   display: grid;
@@ -430,11 +458,6 @@ label.dk-first__pick {
   background: #fff;
   color: #1e1e1f;
   box-shadow: inset 0 0 0 1px var(--line);
-}
-.dk-first__qr svg[role="img"] {
-  display: block;
-  width: 100%;
-  height: auto;
 }
 .dk-first__addr {
   display: flex;
@@ -469,6 +492,9 @@ label.dk-first__pick {
   grid-template-columns: 20px minmax(0, 1fr);
   column-gap: var(--space-3);
   row-gap: var(--space-1);
+  /* The title's type, which a title's ⓘ line takes too, so the ⓘ sits on its capitals. */
+  font-size: 14px;
+  line-height: 20px;
 }
 .dk-first__numbered li::before {
   content: counter(dk-first-step);
@@ -485,12 +511,14 @@ label.dk-first__pick {
   color: var(--muted);
   box-shadow: inset 0 0 0 1px var(--line2);
 }
+/* A step that is its title alone: the number beside that one line, no empty second row under it. */
+.dk-first__numbered li:not(:has(> :nth-child(2)))::before {
+  grid-row: auto;
+}
 .dk-first__numbered li > * {
   grid-column: 2;
 }
 .dk-first__numbered b {
-  font-size: 14px;
-  line-height: 20px;
   font-weight: 600;
 }
 .dk-first__numbered small {
@@ -498,14 +526,13 @@ label.dk-first__pick {
   line-height: 18px;
   color: var(--muted);
 }
-/* A command to copy: drawn as a field (a control, so it stands on the card), its words in the mono's 12. */
+/* A command to copy: drawn as a field (a control, so it stands on the card), its words in the mono's 12. Its Copy
+   keeps the base box's 8 from the edges: 48 tall around the 32 button. */
 .dk-first .dk-fr__cmd:not(.dk-fr__cmd--inline) {
   gap: var(--space-2);
-  min-height: 40px;
-  padding: 3px var(--space-1) 3px var(--space-3);
-  border-radius: var(--control-r-md);
+  min-height: var(--control-h-lg);
   background: var(--field-bg);
-  box-shadow: inset 0 0 0 1px var(--field-line);
+  box-shadow: var(--field-inset);
 }
 .dk-first .dk-fr__cmd code {
   font-size: 12px;
@@ -556,6 +583,30 @@ label.dk-first__pick {
 @media (prefers-reduced-motion: reduce) {
   .dk-first {
     animation: none;
+  }
+}
+
+/* Leave room for all five programs on shorter screens. */
+@media (max-height: 700px) {
+  .dk-flow[data-step="programs"] .dk-first__art {
+    display: none;
+  }
+  .dk-flow[data-step="programs"] :is(.dk-first__pick, .dk-first__row) {
+    padding-block: var(--space-2);
+  }
+}
+
+/* At the desktop minimum leave room for the owner's field errors without moving the buttons off screen. */
+@media (max-height: 640px) {
+  .dk-flow[data-step="owner"] .dk-first__art {
+    height: var(--control-h-lg);
+    margin-bottom: var(--space-2);
+  }
+  .dk-flow[data-step="owner"] .dk-flow__body {
+    margin-top: var(--space-4);
+  }
+  .dk-first__owner {
+    gap: var(--space-3);
   }
 }
 

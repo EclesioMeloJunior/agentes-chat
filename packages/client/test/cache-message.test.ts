@@ -28,6 +28,33 @@ const msg = (over: Partial<Message>): Message => ({
   ...over,
 });
 
+test("a coding update refreshes only the task in that workspace, including one that stopped polling", () => {
+  const qc = new QueryClient();
+  const key = keys.codingTask("o1", "t1");
+  const other = keys.codingTask("o2", "t1");
+  const here = keys.conversationCoding("o1", "c1");
+  const elsewhere = keys.conversationCoding("o1", "c2");
+  qc.setQueryData(here, []);
+  qc.setQueryData(elsewhere, []);
+  qc.setQueryData(key, { state: "completed" });
+  qc.setQueryData(other, { state: "completed" });
+  const meta = { codingUpdate: { id: "t1" } };
+  cacheMessage(qc, "o1", msg({ meta }));
+  expect(qc.getQueryState(key)?.isInvalidated).toBe(false);
+  cacheMessage(qc, "o1", msg({ id: "a", author: { type: "agent", id: "ada" }, meta }));
+  expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(other)?.isInvalidated).toBe(false);
+  expect(qc.getQueryState(here)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(elsewhere)?.isInvalidated).toBe(false);
+  qc.setQueryData(here, []);
+  qc.setQueryData(key, { state: "waiting" });
+  cacheMessage(qc, "o1", msg({ id: "direct", threadId: "first", meta: { codingReply: { id: "t1" } } }));
+  expect(qc.getQueryState(key)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(here)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(elsewhere)?.isInvalidated).toBe(false);
+  qc.clear();
+});
+
 test("a reply that starts a thread replaces its 'sending…' copy (which waits in the channel list)", () => {
   const qc = new QueryClient();
   const root = msg({ id: "root", body: "carrossel pronto", createdAt: "2026-10-16T04:19:00.000Z" });

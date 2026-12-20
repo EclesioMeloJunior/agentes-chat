@@ -127,14 +127,16 @@ export function cpuAndSystem(
 
 /**
  * The disk holding `dir`, in bytes: its size and what this process may still write there. A folder not made yet is
- * read through the nearest one that is, where it will be made. Null when nothing on the path can be read. Never
+ * read through the nearest one that is, where it will be made. The size is df's: used plus available, so blocks the
+ * filesystem keeps for root (ext4's reserve, the room a computer's own system writes into once its agents fill the
+ * disk) are neither size nor use. Null when nothing on the path can be read. Never
  * blocks the event loop, so a network share that stalls (a Windows `\\server\share`, NFS) holds up only its caller.
  */
 export async function diskSpace(dir: string): Promise<{ sizeBytes: number; freeBytes: number } | null> {
   for (let path = resolve(dir); ; path = dirname(path)) {
     try {
       const fs = await statfs(path);
-      return { sizeBytes: fs.blocks * fs.bsize, freeBytes: fs.bavail * fs.bsize };
+      return { sizeBytes: (fs.blocks - fs.bfree + fs.bavail) * fs.bsize, freeBytes: fs.bavail * fs.bsize };
     } catch {
       if (dirname(path) === path) return null;
     }

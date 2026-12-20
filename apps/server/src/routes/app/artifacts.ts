@@ -187,8 +187,8 @@ const Content = z
   ])
   .openapi("ArtifactContent");
 
-/** A file upload (multipart): at most 50 MB. */
-const fileField = z.any().openapi({ type: "string", format: "binary", description: "The file (≤ 50 MB)." });
+/** A file upload (multipart): at most 256 MB. */
+const fileField = z.any().openapi({ type: "string", format: "binary", description: "The file (≤ 256 MB)." });
 const multipart = <T extends z.ZodType>(schema: T) => ({
   required: true,
   content: { "multipart/form-data": { schema } },
@@ -516,6 +516,10 @@ export function artifactRoutes(deps: AppDeps) {
             .optional()
             .openapi({ description: "`nextCursor` of the page before." }),
           limit: z.coerce.number().int().min(1).max(ARTIFACT_PAGE_MAX).optional(),
+          counts: z
+            .enum(["0", "1"])
+            .optional()
+            .openapi({ description: "Pass `0` to omit per-kind counts on the first page." }),
         }),
       },
       responses: {
@@ -557,11 +561,16 @@ export function artifactRoutes(deps: AppDeps) {
         offset,
       });
       const page = rows.slice(0, limit);
+      const wantCounts = !query.cursor && query.counts !== "0";
+      const [artifacts, counts] = await Promise.all([
+        withPersonFacts(db, userId, orgId, page),
+        wantCounts ? countArtifacts(db, person(userId), orgId, filters) : Promise.resolve(undefined),
+      ]);
       return c.json(
         {
-          artifacts: await withPersonFacts(db, userId, orgId, page),
+          artifacts,
           nextCursor: rows.length > limit ? String(offset + limit) : null,
-          ...(query.cursor ? {} : { counts: await countArtifacts(db, person(userId), orgId, filters) }),
+          ...(counts !== undefined ? { counts } : {}),
         },
         200,
       );
@@ -602,7 +611,7 @@ export function artifactRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/artifacts/files",
       tags,
       security,
-      summary: "Upload a file as is (any type, ≤ 50 MB) to the Drive, or to a channel you belong to",
+      summary: "Upload a file as is (any type, ≤ 256 MB) to the Drive, or to a channel you belong to",
       request: {
         params: OrgParams,
         body: multipart(
@@ -639,7 +648,7 @@ export function artifactRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/artifacts/{artifactId}/files",
       tags,
       security,
-      summary: "Upload a new version of a file (≤ 50 MB)",
+      summary: "Upload a new version of a file (≤ 256 MB)",
       request: {
         params: ArtifactParams,
         body: multipart(z.object({ file: fileField, note: z.string().max(500).optional() })),
@@ -1336,7 +1345,8 @@ export function artifactRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId, folderId } = c.req.valid("param");
-      return c.json(await deleteFolder(artifacts(), c.get("user").id, orgId, folderId), 200);
+      const { trashed, kept } = await deleteFolder(artifacts(), c.get("user").id, orgId, folderId);
+      return c.json({ trashed, kept }, 200);
     },
   );
 

@@ -5,7 +5,7 @@ const MIB = 1024 * 1024;
  * files that aren't text (past it the rest are only listed). The server's `SKILL_LIMITS` and the apps read these.
  */
 export const SKILL_TEXT_BYTES = 16 * MIB;
-export const SKILL_ASSET_BYTES = 40 * MIB;
+export const SKILL_ASSET_BYTES = 128 * MIB;
 
 /**
  * The longest base64 .zip a skill install takes: everything a skill keeps, stored uncompressed, with room for the

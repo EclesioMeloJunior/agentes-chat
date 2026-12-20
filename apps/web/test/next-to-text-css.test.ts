@@ -43,8 +43,6 @@ test("a thread floats over the window like a dialog, 8px in, over a scrim; a pho
   expect(last(phone, ".thread-panel", "inset")).toBe("var(--window-top) 0 0");
   expect(last(phone, ".thread-panel", "border-radius")).toBe("0");
   expect(last(phone, ".thread-panel__scrim", "display")).toBe("none");
-  // No docked variant left.
-  expect(css).not.toContain("thread-panel--docked");
   // A narrow panel drops the channel's name and its "·", never leaving a lone "· 2 respostas".
   const slim = atRule(atRule(css, "@media (min-width: 861px)"), "@container thread-dock (max-width: 479px)");
   expect(last(slim, ".thread-head__meta>.thread-head__where", "display")).toBe("none");

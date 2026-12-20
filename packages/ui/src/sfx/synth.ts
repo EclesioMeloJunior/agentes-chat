@@ -23,6 +23,22 @@ export const SOUNDS = [
   "mention",
   "discard",
   "record",
+  "ring",
+  "ringBack",
+  "callStart",
+  "callEnd",
+  "recordingStart",
+  "recordingStop",
+  "callDown",
+  "reconnecting",
+  "reconnected",
+  "mute",
+  "unmute",
+  "personJoin",
+  "personLeave",
+  "agentJoin",
+  "agentLeave",
+  "handRaise",
 ] as const;
 export type SoundName = (typeof SOUNDS)[number];
 
@@ -410,6 +426,162 @@ const SCORE: Record<SoundName, [peak: number, score: Score]> = {
       }
     },
   ],
+  // Calls (ADR 0070 addendum of 2026-12-14). A call ringing me: a quick trill said twice, repeated by the app while it
+  // rings, so it stays under 1.2 s and leaves a gap between rings.
+  ring: [
+    0.8,
+    (o, v) => {
+      for (const at of [0, 0.5]) {
+        v(o, at, "B5", { d: 0.18, g: 0.75 });
+        v(o, at + 0.07, "E6", { d: 0.18, g: 0.8 });
+        v(o, at + 0.14, "B5", { d: 0.18, g: 0.7 });
+        v(o, at + 0.21, "E6", { d: 0.3, g: 0.75 });
+      }
+    },
+  ],
+  // The ring the caller hears while the other side hasn't come: low and soft, one held chord, so it never sounds like
+  // a call coming in.
+  ringBack: [
+    0.45,
+    (o, v) => {
+      v(o, 0, "E5", { d: 0.9, g: 0.6 });
+      v(o, 0.02, "G#5", { d: 0.9, g: 0.45 });
+      v(o, 0.04, "B5", { d: 0.8, g: 0.3 });
+    },
+  ],
+  // In the call: a short rise to the octave. Its mirror, `callEnd`, falls.
+  callStart: [
+    0.7,
+    (o, v) => {
+      v(o, 0, "E5", { d: 0.2, g: 0.7 });
+      v(o, 0.07, "B5", { d: 0.22, g: 0.8 });
+      v(o, 0.14, "E6", { d: 0.5 });
+    },
+  ],
+  callEnd: [
+    0.6,
+    (o, v) => {
+      v(o, 0, "E6", { d: 0.18, g: 0.8 });
+      v(o, 0.08, "B5", { d: 0.2, g: 0.75 });
+      v(o, 0.16, "E5", { d: 0.45, g: 0.8 });
+    },
+  ],
+  // A call's recording starts, for everyone in it: two held notes a sixth apart, rising, plain enough to tell from
+  // `callStart`'s run of three. `recordingStop` is the same two falling.
+  recordingStart: [
+    0.65,
+    (o, v, s) => {
+      if (s === "tactile") noise(o, { d: 0.014, g: 0.35, type: "bp", fc: 2000, q: 2.5 });
+      v(o, 0, "G#5", { d: 0.24, g: 0.75 });
+      v(o, 0.13, "E6", { d: 0.55, g: 0.85 });
+    },
+  ],
+  recordingStop: [
+    0.6,
+    (o, v, s) => {
+      if (s === "tactile") noise(o, { d: 0.014, g: 0.35, type: "bp", fc: 1400, q: 2.5 });
+      v(o, 0, "E6", { d: 0.22, g: 0.8 });
+      v(o, 0.13, "G#5", { d: 0.5, g: 0.8 });
+    },
+  ],
+  // The call's connection dropped (it comes back by itself): a slow sag down to the low E, unlike `callEnd`'s quick
+  // steps, so a drop never sounds like the call ending.
+  callDown: [
+    0.6,
+    (o, v, s) => {
+      if (s === "tactile") {
+        v(o, 0, "B4", { d: 0.14, g: 0.7 });
+        v(o, 0.11, "G4", { d: 0.16, g: 0.65 });
+        v(o, 0.24, "E4", { d: 0.5, g: 0.8 });
+        noise(o, { t: 0.24, d: 0.05, g: 0.2, type: "lp", fc: 500 });
+      } else if (s === "sky") {
+        v(o, 0, "E5", { d: 0.55, g: 0.8, from: 1.5, glide: 0.32 });
+        v(o, 0.26, "G4", { d: 0.5, g: 0.5 });
+      } else {
+        v(o, 0, "E5", { d: 0.45, g: 0.8, from: 2, glide: 0.34 });
+        v(o, 0.3, "E4", { d: 0.25, g: 0.6 });
+      }
+    },
+  ],
+  // Still trying: a soft ping and its echo, repeated by the app while it reconnects, so it stays quiet and short.
+  reconnecting: [
+    0.4,
+    (o, v, s) => {
+      if (s === "tactile") noise(o, { d: 0.01, g: 0.2, type: "bp", fc: 2400, q: 2.5 });
+      v(o, 0, "G#5", { d: 0.16, g: 0.7 });
+      v(o, 0.2, "G#5", { d: 0.24, g: 0.35 });
+    },
+  ],
+  // Back in the call: one quick leap up, lighter than `callStart` (nothing new started).
+  reconnected: [
+    0.6,
+    (o, v) => {
+      v(o, 0, "E6", { d: 0.07, g: 0.6 });
+      v(o, 0.06, "B6", { d: 0.32, g: 0.8 });
+    },
+  ],
+  // The person's own mic: the quietest of all, one short step down to mute and back up to unmute.
+  mute: [
+    0.45,
+    (o, v, s) => {
+      if (s === "tactile") noise(o, { d: 0.012, g: 0.35, type: "bp", fc: 1400, q: 2.5 });
+      v(o, 0, "B4", { d: 0.07, g: 0.6 });
+      v(o, 0.045, "E4", { d: 0.12, g: 0.6 });
+    },
+  ],
+  unmute: [
+    0.45,
+    (o, v, s) => {
+      if (s === "tactile") noise(o, { d: 0.012, g: 0.35, type: "bp", fc: 2200, q: 2.5 });
+      v(o, 0, "E5", { d: 0.07, g: 0.6 });
+      v(o, 0.045, "B5", { d: 0.12, g: 0.6 });
+    },
+  ],
+  // Someone comes or goes. A person is two warm middle notes; an agent is three quick high ones with a breath of air,
+  // so the ear tells them apart without looking.
+  personJoin: [
+    0.55,
+    (o, v) => {
+      v(o, 0, "E5", { d: 0.28, g: 0.75 });
+      v(o, 0.1, "G#5", { d: 0.4 });
+    },
+  ],
+  personLeave: [
+    0.5,
+    (o, v) => {
+      v(o, 0, "G#5", { d: 0.25, g: 0.8 });
+      v(o, 0.1, "E5", { d: 0.4, g: 0.8 });
+    },
+  ],
+  agentJoin: [
+    0.55,
+    (o, v) => {
+      noise(o, { d: 0.12, g: 0.08, type: "hp", fc: 6000, from: 0.5, glide: 0.1 });
+      v(o, 0, "B5", { d: 0.12, g: 0.55 });
+      v(o, 0.05, "E6", { d: 0.14, g: 0.6 });
+      v(o, 0.1, "G#6", { d: 0.35, g: 0.6 });
+    },
+  ],
+  agentLeave: [
+    0.5,
+    (o, v) => {
+      noise(o, { d: 0.1, g: 0.06, type: "hp", fc: 5000, from: 1.4, glide: 0.08 });
+      v(o, 0, "G#6", { d: 0.12, g: 0.55 });
+      v(o, 0.05, "E6", { d: 0.14, g: 0.6 });
+      v(o, 0.1, "B5", { d: 0.35, g: 0.6 });
+    },
+  ],
+  // A hand goes up in a call, for everyone in it: a light pickup leaping a sixth to a bell that rings twice, softly, so
+  // it asks for a turn without sounding like anyone coming, a message or a ring. Lowering a hand makes no sound.
+  handRaise: [
+    0.5,
+    (o, v, s) => {
+      if (s === "tactile") noise(o, { d: 0.012, g: 0.3, type: "bp", fc: 2600, q: 2.5 });
+      v(o, 0, "B5", { d: 0.08, g: 0.5 });
+      v(o, 0.07, "G#6", { d: 0.22, g: 0.8 });
+      v(o, 0.2, "G#6", { d: 0.4, g: 0.45 });
+    },
+  ],
 };
 
 /** One sound's samples (mono, `SAMPLE_RATE`, peak under 0.9). */
@@ -418,6 +590,14 @@ export function renderSound(style: SoundStyle, name: SoundName): Float32Array {
   const out = new Float32Array(Math.ceil(1.8 * SR));
   score(out, VOICE[style], style);
   return finish((DRY.has(name) ? POST_DRY : POST)[style](out), peak);
+}
+
+/** The samples after `seconds` of silence. */
+export function withLeadIn(samples: Float32Array, seconds: number, sampleRate = SAMPLE_RATE): Float32Array {
+  const lead = Math.round(seconds * sampleRate);
+  const out = new Float32Array(lead + samples.length);
+  out.set(samples, lead);
+  return out;
 }
 
 /** Samples as a 16-bit mono WAV file. */

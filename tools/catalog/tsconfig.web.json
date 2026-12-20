@@ -1,0 +1,5 @@
+{
+  "extends": ["../../apps/web/tsconfig.json", "./tsconfig.json"],
+  "files": [".storybook/main.ts", ".storybook/preview.tsx"],
+  "include": ["../../apps/web/src", "../../apps/web/stories"]
+}

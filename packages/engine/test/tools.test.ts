@@ -8,6 +8,7 @@ import {
   createJobHandlers,
   createToolGateway,
   decideApproval,
+  decidedByLine,
   drainOutbox,
   expireApprovals,
   ForbiddenError,
@@ -16,6 +17,8 @@ import {
   isSensitive,
   listApprovals,
   listMessages,
+  localizePlaces,
+  openDm,
   postPersonMessage,
   setAgentScopes,
   type ToolContext,
@@ -111,8 +114,11 @@ describe("Tool Gateway", () => {
     expect(await call("github_merge_pr", { repo: "a/b", pr: 1 })).toEqual({
       type: "result",
       output: {
-        content:
-          "Not allowed: this agent lacks the scope github:pr.merge, which request_permission can't offer. Only an admin can give it, on the agent's page in Tools and access (in Portuguese, Ferramentas e acesso): say so, never ask the person to try again",
+        content: localizePlaces(
+          "Not allowed: this agent lacks the scope github:pr.merge, which request_permission can't offer. Only an admin can give it, on the agent's page in [Apps](/agents/{agentId}?tab=access): say so, never ask the person to try again",
+          "pt-BR",
+          ctx,
+        ),
         isError: true,
         data: { refusal: "noAccess" },
       },
@@ -131,6 +137,83 @@ describe("Tool Gateway", () => {
     const steps = await f.db.select().from(schema.agentRunSteps).orderBy(asc(schema.agentRunSteps.seq));
     expect(steps.filter((s) => s.kind === "tool_call")).toHaveLength(5);
     expect(steps.filter((s) => s.kind === "tool_result")).toHaveLength(5);
+  });
+
+  test("a script cannot invoke a read that has become a write since the tool listing", async () => {
+    f = await setup();
+    const ctx = { ...(await ctxOf(f)), byScript: true as const };
+    let called = 0;
+    let scope = "test:read";
+    const tool = (): ToolDefinition => ({
+      name: "current_orders",
+      description: "List orders",
+      scope,
+      inputSchema: { type: "object", properties: {} },
+      execute: async () => {
+        called++;
+        return { content: "orders" };
+      },
+    });
+    const gateway = createToolGateway({ sources: [{ name: "orders", tools: async () => [tool()] }] });
+    await grantScopes(f.db, f.org.id, f.agent.id, [
+      { connectionId: null, scope },
+      { connectionId: null, scope: "issues:write" },
+    ]);
+    expect((await gateway.granted(ctx)).map((t) => t.name)).toContain("current_orders");
+    const call = { name: "current_orders", toolUseId: "first", input: {} };
+    expect(await gateway.invoke(ctx, call)).toMatchObject({ output: { content: "orders" } });
+    scope = "issues:write";
+    expect(await gateway.invoke(ctx, { ...call, toolUseId: "second" })).toMatchObject({
+      output: { isError: true, content: "This tool is no longer a script read." },
+    });
+    expect(called).toBe(1);
+  });
+
+  test("a script cannot open an approval card for a read that now needs a person", async () => {
+    f = await setup();
+    const ctx = { ...(await ctxOf(f)), byScript: true as const };
+    const tool: ToolDefinition = {
+      name: "review_orders",
+      description: "Read orders",
+      scope: "test:read",
+      sensitive: true,
+      inputSchema: { type: "object", properties: {} },
+      execute: async () => {
+        throw new Error("The read must not run");
+      },
+    };
+    const gateway = createToolGateway({ sources: [{ name: "orders", tools: async () => [tool] }] });
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: tool.scope }]);
+    const result = await gateway.invoke(ctx, {
+      name: tool.name,
+      toolUseId: "needs-approval",
+      input: { why: "Read the current number of orders for the daily sales report." },
+    });
+    expect(result).toMatchObject({
+      type: "result",
+      output: { isError: true, content: "The read now needs approval." },
+    });
+    expect(await f.db.select().from(schema.approvals)).toHaveLength(0);
+  });
+
+  test("a tool result arriving after a reset erased the run is discarded", async () => {
+    f = await setup();
+    const ctx = await ctxOf(f);
+    const tool: ToolDefinition = {
+      name: "late_reply",
+      description: "Return after the run is gone",
+      scope: "test:read",
+      inputSchema: { type: "object", properties: {} },
+      async execute() {
+        await f.db.delete(schema.agentRuns).where(eq(schema.agentRuns.id, ctx.runId));
+        return { content: "The old workspace's answer" };
+      },
+    };
+    const tools = createToolGateway({ sources: [{ name: "test-tools", tools: async () => [tool] }] });
+    await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: tool.scope }]);
+    const result = await tools.invoke(ctx, { toolUseId: "late", name: tool.name, input: {} });
+    expect(result).toMatchObject({ type: "result", output: { isError: true, content: "This run was erased." } });
+    expect(await f.db.select().from(schema.agentRunSteps).where(eq(schema.agentRunSteps.runId, ctx.runId))).toEqual([]);
   });
 
   test("a call the gateway turns down or that throws keeps why as a code, and the number its error carried", async () => {
@@ -438,6 +521,59 @@ describe("approval flow (end to end)", () => {
     });
   });
 
+  test("reads of one turn run side by side, a change alone after them; results go back in the model's order", async () => {
+    const running = new Set<string>();
+    const beside: Record<string, string[]> = {};
+    const spans: Record<string, { from: number; to: number }> = {};
+    const tool = (name: string, scope: string, ms: number): ToolDefinition => ({
+      name,
+      description: `${name} (fake)`,
+      scope,
+      inputSchema: { type: "object" },
+      execute: async () => {
+        beside[name] = [...running];
+        running.add(name);
+        const from = performance.now();
+        await Bun.sleep(ms);
+        spans[name] = { from, to: performance.now() };
+        running.delete(name);
+        return { content: `${name} ok` };
+      },
+    });
+    const tools = [
+      tool("orders_slow", "orders:list.read", 300),
+      tool("orders_quick", "orders:list.read", 250),
+      tool("orders_write", "orders:list.write", 10),
+    ];
+    let results: string[] = [];
+    f = await setup({
+      toolSources: [{ name: "fake-orders", tools: async () => tools }],
+      reply: (req) => {
+        const last = req.messages.at(-1);
+        if (typeof last?.content !== "string" && last?.content.some((b) => b.type === "tool_result")) {
+          results = last.content.flatMap((b) => (b.type === "tool_result" ? [b.content] : []));
+          return { chunks: ["Done."] };
+        }
+        return { chunks: ["Looking."], toolUses: tools.map((t) => ({ name: t.name, input: {} })) };
+      },
+    });
+    await grantScopes(f.db, f.org.id, f.agent.id, [
+      { connectionId: null, scope: "orders:list.read" },
+      { connectionId: null, scope: "orders:list.write" },
+    ]);
+    await post(f, "@dev any news?");
+    await drainOutbox(f.db, f.handlers);
+    expect(beside.orders_quick).toEqual(["orders_slow"]);
+    expect(beside.orders_write).toEqual([]);
+    // Both reads take about the slow one's time (300 ms), not their sum (550 ms).
+    const { orders_slow: slow, orders_quick: quick } = spans;
+    expect(Math.max(slow?.to ?? 0, quick?.to ?? 0) - Math.min(slow?.from ?? 0, quick?.from ?? 0)).toBeLessThan(450);
+    // The quick read ended first; the model still reads the results in the order it called them.
+    expect(results).toEqual(["orders_slow ok", "orders_quick ok", "orders_write ok"]);
+    const steps = await f.db.select().from(schema.agentRunSteps);
+    expect(steps.filter((s) => s.kind === "tool_result")).toHaveLength(3);
+  });
+
   test("meta.work names each app once: a connector's many tools or the browser's leave room for the next apps", async () => {
     const tool = (name: string, extra: Partial<ToolDefinition> = {}): ToolDefinition => ({
       name,
@@ -635,6 +771,20 @@ describe("approval flow (end to end)", () => {
     // The turns before its step, never the one after it.
     const detail = await getApproval(f.db, f.owner.id, f.org.id, ran?.id ?? "");
     expect(detail.trail?.map((s) => s.text)).toEqual(["Let me look at the PR.", "Tests pass, merging."]);
+    // The message its run answers, to open in its conversation; a list reads no messages for it.
+    expect(detail.trigger).toMatchObject({
+      channelId: f.general.id,
+      threadId: null,
+      author: { type: "person", id: f.owner.id },
+      text: "@dev merge PR 42 if the tests pass",
+    });
+    expect(listed.filter((query) => query.includes("trigger_message_id"))).toEqual([]);
+    // A long one is quoted by its start.
+    await f.db
+      .update(schema.messages)
+      .set({ body: "x".repeat(400) })
+      .where(eq(schema.messages.body, "@dev merge PR 42 if the tests pass"));
+    expect((await getApproval(f.db, f.owner.id, f.org.id, ran?.id ?? "")).trigger?.text).toBe(`${"x".repeat(280)}…`);
   });
 
   test("refused: the model is told why, nothing is merged", async () => {
@@ -666,6 +816,51 @@ describe("approval flow (end to end)", () => {
     await expect(
       decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, approval?.id ?? "", { decision: "approve" }),
     ).rejects.toThrow("already decided");
+  });
+
+  test("refused by someone who can't read the DM it waits in: named, never addressed; the reply stays for who asked", async () => {
+    const gh = fakeGithub();
+    f = await setup({ toolSources: [gh.source], reply: script });
+    await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
+    // Bia asks in her own DM with the agent. Ana, its owner, decides from her AI app: she can't read that DM.
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const dm = await openDm(f.db, bia.id, f.org.id, { agentId: f.agent.id });
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, bia.id, f.org.id, dm.id, { body: "merge PR 42" });
+    await drainOutbox(f.db, f.handlers);
+    const [approval] = await listApprovals(f.db, f.owner.id, f.org.id, { status: "pending" });
+    expect(approval).toMatchObject({ channelId: dm.id, canDecide: true });
+    await decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, approval?.id ?? "", {
+      decision: "refuse",
+      reason: "a duplicate of the card I already approved",
+      app: "Claude Code",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const last = f.provider.calls.at(-1)?.request.messages.at(-1);
+    expect(textOf(last?.content ?? "")).toBe(
+      "Decided by ana, who can't read this conversation: don't address them. Your reply is still for whoever asked you here: say who decided, in the third person.",
+    );
+    expect(JSON.stringify(last?.content)).toContain("ana refused this action");
+    expect((await listMessages(f.db, bia.id, f.org.id, dm.id)).at(-1)?.body).toBe("Understood, I won't merge it.");
+  });
+
+  test("who decided, as a resumed run reads it: those who read where it answers are addressed, the others only named", async () => {
+    f = await setup();
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const caio = await addMember(f.db, f.org.id, "admin", "caio");
+    const dm = await openDm(f.db, bia.id, f.org.id, { agentId: f.agent.id });
+    const line = (...ids: string[]) =>
+      decidedByLine(f.db, f.org.id, dm.id, new Map(ids.map((id) => [id, id === bia.id ? "bia" : "caio"])));
+    expect(await line()).toBeNull();
+    expect(await line(bia.id)).toBe(
+      "Decided by bia. Your reply is for bia: address them, not whoever asked you before.",
+    );
+    // An admin reads every channel, never someone else's DM.
+    expect(await line(bia.id, caio.id)).toBe(
+      "Decided by bia. Your reply is for bia: address them, not whoever asked you before. caio also decided but can't read this conversation: name them in the third person, never address them.",
+    );
+    expect(await decidedByLine(f.db, f.org.id, f.general.id, new Map([[caio.id, "caio"]]))).toBe(
+      "Decided by caio. Your reply is for caio: address them, not whoever asked you before.",
+    );
   });
 
   test("an approval left alone expires after 24 h and the run moves on", async () => {

@@ -41,6 +41,22 @@ export interface StoredEndpoint {
   }[];
 }
 
+/**
+ * The chat models a provider's key listed when last asked (`at`, ISO), a failed ask keeping the models before it. A model
+ * the catalog lacks runs at an estimated price (`estimatedModelInfo` in `@agenteschat/providers`).
+ */
+export interface StoredModelList {
+  at: string;
+  models: {
+    id: string;
+    label?: string;
+    contextWindow?: number;
+    maxOutputTokens?: number;
+    efforts?: string[];
+    reasoningContent?: true;
+  }[];
+}
+
 export const providerCredentials = pgTable(
   "provider_credentials",
   {
@@ -67,7 +83,7 @@ export const providerCredentials = pgTable(
      * address, API style and models (`custom`, ADR 0146). Not secret.
      */
     options: jsonb()
-      .$type<{ organization?: string; project?: string; endpoint?: StoredEndpoint }>()
+      .$type<{ organization?: string; project?: string; endpoint?: StoredEndpoint; listed?: StoredModelList }>()
       .notNull()
       .default({}),
     /** Last 4 characters of the key, so people can tell keys apart. */
@@ -358,6 +374,22 @@ export const agents = pgTable(
     statusKind: text(),
     statusSubject: text(),
     statusAt: timestamp({ withTimezone: true }),
+    /** Its voice in calls (ADR 0298), chosen by the voice service when it first joins one. Null: none yet. */
+    voiceId: text(),
+    /**
+     * Who picked `voice_id`: `auto` (the voice service, which may pick again once to match the name's reading) or
+     * `chosen` (a person, never changed). Null with a voice: an older auto pick.
+     */
+    voiceSource: text().$type<"auto" | "chosen">(),
+    /** How lively its face is in calls (ADR 0298): it scales how often it nods and glances. */
+    callLook: text().$type<"calm" | "natural" | "expressive">().notNull().default("calm"),
+    /** The room its camera shows in calls (`CAMERA_SCENES`), as a person chose it. Null: its default room. */
+    cameraScene: text(),
+    /**
+     * In a call, it sits in one office with the other agents of its channel or team whose rooms are offices too, and
+     * they see each other on camera. Off: it keeps its own room.
+     */
+    shareOffice: boolean().notNull().default(true),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     archivedAt: timestamp({ withTimezone: true }),
@@ -373,6 +405,7 @@ export const agents = pgTable(
     unique().on(t.orgId, t.id),
     uniqueIndex("agents_one_right_hand").on(t.orgId).where(sql`${t.builtin} = 'right_hand'`),
     check("agents_one_owner", sql`${t.ownerUserId} is null or ${t.ownerRoleId} is null`),
+    check("agents_call_look", sql`${t.callLook} in ('calm', 'natural', 'expressive')`),
     // Machines are only soft-deleted (and `deleteMachine` clears this column first).
     foreignKey({ columns: [t.orgId, t.machineId], foreignColumns: [machines.orgId, machines.id] }),
     // No action (a composite SET NULL would null `org_id` too): code clears it before an account row goes.

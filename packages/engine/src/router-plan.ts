@@ -8,10 +8,12 @@ import {
 } from "@agenteschat/adapters";
 import { and, asc, type Database, type Executor, eq, inArray, isNotNull, isNull, schema } from "@agenteschat/db";
 import { compareInOrder } from "@agenteschat/providers/plans";
+import { getAgent } from "./agents";
 import { audienceAllowsSql } from "./ai-accounts/serves";
 import { recordPlanUsage, toolOff } from "./brains/claude-code";
 import { publishChannelEvent } from "./events";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
+import { thinkingAgent } from "./right-hand";
 import { parseRouterJson, RouterSkip, type RouterStrategy, routerPrompt, scoresOf } from "./router";
 
 const { agents, instanceTelemetry, machineAccounts, machines } = schema;
@@ -165,13 +167,7 @@ export async function planSignInsOf(
     await Promise.all(ids.map(async (id) => [id, await hub.status(id).catch(() => null)] as const)),
   );
   return found
-    .filter((s) => {
-      const status = statuses.get(s.machineId);
-      if (!status?.online || status.protocol < ROUTE_PROTOCOL || status.paused) return false;
-      if (status.os === "windows" || toolOff(status, s.kind === "codex" ? "codex" : "claude")) return false;
-      // A sign-in made with a key is neither a plan nor free.
-      return s.accountId !== null || status.executors.claude?.authMethod === "claude.ai";
-    })
+    .filter((s) => routes(statuses.get(s.machineId) ?? null, s))
     .sort((a, b) =>
       a.kind === b.kind
         ? Number(a.accountId === null) - Number(b.accountId === null) || inOrder(a, b) || a.at - b.at
@@ -180,6 +176,40 @@ export async function planSignInsOf(
           : 1,
     )
     .map(({ useOrder: _, at: _at, ...s }) => s);
+}
+
+/** Whether the sign-in's computer answers a `brain.route` on it now. */
+function routes(
+  status: Awaited<ReturnType<MachineCaller["status"]>> | null,
+  s: Pick<PlanSignIn, "kind" | "accountId">,
+) {
+  if (!status?.online || status.protocol < ROUTE_PROTOCOL || status.paused) return false;
+  if (status.os === "windows" || toolOff(status, s.kind === "codex" ? "codex" : "claude")) return false;
+  // A sign-in made with a key is neither a plan nor free.
+  return s.accountId !== null || (s.kind === "claude_code" && status.executors.claude?.authMethod === "claude.ai");
+}
+
+/**
+ * The plan sign-in an agent thinks with for `person` (`thinkingAgent`: the right hand's is theirs or one that serves
+ * them), whoever's it is: that plan is already answering this person in this very turn.
+ */
+async function thinkingSignIn(
+  deps: { db: Database; hub: Pick<MachineCaller, "status"> },
+  orgId: string,
+  agentId: string,
+  person: string,
+): Promise<PlanSignIn | null> {
+  const row = await getAgent(deps.db, orgId, agentId);
+  const a = row && (await thinkingAgent(deps.db, row, person));
+  if (!a?.machineId || (a.brain !== "claude_code" && a.brain !== "codex")) return null;
+  const signIn: PlanSignIn = {
+    machineId: a.machineId,
+    agent: { id: a.id, handle: a.handle },
+    accountId: a.brainAccountId,
+    kind: a.brain,
+    ownerId: a.ownerUserId ?? person,
+  };
+  return routes(await deps.hub.status(a.machineId).catch(() => null), signIn) ? signIn : null;
 }
 
 /**
@@ -192,7 +222,8 @@ export async function planSignInsOf(
 export async function answerOnPlan(
   deps: { db: Database; hub: Pick<MachineCaller, "call" | "status"> },
   orgId: string,
-  who: { userId: string; agentIds: readonly string[] },
+  /** `thinkingAgentId`: the agent the person is talking to, whose own sign-in may answer too. */
+  who: { userId: string; agentIds: readonly string[]; thinkingAgentId?: string },
   ask: { system: string; prompt: string; schema: Record<string, unknown> },
 ): Promise<{ json: Record<string, unknown> } | "none" | "busy" | "failed"> {
   const [own, all] = await Promise.all([
@@ -219,9 +250,12 @@ export async function answerOnPlan(
         ).map((r) => r.id)
       : [],
   );
-  const signIns = [...own, ...theirs.filter((s) => answers.has(s.accountId as string))].filter(
-    (s, i, list) => list.findIndex((o) => o.machineId === s.machineId && o.accountId === s.accountId) === i,
-  );
+  const thinking = who.thinkingAgentId ? await thinkingSignIn(deps, orgId, who.thinkingAgentId, who.userId) : null;
+  const signIns = [
+    ...own,
+    ...theirs.filter((s) => answers.has(s.accountId as string)),
+    ...(thinking ? [thinking] : []),
+  ].filter((s, i, list) => list.findIndex((o) => o.machineId === s.machineId && o.accountId === s.accountId) === i);
   if (signIns.length === 0) return "none";
   let busy = false;
   for (const s of signIns) {

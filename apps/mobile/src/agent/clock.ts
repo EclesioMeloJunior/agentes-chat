@@ -36,6 +36,10 @@ export interface FrameClock {
   watchStill(listener: (still: boolean) => void): () => void;
   /** Seconds since the clock was made. */
   time(): number;
+  /** A transition or the app being in the background. Independent of how many faces are mounted. */
+  readonly still: boolean;
+  /** Idle-only work yields to a moving list as well as to transitions. */
+  readonly idleHeld: boolean;
   readonly running: boolean;
 }
 
@@ -118,6 +122,12 @@ export function createFrameClock(fps = 25, timers: ClockTimers = defaultTimers):
       };
     },
     time,
+    get still() {
+      return still;
+    },
+    get idleHeld() {
+      return still || idleHolds > 0;
+    },
     get running() {
       return id !== null;
     },

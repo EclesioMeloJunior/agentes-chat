@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { isFeminineName } from "@agenteschat/i18n/format";
+import { clockHour, isFeminineName } from "@agenteschat/i18n/format";
 import { type AppLocale, localeInfo } from "@agenteschat/i18n/locale";
 /**
  * At most `max` UTF-16 units of `text`, never half of a pair (an emoji) at the end: Postgres refuses jsonb that
@@ -50,6 +50,34 @@ export const plainWords = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
+/**
+ * `text` without the lines that only say again what a card shows: a line that is one of `shown` (a question, its
+ * choices) as `plainWords` compares them, or that holds the first of them (the question) whole, as whole words (a
+ * question "Ok?" never takes a line saying "look").
+ */
+export function withoutShown(text: string, shown: readonly string[]): string {
+  const said = shown.map(plainWords).filter(Boolean);
+  const question = said[0] ? ` ${said[0]} ` : "";
+  return text
+    .split("\n")
+    .filter((line) => {
+      const words = plainWords(line);
+      return !words || !(said.includes(words) || (question && ` ${words} `.includes(question)));
+    })
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * A name as its spellings compare, for a first name said or typed another way: `plainWords`, a word's final "h"
+ * dropped and doubled letters as one ("Deborah" and "Débora", "Anna" and "Ana" read the same).
+ */
+export const looseName = (s: string) =>
+  plainWords(s)
+    .replace(/h(?= |$)/g, "")
+    .replace(/(\p{L})\1+/gu, "$1");
+
 /** "Ana's", for the English the agents read. */
 export const possessive = (name: string) => `${name}'s`;
 
@@ -59,6 +87,15 @@ export const genderLine = (name: string) =>
     ? `In languages with grammatical gender you are feminine ("a ${name}", "ela", "pronta").`
     : `In languages with grammatical gender you are masculine ("o ${name}", "ele", "pronto").`;
 
+/** "13 min ago", "2 h ago", "3 days ago". */
+export function ago(at: Date, now = Date.now()) {
+  const minutes = Math.max(0, Math.round((now - at.getTime()) / 60_000));
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
+}
+
 /** "in 3 h", "in 2 days": how soon `at` comes, for the English the agents read. */
 export function fromNow(at: Date, now = Date.now()) {
   const minutes = Math.max(1, Math.round((at.getTime() - now) / 60_000));
@@ -66,6 +103,9 @@ export function fromNow(at: Date, now = Date.now()) {
   const hours = Math.round(minutes / 60);
   return hours < 48 ? `in ${hours} h` : `in ${Math.round(hours / 24)} days`;
 }
+
+/** "1 file", "3 files", for the English the agents read. */
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** "Ana, Bia and Caio", for the English the agents read. */
 export const andList = (xs: string[]) =>
@@ -80,6 +120,42 @@ export const firstOf = (items: string[], max: number) =>
  * Spanish `¿`. Greek's `;` is left out: it is also a semicolon.
  */
 export const hasQuestionMark = (text: string) => /[?？؟¿]/.test(text);
+
+/** Words of four letters or more, lowercased: what two paragraphs that say the same thing share. */
+const longWords = (text: string) => new Set(text.toLowerCase().match(/\p{L}[\p{L}\p{N}'’-]{3,}/gu) ?? []);
+
+/** The label a paragraph opens with ("Current:", "**After:**", "Option B:"), lowercased; none for plain prose. */
+const labelOf = (paragraph: string) =>
+  paragraph
+    .match(/^\s*(?:\*\*|__)?([\p{L}\p{N}][\p{L}\p{N} '’-]{0,30}?)(?:\*\*|__)?\s*:(?:\*\*|__)?\s/u)?.[1]
+    ?.toLowerCase();
+
+/**
+ * A reply that says the same thing twice: a computer brain's turn joins what it wrote before a call with what it wrote
+ * after, and after the call it often restates the first in full. A prose paragraph and the next one, at least as long,
+ * that share nearly all their words both ways are one said twice: the earlier is dropped. Both ways, so parallel
+ * paragraphs (two environments, two options written alike) both stay. A labeled paragraph whose next one doesn't open
+ * with the same label is a pair put side by side on purpose ("Current:" then "Suggested:"), however alike: both stay.
+ * Code is left as it is.
+ */
+export function dropRestated(text: string): string {
+  if (text.includes("```")) return text;
+  const paragraphs = text.split(/\n\s*\n/);
+  if (paragraphs.length < 2) return text;
+  const kept = paragraphs.filter((p, i) => {
+    const next = paragraphs[i + 1];
+    if (!next || next.length < p.length || /^\s*(?:[-*+>|#]|\d+[.)]\s)/.test(p)) return true;
+    const label = labelOf(p);
+    if (label && label !== labelOf(next)) return true;
+    const mine = longWords(p);
+    if (mine.size < 6) return true;
+    const theirs = longWords(next);
+    let shared = 0;
+    for (const w of mine) if (theirs.has(w)) shared++;
+    return shared / mine.size < 0.8 || shared / theirs.size < 0.8;
+  });
+  return kept.length === paragraphs.length ? text : kept.join("\n\n");
+}
 
 /** A person's first name, from their whole name. */
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
@@ -108,6 +184,25 @@ export function trimEdges(text: string, strip: (c: string) => boolean, edges: "b
 
 export const cutTextEnd = (text: string, max: number) =>
   text.slice(Math.max(0, text.length - max)).replace(/^[\uDC00-\uDFFF]/, "");
+
+/** `text` matched literally inside a `RegExp`. */
+export const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const foldedUnits = new Map<string, string>();
+/**
+ * `text` without accents ("Preço" → "Preco") and of the same length: a unit whose base letter isn't one unit (a Hangul
+ * syllable, a pair's half) stays as it is, so an index into the result is the same index into `text`.
+ */
+export const foldAccentsInPlace = (text: string) =>
+  text.replace(/[\u0080-\uffff]/g, (unit) => {
+    let folded = foldedUnits.get(unit);
+    if (folded === undefined) {
+      const base = unit.normalize("NFD").replace(/\p{M}/gu, "");
+      folded = base.length === 1 ? base : unit;
+      foldedUnits.set(unit, folded);
+    }
+    return folded;
+  });
 
 /** The strings of an untrusted value: its string items when it is an array, else none. */
 export const stringsOf = (value: unknown): string[] =>
@@ -186,6 +281,9 @@ export function clockOf(seconds: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
 }
 
+/** A coordinate as an SVG the server writes holds it: two decimals at most, no trailing zeros. */
+export const svgNumber = (v: number) => String(Math.round(v * 100) / 100);
+
 /** `2.3 MB`, `12 KB`, `512 bytes`, `50.0 GB`: sizes in the English agents read. */
 export function formatBytes(n: number) {
   if (n < 1024) return `${n} bytes`;
@@ -196,14 +294,18 @@ export function formatBytes(n: number) {
 
 /**
  * A moment as a person reads it in their time zone and language: the day ("November 6, 2026", "6 de novembro de
- * 2026") and the time with its zone ("3:42 PM GMT-3", "15:42 BRT").
+ * 2026") and the time with its zone ("3:42 PM GMT-3", "15:42 BRT"), each with no-break spaces, so a line never
+ * splits a date ("21. / Oktober") or a time from its zone.
  */
 export function dayAndTime(at: Date, timeZone: string, locale: AppLocale) {
   const tag = localeInfo(locale).intl;
+  const kept = (s: string) => s.replaceAll(" ", "\u00a0");
   return {
-    day: new Intl.DateTimeFormat(tag, { timeZone, dateStyle: "long" }).format(at),
-    time: new Intl.DateTimeFormat(tag, { timeZone, hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(
-      at,
+    day: kept(new Intl.DateTimeFormat(tag, { timeZone, dateStyle: "long" }).format(at)),
+    time: kept(
+      new Intl.DateTimeFormat(tag, { timeZone, hour: clockHour(tag), minute: "2-digit", timeZoneName: "short" }).format(
+        at,
+      ),
     ),
   };
 }
@@ -233,6 +335,22 @@ export function getOrMake<K, V>(map: Map<K, V>, key: K, make: () => V): V {
   map.set(key, made);
   return made;
 }
+
+/** Letters and digits without accents, as the apps make a handle from a name (`handleFrom` in packages/client). */
+export const handleLetters = (text: string) =>
+  text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/g, "")
+    .slice(0, 32);
+
+/**
+ * An agent named once for a model to repeat: its handle only where it isn't its name's letters ("Vera (@vendas)"),
+ * so a reply never reads "Vera (Vera)".
+ */
+export const agentNamed = (a: { name: string; handle: string }) =>
+  handleLetters(a.name) === handleLetters(a.handle) ? a.name : `${a.name} (@${a.handle})`;
 
 /** Levenshtein distance: the fewest one-character insertions, deletions or substitutions from `a` to `b`. */
 export function editDistance(a: string, b: string): number {

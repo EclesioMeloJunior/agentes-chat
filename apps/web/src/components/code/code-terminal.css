@@ -79,6 +79,7 @@
   margin: 0;
   padding: 8px 12px;
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: var(--text-sm);
   color: var(--faint);
   pointer-events: none;

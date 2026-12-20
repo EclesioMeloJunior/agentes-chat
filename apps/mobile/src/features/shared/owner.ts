@@ -1,5 +1,12 @@
 import type { Member, OrgRole } from "@agenteschat/client";
-import { type AgentOwnerLike, hasAgentOwner, ownerNameOf, ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
+import {
+  type AgentOwnerLike,
+  hasAgentOwner,
+  ownerNameOf,
+  ownsAgentAs,
+  ownsAgentMe,
+} from "@agenteschat/client/lib/agent-owner";
+import { managesAgent } from "@agenteschat/client/lib/audience";
 
 /**
  * Who answers for an agent on the phone (ADR 0085, addendum of 2026-11-21): a person, a role (whoever holds it at the
@@ -26,6 +33,18 @@ export const ownsIn = (
   meId: string | null | undefined,
   agent: AgentOwnerLike | null | undefined,
 ) => Boolean(meId && agent && ownsAgentAs(agent, meId, roleIdsOf(memberById, meId)));
+
+/**
+ * Whether `meId` may change an agent's AI, as the web's agent page decides it (`canEdit(viewer, "brain")`): who manages
+ * it (the server's `canManage`, ADR 0085 addendum of 2026-11-17), or its owner, by name or by the role that answers
+ * for it (the server's `owns`, else the roles read from `memberById`, ADR 0085 addendum of 2026-11-21). They open its
+ * "Thinks with" and add an account there, a plan included: a plan serves the whole workspace (ADR 0059 §3).
+ */
+export const changesAgentAi = (
+  memberById: ReadonlyMap<string, Pick<Member, "roleIds">>,
+  meId: string | null | undefined,
+  agent: (AgentOwnerLike & { owns?: boolean; canManage?: boolean }) | null | undefined,
+) => Boolean(agent && (managesAgent(agent) || ownsAgentMe(agent, meId) || ownsIn(memberById, meId, agent)));
 
 /** The role that answers for an agent, when one does and the roles have loaded. */
 export const ownerRoleOf = (a: AgentOwnerLike | null | undefined, roles: readonly OrgRole[] | undefined) =>

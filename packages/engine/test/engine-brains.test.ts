@@ -17,6 +17,7 @@ import {
   addChannelMember,
   addRunStep,
   agentAiState,
+  answerChoices,
   type Brain,
   type BrainEvent,
   type BrainTurn,
@@ -475,15 +476,18 @@ test("a computer turn keeps where its time went: its checkouts' update, the CLI'
 test("a call of ours through the bridge counts once in a computer turn's tools, though the brain tells it too", async () => {
   f = await setup({ react: true });
   await computerAgent(f);
+  let gatewayMs = 0;
   const brain: Brain = {
     kind: "claude_code",
     async *run(turn, io) {
       const name = turn.tools.find((t) => t.name === "react")?.name ?? "";
       // The brain tells our call as it starts and ends, and the gateway writes its two steps around the same time.
       yield { type: "tool_started", id: "ours-1", name };
+      const from = Date.now();
       await addRunStep(f.db, { id: turn.runId, orgId: turn.orgId }, "tool_call", { toolUseId: "ours-1", name });
       await Bun.sleep(80);
       await addRunStep(f.db, { id: turn.runId, orgId: turn.orgId }, "tool_result", { toolUseId: "ours-1", name });
+      gatewayMs = Date.now() - from;
       yield { type: "tool_call", id: "ours-1", name, input: {}, executed: { content: "ok" } };
       io.phase?.(null);
       await Bun.sleep(200);
@@ -503,7 +507,9 @@ test("a call of ours through the bridge counts once in a computer turn's tools, 
   const model = claim?.stages.find((s) => s.stage === "model#1");
   const tools = model?.parts?.find((p) => p.stage === "tools")?.ms ?? 0;
   expect(tools).toBeGreaterThanOrEqual(75);
-  expect(tools).toBeLessThan(150);
+  // Once: within the gateway's own steps, however slow the machine ran them. Twice would add the brain's span, which
+  // holds the gateway's.
+  expect(tools).toBeLessThanOrEqual(gatewayMs + 1);
 });
 
 test("a computer brain that keeps doing real work between promises gets both continues, never the ask nudge", async () => {
@@ -1214,7 +1220,83 @@ test("two decisions of one pause: the resume that finds the run running under th
   expect(fromAgent.map((m) => m.body)).toEqual(["Tests took 9 min, lint 2."]);
 });
 
-test("a question asked through the bridge: the text written before it comes first, what follows isn't posted", async () => {
+test("a bridged choice already asks the person, and only their pick leads to the approval", async () => {
+  const gh = fakeGithub();
+  const prompt = "Escolha no cartão e eu sigo.";
+  f = await setup({
+    blockTools: true,
+    askUser: true,
+    toolSources: [gh.source],
+    judge: (kind, _id, state) => (kind === "follow_through" && state.reply === prompt ? "ask" : undefined),
+  });
+  await grantScopes(f.db, f.org.id, f.agent.id, ALL_GITHUB_SCOPES);
+  const machineId = await computerAgent(f);
+  const pick = {
+    id: "pick",
+    name: "ask_choices",
+    input: { title: "Merge", questions: [{ question: "Qual PR?", options: [{ label: "#42" }, { label: "#43" }] }] },
+  };
+  const repeat = {
+    id: "repeat",
+    name: "ask_user",
+    input: {
+      question: "Qual PR devo integrar?",
+      choices: ["#42", "#43"],
+      why: "Preciso saber qual alteração integrar antes de pedir aprovação.",
+    },
+  };
+  const merge = {
+    id: "merge",
+    name: "github_merge_pr",
+    input: { repo: "acme/app", pr: 42, why: "Merge the selected change after its tests passed." },
+  };
+  const { brain, seen } = scriptedComputerBrain(async function* (n, turn) {
+    if (n >= 2) {
+      yield { type: "done", text: "Merge feito." };
+      return;
+    }
+    const id = { orgId: turn.orgId, agentId: turn.agentId, runId: turn.runId, machineId };
+    // An "ask" nudge in the same run would ask again. Only a new run from the person's pick can proceed.
+    const call = n === 0 ? pick : turn.runId === seen[0]?.runId ? repeat : merge;
+    const executed = await executeToolForRun(f.jobDeps, id, call);
+    yield { type: "tool_call", ...call, executed };
+    yield { type: "done", text: n === 0 ? prompt : "" };
+  });
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(f, "@dev faz o merge");
+  await drainOutbox(f.db, handlers);
+  expect((await f.db.select().from(schema.agentQuestions)).map((q) => q.text)).toEqual([]);
+  expect(seen).toHaveLength(1);
+  expect(await f.db.select().from(schema.approvals)).toEqual([]);
+  const cards = await f.db.select().from(schema.artifacts);
+  expect(cards).toHaveLength(1);
+  const [card] = cards;
+  if (!card) throw new Error("Missing choice card");
+  expect((await timeline(f)).at(-1)?.meta.artifacts).toEqual([{ id: card.id, title: "Merge", version: 1 }]);
+
+  await answerChoices({ ...f.artifactDeps, pubsub: f.pubsub }, f.owner.id, f.org.id, card.id, { picks: [0] });
+  await drainOutbox(f.db, handlers);
+  expect(seen).toHaveLength(2);
+  expect(seen[1]?.trigger).toContain("Qual PR? #42");
+  const approvals = await f.db.select().from(schema.approvals);
+  expect(approvals).toMatchObject([{ status: "pending" }]);
+  expect(gh.executed).toEqual([]);
+
+  await decideApproval({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, approvals[0]?.id ?? "", {
+    decision: "approve",
+  });
+  await drainOutbox(f.db, handlers);
+  expect(gh.executed).toEqual([{ tool: "github_merge_pr", input: { repo: "acme/app", pr: 42 } }]);
+  expect(await f.db.select().from(schema.agentQuestions)).toEqual([]);
+  expect(await f.db.select().from(schema.approvals)).toMatchObject([{ status: "approved" }]);
+  expect((await timeline(f)).filter((m) => m.meta.approvalId)).toHaveLength(1);
+});
+
+test("a question asked through the bridge: the text written before it comes first, what it says after it in a few words isn't posted", async () => {
   f = await setup({ askUser: true });
   const machineId = await computerAgent(f);
   const { brain } = scriptedComputerBrain(async function* (n, turn) {
@@ -1235,11 +1317,9 @@ test("a question asked through the bridge: the text written before it comes firs
     yield { type: "tool_call", id: "ask-1", name: "ask_user", input: {}, executed: result };
     // After the call the brain repeats itself (what the person saw in production).
     await Bun.sleep(400);
-    yield { type: "text_delta", text: "\n\nQuais datas eu coloco: você me passa a ida e a volta?" };
-    yield {
-      type: "done",
-      text: "Estou criando a viagem no meu navegador; o formulário pede as datas.\n\nQuais datas eu coloco: você me passa a ida e a volta?",
-    };
+    const after = "\n\nQuais datas eu coloco: você me passa a ida e a volta?\n\nMe manda as duas e eu sigo daqui.";
+    yield { type: "text_delta", text: after };
+    yield { type: "done", text: `Estou criando a viagem no meu navegador; o formulário pede as datas.${after}` };
   });
   const handlers = createJobHandlers({
     ...f.jobDeps,
@@ -1259,6 +1339,50 @@ test("a question asked through the bridge: the text written before it comes firs
     "card",
   ]);
   expect(main.some((m) => m.body.includes("você me passa a ida e a volta"))).toBe(false);
+  expect(main.some((m) => m.body.includes("eu sigo daqui"))).toBe(false);
+});
+
+test("a question asked through the bridge before the draft it asks about: the draft is posted before the card", async () => {
+  f = await setup({ askUser: true });
+  const machineId = await computerAgent(f);
+  const draft =
+    "Bom dia, time! Hoje às 15h a gente revisa o roteiro da feira, na sala grande do segundo andar.\n\n" +
+    "Cada área traz a lista do que ainda falta para o estande, quem cuida de cada item e até quando fica pronto.\n\n" +
+    "Quem não puder ir, me avisa até o almoço que eu mando o resumo depois. Tragam as dúvidas de vocês.";
+  const { brain } = scriptedComputerBrain(async function* (n, turn) {
+    if (n > 0) return;
+    const result = await executeToolForRun(
+      f.jobDeps,
+      { orgId: turn.orgId, agentId: turn.agentId, runId: turn.runId, machineId },
+      {
+        id: "ask-1",
+        name: "ask_user",
+        input: {
+          why: "The notice goes to the whole channel, so a person approves its words first.",
+          question: "Posso mandar este aviso no canal?",
+          choices: ["Pode mandar", "Não mande"],
+        },
+      },
+    );
+    yield { type: "tool_call", id: "ask-1", name: "ask_user", input: {}, executed: result };
+    // The brain writes what it asks about after the call, then says the card again.
+    await Bun.sleep(400);
+    const after = `Este é o aviso:\n\n${draft}\n\nPosso mandar este aviso no canal?\n- Pode mandar\n- Não mande`;
+    yield { type: "text_delta", text: after };
+    yield { type: "done", text: after };
+  });
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { claude_code: () => brain },
+    machines: { status: async (id) => statusOf(id) },
+  });
+  await post(f, "@dev escreve um aviso da revisão de hoje");
+  await drainOutbox(f.db, handlers);
+
+  expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("waiting_input");
+  const fromAgent = (await timeline(f)).filter((m) => m.author.type === "agent");
+  // The draft first, then the card; the lines that only repeat the card are left out.
+  expect(fromAgent.map((m) => (m.meta.question ? "card" : m.body))).toEqual([`Este é o aviso:\n\n${draft}`, "card"]);
 });
 
 test("a question for one person, through the bridge: it is theirs alone", async () => {
@@ -1508,6 +1632,28 @@ test("Fast: the turn of a conversation asks for it; refused, the reply says it c
   await drainOutbox(f.db, handlers);
   expect(seen[1]?.speed).toBeUndefined();
   expect((await timeline(f)).at(-1)?.meta.speedFallback).toBeUndefined();
+});
+
+test("a runner that started a new session though resume was asked: the run records it as a context step", async () => {
+  f = await setup({});
+  await computerAgent(f, { brain: "codex" });
+  const { brain } = scriptedComputerBrain(() => [{ type: "session_fresh" }, { type: "done", text: "Respondi." }]);
+  const handlers = createJobHandlers({
+    ...f.jobDeps,
+    brains: { codex: () => ({ ...brain, kind: "codex" }) },
+    machines: {
+      status: async (id) =>
+        statusOf(id, {
+          protocol: MACHINE_PROTOCOL_VERSION,
+          executors: { codex: { version: "codex-cli 0.166.0" }, detectedAt: new Date().toISOString() },
+        }),
+    },
+  });
+  await post(f, "@dev oi");
+  await drainOutbox(f.db, handlers);
+  expect((await timeline(f)).at(-1)?.body).toBe("Respondi.");
+  const steps = await f.db.select().from(schema.agentRunSteps);
+  expect(steps.some((s) => (s.data as { sessionFresh?: boolean }).sessionFresh === true)).toBe(true);
 });
 
 test("a file a computer brain's own tool made goes to the Drive and is a card on the reply", async () => {
@@ -2577,7 +2723,7 @@ test("a cancel while the run waits for its computer ends it at once", async () =
   expect(seen.length).toBe(0);
   // The agent's own "stopped" line ends what people read (the notice after it is the agent's, ADR 0128).
   const main = (await timeline(f)).filter((m) => !m.meta.notice);
-  expect(main.at(-1)?.body).toBe("_Stopped by ana._");
+  expect(main.at(-1)?.body).toBe("_Interrompido por ana._");
   expect(main.some((m) => m.meta.bodyCode === "brain_unavailable")).toBe(false);
 });
 
@@ -4382,7 +4528,7 @@ test("stopped between calls: the stopped reply keeps the stretch it was on, neve
   await drainOutbox(f.db, handlers);
 
   expect((await f.db.select().from(schema.agentRuns))[0]?.status).toBe("canceled");
-  expect((await timeline(f)).at(-1)?.body).toBe("Resumo das lojas:\n\n_Stopped by ana._");
+  expect((await timeline(f)).at(-1)?.body).toBe("Resumo das lojas:\n\n_Interrompido por ana._");
 });
 
 test("two gated bridged calls in one turn both wait; a gated call for a run that isn't running posts nothing", async () => {

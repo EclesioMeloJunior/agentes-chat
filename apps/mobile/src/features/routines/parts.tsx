@@ -29,10 +29,13 @@ export function RoutineRunBars({
   routine: r,
   running,
   toRoutine = false,
+  slots,
 }: {
   routine: Routine;
   running: boolean;
   toRoutine?: boolean;
+  /** How many of the last runs the strip draws (`RunStrip`'s). */
+  slots?: number;
 }) {
   const { t, i18n } = useTranslation();
   const dir = useDirectory();
@@ -66,6 +69,7 @@ export function RoutineRunBars({
         running={running}
         label={words.label(r)}
         onPick={(i) => pick(i < 0 ? atWork : (finished[i] ?? null))}
+        {...(slots ? { slots } : {})}
       />
       {picked ? (
         <Sheet open={open} onClose={() => setOpen(false)} onGone={() => setPicked(null)}>

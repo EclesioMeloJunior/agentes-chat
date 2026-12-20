@@ -10,13 +10,18 @@
 html[data-fullscreen] {
   --layer-lights: 12px;
 }
-/* A Mac: the kit's dialogs keep clear of the window's top bar, as on the site. */
-body[data-window="app"][data-mac] {
+/* The window's top bar is the layer's (a Mac's, Windows' without the system's title bar, AppLayer.tsx): the kit's
+   dialogs keep clear of it, as on the site. */
+body[data-window="app"][data-bar] {
   --window-top: var(--layer-bar);
 }
 
 body[data-window="app"] {
   background: var(--bg);
+  /* A dialog's own ground (the kit's `backdrop`, This Mac's settings): the site is another web view under this one, so
+     nothing behind it blurs, and the ground covers it nearly whole instead. */
+  --dialog-ground: 92%;
+  --dialog-ground-blur: none;
 }
 body[data-window="app"][data-mode="sheet"],
 body[data-window="app"][data-mode="hidden"] {

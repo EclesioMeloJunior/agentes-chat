@@ -1,4 +1,5 @@
 import { type CodeSession, useCodeSessions } from "@agenteschat/client";
+import { capitalize } from "@agenteschat/client/lib/format";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -11,6 +12,7 @@ import {
   RefreshControl,
   SCREEN_X,
   SkeletonList,
+  Text,
   useReducedMotion,
 } from "@/ui";
 import { router } from "@/ui/navigation";
@@ -58,11 +60,14 @@ export function CodingScreen() {
       actions={[{ icon: "plus", sf: "plus", label: t("codeSessions.list.new"), onPress: openNew }]}
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
     >
+      <Text variant="footnote" tone="muted" style={styles.notice}>
+        {t("coding.retiring")} {t("coding.chat")}
+      </Text>
       {sessions.isLoading ? (
         // Loading: the rows' own shape, never a spinner.
         <SkeletonList rows={4} />
       ) : sessions.isError && !sessions.data ? (
-        <LoadFailed onRetry={() => void sessions.refetch()} />
+        <LoadFailed onRetry={() => void sessions.refetch()} size="page" />
       ) : waiting.length + groups.length === 0 ? (
         <FirstUse place="coding" acts label={t("codeSessions.list.new")} onPress={openNew} />
       ) : (
@@ -112,7 +117,7 @@ function SessionRow({
   presence: Presence;
   withProject?: boolean;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const state = sessionStateKey(session);
   const stat = statWords(session);
   const working = session.work === "working" || session.work === "preparing";
@@ -133,7 +138,8 @@ function SessionRow({
         : withProject
           ? { sub: project }
           : {
-              sub: state.pr !== null ? t(state.key, { number: state.pr }) : t(state.key),
+              // A line of its own: its words as a sentence's start ("Ready"), lower case only after a "·" on the web.
+              sub: capitalize(state.pr !== null ? t(state.key, { number: state.pr }) : t(state.key), i18n.language),
               ...(state.waiting ? { subTone: "amber" as const } : {}),
             })}
       {...(stat ? { value: stat } : {})}
@@ -144,6 +150,7 @@ function SessionRow({
 }
 
 const styles = StyleSheet.create({
+  notice: { marginHorizontal: SCREEN_X, marginTop: 8 },
   // The groups in the grouped list's column, at the screen's sides (as Rotinas').
   in: { paddingHorizontal: SCREEN_X, paddingTop: 8, paddingBottom: 24 },
 });

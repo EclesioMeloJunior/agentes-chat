@@ -48,6 +48,7 @@ describe("the sign-in page", () => {
     // On a Cloud server too: no line naming the product's service, no way to its chooser.
     await settle(4);
     expect(document.querySelector(".auth__place")).toBeNull();
+    expect(screen().queryByRole("button", { name: "Trocar de servidor" })).toBeNull();
   });
 
   test("on a registered host whose logo has light ink: the lockup says so, for its plate", async () => {
@@ -85,7 +86,7 @@ describe("the sign-in page", () => {
     expect(screen().getByRole("button", { name: /Continuar com GitHub/ })).toBeTruthy();
     expect(agentVar()).toBe("");
     await settle(4);
-    expect(document.querySelector(".auth__place")?.textContent).toContain("Entrando no agentes.chat Cloud");
+    expect(screen().getByRole("button", { name: "Trocar de servidor" })).toBeTruthy();
   });
 });
 

@@ -1,25 +1,15 @@
 /* "Contas de IA" (AiHub.tsx): one quiet line per account; its detail; the order of use. */
 
-/* A line: the name and its plan and owner on one line each, cut with an ellipsis (the whole in a tooltip). */
+/* Let the plan and owner follow the last word of a wrapped name. A flex item would take the entire
+   width for both lines, leaving the plan alone on a third. */
 .plan-rows.aa-list .plan-row__head > .plan-acct__name {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
   min-width: 0;
-  white-space: nowrap;
+}
+.plan-rows.aa-list .plan-acct__name > :not(:last-child) {
+  margin-inline-end: var(--space-2);
 }
 .plan-rows.aa-list .plan-row__title {
-  flex: 0 1 auto;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.plan-rows.aa-list .plan-row__facts {
-  /* The plan and owner give way first: the name keeps its room down to 7em of facts. */
-  flex: 0 100 auto;
-  min-width: 7em;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .aa-state {
   grid-column: 3;
@@ -35,82 +25,28 @@
 .aa-state[data-level="limited"] {
   color: var(--danger);
 }
-/* Under the name: the agents that think with the account, their faces first. */
-.plan-row__head > .aa-agents {
-  grid-column: 2 / 4;
-  grid-row: 2;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--ink-muted);
-}
-.aa-agents > span:last-child {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* The list's groups (the account picker's): the viewer's accounts, the team's, the API keys. */
-.aa-group + .aa-group,
-.aa-group + .aa-keys {
-  margin-top: var(--space-4);
-}
-.aa-group__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-.aa-group__head > .aa-group__label {
-  margin: 0;
-}
-.aa-group__label {
-  margin: 0 0 var(--space-2);
-  color: var(--ink-muted);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-.aa-acts {
+/* After the name and its plan: the faces of the agents that think with the account, their names on hover. */
+.plan-acct__name > .aa-agents {
   display: inline-flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-/* Two buttons in the card's head: on a narrow card they wrap under each other rather than past its edge. */
-.ac-card__action:has(> .aa-acts) {
-  flex-shrink: 1;
-  min-width: 0;
+  vertical-align: middle;
 }
 
-.aa-detail .ac-setrow__text {
-  flex-basis: 140px;
-}
 /* What the detail says before its sections: a signed-out account's way back in first, then who it is. */
 .aa-notes {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
-/* The permissions' selects share one width, whatever each one's value says. */
-.aa-detail .ac-setrow__end .ac-select {
-  width: 13rem;
-  max-width: 100%;
+/* Its limits: the bars, the models at a limit of their own and why it is near one, one gap apart. */
+.aa-limits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-gap);
+  min-width: 0;
 }
-/* On a phone the select goes under its words, as wide as the row. */
-@media (max-width: 560px) {
-  .aa-detail .ac-setrow__end {
-    flex-basis: 100%;
-  }
-  .aa-detail .ac-setrow__end .ac-select {
-    width: 100%;
-  }
-}
-.aa-detail .ac-setrow + .ac-setrow {
-  margin-top: var(--space-4);
+/* The gap already spaces the models from the bars: no margin of their own on top of it. */
+.aa-limits > .plan-models {
+  margin-top: 0;
 }
 
 .ac-dialog.aa-order .plan-order {
@@ -153,47 +89,56 @@
 .ac-dialog.aa-order .plan-row[data-skipped] .plan-row__title {
   color: var(--ink-muted);
 }
+/* An order where nothing has a place (every account skipped): no empty place before the names, they start on the
+   row's edge. */
+.ac-dialog.aa-order .plan-row--placed:not(:has(> .plan-row__place)) > .plan-row__head {
+  grid-column: 1 / -1;
+  padding-left: var(--space-4);
+}
 
 @media (max-width: 560px) {
-  /* A line on a phone: the mark and the name on one line; the plan and owner, then the state, under both. */
+  /* A line on a phone: the mark, the name (wrapping whole) and the chevron. Under them, from the mark's edge, one line
+     of its plan and owner with the tightest window's use (its words, no bar) at its end, then the agents that think
+     with it. Beside the mark only the name, never a column of lines. */
   .plan-rows.aa-list .plan-row__head {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    row-gap: 0;
+    row-gap: var(--space-1);
   }
   .plan-rows.aa-list .plan-row__head > .plan-acct__name {
     display: contents;
   }
-  .plan-rows.aa-list .plan-row__head > .ac-brand {
-    grid-area: 1 / 1;
+  .plan-rows.aa-list .plan-acct__name > :not(:last-child) {
+    margin-inline-end: 0;
   }
+  /* The name runs on over the use's column (the use is a line lower), clear of the chevron: its 16px and the gap. */
   .plan-rows.aa-list .plan-row__title {
-    grid-area: 1 / 2;
-    align-self: center;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    grid-column: 2 / -1;
+    padding-inline-end: calc(var(--space-4) + var(--space-3));
   }
   .plan-rows.aa-list .plan-row__head > .plan-row__chevron {
     grid-area: 1 / 3;
+    justify-self: end;
   }
   .plan-rows.aa-list .plan-row__facts {
-    grid-area: 2 / 1 / 3 / 4;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    grid-area: 2 / 1 / 3 / 3;
     font-size: 13px;
-    line-height: 18px;
+    line-height: 20px;
   }
-  .plan-rows.aa-list .plan-row__head > .aa-agents {
-    grid-area: 4 / 1 / 5 / 4;
+  .plan-rows.aa-list .plan-row__owner {
+    font-size: inherit;
+    white-space: normal;
   }
   .plan-rows.aa-list .plan-row__head > :is(.plan-row__meter, .aa-state) {
-    grid-area: 3 / 1 / 4 / 4;
-    justify-self: start;
+    grid-area: 2 / 3;
+    justify-self: end;
     min-height: 0;
     font-size: 13px;
-    line-height: 18px;
+    line-height: 20px;
+  }
+  /* No plan or owner to say: the use starts the line. */
+  .plan-rows.aa-list .plan-row__head:not(:has(.plan-row__facts)) > :is(.plan-row__meter, .aa-state) {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
   .plan-rows.aa-list .plan-row__head > .plan-row__meter {
     display: block;
@@ -233,5 +178,14 @@
     justify-self: start;
     font-size: 13px;
     line-height: 20px;
+  }
+  .ac-dialog.aa-order .plan-row--placed:not(:has(> .plan-row__place)) > .plan-row__head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ac-dialog.aa-order
+    .plan-row--placed:not(:has(> .plan-row__place))
+    > .plan-row__head
+    > :is(.plan-acct__name, .aa-state) {
+    grid-column: 1;
   }
 }

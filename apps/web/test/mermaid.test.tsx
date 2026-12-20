@@ -70,18 +70,22 @@ async function readyFrame(index = 0) {
 }
 /**
  * The last frame made, the one without mermaid that `mermaidRunsApart` asks, answering as a frame does when it runs
- * `apart` from the page: it read the question while the page kept busy (from 5 ms after asking, for 60 ms). On the
- * page's thread it reads it only after.
+ * `apart` from the page: busy for a while the page went on with its own tasks. On the page's thread it is busy right
+ * here, where nothing of the page's can run.
  */
 async function answerProbe(apart: boolean) {
   const probe = await readyFrame(frames.length - 1);
   await tick();
   expect(probe.posted).toEqual([{ probe: true }]);
-  const asked = Date.now();
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  const from = Date.now();
+  if (apart) await new Promise((resolve) => setTimeout(resolve, 100));
+  else
+    while (Date.now() - from < 60) {
+      // Busy, as the frame is on the page's thread.
+    }
   // In act(): blocks waiting on the answer show it.
   await act(async () => {
-    post(probe.win, { at: apart ? asked + 35 : Date.now() });
+    post(probe.win, { from, to: Date.now() });
     await tick();
   });
   return probe;
@@ -262,6 +266,34 @@ describe("the frame mermaid draws in", () => {
     expect(await asking).toBe(false);
   });
 
+  test("a clock that stands still ends the question, and drawings wait", async () => {
+    const now = Date.now;
+    const still = now();
+    Date.now = () => still;
+    try {
+      const { ask } = frameScript();
+      const answer = await ask({ probe: true });
+      expect(answer).toEqual({ from: still, to: still });
+      const asking = mermaidRunsApart();
+      const probe = await readyFrame(frames.length - 1);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      post(probe.win, answer);
+      expect(await asking).toBe(false);
+    } finally {
+      Date.now = now;
+    }
+  });
+
+  test("the page notes its own tasks for 200 ms after asking: a busy spell after that reads as sharing the thread", async () => {
+    const asking = mermaidRunsApart();
+    const probe = await readyFrame(frames.length - 1);
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    const from = Date.now();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    post(probe.win, { from, to: Date.now() });
+    expect(await asking).toBe(false);
+  });
+
   test("a frame that doesn't answer makes drawings wait", async () => {
     setMermaidFrame(fakeFrame, 30);
     expect(await mermaidRunsApart()).toBe(false);
@@ -308,6 +340,8 @@ describe("the frame mermaid draws in", () => {
     await answerProbe(false);
     await settle();
     expect(thumbnail.querySelector(".artifact-diagram--failed code")?.textContent).toBe(FLOW);
+    // A thumbnail's code is held to the thumbnail's box (and fades at its foot), never a block of its own height.
+    expect(thumbnail.querySelector(".artifact-diagram--failed.artifact-diagram--compact")).not.toBeNull();
     expect(thumbnail.textContent).not.toContain("Não foi possível");
     const view = render(<MermaidDiagram source={FLOW} label="Diagrama: Fluxo" />);
     await settle();
@@ -627,13 +661,14 @@ describe("inside the frame, mermaid-frame.js", () => {
     });
   });
 
-  test("asked by the page whether it runs apart, it answers when it read the question, 25 ms on", async () => {
+  test("asked by the page whether it runs apart, it is busy for 60 ms from when it read the question", async () => {
     const frame = frameScript();
     expect(await frame.ask({ probe: true }, { postMessage() {} })).toBeUndefined();
     const before = Date.now();
-    const answer = (await frame.ask({ probe: true })) as { at: number };
-    expect(answer.at - before).toBeGreaterThanOrEqual(25);
-    expect(answer.at).toBeLessThanOrEqual(Date.now());
+    const answer = (await frame.ask({ probe: true })) as { from: number; to: number };
+    expect(answer.from).toBeGreaterThanOrEqual(before);
+    expect(answer.to - answer.from).toBeGreaterThanOrEqual(60);
+    expect(answer.to).toBeLessThanOrEqual(Date.now());
   });
 
   test("a diagram's own settings change how it looks, never its sizes, spacings or widths", async () => {

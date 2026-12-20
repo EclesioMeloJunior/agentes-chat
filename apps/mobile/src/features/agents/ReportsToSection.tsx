@@ -4,9 +4,10 @@ import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { mayReportTo, mayUndoLines, reportsOf, supervisorOf } from "@agenteschat/client/lib/team-views";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, useToast } from "@/ui";
+import { GroupedFooter, GroupedList, GroupedRow, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useFailed } from "../routines/hooks";
+import { Gap } from "../settings/parts";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { closeAgentChoose, openAgentChoose } from "./agent-choose";
 
@@ -80,7 +81,8 @@ export function ReportsToSection({ agentId }: { agentId: string }) {
   };
   return (
     <>
-      <GroupedHeader>{t("team.reportsTo.label")}</GroupedHeader>
+      {/* Its one row says its name: a headerless group's gap, as Settings' `loneGroup`, never the name twice. */}
+      <Gap />
       <GroupedList>
         <GroupedRow
           icon="members"

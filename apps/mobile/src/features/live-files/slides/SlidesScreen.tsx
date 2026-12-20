@@ -19,7 +19,7 @@ import {
 } from "@agenteschat/live/slides";
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { FlatList, type FlatListInstance, StyleSheet, useWindowDimensions, View } from "react-native";
+import { FlatList, type FlatListInstance, Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
 import {
   Button,
@@ -393,7 +393,8 @@ const SlideRow = memo(function SlideRow({
           slide.hidden ? t("live.slides.rail.slideHidden", { n }) : t("live.slides.rail.slide", { n })
         }
         accessibilityHint={t("mobile.live.slides.openHint")}
-        style={[styles.slide, { boxShadow: shadows.e1 }, slide.hidden && styles.hidden]}
+        // Its edge's line with the shadow: a white slide on the white page had no edge to see.
+        style={[styles.slide, { boxShadow: shadows.e1, borderColor: c.line2 }, slide.hidden && styles.hidden]}
       >
         <SlideView theme={theme} slide={slide} width={width} picture={picture} mode="thumb" />
       </PressScale>
@@ -434,7 +435,7 @@ const styles = StyleSheet.create({
   row: { paddingBottom: GAP },
   head: { height: HEAD, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   number: { fontVariant: ["tabular-nums"] },
-  slide: { borderRadius: 6 },
+  slide: { borderRadius: 6, borderWidth: Platform.OS === "android" ? 1 : StyleSheet.hairlineWidth },
   hidden: { opacity: 0.45 },
   boneNumber: { width: 48, height: 10, borderRadius: 3 },
   bone: { borderRadius: 6 },

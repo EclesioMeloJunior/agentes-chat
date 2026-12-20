@@ -6,8 +6,8 @@ const { organizationMembers } = schema;
 /** How a conversation's rows are drawn. Mirrored in packages/client/src/lib/chat-look.ts, which also holds the defaults. */
 export const CHAT_STYLES = ["comfortable", "left", "bubbles", "compact"] as const;
 export type ChatStyle = (typeof CHAT_STYLES)[number];
-/** My bubbles in the Bolhas style: a light tint or the solid color. */
-export const CHAT_TONES = ["light", "strong"] as const;
+/** My bubbles: the theme’s ink or a light or strong shade of the conversation’s color. */
+export const CHAT_TONES = ["ink", "light", "strong"] as const;
 export type ChatTone = (typeof CHAT_TONES)[number];
 /** Where a conversation opens: at its newest message, or where the person stopped reading. */
 export const CHAT_OPEN_AT = ["latest", "read"] as const;
@@ -21,6 +21,9 @@ export type ChatListStyle = (typeof CHAT_LIST_STYLES)[number];
 /** Where the sidebar lists agents: with the people in Mensagens diretas, or in a part of their own by sector. */
 export const CHAT_AGENT_LISTS = ["dms", "sections"] as const;
 export type ChatAgentList = (typeof CHAT_AGENT_LISTS)[number];
+/** How the wiki's map draws: brain, town, metro lines, bookshelves or the plain graph. Mirrored in packages/client/src/lib/wiki-scene.ts. */
+export const WIKI_VIEWS = ["brain", "town", "lines", "shelves", "graph"] as const;
+export type WikiView = (typeof WIKI_VIEWS)[number];
 
 /** Only what the person chose: a key not here keeps the app's default. */
 export interface ChatPrefs {
@@ -36,6 +39,8 @@ export interface ChatPrefs {
   agentList?: ChatAgentList;
   /** Show every message in full, without folding it behind See more. */
   fullMessages?: boolean;
+  /** Requests waiting for the person sit over the composer; absent: they do. */
+  dockRequests?: boolean;
   /**
    * "Always send" (ADR 0160 §12): a report an agent offers about the app goes with its reply, without asking. Kept
    * here because it is theirs alone, per workspace, on every device.
@@ -45,6 +50,8 @@ export interface ChatPrefs {
   wallpaper?: Wallpaper;
   /** A conversation's own background, by channel id (`saveConversationWallpaper`); absent: as the others. */
   wallpapers?: Record<string, Wallpaper>;
+  /** The wiki map's last view (`WIKI_VIEWS`); absent: the brain. */
+  wikiView?: WikiView;
 }
 
 /**
@@ -139,9 +146,11 @@ export function chatPrefsOf(stored: unknown): ChatPrefs {
     listStyle: oneOf(CHAT_LIST_STYLES, o.listStyle),
     agentList: oneOf(CHAT_AGENT_LISTS, o.agentList),
     fullMessages: typeof o.fullMessages === "boolean" ? o.fullMessages : undefined,
+    dockRequests: typeof o.dockRequests === "boolean" ? o.dockRequests : undefined,
     feedbackAuto: typeof o.feedbackAuto === "boolean" ? o.feedbackAuto : undefined,
     wallpaper: wallpaperOf(o.wallpaper),
     wallpapers: wallpapersOf(o.wallpapers),
+    wikiView: oneOf(WIKI_VIEWS, o.wikiView),
   };
   return Object.fromEntries(Object.entries(picks).filter(([, v]) => v !== undefined));
 }

@@ -47,7 +47,7 @@ import {
 import { MachineOfflineError, type MachineRow, shownOnline } from "./machines";
 import { insertMessage, type Message, messageView } from "./messages";
 import { missionAllowRules, pendingCommandCounts, pendingCommandsSql } from "./mission-command-rules";
-import { MISSION_LIMITS } from "./mission-limits";
+import { MISSION_LIMITS, OPEN_MISSION_STATUSES as OPEN_STATUSES } from "./mission-limits";
 import { MISSION_RULES } from "./mission-rules";
 import {
   closeMissionWorktree,
@@ -210,8 +210,7 @@ export const MISSION_STUCK = { failures: 3, idleWakeups: 5 } as const;
 
 /** The mission's branches start with this (the runner lets its executor push only these). */
 export const missionBranchPrefix = (missionId: string) => `agentes/${missionId.replace(/-/g, "").slice(-8)}/`;
-/** Open: work may still happen (`awaiting_close` waits for its owner to conclude it). */
-export const OPEN_MISSION_STATUSES: MissionStatus[] = ["proposed", "active", "paused", "awaiting_close"];
+export const OPEN_MISSION_STATUSES: MissionStatus[] = [...OPEN_STATUSES];
 const OPEN = OPEN_MISSION_STATUSES;
 
 export interface MissionDeps {
@@ -1382,9 +1381,6 @@ const lastMode = (t: MachineTaskRow | null) => {
   return mode === "write" || mode === "read" ? mode : null;
 };
 
-/** Whether a session's latest task still holds it (queued, running, or interrupted and may come back). */
-const isLive = isLiveTaskRow;
-
 export async function queueForSession(db: Executor, mission: MissionRow, entry: schema.MissionInboxEntry) {
   await db
     .update(missions)
@@ -1446,7 +1442,7 @@ export async function tellSession(
   };
   // Item sessions talk only while the mission is active.
   const canTalk = mission.status === "active" || mission.status === "awaiting_close";
-  if (!canTalk || isLive(last)) {
+  if (!canTalk || isLiveTaskRow(last)) {
     await queueForSession(deps.db, mission, entry);
     return { delivered: false };
   }
@@ -1559,7 +1555,7 @@ export async function deliverSessionsInbox(deps: MissionDeps, mission: MissionRo
   let sent = 0;
   for (const [sessionId, entries] of bySession) {
     if (mission.status !== "active" && mission.status !== "awaiting_close") continue;
-    if (isLive(await sessionTask(deps.db, mission.id, sessionId))) continue;
+    if (isLiveTaskRow(await sessionTask(deps.db, mission.id, sessionId))) continue;
     // Claim these entries first (another delivery may run at the same time).
     const ats = entries.map((e) => e.at);
     const [claimed] = await deps.db
@@ -2527,6 +2523,7 @@ export const MISSION_TOOL_NAMES = [
   "read_file",
   "write_file",
   "list_files",
+  "search_files",
   "list_tasks",
   "task_status",
   "cancel_task",

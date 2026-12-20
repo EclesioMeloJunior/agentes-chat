@@ -44,14 +44,13 @@ describe("live API", () => {
     ]);
   });
 
-  test("state, versions, restore, ask, open as, copy: their routes and bodies", async () => {
+  test("state, versions, restore, open as, copy: their routes and bodies", async () => {
     const { calls, request } = recorder();
     const api = createLiveApi(request);
     await api.state(ORG, "f 1");
     await api.saveVersion(ORG, "f1", "  Before the review  ");
     await api.saveVersion(ORG, "f1", "   ");
     await api.restoreVersion(ORG, "f1", 3);
-    await api.ask(ORG, "f1", { agentId: "a1", text: "Fill column C", selection: { label: "Sheet 1!B2:E9" } });
     await api.openAs(ORG, "f1");
     await api.copyAsset(ORG, "f1", { artifactId: "f2", version: 2 });
     expect(calls.map((c) => [c.path, c.options.json])).toEqual([
@@ -59,10 +58,6 @@ describe("live API", () => {
       [`${BASE}/artifacts/f1/live/versions`, { note: "Before the review" }],
       [`${BASE}/artifacts/f1/live/versions`, {}],
       [`${BASE}/artifacts/f1/live/restore`, { version: 3 }],
-      [
-        `${BASE}/artifacts/f1/live/ask`,
-        { agentId: "a1", text: "Fill column C", selection: { label: "Sheet 1!B2:E9" } },
-      ],
       [`${BASE}/artifacts/f1/open-as`, {}],
       [`${BASE}/artifacts/f1/assets/copy`, { artifactId: "f2", version: 2 }],
     ]);

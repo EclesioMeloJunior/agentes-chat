@@ -40,9 +40,8 @@ export function useMentionSearch(members?: ChannelMember[], kind: "channel" | "d
             key: `agent:${a.id}`,
             insert: a.handle,
             label: a.name,
-            description: [`@${a.handle}`, a.role ? t("issues.agentRole", { role: a.role }) : null]
-              .filter(Boolean)
-              .join(" · "),
+            // Its face says it is an agent: the handle and its role, as the phone has them.
+            description: [`@${a.handle}`, a.role || null].filter(Boolean).join(" · "),
             leading: <AgentAvatar agentId={a.id} size="sm" name={a.name} />,
             note: here || !sections ? undefined : t("mentions.notInChannel"),
             inChannel: here,

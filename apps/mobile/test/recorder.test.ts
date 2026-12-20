@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { drawAccessory, drawAgent } from "@agenteschat/ui/agent/engine";
-import { arcSweep, asCtx, compile, cornerRadii, RecordingContext, rectsToSvg } from "../src/agent/recorder";
+import { SCENE_DRAWINGS } from "@agenteschat/ui/camera/scenes";
+import { arcSweep, asCtx, compile, cornerRadii, RecordingContext, rectsToSvg, withAlpha } from "../src/agent/recorder";
 
 describe("arcSweep (canvas ellipse → Skia arc)", () => {
   test("clockwise half turns, as the eyes draw them", () => {
@@ -88,4 +89,32 @@ describe("RecordingContext + compile", () => {
 
 test("rectsToSvg writes closed rectangles", () => {
   expect(rectsToSvg([0, 0, 2, 3, 1.5, 2, 1, 1])).toBe("M0 0h2v3h-2ZM1.5 2h1v1h-1Z");
+});
+
+test("globalAlpha is baked into each fill's color, and restored with the rest", () => {
+  expect(withAlpha("#ff8000", 0.5)).toBe("rgba(255,128,0,0.5)");
+  expect(withAlpha("#fff", 0.25)).toBe("rgba(255,255,255,0.25)");
+  expect(withAlpha("rgba(10,20,30,0.5)", 0.5)).toBe("rgba(10,20,30,0.25)");
+  const ctx = new RecordingContext();
+  ctx.save();
+  ctx.globalAlpha = 0.5;
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, 1, 1);
+  ctx.restore();
+  ctx.fillRect(0, 0, 1, 1);
+  expect(ctx.commands.filter((c) => c.op === "fillRect").map((c) => (c as { color: string }).color)).toEqual([
+    "rgba(0,0,0,0.5)",
+    "#000000",
+  ]);
+});
+
+test("every camera room records on the phone's context", () => {
+  for (const scene of SCENE_DRAWINGS) {
+    const ctx = new RecordingContext();
+    const g = ctx as unknown as CanvasRenderingContext2D;
+    scene.far(g);
+    scene.mid(g);
+    scene.front(g);
+    expect(ctx.commands.length).toBeGreaterThan(10);
+  }
 });

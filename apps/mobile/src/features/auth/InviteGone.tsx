@@ -5,6 +5,7 @@ import { sendsEmail } from "@agenteschat/client/lib/join-requests";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { View } from "react-native";
 import { firstName } from "@/features/shared/logic";
 import { useOrgGate } from "@/providers/org";
 import { Button, PersonAvatar, Text } from "@/ui";
@@ -54,7 +55,7 @@ export function InviteGone({ token }: { token: string }) {
   const dead = state.data;
   if (!dead)
     return (
-      <AuthScaffold title={t("invite.goneTitle")} subtitle={t("invite.goneLead")} expression="closed">
+      <AuthScaffold title={t("invite.goneTitle")} subtitle={t("auth.flow.expiredLeadAsk")} expression="closed">
         <LeaveButton />
       </AuthScaffold>
     );
@@ -114,25 +115,28 @@ export function InviteGone({ token }: { token: string }) {
       // Who invited you, on the sky, when known: the one the new invitation is asked of.
       hero={dead.invitedBy ? <PersonAvatar name={dead.invitedBy} size={72} /> : undefined}
     >
-      {emails ? (
-        <>
-          <ErrorLine error={error} />
-          <Button
-            variant="primary"
-            wide
-            label={asked ? t("invite.askedNew") : by ? t("mobile.invite.askNewOf", { name: by }) : t("invite.askNew")}
-            disabled={asked}
-            loading={pending}
-            onPress={() => void askNew()}
-          />
-          {asked ? (
-            <Text variant="small" tone="muted" style={CENTER}>
-              {t("invite.expiredComes")}
-            </Text>
-          ) : null}
-        </>
-      ) : null}
-      <LeaveButton />
+      {emails ? <ErrorLine error={error} /> : null}
+      {/* The two buttons 8 apart, as the kit's plated buttons are. */}
+      <View style={{ gap: 8 }}>
+        {emails ? (
+          <>
+            <Button
+              variant="primary"
+              wide
+              label={asked ? t("invite.askedNew") : by ? t("mobile.invite.askNewOf", { name: by }) : t("invite.askNew")}
+              disabled={asked}
+              loading={pending}
+              onPress={() => void askNew()}
+            />
+            {asked ? (
+              <Text variant="small" tone="muted" style={CENTER}>
+                {t("invite.expiredComes")}
+              </Text>
+            ) : null}
+          </>
+        ) : null}
+        <LeaveButton />
+      </View>
     </AuthScaffold>
   );
 }

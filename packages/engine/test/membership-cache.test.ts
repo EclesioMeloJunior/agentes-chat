@@ -2,9 +2,12 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { and, eq, schema } from "@agenteschat/db";
 import {
   changeMemberRole,
+  createChannel,
   enableCaches,
   getMembership,
   LAST_SEEN_EVERY_MS,
+  removeChannelMember,
+  requireChannelAccess,
   setUserBlocked,
   touchLastSeen,
 } from "../src";
@@ -78,4 +81,27 @@ test("a person's last seen is written at most every LAST_SEEN_EVERY_MS per works
   const later = new Date(t0.getTime() + LAST_SEEN_EVERY_MS);
   await touchLastSeen(f.db, f.org.id, bia.id, later);
   expect(await seen()).toEqual(later);
+});
+
+test("requireChannelAccess caches normal channel reads and invalidates immediately when membership changes", async () => {
+  const bia = await addMember(f.db, f.org.id, "member", "bia");
+  const channel = await createChannel(f.db, bia.id, f.org.id, {
+    name: "perf-cache",
+    visibility: "private",
+    members: [{ userId: bia.id }],
+  });
+  const first = await requireChannelAccess(f.db, bia.id, f.org.id, channel.id);
+  expect(first.channel.id).toBe(channel.id);
+
+  // Direct DB delete bypassing engine writers is hidden until TTL while cached.
+  await f.db
+    .delete(schema.channelMembers)
+    .where(and(eq(schema.channelMembers.channelId, channel.id), eq(schema.channelMembers.userId, bia.id)));
+  const cached = await requireChannelAccess(f.db, bia.id, f.org.id, channel.id);
+  expect(cached.channel.id).toBe(channel.id);
+
+  // Re-insert and leave through the engine writer: cache invalidates immediately.
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: channel.id, userId: bia.id });
+  await removeChannelMember(f.db, bia.id, f.org.id, channel.id, { userId: bia.id });
+  await expect(requireChannelAccess(f.db, bia.id, f.org.id, channel.id)).rejects.toThrow();
 });

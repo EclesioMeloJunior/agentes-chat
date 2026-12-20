@@ -3,7 +3,8 @@ import type { Executor } from "@agenteschat/db";
 import { createAgentRuns, type RunTrigger } from "./dispatch";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { insertMessage, type Message, messageView } from "./messages";
-import { type Notice, SELF_REPORT_NOTICES } from "./notices";
+import { callAskOf, type Notice, SELF_REPORT_NOTICES } from "./notices";
+import type { ArtifactLink } from "./run-tools";
 import { type AgentRun, replyThreadOf } from "./runs";
 
 export interface DeliverNoticeInput {
@@ -24,6 +25,8 @@ export interface DeliverNoticeInput {
   trigger?: RunTrigger;
   /** It relays what a run read outside (`meta.readOutside`, ADR 0117). */
   readOutside?: boolean;
+  /** Files colleagues saved for what came back (`meta.handOffFiles`): the reply that reads it carries them. */
+  files?: ArtifactLink[];
   /** The run it is for or about: a notice of a confidential thread's run is that thread's (ADR 0190). */
   forRunId?: string;
   /** The run the agent goes on from, the notice coming back where it answered: its run answers there (`placeAfter`). */
@@ -56,7 +59,11 @@ export async function deliverNotice(
       ...(input.forRunId ? { forRunId: input.forRunId } : {}),
     },
     body: input.body ?? input.notice.text,
-    meta: { notice: input.notice, ...(input.readOutside ? { readOutside: true } : {}) },
+    meta: {
+      notice: input.notice,
+      ...(input.readOutside ? { readOutside: true } : {}),
+      ...(input.files?.length ? { handOffFiles: input.files } : {}),
+    },
   });
   const wake = input.wake !== false && !SELF_REPORT_NOTICES.includes(input.notice.kind);
   // What came of work handed off, and work ended in a channel it is responsible for, join its turn open in a
@@ -81,6 +88,8 @@ export async function publishDelivery(
   if (!pubsub) return;
   // A routine's post grown in place (`deliverRoutineReport`): redrawn where it is, never a new line in the lists.
   await publishMessageCreated(pubsub, messageView(delivered.message), { activity: !delivered.added });
+  // Work asked out loud in a call shows at work on the call's stage, never as a working row in its conversation.
+  const bg = callAskOf(delivered.message.meta) ? { background: true as const } : {};
   for (const run of delivered.runs) {
     await publishChannelEvent(pubsub, {
       type: "agent.thinking",
@@ -88,6 +97,7 @@ export async function publishDelivery(
       threadId: replyThreadOf(run),
       agentId: run.agentId,
       runId: run.id,
+      ...bg,
     });
   }
 }

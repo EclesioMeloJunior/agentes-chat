@@ -8,7 +8,6 @@ const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", pa
 describe("pickers are the app's sheet, never the system's alert list", () => {
   test("one host at the root serves every picker and every action menu, on both systems", () => {
     expect(src("providers/AppProviders.tsx")).toContain("<PickerHost />");
-    expect(existsSync(join(import.meta.dir, "../../src/ui/ChoiceHost.tsx"))).toBe(false);
     // The app's sheet first, whatever the system: the system's own only where no host is mounted.
     const choose = src("features/settings/parts.tsx");
     const body = choose.slice(choose.indexOf("export function chooseAction("));
@@ -47,7 +46,7 @@ describe("pickers are the app's sheet, never the system's alert list", () => {
     expect(sector).toContain('router.push("/person-choose")');
     expect(sector).not.toContain("pickOne(");
     expect(src("features/team/PersonChooseScreen.tsx")).toContain(
-      '<Face who={{ type: "person", id: p.userId }} size={36} live={false} />',
+      '<Face who={{ type: "person", id: p.userId }} size={rowFace(36)} live={false} />',
     );
     // The audit's agent is one of many: it is picked on the shared agent picker's pushed screen instead
     // (settings-sweep.test.ts).
@@ -62,7 +61,7 @@ describe("pickers are the app's sheet, never the system's alert list", () => {
     ]) {
       expect({ file, picks: src(file).includes("pickOne({") }).toEqual({ file, picks: true });
     }
-    for (const file of ["features/connectors/Access.tsx", "features/connectors/MailboxSheet.tsx"]) {
+    for (const file of ["features/connectors/MailboxSheet.tsx"]) {
       expect({ file, picks: src(file).includes("pickLevel(t,") }).toEqual({ file, picks: true });
     }
   });
@@ -118,19 +117,14 @@ describe("every sheet is the system's own (TrueSheet), and a sheet's next step s
     const app = root("(app)/_layout.tsx");
     expect(app).toContain('from "@lodev09/react-native-true-sheet/navigation/expo-router"');
     expect(app).toContain('<Sheet.Screen name="(main)" />');
-    for (const name of ["new", "consultation/[id]", "chart", "code", "me/add-workspace"]) {
+    for (const name of ["new", "consultation/[id]", "chart", "code", "me/add-workspace", "approval/[id]"]) {
       expect({ name, sheet: app.includes(`<Sheet.Screen name="${name}"`) }).toEqual({ name, sheet: true });
     }
-    // A request and a question are no sheets: screens pushed among the app's own, with the system's back (ADR 0218 §6).
-    expect(app).not.toContain('name="approval/[id]"');
-    expect(existsSync(join(import.meta.dir, "../../app/(app)/approval/[id].tsx"))).toBe(false);
-    for (const route of ["approval/[id].tsx", "question/[id].tsx"]) {
-      expect({ route, pushed: existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)", route)) }).toEqual({
-        route,
-        pushed: true,
-      });
-    }
-    expect(root("(app)/(main,sheet)/approval/[id].tsx")).toContain(
+    // A question is a screen pushed among the app's own, with the system's back (ADR 0218 §6); a request to approve is
+    // a sheet sized to what it holds, as its card in the system's sheet (ADR 0277, addendum of 2026-12-06).
+    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/question/[id].tsx"))).toBe(true);
+    expect(existsSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/approval/[id].tsx"))).toBe(false);
+    expect(root("(app)/approval/[id].tsx")).toContain(
       '<ApprovalSheet id={id} refuse={mode === "refuse"} onClose={goBack} />',
     );
     expect(root("(auth)/_layout.tsx")).toContain('<Sheet.Screen name="where" options={sheet(["auto"])} />');

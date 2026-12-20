@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Platform, StyleSheet } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { Icon } from "./Icon";
 import { useTheme } from "./theme";
@@ -65,7 +65,37 @@ export function RadioMark({ on }: { on: boolean }) {
   );
 }
 
+/** Material 3's checkbox (CheckboxTokens): an 18dp box of a 2dp line with a 2dp corner, filled with its check when on. */
+const CHECKBOX = { size: 18, line: 2, corner: 2, glyph: 14 } as const;
+
+/**
+ * One of several picks, at the start of its row on Android, where a radio would say "only one": the chosen ones filled
+ * in the ink with the page's color for the check (Material's primary and on-primary), the others an outline in the
+ * secondary ink.
+ */
+export function CheckboxMark({ on }: { on: boolean }) {
+  const { colors } = useTheme();
+  return (
+    <View
+      style={[
+        styles.box,
+        on ? { backgroundColor: colors.ink, borderColor: colors.ink } : { borderColor: colors.muted },
+      ]}
+    >
+      {on ? <Icon name="check" size={CHECKBOX.glyph} weight="bold" color={colors.bg} /> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  box: {
+    width: CHECKBOX.size,
+    height: CHECKBOX.size,
+    borderRadius: CHECKBOX.corner,
+    borderWidth: CHECKBOX.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   ring: {
     width: RADIO.size,
     height: RADIO.size,

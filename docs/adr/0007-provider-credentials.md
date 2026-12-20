@@ -11,7 +11,7 @@
 1. A fresh random 256-bit data key encrypts the API key (AES-256-GCM).
 2. A `KeyWrapper` adapter wraps the data key. Core: `local:v1`, a key derived from `AGENTES_SECRET` (HKDF, purpose `provider-credentials-kek`). Cloud: a KMS module.
 3. Both ciphertexts are bound to `provider-credential|<org_id>|<id>` as associated data: a row copied into another organization does not decrypt.
-4. `kek_id` is stored per row; old wrappers stay usable for unwrapping (`legacyKeyWrappers`) during rotation.
+4. `kek_id` is stored per row, so a wrapper only unwraps what it wrapped.
 5. Only `key_hint` (last 4 characters) is ever returned by the API. Data keys are zeroed after use.
 
 **The Model Gateway** (`@agenteschat/engine` `createModelGateway`) is the only code that calls a model. For each call it:

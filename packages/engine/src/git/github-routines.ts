@@ -295,7 +295,7 @@ export interface GitHubRoutineDeps {
 
 const PR_READ: AppPermissions[] = [{ pull_requests: "read" }];
 /** GitHub's `author_association` of an account with write access to the repository. */
-const WRITERS = ["OWNER", "MEMBER", "COLLABORATOR"];
+export const WRITERS = ["OWNER", "MEMBER", "COLLABORATOR"];
 /** Changed files read per event, at most (GitHub lists 100 a page). */
 const MAX_FILE_PAGES = 3;
 /** Changed files a run's event carries; the rest are counted. */
@@ -479,6 +479,8 @@ export async function handleGitHubRoutineEvent(deps: GitHubRoutineDeps, orgId: s
       dedupeKey: e.identity,
       line: `github:${key}#${e.number}`,
       dailyCap: filter.maxRunsPerPr,
+      // A busy routine hands the job back; the routines it already reached find the event's identity then.
+      refuseWhenBusy: true,
     });
     if (outcome !== "duplicate" && outcome !== "capped") fired++;
   }

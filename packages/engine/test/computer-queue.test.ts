@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
-import { schema } from "@agenteschat/db";
+import { eq, schema } from "@agenteschat/db";
 import {
   computerQueue,
   createAgent,
@@ -271,4 +271,22 @@ test("a computer's queue: working turns and the line in roomHead's order, purpos
   });
   const line = await computerQueue(f.db, f.owner.id, f.org.id, machineId, now);
   expect(line.waiting.map((w) => w.runId)).toEqual([person.id, asked.id, routine.id, byAgent.id]);
+  expect(line.waiting[0]?.since).toBe(new Date(now - MIN).toISOString());
+
+  // A bigger computer would help only on a provider's computer, where a run waits because its memory is short.
+  expect(line.full).toBe(false);
+  await f.db.update(schema.machines).set({ kind: "managed" });
+  const held = (room: string) => ({
+    ...busy(now),
+    waitingForBrain: { code: "busy", machineId, waitId: crypto.randomUUID(), room },
+  });
+  const onSignIn = await run(rio.id, await msg({ agentId: nova.id }), "waiting_input", held("sign_in"));
+  // Behind a run its sign-in's limit holds, the rest wait in line: the AI plan's limit, not the computer's size.
+  await run(nova.id, await msg({ agentId: rio.id }), "waiting_input", held("line"));
+  expect((await computerQueue(f.db, f.owner.id, f.org.id, machineId, now)).full).toBe(false);
+  await f.db
+    .update(schema.agentRuns)
+    .set({ transcript: held("memory") })
+    .where(eq(schema.agentRuns.id, onSignIn.id));
+  expect((await computerQueue(f.db, f.owner.id, f.org.id, machineId, now)).full).toBe(true);
 });

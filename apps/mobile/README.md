@@ -4,8 +4,7 @@ Expo + React Native app for agentes.chat (ADR 0035).
 
 Code is checked in CI (`.github/workflows/ci.yml`: lint, typecheck,
 unit tests of the pure logic in `apps/mobile/test`). Android builds on the **Android build** workflow
-(`.github/workflows/android.yml`) and iOS on **iOS build** (`.github/workflows/ios.yml`); EAS
-(`.github/workflows/mobile.yml`) still works for either platform.
+(`.github/workflows/android.yml`) and iOS on **iOS build** (`.github/workflows/ios.yml`).
 The native projects (`ios/`, `android/`) are made from `app.config.ts` and `plugins/` by `expo prebuild` and never
 committed. **Credentials never go in the repo** (it is public): the upload key, Firebase's files and store accounts
 live in GitHub's secrets or the stores.
@@ -56,6 +55,12 @@ key, Xcode asks Apple for the certificate and the profiles of the app and its sh
 (`chat.agentes.app.share-extension`, app group `group.chat.agentes.app`); only the development certificate the archive
 is signed with is kept, as a secret (step 3). Nothing goes through EAS.
 
+For an internal build, enable both **Send to TestFlight** and **TestFlight Internal Only**. This keeps the current
+version and limits the build to internal testing. After the upload, **Internal TestFlight status** checks App Store
+Connect for up to ten minutes. `IN_BETA_TESTING` confirms availability to internal testers. If the check times out,
+run the workflow with the build number in `status_build` to check again. This skips the build and upload and leaves
+tester groups unchanged.
+
 One time:
 1. In App Store Connect: the app exists for `chat.agentes.app` (an upload is refused before that), and an API key
    with the **Admin** role (Users and Access → Integrations → App Store Connect API); automatic signing takes no
@@ -75,24 +80,49 @@ One time:
 
 A build made by your own team needs your own bundle id: Apple gives `chat.agentes.app` to one team only.
 
-## Get a build on a phone with EAS
+The iPhone app carries the Apple Watch app (ADR 0279: `watch/`, added by `plugins/with-watch-app.js`), whose two
+identifiers (`….watchkitapp` and `….watchkitapp.widgets`) automatic signing registers on the first build. The archive
+needs the watchOS platform on the runner; a run downloads it when it's missing. **watch** (instead of a build): the
+watch app built for the watchOS Simulator and opened on its sample screens (`-demo <scene>`), the pictures kept as the
+run's artifact (`watch-screens-<run>`).
 
-1. One time, on expo.dev: create an access token (Account settings → Access tokens). The EAS project
-   already exists; its ID is in `app.config.ts` (`EAS_PROJECT_ID` overrides it).
-2. In GitHub → Settings → Secrets and variables → Actions: secret `EXPO_TOKEN` = the access token.
-3. Run the workflow **Mobile build (EAS)** (Actions → Run workflow), profile `preview`, platform `all`.
-   Builds run only by hand, so the EAS quota is spent on purpose. The button appears once this workflow is on `main`.
-4. Open the build on expo.dev from the phone:
-   - Android: the `preview` profile makes an APK; install it from the link.
-   - iOS: `preview` is an internal (ad hoc) build. Register the iPhone once on expo.dev
-     (Devices → Register, a link to open on the phone), then build again. iOS builds need an Apple
-     Developer account connected to EAS (credentials are managed by EAS on the first build).
-5. `development` builds include the dev client; `production` builds go to the stores (`eas submit`).
+To time conversation pushes, run **Phone pictures** with **ios_simulator** set to an iOS Simulator run ID.
+This rebundles the unsigned Simulator copy with the phone pictures' sample team on an iPhone 17.
+The logs in `ios-chat-timing` include three `chatPush` entries per theme. Each time is in milliseconds
+from requesting navigation, including the stack event received by JavaScript (`transitionStart`) and the placed
+list (`shown`). These are timings on that runner, without a physical tap. Compare a first opening with a first
+opening and repeat visits with repeat visits.
+
+Simulator binaries with the native sampler also log `chatSlide` for each push. `moving` is the first sample
+partway across the window and `landed` is the first sample at the destination, in milliseconds since the
+navigation request. `maxGap` measures the longest interval between samples during motion. `gapStepPct`
+is how far the screen moved over that interval as a percentage of its width. `maxStepPct` is the largest
+step including the distance already covered by the first moving sample. A missing sample
+means the sampler missed that part of the transition. Leave it out of the comparison. The picture build
+writes the JavaScript results together at the end of the walk. The workflow appends the native samples
+in order. Match them by opening number only if both counts agree.
+
+Compare `shown` with `moving` and `landed` for the same opening. A screen can start moving early and still arrive
+empty if `shown` comes after `landed`. JavaScript reports `shown` when the list is in position and requests its
+reveal. Use the recording to check the first visible text and look for a jump after it appears.
+
+For a visit that opens at the bottom, compare `endMin`, `endMax` and `endLast` in `chatSlide` when
+`endSamples` is present. The iOS 26 Simulator follows the distance from the bottom of the scroll view
+in points for 900 ms after arrival. A large range with a final distance of zero can expose a brief shift
+while earlier rows are being measured. A visit to the unread line can be far from the bottom by design.
+
+For a paired run, also pass **ios_baseline**, the full SHA of an ancestor with the same timing probes.
+The same simulator runs both versions with fresh installs in each theme, first the baseline then the new code,
+then the reverse. The baseline substitutes only `apps/mobile/app` and `apps/mobile/src`. The sample team, native
+binary and dependencies stay fixed. Compare the `before` and `after` logs within that run.
+Use **ios_agent** for a recent agent DM with several screens of messages. The default is a short team channel.
+With **ios_record**, the artifact also includes clips of the first two openings and returns in light mode.
+Each clip runs separately after timing. Use the `clip-*.mp4` files to check the movement and placement visually.
+Exclude the `clip-*.log` files from comparisons because recording adds work on the simulator.
 
 ## Environment
 
-Set in the build's environment: the Android workflow, or per profile in `eas.json` (`build.<profile>.env`) /
-on expo.dev (EAS environment variables) for EAS:
+Set in the build's environment (the Android and iOS workflows):
 
 | Variable | What | Default |
 | --- | --- | --- |
@@ -126,6 +156,34 @@ Server side (not in this folder): Better Auth's Expo plugin trusts `agenteschat:
 `APPLE_CLIENT_ID`, `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`, and the native iOS button sends an ID
 token whose audience is the bundle id `chat.agentes.app` (the server's Apple provider must accept it).
 
+## Home Screen widgets
+
+Open a widget on My Home or a shared dashboard, tap **Add to Home Screen**, then **Allow this widget**. Anyone
+looking at the phone's Home Screen can read its data. Read access to the dashboard is enough.
+
+- **Android** asks the launcher to place the widget. Confirm the request, or open **Widgets** on the Home Screen,
+  find **agentes** and choose a card. You can resize the widget and add more than one.
+- **iPhone** users add **agentes** from the widget gallery. On iOS 17 and later, touch and hold a placement and
+  choose **Edit Widget** to pick its card. On iOS 16, all placements show the most recently allowed widget.
+
+On Android, the widgets follow the system theme even when the app is closed. These emulator screenshots use
+the sample dashboard from the phone's picture build.
+
+<img src="../../docs/images/home-widgets-android-light.png" width="240" alt="Revenue and orders on a light Android Home Screen"> <img src="../../docs/images/home-widgets-android-dark.png" width="240" alt="The same widgets with light labels and a dark surface">
+
+Tap a widget to open its full view. In the app, **Home Screen widget → Stop showing data** withdraws that
+choice from the gallery and clears its data. Remove the placement on the Home Screen itself. Removing a
+placement alone leaves the card available in the gallery.
+
+The time on the card belongs to the last reading. The app follows dashboard updates, checks again when opened
+and asks for background time while this workspace has enabled widgets. The OS may defer background work. These
+reads never run an agent or change a refresh schedule. Switching workspaces or accounts hides the previous
+workspace's cards. A configured placement that loses its card stays empty.
+
+Use a native build to test placement. The iOS app and its existing WidgetKit extension must share their app
+group. Use a physical iPhone for background refresh. [ADR 0307](../../docs/adr/0307-home-screen-widgets.md)
+describes the data and access checks.
+
 ## How it fits together
 
 - `app/_layout.tsx`: providers + the session gate (signed out → `app/(auth)`, signed in with an organization →
@@ -146,6 +204,9 @@ token whose audience is the bundle id `chat.agentes.app` (the server's Apple pro
   replay (`recorder.ts`, `skia-ctx.ts`); one shared ~25 fps clock.
 - `src/sky`: sky, fuse, spend bar and plan track as Skia shaders; `math.ts` mirrors the shader and is tested
   against the web's math (`@agenteschat/ui/sky/math`).
+- `watch/`: the Apple Watch app (ADR 0279), SwiftUI: `AgentesWatch` (the app), `AgentesWidgets` (complications),
+  `Shared` (the agent face from the same engine's numbers, the snapshot, the server client, the shared keychain). The
+  phone hands it the session through `modules/watch-link` (`src/features/watch/link.ts`).
 
 ## Fonts
 

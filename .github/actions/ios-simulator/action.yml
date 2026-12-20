@@ -1,0 +1,70 @@
+name: Prepare iOS Simulator
+description: Rebundle a Simulator artifact with this checkout's JavaScript and assets. Sets APP for simctl.
+inputs:
+  run-id:
+    description: Run ID of the iOS workflow that built the unsigned Simulator app
+    required: true
+  compare:
+    description: Optional ancestor SHA for a second copy with its mobile app and src directories
+    required: false
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version-file: package.json
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 24
+    - name: Xcode
+      shell: bash
+      run: |
+        xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+        sudo xcode-select -s "$xcode"
+        xcodebuild -version
+    - run: bun install --frozen-lockfile
+      shell: bash
+    - name: The Simulator app
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUN: ${{ inputs.run-id }}
+      shell: bash
+      run: |
+        [[ "$RUN" =~ ^[0-9]+$ ]] || exit 1
+        gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --pattern 'ios-simulator-*' --dir "$RUNNER_TEMP/app"
+        zip=$(find "$RUNNER_TEMP/app" -name simulator.zip | head -1)
+        ditto -x -k "$zip" "$RUNNER_TEMP/app"
+        app=$(ls -d "$RUNNER_TEMP"/app/*.app | head -1)
+        test -d "$app"
+        echo "APP=$app" >> "$GITHUB_ENV"
+    # As the Xcode build does it: the bundle, its assets beside it, compiled for Hermes.
+    - name: This commit's JavaScript
+      working-directory: apps/mobile
+      shell: bash
+      env:
+        COMPARE: ${{ inputs.compare }}
+      run: |
+        entry=$(node -e "require('expo/scripts/resolveAppEntry')" "$PWD" ios absolute | tail -n 1)
+        hermesc=$(ls ../../node_modules/.bun/hermes-compiler@*/node_modules/hermes-compiler/hermesc/osx-bin/hermesc | head -1)
+        bundle_simulator() {
+          bunx expo export:embed --platform ios --dev false --reset-cache \
+            --entry-file "$entry" --bundle-output "$RUNNER_TEMP/main.js" --assets-dest "$1"
+          "$hermesc" -emit-binary -max-diagnostic-width=80 -O -out "$1/main.jsbundle" "$RUNNER_TEMP/main.js"
+          codesign --force --sign - "$1"
+        }
+        if [ -n "$COMPARE" ]; then
+          [[ "$COMPARE" =~ ^[a-f0-9]{40}$ ]] && git merge-base --is-ancestor "$COMPARE" HEAD || exit 1
+          # Keep the same binary, packages, sample team and clocks. In particular, time both slides using
+          # the same native sampler, even if the older screens predate it. Keep each version's navigation.
+          before="$RUNNER_TEMP/before.app"
+          ditto "$APP" "$before"
+          git diff --quiet HEAD -- app src
+          trap 'git restore --source=HEAD --staged --worktree -- app src' EXIT
+          git restore --source="$COMPARE" --staged --worktree -- app src
+          git restore --source=HEAD --staged --worktree -- src/lib/perf-bench.ts
+          bundle_simulator "$before"
+          git restore --source=HEAD --staged --worktree -- app src
+          trap - EXIT
+          echo "BEFORE_APP=$before" >> "$GITHUB_ENV"
+        fi
+        bundle_simulator "$APP"

@@ -2,13 +2,43 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Message } from "@agenteschat/client";
-import { inTimeOrder, replyingKeyOf } from "../../src/features/chat/logic";
+import { buildRows, inTimeOrder, keepSameRows, mergeTimeline, replyingKeyOf } from "../../src/features/chat/logic";
+import { message } from "./fixtures";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
 const at = (id: string, createdAt: string) => ({ id, createdAt }) as Pick<Message, "id" | "createdAt">;
 
 describe("a conversation's rows are drawn again only for what changed in them", () => {
+  test("a prepend or reorder preserves old rows by key, but differently named fields invalidate them", () => {
+    const a = { key: "a", above: undefined };
+    const b = { key: "b", above: undefined };
+    const c = { key: "c", above: undefined };
+    const prev = [a, b];
+    const moved = keepSameRows(prev, [c, { ...b }, { ...a }]);
+    expect(moved[0]).toBe(c);
+    expect(moved[1]).toBe(b);
+    expect(moved[2]).toBe(a);
+    const different = { key: "a", continued: undefined };
+    expect(keepSameRows<{ key: string }>(prev, [different, b])[0]).toBe(different);
+  });
+
+  test("a thread update replaces its earlier copy and keeps local midnight and grouping boundaries", () => {
+    const stamp = (day: number, hour: number, minute: number) => new Date(2026, 10, day, hour, minute).toISOString();
+    const a = message({ id: "a", createdAt: stamp(2, 23, 59) });
+    const b = message({ id: "b", createdAt: stamp(3, 0, 1) });
+    const c = message({ id: "c", createdAt: stamp(3, 0, 4) });
+    const d = message({ id: "d", createdAt: stamp(3, 0, 9) });
+    const edited = { ...b, body: "updated" };
+    const top = [d, b, a];
+    const list = mergeTimeline(top, [[c, edited]]);
+    expect(list).toEqual([a, edited, c, d]);
+    expect(top).toEqual([d, b, a]);
+    const rows = buildRows(list);
+    expect(rows.map((r) => (r.kind === "day" ? "day" : r.grouped))).toEqual(["day", false, "day", false, true, false]);
+    expect(buildRows([...list].reverse())).toEqual(rows);
+  });
+
   test("who replies under which message is one key: an agent's step leaves the map, and the rows, as they were", () => {
     const a = new Map([
       ["m1", ["ada"]],
@@ -113,12 +143,6 @@ describe("the conversation's live data reads again only what an event changed", 
     expect(thread).toContain("refreshMessageLists(qc, orgId, event.channelId);");
     expect(thread).not.toContain('["org", orgId, "channel", event.channelId]');
   });
-
-  test("a short page restored from the snapshot is never taken for the conversation's start", () => {
-    const data = src("features/chat/screen/useChatData.ts");
-    expect(data).toContain("const topFull = (top.data?.length ?? 0) >= MESSAGES_PAGE;");
-    expect(data).toMatch(/if \(topFull && older\.length === 0\) setOlderDone\(false\);/);
-  });
 });
 
 describe("living things move only where they are seen", () => {
@@ -128,11 +152,5 @@ describe("living things move only where they are seen", () => {
     expect(line).toContain("<LivePause paused={away}>");
     const list = src("features/chat/screen/ChatList.tsx");
     expect(list).toContain("<FooterAwayContext.Provider value={far}>");
-  });
-
-  test("a list's row can hold its living things still while the list says it is off screen", () => {
-    const live = src("agent/live.tsx");
-    expect(live).toContain("const onScreen = useSyncExternalStore(rows.subscribe, () => rows.isLive(id));");
-    expect(live).toContain("return <LivePause paused={!onScreen}>{children}</LivePause>;");
   });
 });

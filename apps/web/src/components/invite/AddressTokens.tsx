@@ -1,8 +1,7 @@
 import { addressesIn } from "@agenteschat/client/lib/text";
-import { Avatar, type ChipFieldToken, Select, type SelectOption } from "@agenteschat/ui";
+import { Avatar, type ChipFieldToken } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import type { ReactNode } from "react";
-import { useTranslation } from "react-i18next";
 
 /** An address typed or pasted: one that doesn't look like an address stays, marked, to be fixed or taken out. */
 export interface ChipAddress {
@@ -51,28 +50,4 @@ export function addressToken(
     note: notes[state],
     choice: state === "ok" ? choice : undefined,
   };
-}
-
-/** A token's role: one choice from a short list, named "Role of {email}", drawn on the token's line (`Token`). */
-export function ChipRole<V extends string>({
-  email,
-  value,
-  options,
-  onChange,
-}: {
-  email: string;
-  value: V;
-  options: SelectOption<V>[];
-  onChange: (value: V) => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <Select
-      size="sm"
-      value={value}
-      options={options}
-      aria-label={t("members.chips.roleOf", { email })}
-      onValueChange={onChange}
-    />
-  );
 }

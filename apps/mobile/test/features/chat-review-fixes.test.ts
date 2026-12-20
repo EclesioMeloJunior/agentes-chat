@@ -1,17 +1,24 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Message } from "@agenteschat/client";
+import { codingUpdateLabel, type Message } from "@agenteschat/client";
 import { INLINE_HEIGHT } from "../../src/features/blocks/logic";
 import { keptHeightAfter } from "../../src/features/chat/kept-sizes";
 import {
+  buildRows,
+  hangsUnder,
+  hidesBody,
   type Inline,
   pinnedAsListed,
+  postedCardLayout,
+  replyCards,
   runInConversation,
   tableColumnWidths,
   tableResolvesLate,
 } from "../../src/features/chat/logic";
+import { rowWordsOf } from "../../src/features/chat/row-text";
 import { chatScreenSource } from "./chat-screen-source";
+import { translator } from "./fixtures";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
@@ -186,7 +193,7 @@ describe("a message from an older page follows its pin", () => {
 
   test("the screen builds its list from the older pages as pinned", () => {
     const chat = chatScreenSource();
-    expect(chat).toContain("const olderPinned = useMemo(() => pinnedAsListed(older, pinsData), [older, pinsData]);");
+    expect(chat).toContain("const olderPinned = useMemo(() => pinnedAsListed(above, pinsData), [above, pinsData]);");
     expect(chat).toContain("return mergeTimeline(gap ? olderPinned : [...olderPinned, ...(top.data ?? [])], []);");
     expect(chat.indexOf("const pinsData = usePins(orgId, channelId, member).data;")).toBeLessThan(
       chat.indexOf("const olderPinned = "),
@@ -207,15 +214,79 @@ describe("back on the conversation, the list follows the keyboard at once", () =
 });
 
 describe("a card a run posts on the way never keeps the run's work", () => {
-  test("only the reply keeps the turn; the card test is the one that makes a card row", () => {
-    const row = src("features/chat/MessageRow.tsx");
-    expect(row).toContain(
-      "const postedCard = Boolean(meta?.actionCard || approvalId || question || secret || handoff);",
-    );
-    expect(row).toMatch(
-      /ownWork && m\.agentRunId && !postedCard \? keptTurn\(m\.id, m\.agentRunId, Date\.now\(\)\) : null/,
-    );
-    expect(row).toContain("const cardRow = !body && !media && postedCard;");
-    expect(row.indexOf("const postedCard = ")).toBeLessThan(row.indexOf("const [kept] = useState("));
+  test("only a reply keeps the turn and a bare card occupies its own row", () => {
+    expect(postedCardLayout({}, "Done", false)).toEqual({ keepTurn: true, cardRow: false });
+    for (const name of ["actionCard", "approvalId", "question", "secret", "handoff", "coding"] as const) {
+      const card = { [name]: "shown" };
+      expect(postedCardLayout(card, "", false)).toEqual({ keepTurn: false, cardRow: true });
+      expect(postedCardLayout(card, "Details", false)).toEqual({ keepTurn: false, cardRow: false });
+      expect(postedCardLayout(card, "", true)).toEqual({ keepTurn: false, cardRow: false });
+    }
   });
+
+  test("a launch is the agent's own words with a thread link, while old automatic statuses stay hidden", async () => {
+    const message = {
+      id: "root",
+      channelId: "chat",
+      threadId: null,
+      author: { type: "agent", id: "developer" },
+      body: "Fix totals",
+      meta: { codingTask: { id: "cart" } },
+      mentionedAgentIds: [],
+      agentRunId: null,
+      createdAt: "",
+    } satisfies Message;
+    const t = await translator("pt-BR");
+    const acknowledged = {
+      ...message,
+      body: "Vou conferir o cálculo com o T3 Code.",
+      meta: { codingTask: { id: "cart", acknowledged: true } },
+    };
+    expect(rowWordsOf(acknowledged, t, "pt-BR", false).body).toBe(acknowledged.body);
+    expect(hangsUnder(acknowledged, false, [], null)).toBe(true);
+    expect(replyCards(acknowledged, 0).cardCount).toBe(0);
+    expect(hidesBody({ ...acknowledged, threadId: "discussion" })).toBe(true);
+    expect(rowWordsOf(message, t, "pt-BR", false).body).toBe("");
+    expect(hangsUnder(message, true, [], null)).toBe(true);
+    expect(hangsUnder({ ...message, meta: {} }, true, [], null)).toBe(true);
+    expect(replyCards(message, 0).cardCount).toBe(0);
+    expect(replyCards(message, 1, true)).toMatchObject({
+      summaryIndex: 0,
+      requestIndex: 1,
+      cardCount: 2,
+    });
+    expect(hidesBody({ ...message, author: { type: "person", id: "member" } })).toBe(false);
+    expect(hidesBody({ ...message, author: { type: "agent", id: null } })).toBe(false);
+    expect(replyCards({ ...message, author: { type: "person", id: "member" } }, 0).cardCount).toBe(0);
+    expect(hidesBody({ ...message, local: "pending" })).toBe(false);
+    expect(replyCards({ ...message, local: "pending" }, 0).cardCount).toBe(0);
+    expect(hidesBody({ ...message, meta: { codingUpdate: { id: "cart" } } })).toBe(false);
+    expect(replyCards({ ...message, meta: { codingUpdate: { id: "cart" } } }, 0).cardCount).toBe(0);
+  });
+});
+
+test("an agent relaying an external update keeps its byline separate from either adjacent answer", () => {
+  const author = { type: "agent", id: "ada" } as const;
+  const answer = {
+    id: "first",
+    channelId: "chat",
+    threadId: "root",
+    author,
+    body: "I checked the cart",
+    mentionedAgentIds: [],
+    agentRunId: null,
+    createdAt: "2026-01-04T18:00:00Z",
+  } satisfies Message;
+  const meta = { readOutside: true, codingUpdate: { id: "cart", provider: "t3" } };
+  const relay = { ...answer, id: "relay", body: "Include guests?", meta, createdAt: "2026-01-04T18:01:00Z" };
+  const next = { ...answer, id: "last", createdAt: "2026-01-04T18:02:00Z" };
+  for (const style of ["bubbles", "compact", "comfortable", "left"] as const) {
+    const rows = buildRows([answer, relay, next], undefined, style).filter((r) => r.kind === "message");
+    expect(rows.map((r) => r.grouped)).toEqual([false, false, false]);
+    expect(rows.map((r) => r.message.author)).toEqual([author, author, author]);
+    expect(rows.map((r) => codingUpdateLabel(r.message))).toEqual([null, "T3 Code", null]);
+  }
+  expect(codingUpdateLabel({ ...relay, meta: { readOutside: true, codingUpdate: { id: "cart" } } })).toBe("");
+  expect(codingUpdateLabel({ ...relay, meta: { ...meta, readOutside: false } })).toBeNull();
+  expect(codingUpdateLabel({ ...relay, author: { type: "person", id: "u" } })).toBeNull();
 });

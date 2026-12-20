@@ -5,16 +5,16 @@ import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, View } from "react-native";
+import { Platform } from "react-native";
 import { appHeaders, readCookie } from "@/lib/auth";
 import { useOrg } from "@/providers/org";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, useToast } from "@/ui";
+import { GroupedHeader, GroupedList, GroupedRow, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { IMPORT_AGENTS_HREF } from "../agents/import";
-import { Note, openPage } from "../ai/parts";
+import { openPage } from "../ai/parts";
 import { successHaptic } from "../shared/parts";
 import { exportFileName } from "./logic";
-import { SettingsPage } from "./parts";
+import { ReadOnlyNote, SettingsPage } from "./parts";
 
 /**
  * Importar e exportar (who creates agents; the export, who manages them), as the web's, as far as a phone goes: this
@@ -60,16 +60,21 @@ export function ImportScreen() {
 
   return (
     <SettingsPage title={t("settings.section.import")}>
-      <GroupedFooter>{t("settings.sectionText.import")}</GroupedFooter>
       {!allowed ? (
-        <View style={styles.note}>
-          <Note icon="lock">{t("settings.readOnly")}</Note>
-        </View>
+        <ReadOnlyNote />
       ) : (
         <>
           {mayExport ? (
             <>
-              <GroupedHeader>{t("settings.import.exportTitle")}</GroupedHeader>
+              {/* What the export never holds, behind the header's ⓘ, as the web's line under it. */}
+              <GroupedHeader
+                hint={{
+                  name: t("common.about", { label: t("settings.import.exportTitle") }),
+                  text: t("settings.import.neverLine"),
+                }}
+              >
+                {t("settings.import.exportTitle")}
+              </GroupedHeader>
               <GroupedList>
                 <GroupedRow
                   icon="down"
@@ -84,7 +89,6 @@ export function ImportScreen() {
                   onPress={() => openPage(helpUrl("import", i18n.language, "export"))}
                 />
               </GroupedList>
-              <GroupedFooter>{t("settings.import.neverLine")}</GroupedFooter>
             </>
           ) : null}
           {makesAgents(org) ? (
@@ -105,7 +109,3 @@ export function ImportScreen() {
     </SettingsPage>
   );
 }
-
-const styles = StyleSheet.create({
-  note: { paddingHorizontal: 4, paddingTop: 10 },
-});

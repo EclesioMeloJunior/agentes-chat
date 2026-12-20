@@ -64,7 +64,7 @@ describe("an account's lines", () => {
   test("the state line: signed out, at the limit, close to it, only its owner; nothing while fine", async () => {
     const t = await translator("pt-BR");
     expect(hubState(t, "pt-BR", account({ status: "signed_out" }), NOW)).toEqual({
-      text: "Saiu da conta",
+      text: "Desconectado",
       tone: "amber",
     });
     // Claude put it on hold: said before its usage, which no turn can change now.
@@ -82,6 +82,14 @@ describe("an account's lines", () => {
       tone: "amber",
     });
     expect(hubState(t, "pt-BR", account({ usage: week(30) as never }), NOW)).toBeNull();
+    // A ChatGPT plan's credits count only once its owner turned them on.
+    const gpt = (on: boolean) =>
+      account({
+        kind: "codex",
+        usage: { ...week(100), credits: { left: true }, ...(on ? { creditsOn: true } : {}) } as never,
+      });
+    expect(hubState(t, "pt-BR", gpt(false), NOW)?.tone).toBe("danger");
+    expect(hubState(t, "pt-BR", gpt(true), NOW)).toEqual({ text: "semana 100%", tone: "amber" });
     const only = account({ permissions: { ...account().permissions, use: nobody } });
     expect(hubState(t, "pt-BR", only, NOW)).toEqual({ text: "Só Walter usa", tone: "muted" });
   });

@@ -21,7 +21,7 @@ async function members(state: ReturnType<typeof seedState>) {
   await settle(6);
 }
 
-const LINK_ITEM = "Gerar link de senha novaPara quando a pessoa esqueceu a senha";
+const LINK_ITEM = "Gerar link de senha nova";
 
 /** Radix opens the menu as the pointer goes down, never on the click. */
 async function openMenu(name: string) {

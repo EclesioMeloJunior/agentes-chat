@@ -13,6 +13,7 @@ import {
   permissionWaitText,
   policyRefusal,
   type SandboxProvider,
+  SEARCH_PROTOCOL,
   SECRET_ACTIVATE_PROTOCOL,
   SECRETS_PROTOCOL,
   VAULT_PASSWORD_PROTOCOL,
@@ -209,6 +210,7 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
           // Vault keys for this one command (ADR 0144), sealed to a one-use key of this computer.
           ...(request.vault ? { vault: request.vault } : {}),
           ...(request.label ? { label: request.label } : {}),
+          ...(request.maxOutputBytes ? { maxOutputBytes: request.maxOutputBytes } : {}),
         },
         { signal: request.signal, onOutput },
       );
@@ -252,6 +254,11 @@ export function createMachineSandboxProvider(hub: MachineCaller, agent: AgentSco
     async listFiles(id, path, depth = 3) {
       const r = await guard(id, () => hub.call(id, { agent, op: "list", path, depth }), path);
       return r.entries;
+    },
+    async searchFiles(id, request) {
+      const status = await hub.status(id);
+      if (status && status.protocol < SEARCH_PROTOCOL) throw new Error(vaultUpdateText(status, "search files"));
+      return guard(id, () => hub.call(id, { agent, op: "search", ...request }), request.path);
     },
     async secret(id, request) {
       const status = await hub.status(id);

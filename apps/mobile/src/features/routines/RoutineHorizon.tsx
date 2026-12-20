@@ -3,7 +3,7 @@ import { clockHour, dateFormat, whenAt } from "@agenteschat/client/lib/format";
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Button, RowPressable, Text } from "@/ui";
+import { Button, CHROME_MAX_SCALE, RowPressable, Text, useFontScale } from "@/ui";
 import { CellCanvas } from "../browser/TrailPixels";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
@@ -22,6 +22,7 @@ import {
   horizonTicks,
   laneTag,
   routineTitle,
+  tickHours,
 } from "./logic";
 import { LaneTrack } from "./RunPixels";
 import { LANE_ROWS, laneWidth, RUN_CELL, SPRITE, spriteX } from "./run-pixels";
@@ -30,11 +31,11 @@ import { LANE_ROWS, laneWidth, RUN_CELL, SPRITE, spriteX } from "./run-pixels";
 const LABEL = 32;
 const LANE_H = LANE_ROWS * RUN_CELL;
 const LANE_GAP = 4;
-const SCALE_H = 18;
+const SCALE_H = 24;
 /** A tick's box on the scale, centered on its time. */
-const TICK = 56;
+const TICK = 64;
 /** Room under the lanes for the "agora" tag. */
-const BOTTOM = 30;
+const BOTTOM = 36;
 /** Past this share of the track the tag goes before the agent, so it never runs off the card. */
 const TAG_BEFORE = 0.6;
 /** Between the agent and its tag. */
@@ -63,6 +64,7 @@ export const RoutineHorizon = memo(function RoutineHorizon({
   const orgId = useOrgId();
   const surface = useSurface();
   const [width, setWidth] = useState(0);
+  const tick = Math.ceil(TICK * Math.min(CHROME_MAX_SCALE, useFontScale()));
   const [all, setAll] = useState(false);
   // The window moves with the minute; the coming runs are asked once an hour (the calendar caches by start).
   const hour = Math.floor(now / 3_600_000);
@@ -112,13 +114,17 @@ export const RoutineHorizon = memo(function RoutineHorizon({
           {track > 0 ? (
             <>
               <View style={styles.scale} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                {horizonTicks(from, to, at).map((k) => (
+                {horizonTicks(from, to, at, tickHours(track, from, to, tick), tick / track).map((k) => (
                   <Text
                     key={k.at.getTime()}
                     variant="caption"
                     tone={k.day ? "ink2" : "faint"}
                     numberOfLines={1}
-                    style={[styles.tick, k.day ? styles.bold : null, { left: LABEL + track * k.pos - TICK / 2 }]}
+                    style={[
+                      styles.tick,
+                      k.day ? styles.bold : null,
+                      { width: tick, left: LABEL + track * k.pos - tick / 2 },
+                    ]}
                   >
                     {k.day ? weekday(k.at) : time(k.at)}
                   </Text>
@@ -229,17 +235,14 @@ function Lane({
           running={a.running}
         />
         {tag && x !== null ? (
-          <Text
-            variant="caption"
-            tone="ink2"
-            numberOfLines={1}
-            style={[styles.tag, place, before ? styles.tagBefore : null]}
-          >
-            <Text variant="caption" style={[styles.bold, { color: tag.kind === "soon" ? c.ink : c.ink2 }]}>
-              {tagText(tag)}
+          <View style={[styles.tag, place]}>
+            <Text variant="caption" tone="ink2" numberOfLines={1} style={before ? styles.tagBefore : null}>
+              <Text variant="caption" style={[styles.bold, { color: tag.kind === "soon" ? c.ink : c.ink2 }]}>
+                {tagText(tag)}
+              </Text>
+              {what ? ` · ${what}` : ""}
             </Text>
-            {what ? ` · ${what}` : ""}
-          </Text>
+          </View>
         ) : null}
       </View>
     </RowPressable>
@@ -264,7 +267,7 @@ function NowLine({ left, height, label }: { left: number; height: number; label:
       <CellCanvas runs={runs} width={2} height={n * 4} cx={2} cy={2} />
       <View style={[styles.nowTag, { top: n * 4 + 4 }]}>
         <View style={[styles.nowPill, { backgroundColor: c.ink }]}>
-          <Text variant="caption" style={[styles.bold, { color: c.bg }]}>
+          <Text variant="caption" numberOfLines={1} adjustsFontSizeToFit style={[styles.bold, { color: c.bg }]}>
             {label}
           </Text>
         </View>
@@ -281,14 +284,14 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   body: { paddingBottom: BOTTOM },
   scale: { height: SCALE_H },
-  tick: { position: "absolute", top: 0, width: TICK, textAlign: "center" },
+  tick: { position: "absolute", top: 0, textAlign: "center" },
   lane: { flexDirection: "row", alignItems: "center", height: LANE_H, marginBottom: LANE_GAP, borderRadius: 6 },
   label: { width: LABEL, alignItems: "flex-start", justifyContent: "center" },
   track: { height: LANE_H, overflow: "hidden" },
-  tag: { position: "absolute", top: (LANE_H - 16) / 2 },
+  tag: { position: "absolute", top: 0, bottom: 0, justifyContent: "center" },
   tagBefore: { textAlign: "right" },
   now: { position: "absolute", top: SCALE_H },
-  nowTag: { position: "absolute", left: -29, width: 60, alignItems: "center" },
+  nowTag: { position: "absolute", left: -47, width: 96, alignItems: "center" },
   nowPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
   rest: { flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: 8 },
 });

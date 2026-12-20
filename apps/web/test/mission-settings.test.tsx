@@ -80,7 +80,7 @@ const calls = (state: ReturnType<typeof seedState>, method: string) =>
   state.calls.filter((c) => c.method === method).map((c) => c.args);
 
 describe("the mission's ⋯ menu: actions only", () => {
-  test("Pausar, Parar agora, Compartilhar, Fechar missão, each with one line; then Configurações with the autonomy", async () => {
+  test("Pausar, Parar agora (the one with a line: what it cuts), Compartilhar, Fechar missão; then Configurações with the autonomy", async () => {
     const { api } = await missionThread();
     await render(api);
     const menu = await openMenu();
@@ -92,10 +92,9 @@ describe("the mission's ⋯ menu: actions only", () => {
       "Fechar missão",
       "Configurações da missão",
     ]);
-    expect(items[0]?.textContent).toContain("Nada novo começa. O que está rodando termina.");
     expect(items[1]?.textContent).toContain("Interrompe as tarefas rodando e pausa a missão.");
-    expect(items[2]?.textContent).toContain("Chamar alguém para ver ou decidir.");
-    expect(items[3]?.textContent).toContain("Termina a missão. Nada mais roda.");
+    // Their names say the rest: no line under them.
+    for (const k of [0, 2, 3]) expect(items[k]?.querySelector(".ac-menu__desc")).toBeNull();
     expect(items[4]?.querySelector(".ac-menu__hint")?.textContent).toBe("Só o que é arriscado");
     // No settings inside the menu any more.
     expect(within(menu).queryAllByRole("menuitemradio")).toHaveLength(0);
@@ -157,6 +156,8 @@ describe("Configurações da missão", () => {
     const { api, state } = await missionThread();
     await render(api);
     const dialog = await openSettings();
+    // Nothing allowed, asked or blocked yet: no line of zeros.
+    expect(dialog.textContent).not.toContain("Nesta missão:");
     const group = within(dialog).getByRole("radiogroup", { name: "Autonomia" });
     await click(within(group).getByRole("radio", { name: /^Pergunta sempre/ }));
     await settle(6);

@@ -1,14 +1,14 @@
 import type { Artifact, ArtifactKind } from "@agenteschat/client";
 import { useArtifacts, useChannels } from "@agenteschat/client";
 import { mayAsk } from "@agenteschat/client/lib/audience";
-import { relativeTime } from "@agenteschat/client/lib/format";
+import { keepWhole, relativeTime } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { Button, Card, EmptyState, Icon, Refreshing, SearchField, Segmented, Toolbar } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useDeferredValue, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AskAgentButton } from "@/components/AskAgentButton";
-import { useArtifactViewer, useAuthorName } from "@/components/artifacts/viewer-context";
+import { FileLock, useArtifactViewer, useAuthorName, useWhoSees } from "@/components/artifacts/viewer-context";
 import { DrivePreview } from "@/components/drive/DrivePreview";
 import { ErrorState, LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -18,9 +18,9 @@ import { CardHead, useAgentEdit } from "./context";
 const KINDS: ArtifactKind[] = ["document", "table", "file", "diagram", "html", "diff"];
 
 /**
- * Arquivos: the Drive files this agent made or changed, newest first,
- * each with where it came from and how many versions; opening one opens it as the Drive does. Only
- * files of conversations the viewer sees (the Drive's own visibility).
+ * Arquivos: the Drive files this agent made or changed, newest first, each with where it came from (who sees it, for a
+ * private one) and how many versions; opening one opens it as the Drive does. Only files of conversations the viewer
+ * sees (the Drive's own visibility).
  */
 export function FilesTab() {
   const { t, i18n } = useTranslation();
@@ -40,6 +40,7 @@ export function FilesTab() {
   const channels = useChannels(org.id);
   const viewer = useArtifactViewer();
   const authorName = useAuthorName();
+  const whoSees = useWhoSees();
   const shown = files.artifacts ?? [];
   const count = (k: ArtifactKind) => files.counts?.[k] ?? 0;
   const all = KINDS.reduce((n, k) => n + count(k), 0);
@@ -56,10 +57,12 @@ export function FilesTab() {
       a.createdBy.type === "agent" && a.createdBy.id === agent.id
         ? null
         : t("agentPage.files.changedOther", { ...g, owner: authorName(a.createdBy) }),
-      channelName(a.channelId),
+      // A private file: its lock after the line says who sees it, as in the Drive (a DM has no channel to name).
+      whoSees(a) ? null : channelName(a.channelId),
       relativeTime(t, i18n.language, a.updatedAt),
     ]
-      .filter(Boolean)
+      .filter((fact): fact is string => Boolean(fact))
+      .map(keepWhole)
       .join(" · ");
 
   return (
@@ -68,7 +71,6 @@ export function FilesTab() {
         id="agent-files"
         icon="drive"
         title={t("agentPage.files.title", g)}
-        subtitle={t("agentPage.files.subtitle", g)}
         action={
           <Link className="agp-more" to="/org/$orgId/drive" params={{ orgId: org.id }}>
             {t("agentPage.files.drive")}
@@ -154,11 +156,17 @@ export function FilesTab() {
                   <button type="button" className="agp-file__title" onClick={() => viewer.open(a.id)}>
                     {a.title}
                   </button>
-                  <span className="small muted">{sub(a)}</span>
+                  <span className="small muted">
+                    {sub(a)}
+                    <FileLock artifact={a} className="artifact-sheet__lock" />
+                  </span>
                 </span>
-                <Button size="sm" variant="ghost" onClick={() => viewer.open(a.id)}>
-                  {t("artifacts.openFile")}
-                </Button>
+                {/* A row of actions (the kit's): its ghost's words on the row's edge, where it is placed. */}
+                <span className="ac-acts agp-file__open">
+                  <Button size="sm" variant="ghost" onClick={() => viewer.open(a.id)}>
+                    {t("artifacts.openFile")}
+                  </Button>
+                </span>
               </li>
             ))}
           </ul>
@@ -170,12 +178,6 @@ export function FilesTab() {
             {t("drive.loadMore")}
           </Button>
         </div>
-      )}
-      {any && (
-        <p className="agp-files__note small muted ac-iconline">
-          <Icon name="info" size={14} />
-          {t("agentPage.files.note")}
-        </p>
       )}
     </Card>
   );

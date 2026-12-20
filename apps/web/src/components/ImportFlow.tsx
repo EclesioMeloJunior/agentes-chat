@@ -647,7 +647,7 @@ function Picker({
       {/* biome-ignore lint/a11y/useSemanticElements: pressable cards, not a native fieldset */}
       <div className="imp-sources" role="group" aria-label={t("onboarding.import.sourcesLabel")}>
         {IMPORT_CARDS.map((c) => (
-          <OptionCard key={c} stacked pressed={open === c} onClick={() => onOpen(c)} className="imp-source">
+          <OptionCard key={c} pressed={open === c} onClick={() => onOpen(c)} className="imp-source imp-source--line">
             <SourceMark card={c} />
             <span className="ac-option__title">{cardName(t, c)}</span>
           </OptionCard>

@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { setupDom } from "../testing/dom";
 
 setupDom();
 
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Composer, type ComposerProps } from "../src";
 
@@ -33,11 +34,7 @@ const EMOJI = {
 const ADD = {
   button: "Adicionar",
   tip: "Anexar, emoji, agente ou comando",
-  attachText: "Do computador, ou arraste para cá",
-  emojiText: "Ou digite : e o nome",
   mention: "Chamar um agente",
-  mentionText: "Ou digite @ e o nome",
-  commandsText: "Ou digite / no começo",
 };
 
 function Box({ start = "", ...rest }: { start?: string } & Partial<ComposerProps>) {
@@ -98,27 +95,20 @@ describe("the composer's +", () => {
     expect(body().queryByRole("button", { name: "Emoji" })).toBeNull();
   });
 
-  test("each item named and told in a line; commands only while the box is empty", async () => {
+  test("each item one line, the key that does the same in the text after it; commands only while the box is empty", async () => {
     render(<Box />);
     const menu = await openAdd();
-    expect(items(menu)).toEqual([
-      "Anexar arquivoDo computador, ou arraste para cá",
-      "EmojiOu digite : e o nome",
-      "Chamar um agenteOu digite @ e o nome",
-      "ComandosOu digite / no começo",
-    ]);
+    expect(items(menu)).toEqual(["Anexar arquivo", "Emoji:", "Chamar um agente@", "Comandos/"]);
+    expect(menu.querySelector(".ac-menu__desc")).toBeNull();
+    expect([...menu.querySelectorAll(".ac-menu__hint > kbd")].map((k) => k.textContent)).toEqual([":", "@", "/"]);
     cleanup();
     render(<Box start="oi" />);
-    expect(items(await openAdd())).toEqual([
-      "Anexar arquivoDo computador, ou arraste para cá",
-      "EmojiOu digite : e o nome",
-      "Chamar um agenteOu digite @ e o nome",
-    ]);
+    expect(items(await openAdd())).toEqual(["Anexar arquivo", "Emoji:", "Chamar um agente@"]);
   });
 
   test("an item shows only where the box does it; with none, no +", async () => {
     render(<Box onFiles={undefined} mentions={undefined} commands={undefined} />);
-    expect(items(await openAdd())).toEqual(["EmojiOu digite : e o nome"]);
+    expect(items(await openAdd())).toEqual(["Emoji:"]);
     cleanup();
     render(<Box onFiles={undefined} mentions={undefined} commands={undefined} emoji={undefined} />);
     expect(body().queryByRole("button", { name: "Adicionar" })).toBeNull();
@@ -153,6 +143,72 @@ describe("the composer's +", () => {
     expect(body().queryByRole("dialog", { name: "Emojis" })).toBeNull();
     expect(document.activeElement === field()).toBe(true);
   });
+
+  test.each(["mouse", "keyboard"] as const)(
+    "%s selection opens the tabbed picker after the menu closes and keeps the caret",
+    async (input) => {
+      const user = userEvent.setup({ document });
+      const pickerTitle = "Emojis, GIFs e figurinhas";
+      // Keep the menu mounted for its exit until the test dispatches animationend.
+      render(
+        <>
+          <style>{'[role="menu"][data-state="closed"] { animation-name: menu-exit; }'}</style>
+          <Box
+            start="deploy hoje"
+            emoji={{ ...EMOJI, button: pickerTitle }}
+            pickerLabels={{ dialog: pickerTitle, tabs: "O que mandar" }}
+            pickerTabs={[
+              { id: "gifs", label: "GIFs", render: () => null },
+              { id: "stickers", label: "Figurinhas", render: () => null },
+            ]}
+          />
+        </>,
+      );
+      const box = field();
+      const trigger = plus();
+      await act(async () => box.focus());
+      box.setSelectionRange(6, 6);
+      if (input === "mouse") await user.click(trigger);
+      else {
+        await user.tab({ shift: true });
+        await user.keyboard("{Enter}");
+      }
+      const menu = body().getByRole("menu", { name: "Adicionar" });
+      const item = within(menu).getByRole("menuitem", { name: /^Emojis, GIFs e figurinhas/ });
+      if (input === "mouse") {
+        await user.click(item);
+        // As the pointer leaves the selected item, Radix returns focus to the closing menu.
+        await act(async () => fireEvent.pointerLeave(item, { pointerType: "mouse" }));
+        expect(document.activeElement === menu).toBe(true);
+      } else {
+        await user.keyboard("{ArrowDown}");
+        expect(document.activeElement === item).toBe(true);
+        await user.keyboard("{Enter}");
+      }
+      expect(body().getByRole("menu", { hidden: true }).dataset.state).toBe("closed");
+      expect(body().queryAllByRole("dialog", { hidden: true }).length).toBe(0);
+      const onTriggerFocus = mock();
+      trigger.addEventListener("focus", onTriggerFocus);
+      await act(async () => fireEvent.animationEnd(menu, { animationName: "menu-exit" }));
+      await tick();
+
+      expect(menu.isConnected).toBe(false);
+      expect(onTriggerFocus).not.toHaveBeenCalled();
+      const picker = body().getByRole("dialog", { name: pickerTitle });
+      expect(
+        within(picker)
+          .getAllByRole("tab")
+          .map((tab) => tab.textContent),
+      ).toEqual(["Emojis", "GIFs", "Figurinhas"]);
+      expect(document.activeElement === within(picker).getByRole("searchbox", { name: "Buscar emoji" })).toBe(true);
+      await user.keyboard("rocket{Enter}");
+      await tick();
+      expect(body().queryAllByRole("dialog").length).toBe(0);
+      expect(box.value).toBe("deploy🚀 hoje");
+      expect([box.selectionStart, box.selectionEnd]).toEqual([8, 8]);
+      expect(document.activeElement === box).toBe(true);
+    },
+  );
 
   test("Chamar um agente puts an @ at the caret, after a space, and opens the list", async () => {
     render(<Box start="olha isso" />);

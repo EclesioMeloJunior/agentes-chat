@@ -21,6 +21,8 @@ import {
   postPersonMessage,
   RIGHT_HAND,
   removeMember,
+  setFileSharing,
+  undoAgentAction,
 } from "../src";
 import { renderSteered } from "../src/live-steer";
 import { addMember, type Fixture, setup } from "./fixtures";
@@ -133,11 +135,12 @@ describe("what a person hands an agent, it reads", () => {
     expect((await bridged(run, "read_artifact", { artifact_id: page.id })).content).toContain("Plano Ouro");
   });
 
-  test("a file of theirs from another conversation, attached here: the agent is shown it and reads it", async () => {
+  test("a file of theirs from another conversation, attached in their DM with it: the agent reads it", async () => {
     f = await world();
     const elsewhere = await openPersonAgentDm(f.db, f.org.id, f.owner.id, (await lodiOf()).id);
     const file = await upload(elsewhere.id);
-    const run = await runOf(f.agent.id, f.general.id, "@dev lê esse arquivo", f.owner.id, [file.id]);
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const run = await runOf(f.agent.id, dm.id, "lê esse arquivo", f.owner.id, [file.id]);
     const read = await bridged(run, "read_artifact", { artifact_id: file.id });
     expect(read.content).toContain("Plano Ouro");
   });
@@ -587,6 +590,8 @@ describe("what reading by id must not open", () => {
     expect(read.isError).toBe(true);
     expect(read.content).not.toContain("Plano Ouro");
     expect(read.content).toContain("Nobody is behind this run");
+    expect(read.content).toContain("attaches it in the conversation you report to");
+    expect(read.content).not.toContain("share it with the whole workspace");
   });
 
   test("a file asking for someone else's file gets nothing: the second read is refused as any other", async () => {
@@ -632,7 +637,7 @@ describe("what reading by id must not open", () => {
     expect(await words(trashed.id)).toBe(nothing);
   });
 
-  test("it reads what its person sees elsewhere, but neither saves a version there nor copies it out", async () => {
+  test("in their DM with it, it reads what its person sees elsewhere, but saves no version there", async () => {
     f = await world();
     const bob = await addMember(f.db, f.org.id, "member", "bob");
     const between = await openDm(f.db, f.owner.id, f.org.id, { userId: bob.id });
@@ -642,24 +647,18 @@ describe("what reading by id must not open", () => {
       channelId: between.id,
     });
     const file = await upload(between.id);
-    const run = await runOf(f.agent.id, f.general.id, "@dev lê");
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const run = await runOf(f.agent.id, dm.id, "lê");
     expect((await bridged(run, "read_artifact", { artifact_id: doc.id })).content).toContain("Plano Ouro");
-    expect((await bridged(run, "list_artifacts", {})).content).not.toContain(doc.id);
 
     const saved = await bridged(run, "update_artifact", { artifact_id: doc.id, note: "x", markdown: "trocado" });
     expect(saved.isError).toBe(true);
     expect(saved.content).toContain("create_artifact");
-    const agent = { type: "agent" as const, agentId: f.agent.id, channelId: f.general.id, runId: run.id };
+    const agent = { type: "agent" as const, agentId: f.agent.id, channelId: dm.id, runId: run.id };
     await expect(
       addFileVersion(f.artifactDeps, agent, f.org.id, file.id, { name: "precos.html", bytes: bytes("trocado") }),
     ).rejects.toThrow("create_artifact");
     expect((await getArtifact(f.artifactDeps, person(), f.org.id, doc.id)).version).toBe(1);
-
-    const shared = await bridged(run, "share_artifact", { artifact_id: file.id });
-    expect(shared.isError).toBe(true);
-    expect(shared.content).toContain("attach");
-    const copies = await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.channelId, f.general.id));
-    expect(copies).toHaveLength(0);
   });
 
   test("without Read files, import_file gives no way around it", async () => {
@@ -713,6 +712,217 @@ describe("what a teammate made for the same person", () => {
     const read = await bridged(run, "read_artifact", { artifact_id: id });
     expect(read.isError).toBe(true);
     expect(read.content).not.toContain("Ouro");
+  });
+
+  test("it landed in the person's DM with the agent that asked: the consulted run brings it as it is, no second file", async () => {
+    const { lodi, id } = await consultation();
+    const theirs = await openPersonAgentDm(f.db, f.org.id, f.owner.id, lodi.id);
+    expect((await f.db.select().from(schema.artifacts)).map((a) => a.channelId)).toEqual([theirs.id]);
+    const [consulted] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
+    if (!consulted) throw new Error("the consultation started no run");
+    const shared = await bridged(consulted, "share_artifact", { artifact_id: id });
+    expect(shared.isError).toBeUndefined();
+    expect(shared.content).toContain("already visible");
+    expect(await f.db.select().from(schema.artifacts)).toHaveLength(1);
+  });
+
+  test("later, in its own DM with the person, it finds what it made there and brings it over", async () => {
+    const { id } = await consultation();
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const run = await runOf(f.agent.id, dm.id, "manda aqui o relatório que você fez");
+    expect((await bridged(run, "list_artifacts", { createdByMe: true })).content).toContain(id);
+    expect((await bridged(run, "list_artifacts", { query: "relatório" })).content).toContain(id);
+    const shared = await bridged(run, "share_artifact", { artifact_id: id });
+    expect(shared.isError).toBeUndefined();
+    const here = await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.channelId, dm.id));
+    expect(here.map((a) => a.title)).toEqual(["Relatório"]);
+  });
+});
+
+describe("a file the person sees elsewhere, asked about where others read", () => {
+  test("each word of a search counts, not the words as one phrase", async () => {
+    f = await world();
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const file = await createFileArtifact(f.artifactDeps, person(), f.org.id, {
+      title: "Logo azul da campanha.png",
+      name: "logo.png",
+      bytes: bytes("png"),
+      channelId: dm.id,
+    });
+    const run = await runOf(f.agent.id, dm.id, "acha o logo");
+    expect((await bridged(run, "list_artifacts", { query: "logo campanha azul" })).content).toContain(file.id);
+    const none = await bridged(run, "list_artifacts", { query: "logo vermelho" });
+    expect(none.content).toContain('No file you can list here matches "logo vermelho"');
+    expect(none.content).not.toContain("aren't in");
+  });
+
+  test("in the person's DM, a match from their other conversations comes with its id, and comes over", async () => {
+    f = await world();
+    const elsewhere = await openPersonAgentDm(f.db, f.org.id, f.owner.id, (await lodiOf()).id);
+    const file = await upload(elsewhere.id);
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const run = await runOf(f.agent.id, dm.id, "manda aqui a tabela de preços");
+    const listed = await bridged(run, "list_artifacts", { query: "precos" });
+    expect(listed.content).toContain(file.id);
+    expect((await bridged(run, "share_artifact", { artifact_id: file.id })).isError).toBeUndefined();
+    const here = await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.channelId, dm.id));
+    expect(here.map((a) => a.title)).toEqual(["precos.html"]);
+  });
+
+  test("in a channel, a file private to their DM is never opened there: its name, where it is private, the ways out", async () => {
+    f = await world();
+    const elsewhere = await openPersonAgentDm(f.db, f.org.id, f.owner.id, (await lodiOf()).id);
+    const file = await upload(elsewhere.id);
+    await plainPerson();
+    const run = await runOf(f.agent.id, f.general.id, "@dev resume a tabela de preços", f.owner.id, [file.id]);
+    const read = await bridged(run, "read_artifact", { artifact_id: file.id });
+    expect(read.isError).toBe(true);
+    expect(read.content).toContain(
+      'You can\'t open this file here: "precos.html" (from: DM with ana and @lodi) is private',
+    );
+    expect(read.content).toContain("offer: share it here, or continue in your DM with ana");
+    expect(read.content).toContain("(or attached it here), call share_artifact");
+    const listed = await bridged(run, "list_artifacts", { query: "precos" });
+    expect(listed.content).toContain(`${file.id} "precos.html" (file) — from: DM with ana and @lodi; private`);
+    expect(listed.content).toContain("continue in your DM with ana");
+    const saved = await bridged(run, "update_artifact", { artifact_id: file.id, note: "x", title: "outro" });
+    expect(saved.isError).toBe(true);
+    for (const said of [read.content, listed.content, saved.content]) expect(said).not.toContain("Plano Ouro");
+    expect(await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.channelId, f.general.id))).toEqual([]);
+  });
+
+  test("in a channel, a file of their DM in the trash is said to be there, never offered back through restore_files", async () => {
+    f = await world();
+    const elsewhere = await openPersonAgentDm(f.db, f.org.id, f.owner.id, (await lodiOf()).id);
+    const file = await upload(elsewhere.id);
+    await deleteArtifact(f.artifactDeps, f.owner.id, f.org.id, file.id);
+    const run = await runOf(f.agent.id, f.general.id, "@dev lê a tabela de preços");
+    const read = await bridged(run, "read_artifact", { artifact_id: file.id });
+    expect(read.content).toContain("it was deleted and is in the Drive's trash");
+    expect(read.content).not.toContain("restore_files");
+  });
+
+  test("on their word it comes here as a copy with Undo, then it reads the copy; the original stays private", async () => {
+    f = await world();
+    const plain = await plainPerson();
+    const elsewhere = await openPersonAgentDm(f.db, f.org.id, plain, (await lodiOf()).id);
+    const file = await upload(elsewhere.id, plain);
+    const run = await runOf(f.agent.id, f.general.id, "@dev compartilha aqui a tabela de preços", plain);
+    const shared = await bridged(run, "share_artifact", { artifact_id: file.id });
+    expect(shared.isError).toBeUndefined();
+    const copy = /as artifact (\S{36})/.exec(shared.content)?.[1] ?? "";
+    expect(copy).not.toBe(file.id);
+    expect((await bridged(run, "read_artifact", { artifact_id: copy })).content).toContain("Plano Ouro");
+    expect((await bridged(run, "read_artifact", { artifact_id: file.id })).isError).toBe(true);
+
+    const [receipt] = await f.db.select().from(schema.agentActions).where(eq(schema.agentActions.runId, run.id));
+    expect(receipt).toMatchObject({
+      kind: "workspace.changed",
+      targetId: copy,
+      requestedByUserId: plain,
+      params: { action: "drive_file", title: "precos.html", variant: "share" },
+    });
+    const services = { artifacts: { blobs: f.artifactDeps.blobs } };
+    await undoAgentAction({ db: f.db, pubsub: f.pubsub, services }, plain, f.org.id, receipt?.id ?? "");
+    const [undone] = await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.id, copy));
+    expect(undone?.deletedAt).not.toBeNull();
+    expect((await getArtifact(f.artifactDeps, person(plain), f.org.id, file.id)).channelId).toBe(elsewhere.id);
+  });
+
+  test("its own list marks a file of their DM with it private in a channel, and says what to offer", async () => {
+    f = await world();
+    const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+    const file = await upload(dm.id);
+    const run = await runOf(f.agent.id, f.general.id, "@dev quais arquivos você tem?");
+    const listed = await bridged(run, "list_artifacts", {});
+    expect(listed.content).toContain(`${file.id} "precos.html"`);
+    expect(listed.content).toContain("; private: not everyone here sees it");
+    expect(listed.content).toContain("Marked private: don't open it or tell what it holds.");
+    expect(listed.content).toContain("share it here, or continue in your DM with ana");
+    const inDm = await bridged(await runOf(f.agent.id, dm.id, "quais arquivos?"), "list_artifacts", {});
+    expect(inDm.content).toContain(file.id);
+    expect(inDm.content).not.toContain("private");
+  });
+
+  test("a match in a public channel it isn't in is no private file: it comes with its id, from any channel", async () => {
+    f = await world();
+    const design = await createChannel(f.db, f.owner.id, f.org.id, { name: "design", visibility: "public" });
+    const file = await upload(design.id);
+    const run = await runOf(f.agent.id, f.general.id, "@dev manda aqui a tabela de preços");
+    const listed = await bridged(run, "list_artifacts", { query: "precos" });
+    expect(listed.content).toContain(file.id);
+    expect(listed.content).not.toContain("private");
+    expect((await bridged(run, "share_artifact", { artifact_id: file.id })).isError).toBeUndefined();
+  });
+
+  test("an administrator not in the file's conversation: private, never its name or place, never brought here", async () => {
+    f = await world();
+    const bento = await addMember(f.db, f.org.id, "member", "bento");
+    const room = await createChannel(f.db, bento.id, f.org.id, { name: "segredos", visibility: "private" });
+    const file = await upload(room.id, bento.id);
+    const run = await runOf(f.agent.id, f.general.id, "@dev compartilha aqui a tabela de preços");
+    const read = await bridged(run, "read_artifact", { artifact_id: file.id });
+    expect(read.content).toContain("You can't open this file here: it is private");
+    expect(read.content).toEndWith("offer: continue in your DM with ana.");
+    const listed = await bridged(run, "list_artifacts", { query: "precos" });
+    expect(listed.content).toContain("Not listed here: a file private elsewhere");
+    const shared = await bridged(run, "share_artifact", { artifact_id: file.id });
+    expect(shared.isError).toBe(true);
+    expect(shared.content).toContain("You can't bring this file here");
+    for (const said of [read.content, listed.content, shared.content]) {
+      for (const hidden of ["segredos", "precos.html", "Plano Ouro"]) expect(said).not.toContain(hidden);
+    }
+    expect(await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.channelId, f.general.id))).toEqual([]);
+  });
+
+  test("one shared with them out of a DM between two others: neither that DM nor the file's name, and their DM reads it", async () => {
+    f = await world();
+    const bento = await addMember(f.db, f.org.id, "member", "bento");
+    const dave = await addMember(f.db, f.org.id, "member", "dave");
+    const carla = await addMember(f.db, f.org.id, "member", "carla");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: carla.id });
+    const between = await openDm(f.db, bento.id, f.org.id, { userId: dave.id });
+    const file = await upload(between.id, bento.id);
+    await setFileSharing(f.artifactDeps, bento.id, f.org.id, file.id, { mode: "people", userIds: [carla.id] });
+    const run = await runOf(f.agent.id, f.general.id, "@dev lê a tabela de preços", carla.id);
+    const read = await bridged(run, "read_artifact", { artifact_id: file.id });
+    expect(read.isError).toBe(true);
+    const listed = await bridged(run, "list_artifacts", { query: "precos" });
+    expect(listed.content).toContain('No file you can list here matches "precos"');
+    for (const said of [read.content, listed.content]) {
+      expect(said).toContain("continue in your DM with carla.");
+      for (const hidden of ["bento", "dave", "precos.html", "Plano Ouro"]) expect(said).not.toContain(hidden);
+    }
+    const dm = await openDm(f.db, carla.id, f.org.id, { agentId: f.agent.id });
+    const inDm = await runOf(f.agent.id, dm.id, "lê a tabela de preços", carla.id);
+    expect((await bridged(inDm, "read_artifact", { artifact_id: file.id })).content).toContain("Plano Ouro");
+  });
+
+  test("one only shared with the person: the way out is their DM, never its name or place, never sharing it on", async () => {
+    f = await world();
+    const bento = await addMember(f.db, f.org.id, "member", "bento");
+    const carla = await addMember(f.db, f.org.id, "member", "carla");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { userId: carla.id });
+    await plainPerson();
+    const room = await createChannel(f.db, bento.id, f.org.id, { name: "segredos", visibility: "private" });
+    const file = await upload(room.id, bento.id);
+    await setFileSharing(f.artifactDeps, bento.id, f.org.id, file.id, { mode: "people", userIds: [carla.id] });
+    await expect(
+      setFileSharing(f.artifactDeps, carla.id, f.org.id, file.id, { mode: "people", userIds: [carla.id, f.owner.id] }),
+    ).rejects.toThrow("Only who is in the conversation");
+    const run = await runOf(f.agent.id, f.general.id, "@dev lê a tabela de preços", carla.id);
+    for (const said of [
+      (await bridged(run, "read_artifact", { artifact_id: file.id })).content,
+      (await bridged(run, "list_artifacts", { query: "precos" })).content,
+    ]) {
+      expect(said).toContain("continue in your DM with carla.");
+      expect(said).not.toContain("share it here, or");
+      for (const hidden of ["segredos", "precos.html", "Plano Ouro"]) expect(said).not.toContain(hidden);
+    }
+    const shared = await bridged(run, "share_artifact", { artifact_id: file.id });
+    expect(shared.isError).toBe(true);
+    expect(shared.content).toContain("You can't bring this file here");
+    expect(await f.db.select().from(schema.artifacts).where(eq(schema.artifacts.channelId, f.general.id))).toEqual([]);
   });
 });
 

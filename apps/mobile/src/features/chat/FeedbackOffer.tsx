@@ -1,11 +1,13 @@
 import { type Message, useAuthConfig, useFeedbackOffer, useSetChatPrefs } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { feedbackOfferFor } from "@agenteschat/client/lib/feedback-offer";
+import { contactOfferFor, feedbackOfferFor } from "@agenteschat/client/lib/feedback-offer";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
+import { SUPPORT_CHAT_ROUTE } from "@/features/me/support-chat";
 import { useOrg } from "@/providers/org";
 import { LineIcon, ROW_CARD_INSET, RowAction, Text, useTheme, useToast } from "@/ui";
+import { router } from "@/ui/navigation";
 import { boldRuns } from "./actions";
 import { useCardTop, useMessageCardFrame } from "./look";
 import { useRowMeId } from "./row-data";
@@ -103,14 +105,45 @@ export function FeedbackOfferRow({ message: m }: { message: Message }) {
             label={t(open ? "feedback.offer.hide" : sent ? "feedback.offer.view" : "feedback.offer.see")}
             onPress={() => setOpen(!open)}
           />
-          {/* A server from before the choice can't keep it. */}
-          {sent && org?.chatPrefs !== undefined ? (
+          {sent && org ? (
             <RowAction
               label={t(always ? "feedback.offer.askFirst" : "feedback.offer.always")}
               disabled={prefs.isPending}
               onPress={() => prefs.mutate({ feedbackAuto: !always }, { onError: failed })}
             />
           ) : null}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The Contact us button an agent put under its reply (`meta.contactOffer`) on the phone, for the person the run worked
+ * for: the feedback offer's card, one sentence and Contact us under it, opening the support chat. None where this
+ * server has no chat.
+ */
+export function ContactOfferRow({ message: m }: { message: Message }) {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  const meId = useRowMeId();
+  const chat = useAuthConfig().data?.supportChat;
+  const cardTop = useCardTop();
+  const card = useMessageCardFrame();
+  if (!chat || m.author.type !== "agent" || !contactOfferFor(m.meta, meId)) return null;
+  return (
+    <View accessibilityLabel={t("supportChat.open")} style={[styles.one, cardTop, card.style]}>
+      <View style={styles.tx}>
+        <LineIcon name="comment" size={15} color={colors.muted} variant="small" />
+      </View>
+      <View style={styles.body}>
+        <View style={styles.tx}>
+          <Text variant="small" tone="ink2">
+            {t("supportChat.offer")}
+          </Text>
+        </View>
+        <View style={styles.acts}>
+          <RowAction strong label={t("supportChat.open")} onPress={() => router.push(SUPPORT_CHAT_ROUTE)} />
         </View>
       </View>
     </View>

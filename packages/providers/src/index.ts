@@ -18,7 +18,10 @@ export * from "./images";
 export * from "./key-check";
 export * from "./openai";
 export * from "./openrouter";
+export * from "./provider-models";
+export * from "./tool-limits";
 export * from "./types";
+export * from "./videos";
 
 /**
  * One adapter per entry of `PROVIDERS`, by the protocol it speaks: the server's defaults (modules may replace any).

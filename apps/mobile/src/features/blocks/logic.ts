@@ -12,6 +12,11 @@ export const MAX_LIVE_BLOCKS = 3;
  */
 export const INLINE_HEIGHT = 380;
 
+/** The line over a block's send button: "Goes to Ada: …", or the words alone while the agent's name is unknown. */
+export function sendLine(text: string, name: string | null | undefined, goesTo: (name: string) => string): string {
+  return name ? `${goesTo(name)} ${text}` : text;
+}
+
 /**
  * A web view for what an agent writes (a block, a page; ADR 0019): its page loads and nothing else does, and it gets
  * no cookies, storage, files, windows, location or camera of the phone's. With `isolatedPage`'s policy inside it,

@@ -3,9 +3,10 @@ import { enqueueMemberContacts } from "./account-contacts";
 import { caches } from "./cache";
 import { ConflictError } from "./errors";
 import { formatBytes } from "./format";
-import type { Judge } from "./judge";
+import { type Judge, judgeCallOf } from "./judge";
 import { recordOperatorEvent } from "./operator-events";
 import { can, lockOrgMembers, requirePermission } from "./organizations";
+import { PLATFORM_CAP, PlatformCapRefusedError } from "./platform-cap";
 import { RouterSkip, type RouterStrategy } from "./router";
 import { storedBytes, usesOwnBucket } from "./storage";
 import { monthStartUtc } from "./usage";
@@ -24,6 +25,10 @@ import { monthStartUtc } from "./usage";
  * - `platformUsdPerMonth`: what the platform's own AI (Jev) may cost for the workspace in a UTC calendar month.
  * - `connectorUsdPerMonth`: what vendors that bill this server per call (X) may charge for the workspace in a UTC
  *   calendar month, as estimated from their price lists (`connectorSpendThisMonth`).
+ * - `biggerComputer`: not a limit, the computer another plan gives, offered while agents wait for room on this one;
+ *   null: none to offer.
+ * - `biggerDisk`: not a limit either, the disk another plan gives, offered once the computer's disk is almost full;
+ *   null: none to offer.
  */
 export interface OrgLimits {
   members: number | null;
@@ -33,6 +38,13 @@ export interface OrgLimits {
   uploadBytesPerDay: number | null;
   platformUsdPerMonth: number | null;
   connectorUsdPerMonth: number | null;
+  biggerComputer: BiggerComputer | null;
+  biggerDisk: { gb: number } | null;
+}
+
+export interface BiggerComputer {
+  cpus: number;
+  memoryGb: number;
 }
 
 const {
@@ -56,6 +68,8 @@ const LIMIT_COLUMNS = {
   uploadBytesPerDay: organizations.limitUploadBytesPerDay,
   platformNanoUsd: organizations.limitPlatformNanoUsd,
   connectorNanoUsd: organizations.limitConnectorNanoUsd,
+  biggerComputer: organizations.limitBiggerComputer,
+  biggerDisk: organizations.limitBiggerDisk,
   updatedAt: organizations.limitsUpdatedAt,
 };
 
@@ -67,6 +81,8 @@ const limitsOf = (row: {
   uploadBytesPerDay: number | null;
   platformNanoUsd: number | null;
   connectorNanoUsd: number | null;
+  biggerComputer: BiggerComputer | null;
+  biggerDisk: { gb: number } | null;
   updatedAt: Date | null;
 }) => ({
   members: row.members,
@@ -76,6 +92,8 @@ const limitsOf = (row: {
   uploadBytesPerDay: row.uploadBytesPerDay,
   platformUsdPerMonth: row.platformNanoUsd === null ? null : row.platformNanoUsd / NANO_PER_USD,
   connectorUsdPerMonth: row.connectorNanoUsd === null ? null : row.connectorNanoUsd / NANO_PER_USD,
+  biggerComputer: row.biggerComputer,
+  biggerDisk: row.biggerDisk,
   updatedAt: row.updatedAt,
 });
 
@@ -92,6 +110,8 @@ export async function getOrgLimits(db: Executor, orgId: string): Promise<OrgLimi
         uploadBytesPerDay: null,
         platformUsdPerMonth: null,
         connectorUsdPerMonth: null,
+        biggerComputer: null,
+        biggerDisk: null,
         updatedAt: null,
       };
 }
@@ -104,11 +124,17 @@ export async function getOrgLimits(db: Executor, orgId: string): Promise<OrgLimi
 export async function setOrgLimits(
   db: Database,
   orgId: string,
-  limits: Omit<OrgLimits, "connectorUsdPerMonth"> & { connectorUsdPerMonth?: number | null },
+  limits: Omit<OrgLimits, "connectorUsdPerMonth" | "biggerComputer" | "biggerDisk"> & {
+    connectorUsdPerMonth?: number | null;
+    biggerComputer?: BiggerComputer | null;
+    biggerDisk?: { gb: number } | null;
+  },
 ): Promise<(OrgLimits & { updatedAt: Date | null }) | null> {
   const nanoOf = (usd: number | null | undefined) => (usd == null ? null : Math.round(usd * NANO_PER_USD));
   const nanoUsd = nanoOf(limits.platformUsdPerMonth);
   const connectorNano = nanoOf(limits.connectorUsdPerMonth);
+  const bigger = limits.biggerComputer ?? null;
+  const biggerDisk = limits.biggerDisk ?? null;
   const row = await db.transaction(async (tx) => {
     // The lock a join takes: a member joining meanwhile is either among those synced here or reads the new payer.
     await lockOrgMembers(tx, orgId);
@@ -127,13 +153,17 @@ export async function setOrgLimits(
         limitUploadBytesPerDay: limits.uploadBytesPerDay,
         limitPlatformNanoUsd: nanoUsd,
         limitConnectorNanoUsd: connectorNano,
+        limitBiggerComputer: bigger,
+        limitBiggerDisk: biggerDisk,
         // The right side of SET reads the row as it was.
         limitsUpdatedAt: sql`case when (${organizations.limitMembers}, ${organizations.limitMembersMax},
         ${organizations.payerUserId}, ${organizations.limitStorageBytes}, ${organizations.limitUploadBytesPerDay},
-        ${organizations.limitPlatformNanoUsd}, ${organizations.limitConnectorNanoUsd})
+        ${organizations.limitPlatformNanoUsd}, ${organizations.limitConnectorNanoUsd},
+        ${organizations.limitBiggerComputer}, ${organizations.limitBiggerDisk})
         is not distinct from (${limits.members}::integer, ${limits.membersMax}::integer, ${limits.payerUserId}::text,
         ${limits.storageBytes}::bigint, ${limits.uploadBytesPerDay}::bigint, ${nanoUsd}::bigint,
-        ${connectorNano}::bigint)
+        ${connectorNano}::bigint, ${bigger === null ? null : JSON.stringify(bigger)}::jsonb,
+        ${biggerDisk === null ? null : JSON.stringify(biggerDisk)}::jsonb)
         then ${organizations.limitsUpdatedAt} else now() end`,
       })
       .where(eq(organizations.id, orgId))
@@ -222,7 +252,7 @@ export async function storageUsage(
  * workspace's own bucket. `daily: false` for files that come back rather than arrive (out of the trash, or copied
  * back from the workspace's own bucket): they keep the day they were first written, so the day never counts them.
  * ponytail: the sums are read without a lock, so uploads at the same moment can pass the line together by at most
- * their own sizes (each at most 50 MB); a lock would serialize every upload of a workspace.
+ * their own sizes (each at most 256 MB); a lock would serialize every upload of a workspace.
  */
 export async function assertStorageRoom(db: Executor, orgId: string, incoming: number, { daily = true } = {}) {
   const { storageBytes, uploadBytesPerDay } = await getOrgLimits(db, orgId);
@@ -266,8 +296,7 @@ export const platformSpendThisMonth = async (db: Executor, orgId: string, now = 
 
 const cents = (nanoUsd: number) => Math.round(nanoUsd / 1e7) / 100;
 
-/** A routing decision's error past the workspace's platform AI for the month: only @mentions start agents there. */
-export const PLATFORM_CAP = "platform_cap" as const;
+export { isPlatformCapError, PLATFORM_CAP, PlatformCapRefusedError, platformCapWords } from "./platform-cap";
 
 /**
  * Whether the workspace used up its platform AI for this UTC month (`platformUsdPerMonth`), cached a minute per
@@ -322,6 +351,72 @@ export function platformCapJudge(db: Database, jev: Judge): Judge {
     async ask(request) {
       if (await platformCapReached(db, request.orgId)) throw new Error(PLATFORM_CAP);
       return jev.ask(request);
+    },
+  };
+}
+
+/** What the provider said, short enough for one line. */
+const providerReason = (error: unknown) => {
+  const e = error as { said?: unknown; message?: unknown } | null;
+  const said = typeof e?.said === "string" && e.said.trim() ? e.said : typeof e?.message === "string" ? e.message : "";
+  return said.replace(/\s+/g, " ").trim().slice(0, 300) || "no reason given";
+};
+
+/**
+ * A refusal by the workspace's own key, not a slip: the provider answered with an error it won't take back on a retry
+ * (a 4xx: a model blocked by a guardrail, not found, no access). A timeout, overload or rate limit stays the failure
+ * it was, and so does a refusal on the server's own key (`platformKey`: the small model on the platform's key, when
+ * the workspace has none that serves): that one is ours to fix, and nobody in the workspace can.
+ */
+const refusedByOwnKey = (error: unknown) => {
+  const e = error as { retryable?: unknown; status?: unknown; platformKey?: unknown } | null;
+  return (
+    e?.retryable === false &&
+    e.platformKey === false &&
+    typeof e.status === "number" &&
+    e.status >= 400 &&
+    e.status < 500
+  );
+};
+
+/** Each workspace's last refusal of its small model past the cap, in this process: its month, model and reason. */
+const lastRefusal = new Map<string, { month: string; model: string; reason: string }>();
+
+/**
+ * `judge` (Jev with the workspace's small model as its fallback, `withJudgeFallback`) for a workspace past its platform
+ * AI for the month: when the small model's call is refused by the workspace's own key, the error is the cap
+ * (`PlatformCapRefusedError`), so a turn end takes the cap's path once per run and a screen check says why, and
+ * `refused` is told (the admins' notice, once a month). Refused on the server's own key, nothing changes and nobody
+ * in the workspace is told (`refusedByOwnKey`).
+ */
+export function platformCapFallback(
+  db: Database,
+  judge: Judge,
+  refused?: (orgId: string, model: string, reason: string) => Promise<void>,
+): Judge {
+  return {
+    get name() {
+      return judge.name;
+    },
+    async ask(request) {
+      try {
+        return await judge.ask(request);
+      } catch (error) {
+        const month = monthStartUtc(new Date()).toISOString().slice(0, 7);
+        // Jev refused and the small model wasn't asked (a calibrated request, an image): the key's refusal this
+        // month, when there was one, is why nothing else answered.
+        if (error instanceof Error && error.message === PLATFORM_CAP) {
+          const last = lastRefusal.get(request.orgId);
+          throw last?.month === month ? new PlatformCapRefusedError(last.model, last.reason) : error;
+        }
+        const model = judgeCallOf(error).judge_model;
+        if (!model || !refusedByOwnKey(error) || !(await platformCapReached(db, request.orgId).catch(() => false)))
+          throw error;
+        const reason = providerReason(error);
+        lastRefusal.set(request.orgId, { month, model, reason });
+        await refused?.(request.orgId, model, reason).catch(() => {});
+        throw new PlatformCapRefusedError(model, reason);
+      }
     },
   };
 }
@@ -446,5 +541,7 @@ export async function orgLimitsView(db: Database, actorId: string, orgId: string
     storage: { usedBytes: usage.usedBytes, limitBytes: limits.storageBytes, ownStorage },
     uploads: { usedBytes24h: usage.uploadBytes24h, limitBytesPerDay: limits.uploadBytesPerDay },
     connectors: { usedUsd: connectorUsd, limitUsd: limits.connectorUsdPerMonth },
+    biggerComputer: limits.biggerComputer,
+    biggerDisk: limits.biggerDisk,
   };
 }

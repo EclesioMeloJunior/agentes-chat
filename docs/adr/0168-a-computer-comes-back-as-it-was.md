@@ -38,9 +38,8 @@ What doesn't: the desktop's other windows (its Files windows, any other app), th
 shell command running in the background (a dev server), and a Terminal's history since its shell started.
 
 Keeping the running programs themselves would mean keeping the computer's memory: a stateful stop or a live
-migration of its VM, where it is one. That isn't a way for every computer. Incus, for one, starts QEMU from saved or
-migrated state as root and drops its privileges only on a cold start; a running VM can't move between processors of
-different vendors; and a computer that isn't a VM of the operator's own can't move at all. So what comes back is
+migration of its VM, where it is one. That isn't a way for every computer: a running VM can't move between processors of
+different vendors, and a computer that isn't a VM of the operator's own can't move at all. So what comes back is
 rebuilt at the app level, on every computer: what was open opens again, fresh, and says so.
 
 ## Decision

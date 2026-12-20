@@ -1,7 +1,7 @@
 /*
  * Agora (`Agora.tsx`). Its button takes its place's sizes: the sidebar's collapse beside it (layout.css), the title
- * bar's buttons (desktop.css). Its popover: 360 wide (the window less its room on a phone), as tall as the window lets
- * it (`.ac-popover`, its list scrolls past that), the menu's concentric corner (its rows' 10 plus its 8 of room).
+ * bar's buttons (desktop.css). Its popover: 360 wide (no wider than the room beside its button, `.ac-popover`), as tall
+ * as the window lets it (its list scrolls past that), the menu's concentric corner (its rows' 10 plus its 8 of room).
  */
 /*
  * Its glyph, a line of activity: quiet at rest like the gear by it (its place's own colour), in ink while agents
@@ -42,14 +42,27 @@
 }
 .agora.ac-popover {
   --menu-pad: var(--space-2);
+  container: agora / inline-size;
   width: min(360px, calc(100vw - 24px));
   min-width: 0;
-  max-width: none;
   padding: var(--menu-pad);
   border-radius: calc(var(--radius-item) + var(--menu-pad));
   box-shadow: var(--e3);
   gap: 0;
   overflow: hidden;
+}
+/*
+ * In a phone's drawer it takes the room the drawer has: from 12 off the window's edge (`EDGE_ROOM`) to 8 inside the
+ * drawer's far edge, which ends 48 from the window's, the drawer at most 304 wide in a personal workspace and 368 in a
+ * team's (responsive.css, layout.css).
+ */
+@media (max-width: 760px) {
+  .agora.ac-popover {
+    width: min(292px, calc(100vw - 68px));
+  }
+  .agora.agora--column {
+    width: min(356px, calc(100vw - 68px));
+  }
 }
 .agora__list {
   display: flex;
@@ -181,12 +194,49 @@ html:not([data-pointer]) .agora-row:has(.tm-hit:focus-visible, > a:focus-visible
   color: var(--faint);
   white-space: nowrap;
 }
+/*
+ * Narrow (a phone's drawer up to 360 wide), with no tip under a finger to say the rest: the time leaves the row (a
+ * stop keeps its spinner), and what the agent does goes under its name rather than end in "…". Where and on what
+ * leave it: the row opens them. Its words start as low as a row of one line has them, so the face, ⋯ and the spinner
+ * stay on the first line, centred on its capitals (`.ac-iconline`).
+ */
+@container agora (max-width: 280px) {
+  .agora-row:not([data-held]) {
+    grid-template-columns: 18px minmax(0, 1fr) var(--control-h-sm);
+  }
+  .agora-row:not([data-held]) > .agora-row__time {
+    display: none;
+  }
+  .agora-row:has(> .tm-hit) {
+    align-items: start;
+  }
+  .agora-row .tm-hit {
+    height: auto;
+  }
+  .agora-row .tm-hit > small {
+    display: none;
+  }
+  .agora-row__who {
+    flex-wrap: wrap;
+  }
+  @supports (top: 1lh) {
+    .agora-row .tm-hit {
+      padding-block: calc((var(--control-h-sm) - 1lh) / 2);
+    }
+  }
+  .agora-row:has(> .tm-hit) > :first-child {
+    translate: 0 calc(var(--control-h-sm) / 2 - var(--cap-mid) - 50%);
+  }
+  .agora-row__time {
+    height: var(--control-h-sm);
+  }
+}
 .agora-row__more.ac-btn {
   position: relative;
   z-index: 1;
 }
 @media (hover: hover) {
-  .agora-row:not(:hover, :focus-within) .agora-row__more.ac-btn:not([data-state="open"]) {
+  .agora-row:not(:hover, :focus-within) > .agora-row__more.ac-btn:not([data-state="open"]) {
     opacity: 0;
   }
 }

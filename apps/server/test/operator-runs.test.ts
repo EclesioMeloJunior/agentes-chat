@@ -247,6 +247,7 @@ const ROUTED = () => ({
   needsAgentScore: 1,
   selectedAgentIds: [org.agentId],
   reasonCodes: ["follow-up"],
+  dropped: [],
   error: "llm: the answer wasn't JSON",
 });
 
@@ -446,6 +447,8 @@ test("a run's trace: its steps without their contents, what it asked, its jobs a
     durationMs: null,
     messageId: null,
     records: [],
+    autoModel: null,
+    toolGroupsSource: null,
   };
   const told = look.steps.filter((s) => s.kind !== "context");
   expect(told).toEqual([

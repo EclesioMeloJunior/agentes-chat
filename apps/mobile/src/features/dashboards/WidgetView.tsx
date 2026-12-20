@@ -5,12 +5,14 @@ import type {
   LineWidgetSpec,
   ListWidgetSpec,
   TextWidgetSpec,
+  WidgetHeight,
   WidgetKind,
   WidgetSchedule,
   WidgetSpec,
   WidgetStatus,
   WidgetStep,
   WidgetWait,
+  WidgetWidth,
 } from "@agenteschat/client";
 import { widgetCardStatus, widgetStepActivity } from "@agenteschat/client";
 import type { ChartSpec } from "@agenteschat/client/lib/chart";
@@ -25,11 +27,11 @@ import {
   nearestPoint,
   smoothPath,
 } from "@agenteschat/ui/sky/chart";
-import { mix } from "@agenteschat/ui/sky/math";
+import { phoneSpan } from "@agenteschat/ui/widgets/spec";
 import { Canvas, DashPathEffect, Group, Path, Rect, Skia, Line as SkiaLine } from "@shopify/react-native-skia";
 import { type ComponentRef, memo, type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { type LayoutChangeEvent, PixelRatio, Pressable, StyleSheet, View } from "react-native";
+import { type LayoutChangeEvent, PixelRatio, Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated, { Easing, FadeIn, useAnimatedStyle } from "react-native-reanimated";
 import { useLivePaused } from "@/agent/live";
 import { useDrawingClock } from "@/sky/clock";
@@ -39,7 +41,7 @@ import { AgentFace } from "../shared/Face";
 import { useSurface } from "../shared/parts";
 import { CellImage } from "./cell-image";
 import { DitherShape } from "./Dither";
-import { useAgentLook, useWidgetAiWay, useWidgetWords } from "./hooks";
+import { useAgentLook, useWidgetWords } from "./hooks";
 import { noteOf } from "./kinds";
 import { LoadingEdge } from "./LoadingEdge";
 import {
@@ -69,7 +71,7 @@ import { Days, Funnel, Rank, Share, Stats, Status } from "./WidgetKinds";
  * number); a note is a muted caption under a hairline. A number's trend (and a bare line on a board) runs edge to
  * edge along the card's bottom. Text has four roles: the title a label (13 semibold); what the card shows leads (the
  * number, a summary's first sentence at 17 semibold); then text at 15 and the detail at 13. While the agent builds it, a dither sweep; while it updates, the last data stays,
- * dimmed; when it failed, dimmed with the reason under it.
+ * dimmed; when it failed, dimmed, its agent saying why in its balloon (ADR 0135 §22).
  */
 
 /** The card's corners: three round ones and the design system's cut one (bottom left). */
@@ -87,6 +89,13 @@ const BALLOON_TOP = 6;
 const TREND_TOP = 12;
 const TREND_BOTTOM = 6;
 const REST_TOP = 6;
+
+/**
+ * Android measures a balloon's words with their letter spacing a hair narrower than its line breaking needs them, so
+ * words that may wrap broke a short note in two ("vs." over "yesterday"). A trailing hair space adds that hair to the
+ * measure, and a line's end leaves it out of the fit.
+ */
+const WRAP_SLACK = Platform.OS === "android" ? "\u200A" : "";
 /** On the strip a trend takes the room the card's fixed height leaves, at least this tall. */
 const COMPACT_TREND_LEAST = 24;
 
@@ -184,12 +193,13 @@ export const WidgetBody = memo(function WidgetBody({
           {t("widgets.needsAi.body", { name: look.name })}
         </Text>
       );
+    // On a card its agent's balloon says it failed (ADR 0135 §22): the empty data says nothing more.
     if (status === "failed")
-      return (
+      return showNote ? (
         <Text variant="footnote" tone="faint">
           {t("widgets.status.failed")}
         </Text>
-      );
+      ) : null;
     return (
       <BuildingSweep
         color={look.color}
@@ -1017,10 +1027,10 @@ export interface WidgetCardData {
   agentId: string;
   refreshedAt: string | null;
   schedule: WidgetSchedule;
-  /** Its width on the board: 2 takes the whole row on the phone. */
-  w: 1 | 2;
-  /** Its height on the board: 2 (L) stands taller on the phone. */
-  h?: 1 | 2;
+  /** Its width in the board's cells (ADR 0135 §23): half the board or more takes the whole row on the phone. */
+  w: WidgetWidth;
+  /** Its height in the board's rows: 4 stands taller on the phone, its data drawn big (`isTall`). */
+  h?: WidgetHeight;
   /** Its agent has no AI to build it with (`widgetNeedsAi`): it says so, and builds once one is connected. */
   needsAi?: boolean;
   /** What its refresh waits on: said in place of its sweep or "updating…". */
@@ -1041,10 +1051,11 @@ export function useWidgetSurface() {
 /**
  * A widget on a board (ADR 0135): its title, with when it last updated at the line's end on a wide card; what it shows;
  * and the agent's word on it (ADR 0135 §22): what it says about the widget in a balloon with its face, no name, on one
- * line (whole on the widget's own screen), right under a number (its corner tight there) and closing the card under
+ * line (whole on the widget's own screen), right under a number and closing the card under
  * any other data. A trend runs after it, edge to edge, to the card's bottom. With nothing to say the agent rests at the
- * card's foot (its face and name; on the strip, when the data was read), no hairline; what a refresh waits for, or a
- * failure, in the same place. While the agent builds or updates it, a light runs round the card's edge and the
+ * card's foot (its face and name; on the strip, when the data was read), no hairline; what a refresh waits for in the
+ * same place. A failure is the agent's word too, one short line: that it couldn't update (or needs an AI for it); why is
+ * its screen's history. While the agent builds or updates it, a light runs round the card's edge and the
  * balloon says the call it is in, the face in its aura; the data it had stays legible. The card has the design
  * system's cut corner and a soft surface, neutral (the agent's tones are only in the data). `head` replaces the title
  * line, `above` goes between it and the data, `body` replaces the data and `footer` the agent's word (New widget's
@@ -1082,19 +1093,15 @@ export function WidgetCard({
   const soft = useWidgetSurface();
   const card = useSurface();
   const gap = compact ? GAP_COMPACT : GAP;
-  // The card's color, under the agent's balloon.
-  const under = !compact
-    ? soft.backgroundColor
-    : typeof card.backgroundColor === "string"
-      ? card.backgroundColor
-      : c.raised;
   // The home's strip: the app's card (lit top, cut corner), as every card that stands on the page.
   const surface = compact ? [card, styles.compact] : soft;
   const padX = compact ? COMPACT_PAD : PAD_X;
   const look = useAgentLook(w.agentId);
   const words = useWidgetWords();
-  // A 2-high (L) widget on a board draws its data big, as on its own screen.
-  const large = big || isTall(w.h ?? 1);
+  // A widget 4 rows tall on a board draws its data big, as on its own screen.
+  const large = big || isTall(w.h ?? 2);
+  // Half the board or more: the phone's whole row.
+  const wide = phoneSpan(w.w) === 2;
   const title = shownWidgetTitle(w.title, w.kind, (key) => t(key));
   // A refresh that waits stands still and says what for: its data as it was, or (with none yet) under a still sweep.
   const status = widgetCardStatus({ status: w.status, wait: w.wait ?? null }, words.now);
@@ -1102,15 +1109,20 @@ export function WidgetCard({
   // The agent's word: on every card but the ones that bring their own (`footer`), and those that want none (`null`).
   const agentFoot = footer === undefined;
   const working = agentFoot && !waits && (status === "building" || status === "updating");
+  // A failure in its agent's words (ADR 0135 §22): one short line, on a card and on the widget's own screen alike,
+  // never the reason's paragraph (its screen's history says why, beside Resolve or Connect).
+  const couldnt = t(w.needsAi ? "widgets.failure.saidNoAi" : "widgets.failure.said");
   // What it says, in its balloon: the call it is in while it builds or updates (the step worded as the web's balloon
-  // says it), else its note; nothing while a refresh waits or after a failure (the foot at rest says those).
+  // says it), that it couldn't update after a failure, else its note; nothing while a refresh waits (the foot at rest says it).
   const said =
-    !agentFoot || waits || status === "failed"
+    !agentFoot || waits
       ? ""
-      : working
-        ? (widgetStepActivity(t, w.step) ??
-          t(status === "building" ? "widgets.doing.building" : "widgets.doing.updating"))
-        : noteOf(w.spec);
+      : status === "failed"
+        ? couldnt
+        : working
+          ? (widgetStepActivity(t, w.step) ??
+            t(status === "building" ? "widgets.doing.building" : "widgets.doing.updating"))
+          : noteOf(w.spec);
   const shownBody =
     body !== undefined ? (
       body
@@ -1137,7 +1149,7 @@ export function WidgetCard({
           : large
             ? 72
             : 48;
-  // A number's word comments on it, right under it (its balloon's corner tight there); any other's closes the card.
+  // A number's word comments on it, right under it; any other's closes the card.
   const number = drawn && (kind === "kpi" || kind === "goal");
   // The data keeps its own height when something follows it closely (a number's word, a trend that takes the free
   // height); else it takes the card's free height and the word closes the card. On the strip the data gives way first.
@@ -1163,7 +1175,7 @@ export function WidgetCard({
   // When it last updated, at the title line's end where there's room (a wide card, its own screen): a half-width
   // card's title stays whole, its time is on its screen.
   const when =
-    agentFoot && !working && !waits && status === "ok" && w.refreshedAt && (w.w === 2 || big) && !unitEnd && !footTime
+    agentFoot && !working && !waits && status === "ok" && w.refreshedAt && (wide || big) && !unitEnd && !footTime
       ? words.ago(w.refreshedAt)
       : "";
   // A card with room to spare under its data gets the agents' horizon at its foot, as on the web: not under a trend
@@ -1271,7 +1283,7 @@ export function WidgetCard({
             big={large}
             bleed={Boolean(bleed)}
             compact={compact}
-            wide={w.w === 2}
+            wide={wide}
             mark={number ? (mark ?? undefined) : undefined}
             pickable={!onPress}
             showNote={!agentFoot}
@@ -1287,28 +1299,12 @@ export function WidgetCard({
         <View style={[styles.bottom, kept ? styles.bottomGrows : null, { marginHorizontal: -padX, marginTop: -gap }]}>
           {said ? (
             <View style={[{ paddingHorizontal: padX }, trend ? null : styles.balloonLast]}>
-              <SayBalloon
-                agentId={w.agentId}
-                text={said}
-                working={working}
-                compact={compact}
-                whole={!onPress}
-                tight={number && kind === "kpi"}
-                card={under}
-              />
+              <SayBalloon agentId={w.agentId} text={said} working={working} compact={compact} whole={!onPress} />
             </View>
           ) : null}
           {trend}
           {said ? null : (
-            <RestFoot
-              widget={w}
-              status={status}
-              waits={waits}
-              compact={compact}
-              whole={!onPress}
-              padX={padX}
-              time={footTime}
-            />
+            <RestFoot widget={w} waits={waits} compact={compact} whole={!onPress} padX={padX} time={footTime} />
           )}
         </View>
       ) : (
@@ -1344,19 +1340,10 @@ export function WidgetCard({
   );
 }
 
-/** "Needs an AI · Connect", Connect only for whoever may connect it (`useWidgetAiWay`): its screen has both. */
-function NeedsAiFootWords({ agentId }: { agentId: string }) {
-  const { t } = useTranslation();
-  const way = useWidgetAiWay(agentId);
-  return way && "connect" in way ? `${t("widgets.needsAi.short")} · ${t("noAi.action")}` : t("widgets.needsAi.short");
-}
-
 /**
- * What the agent says about the widget (ADR 0135 §22): a balloon after the data with its face inside (in its sky tile,
- * its aura while it works) and the words, no name (the face says who), on one line ("…" past it; whole on the
- * widget's own screen, `whole`). The chat's bubble for others' messages, on the card: the ink at 6% over the card's
- * color (10% on dark, where the chat's bubble is the card's own color). Under a number (`tight`) its top-left corner is
- * tight, a word on that number.
+ * What the agent says about the widget (ADR 0135 §22): a quiet muted line after the data, no fill of its own, its face
+ * first (in its sky tile, its aura while it works) and the words, no name (the face says who), on one line ("…" past
+ * it; whole on the widget's own screen, `whole`).
  */
 function SayBalloon({
   agentId,
@@ -1364,35 +1351,22 @@ function SayBalloon({
   working,
   compact,
   whole,
-  tight,
-  card,
 }: {
   agentId: string;
   text: string;
   working: boolean;
   compact: boolean;
   whole: boolean;
-  tight: boolean;
-  /** The card's color, under the balloon. */
-  card: string;
 }) {
-  const { colors: c, scheme } = useTheme();
   const variant = compact ? "caption" : "footnote";
   return (
-    <View
-      style={[
-        styles.balloon,
-        tight ? styles.balloonTight : null,
-        { backgroundColor: mix(card, c.ink, scheme === "dark" ? 0.1 : 0.06) },
-      ]}
-      accessibilityRole={working ? "progressbar" : undefined}
-    >
+    <View style={styles.balloon} accessibilityRole={working ? "progressbar" : undefined}>
       {/* On the words' first line, in its sky tile at 16 (bare, its body sat under the words' middle). */}
       <LineIcon variant={variant} size={16}>
         <AgentFace agentId={agentId} size={16} live={false} framed aura={working} />
       </LineIcon>
-      <Text variant={variant} tone="ink2" numberOfLines={whole ? undefined : 1} style={styles.shrink}>
-        {text}
+      <Text variant={variant} tone="muted" numberOfLines={whole ? undefined : 1} style={styles.shrink}>
+        {whole ? `${text}${WRAP_SLACK}` : text}
       </Text>
     </View>
   );
@@ -1401,12 +1375,11 @@ function SayBalloon({
 /**
  * The agent at rest at the card's foot, when it has nothing to say about the widget (ADR 0135 §22), no hairline over
  * it: its face and its name on a board; on the strip, which names no one, its face and when the data was read
- * (`time`). What a refresh waits for, or why it failed and Resolve, in the same place, on one line too (whole on the
- * widget's own screen, `whole`).
+ * (`time`). What a refresh waits for in the same place, on one line too (whole on the widget's own screen, `whole`).
+ * A failure isn't said here: the agent says it in its balloon.
  */
 function RestFoot({
   widget: w,
-  status,
   waits,
   compact,
   whole,
@@ -1414,14 +1387,12 @@ function RestFoot({
   time,
 }: {
   widget: WidgetCardData;
-  status: WidgetStatus;
   waits: boolean;
   compact: boolean;
   whole: boolean;
   padX: number;
   time: string;
 }) {
-  const { t } = useTranslation();
   const { colors: c } = useTheme();
   const look = useAgentLook(w.agentId);
   const words = useWidgetWords();
@@ -1433,20 +1404,6 @@ function RestFoot({
         <LineIcon variant="caption" name="pause" size={13} color={c.muted} />
         <Text variant="caption" tone="muted" numberOfLines={lines} style={styles.grow}>
           {words.wait(w)}
-        </Text>
-      </View>
-    );
-  }
-  if (status === "failed") {
-    return (
-      <View style={box}>
-        <LineIcon variant="caption" name={w.needsAi ? "bolt" : "info"} size={13} color={c.warn} />
-        <Text variant="caption" numberOfLines={lines} style={[styles.grow, { color: c.warn }]}>
-          {w.needsAi ? (
-            <NeedsAiFootWords agentId={w.agentId} />
-          ) : (
-            `${t("widgets.status.failed")} · ${t("widgets.failure.resolve")}`
-          )}
         </Text>
       </View>
     );
@@ -1543,7 +1500,7 @@ const styles = StyleSheet.create({
   trendGrows: { flexGrow: 1, marginTop: TREND_TOP },
   // Over the agent at rest the trend ends this far over it; closing the card it runs into the card's bottom edge.
   trendOverRest: { marginBottom: TREND_BOTTOM },
-  // The chat's bubble on the card, as wide as its words (the face's side a little tighter than the words' end).
+  // A quiet line, no fill of its own (a gray balloon was the heaviest thing on the card), as the web's.
   balloon: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -1551,13 +1508,7 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
     gap: 7,
     marginTop: BALLOON_TOP,
-    paddingTop: 5,
-    paddingBottom: 5,
-    paddingLeft: 6,
-    paddingRight: 12,
-    borderRadius: 12,
   },
-  balloonTight: { borderTopLeftRadius: 4 },
   // With no trend after it, the balloon keeps the card's padding under it.
   balloonLast: { paddingBottom: PAD_Y },
   // At the card's foot, whatever is over it, with the card's padding under it.

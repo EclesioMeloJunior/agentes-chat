@@ -288,12 +288,8 @@ export function NewRoleDialog({
     ...ROLE_TEMPLATES.map((x) => ({
       value: x.id as string,
       label: t(`rolesPage.templates.${x.id}`),
-      leading:
-        x.id === "blank" ? (
-          <RoleMark color="graphite" icon="audienceEveryone" size={18} />
-        ) : (
-          <RoleMark color={x.color} icon={x.icon} size={18} />
-        ),
+      // The mark the new role will have: Nothing's too, never Everyone's (which read as copying it).
+      leading: <RoleMark color={x.color} icon={x.icon} size={18} />,
     })),
     ...copies.map((r) => ({
       value: `copy:${r.id}`,

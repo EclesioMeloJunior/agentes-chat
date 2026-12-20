@@ -13,6 +13,7 @@ import { untrustedBlock } from "../untrusted";
 import { getAsset, readPictureFile } from "./assets";
 import {
   cleanSelection,
+  elementBlock,
   fileOfConversation,
   isPinned,
   type LiveAskSelection,
@@ -25,9 +26,10 @@ import { resolveComment, resolvedOf } from "./resolve";
 const { messages } = schema;
 
 /**
- * An agent's tools in a picture's, a video's or a PDF's conversation (ADR 0208): `look_at_comment` (the pictures the
- * app took of the place a comment points at), `comment_on_file` (the agent's own comment with a pin, posted as its
- * answer) and `resolve_comment`. Listed only in such a conversation, for a run there.
+ * An agent's tools in a picture's, a video's, a PDF's or a page's conversation (ADR 0208): `look_at_comment` (the
+ * pictures the app took of the place a comment points at; on a page, the element's markup), `comment_on_file` (the
+ * agent's own comment with a pin, posted as its answer) and `resolve_comment`. Listed only in such a conversation, for
+ * a run there.
  */
 
 export const LOOK_AT_COMMENT = "look_at_comment";
@@ -113,10 +115,16 @@ async function pictureOf(deps: CommentToolDeps, ctx: ToolContext, fileId: string
   return { mediaType: found.contentType, data: Buffer.from(bytes).toString("base64") } satisfies ToolImage;
 }
 
+/** What `look_at_comment` shows, by the file's kind. */
+const lookWords = (kind: MediaKind) =>
+  kind === "page"
+    ? "See the element a comment on this page points at: its CSS path, its words and its markup as the person's browser had it, and the comment's words."
+    : `See the place a comment on this ${kind === "pdf" ? "PDF" : kind} points at: the pictures the person's app took of it (what they marked, and the whole ${kind === "image" ? "picture" : kind === "video" ? "frame at that moment" : "page"} with the mark drawn), where it is, and its words.`;
+
 function lookTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinition {
   return {
     name: LOOK_AT_COMMENT,
-    description: `See the place a comment on this ${file.kind === "pdf" ? "PDF" : file.kind} points at: the pictures the person's app took of it (what they marked, and the whole ${file.kind === "image" ? "picture" : file.kind === "video" ? "frame at that moment" : "page"} with the mark drawn), where it is, and its words. \`comment\` is the comment's number (its pin's) or the id its line gives. Look before you answer about a comment.`,
+    description: `${lookWords(file.kind)} \`comment\` is the comment's number (its pin's) or the id its line gives. Look before you answer about a comment.`,
     scope: "",
     inputSchema: {
       type: "object",
@@ -158,11 +166,14 @@ function lookTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinition
           newer
             ? `It was made on version ${c.selection.version}; the file is at version ${file.currentVersion} now.`
             : "",
-          images.length === 0
-            ? "Their app sent no pictures of it: read the file itself to see the place."
-            : images.length === 2
-              ? "The first picture is what they marked; the second, the whole with the mark drawn."
-              : "The picture is what they marked.",
+          file.kind === "page" ? elementLines(c.selection) : "",
+          file.kind === "page"
+            ? ""
+            : images.length === 0
+              ? "Their app sent no pictures of it: read the file itself to see the place."
+              : images.length === 2
+                ? "The first picture is what they marked; the second, the whole with the mark drawn."
+                : "The picture is what they marked.",
           untrustedBlock("the comment's words", c.body, 2_000),
         ].filter(Boolean);
         return { content: lines.join("\n"), images };
@@ -171,6 +182,15 @@ function lookTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinition
       }
     },
   };
+}
+
+/** A page's element as `look_at_comment` shows it: its path, its words and the markup their browser sent. */
+function elementLines(selection: LiveAskSelection): string {
+  if (!selection.element) return "";
+  const markup = selection.snippet
+    ? `${untrustedBlock("the element's markup, as their browser had it (cut short)", selection.snippet, 1_000)}`
+    : "Their browser sent no markup of it: find the element in the page's HTML (`read_artifact`).";
+  return `${elementBlock(selection)}\n${markup}`;
 }
 
 /** Where a target is on the picture, as the judge sees it; null when it can't tell. */
@@ -219,16 +239,20 @@ async function locate(
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
+/** How `comment_on_file` is told where, by the file's kind. */
+const WHERE: Record<MediaKind, string> = {
+  image:
+    "`target` (what to point at, in a few words: the judge finds it on the picture), or `x` and `y` (and `w`, `h` for an area) in fractions of the picture from its top left",
+  video:
+    "`time` (the moment, in seconds), and `x`, `y` (and `w`, `h`) in fractions of the frame when you know the place",
+  pdf: "`page` (from 1), and `x`, `y` (and `w`, `h`) in fractions of the page when you know the place",
+  page: "`element`, a CSS selector of the element from the page's HTML (`#pricing h2`, `main > section:nth-of-type(2) > p`): read the page first, and pick one that finds that element first",
+};
+
 function commentTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinition {
-  const where =
-    file.kind === "image"
-      ? "`target` (what to point at, in a few words: the judge finds it on the picture), or `x` and `y` (and `w`, `h` for an area) in fractions of the picture from its top left"
-      : file.kind === "video"
-        ? "`time` (the moment, in seconds), and `x`, `y` (and `w`, `h`) in fractions of the frame when you know the place"
-        : "`page` (from 1), and `x`, `y` (and `w`, `h`) in fractions of the page when you know the place";
   return {
     name: COMMENT_ON_FILE,
-    description: `Comment on a place in this ${file.kind === "pdf" ? "PDF" : file.kind} with a pin there, as your answer: your words go in the conversation as a comment, and its numbered pin shows on the file. Say where with ${where}. It is posted at once: after it, write text only if there is something to add; otherwise end your turn with an empty reply. For words that point at no place, just reply.`,
+    description: `Comment on a place in this ${file.kind === "pdf" ? "PDF" : file.kind} with a pin there, as your answer: your words go in the conversation as a comment, and its numbered pin shows on the file. Say where with ${WHERE[file.kind]}. It is posted at once: after it, write text only if there is something to add; otherwise end your turn with an empty reply. For words that point at no place, just reply.`,
     scope: "",
     inputSchema: {
       type: "object",
@@ -241,6 +265,11 @@ function commentTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinit
         h: { type: "number", minimum: 0, maximum: 1 },
         time: { type: "number", minimum: 0, description: "A video's moment, in seconds." },
         page: { type: "integer", minimum: 1, description: "A PDF's page, from 1." },
+        element: {
+          type: "string",
+          maxLength: 300,
+          description: "A page's element, as a CSS selector from its HTML (a page only).",
+        },
       },
       required: ["text"],
       additionalProperties: false,
@@ -263,7 +292,19 @@ function commentTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinit
         }
         const time = file.kind === "video" ? num(input.time) : undefined;
         const page = file.kind === "pdf" && Number.isInteger(input.page) ? (input.page as number) : undefined;
-        if (!mark && time === undefined && page === undefined) {
+        // A page's element: a selector as the apps keep one (`cleanSelection`: one line, no rule, no markup).
+        const element =
+          file.kind === "page" && typeof input.element === "string"
+            ? cleanSelection({ label: "1", element: input.element })?.element
+            : undefined;
+        if (file.kind === "page" && !element) {
+          return {
+            content:
+              "Say which element: `element`, a CSS selector of it from the page's HTML (read it with `read_artifact`).",
+            isError: true,
+          };
+        }
+        if (file.kind !== "page" && !mark && time === undefined && page === undefined) {
           return {
             content:
               file.kind === "image"
@@ -281,7 +322,7 @@ function commentTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinit
         const label = String((await pinnedComments(ctx, file)).length + 1);
         const selection: LiveAskSelection = cleanSelection({
           label,
-          ...(mark ? { mark } : {}),
+          ...(element ? { element } : mark ? { mark } : {}),
           ...(time !== undefined ? { time } : {}),
           ...(page !== undefined ? { page } : {}),
           version: file.currentVersion,
@@ -357,13 +398,16 @@ function resolveTool(deps: CommentToolDeps, file: ConversationFile): ToolDefinit
   };
 }
 
-/** Whether `channelId` is a picture's, a video's or a PDF's own conversation: its run sees the file with the Drive's tools. */
+/**
+ * Whether `channelId` is a picture's, a video's, a PDF's or a page's own conversation: its run sees the file with the
+ * Drive's tools.
+ */
 export async function isMediaConversation(db: ToolContext["db"], orgId: string, channelId: string): Promise<boolean> {
   const row = await fileOfConversation(db, orgId, channelId);
   return Boolean(row && !row.deletedAt && (await mediaKindOf(db, row)));
 }
 
-/** The tools above, for a run in a picture's, a video's or a PDF's own conversation. */
+/** The tools above, for a run in a picture's, a video's, a PDF's or a page's own conversation. */
 export function createCommentToolSource(deps: CommentToolDeps): ToolSource {
   return {
     name: "file-comments",

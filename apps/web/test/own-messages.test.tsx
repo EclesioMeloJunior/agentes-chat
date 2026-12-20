@@ -31,9 +31,9 @@ async function open(messages: Message[]) {
   await settle(10);
 }
 
-/** The kit's rules, by selector: their bodies joined. */
-const rules = async () => {
-  const css = (await Bun.file(`${ROOT}packages/ui/src/styles/components.css`).text()).replace(/\/\*[\s\S]*?\*\//g, "");
+/** Collect each selector's declarations, including rules nested in a cascade layer. */
+const rules = async (file = "packages/ui/src/styles/components.css") => {
+  const css = (await Bun.file(`${ROOT}${file}`).text()).replace(/\/\*[\s\S]*?\*\//g, "");
   const out = new Map<string, string>();
   for (const [, list = "", body = ""] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g))
     for (const raw of list.split(",")) {
@@ -102,8 +102,7 @@ describe("my own messages sit on the right", () => {
     expect(foot.querySelector(".ac-msg__aside .ac-receipt__check")?.tagName).toBe("BUTTON");
     expect(row("w3").querySelector(".ac-msg__gutter--aside")).toBeNull();
     // The rows before a run's last: no hover time in the far-left column, where everyone else's grouped rows have it.
-    for (const id of ["w1", "w2", "w3"])
-      expect(row(id).querySelector(".ac-msg__gutter, .ac-msg__gutter-time")).toBeNull();
+    for (const id of ["w1", "w2", "w3"]) expect(row(id).querySelector(".ac-msg__gutter, .ac-msg__bar-time")).toBeNull();
     for (const id of ["w1", "w2"]) expect(row(id).querySelector(".ac-msg__own-foot")).toBeNull();
   });
 
@@ -124,14 +123,7 @@ describe("my own messages sit on the right", () => {
           (e) => e.matches(".ac-msg__actions") || e.childNodes.length === 0,
         ),
       ).toBe(true);
-    const css = (await Bun.file(`${ROOT}packages/ui/src/styles/components.css`).text())
-      .replace(/\s+/g, " ")
-      .replace(/\( /g, "(")
-      .replace(/ \)/g, ")");
-    const hanging =
-      ".ac-msg--own:has(> .ac-msg__body > .ac-msg__text ~ :not(.ac-msg__actions, .ac-msg__own-foot, :empty))";
-    expect(css).toContain(`${hanging} .ac-msg__text { border-bottom-right-radius: var(--own-cut); }`);
-    expect(css).toContain(`${hanging} + .ac-msg--own .ac-msg__text { border-top-right-radius: 18px; }`);
+    expect(["w1", "w2", "w3"].map((id) => row(id).dataset.run)).toEqual(["start", "mid", "end"]);
   });
 
   test("a code block or a table takes the whole width; plain words stay a bubble", async () => {
@@ -224,15 +216,6 @@ describe("own message styles", () => {
     // The left-of-bubble block is the touch block's exact complement, so no pointer setup gets neither.
     expect(reversing.map((b) => b.split(" {")[0])).toEqual(["not ((hover: none) or (pointer: coarse))"]);
     expect(blocks.some((b) => b.startsWith("(hover: none), (pointer: coarse) {\n  .ac-msg--own"))).toBe(true);
-  });
-
-  test("a turn's bubble ends on the cut corner, on the side it stands", async () => {
-    const r = await rules();
-    const css = (await Bun.file(`${ROOT}packages/ui/src/styles/components.css`).text()).replace(/\s+/g, " ");
-    expect(css).toContain(
-      '.ac-msg--own:is([data-run="solo"], [data-run="end"]) .ac-msg__text { border-bottom-right-radius: var(--own-cut); }',
-    );
-    expect(r.get('.ac-msg--own[data-run="start"] .ac-msg__text')).toContain("border-bottom-right-radius: 6px");
   });
 
   test("a narrow window keeps room for the bar left of the bubble; a touch screen's bar sits over its top edge", async () => {
@@ -348,8 +331,8 @@ describe("the bar hugs my message, a GIF or a picture too", () => {
     expect(gif).toContain("width: var(--gif-w, 300px);");
     expect(gif).toContain("max-width: 100%;");
     expect(gif).not.toContain("min(100%");
-    const app = (await Bun.file(`${ROOT}apps/web/src/layout.css`).text()).replace(/\/\*[\s\S]*?\*\//g, "");
-    const block = (selector: string) => app.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
+    const app = await rules("apps/web/src/components/artifacts/attachment-tiles.css");
+    const block = (selector: string) => app.get(selector) ?? "";
     expect(block(".artifact-tile")).toContain("--tile-w: 206px;");
     expect(block(".artifact-cards > .artifact-tile:only-child")).toContain("--tile-w: 320px;");
     for (const sel of [".artifact-tile", ".artifact-cards > .artifact-tile:only-child"])
@@ -378,20 +361,21 @@ describe("a message I send keeps its size when the server has it", () => {
     ) as HTMLElement;
 
   test("sending and sent: the same row, the same parts, the time in the sending state's box; nothing scrolls", async () => {
-    let release = () => {};
     const state = comfortable(seedState({ messages: [said("j1", "u-joao", "Bom dia!", 10)] }));
-    state.holdPosts = new Promise<void>((r) => {
-      release = r;
-    });
     const api = createFakeApi(state);
-    // The server writes them in the order they came, a moment apart.
+    // Release each write explicitly. Two timers can fire in the same millisecond on a busy runner,
+    // leaving the fake's random client ids to decide the order instead of the server's write times.
+    const writeFirst = Promise.withResolvers<void>();
+    const writeSecond = Promise.withResolvers<void>();
     const post = api.chat.post;
+    const postedAt = Date.now();
     let sent = 0;
     api.chat.post = async (...args: Parameters<typeof post>) => {
-      const later = sent++ * 5;
-      await state.holdPosts;
-      await new Promise((r) => setTimeout(r, later));
-      return post(...args);
+      const index = sent++;
+      await (index === 0 ? writeFirst : writeSecond).promise;
+      const message = await post(...args);
+      message.createdAt = new Date(postedAt + index).toISOString();
+      return message;
     };
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(10);
@@ -403,6 +387,7 @@ describe("a message I send keeps its size when the server has it", () => {
     }
     await settle(2);
     const [first, last] = [rowWith("primeira"), rowWith("segunda")];
+    expect(sent).toBe(2);
     expect(last.classList.contains("ac-msg--pending")).toBe(true);
     const before = [shape(first), shape(last)];
     expect(before.map((s) => s.run)).toEqual(["start", "end"]);
@@ -416,9 +401,16 @@ describe("a message I send keeps its size when the server has it", () => {
     const scrolled: unknown[] = [];
     list.scrollTo = ((opts: ScrollToOptions) => scrolled.push(opts)) as typeof list.scrollTo;
     const top = list.scrollTop;
-    await act(async () => release());
-    await act(() => new Promise((r) => setTimeout(r, 20)));
+    await act(async () => writeFirst.resolve());
     await settle(4);
+    expect(rowWith("primeira")).toBe(first);
+    expect(rowWith("segunda")).toBe(last);
+    expect(first.classList.contains("ac-msg--pending")).toBe(false);
+    expect(last.classList.contains("ac-msg--pending")).toBe(true);
+    expect([shape(first), shape(last)]).toEqual(before);
+    await act(async () => writeSecond.resolve());
+    await settle(4);
+    expect(rowWith("primeira")).toBe(first);
     expect(rowWith("segunda")).toBe(last);
     expect(last.classList.contains("ac-msg--pending")).toBe(false);
     expect([shape(first), shape(last)]).toEqual(before);

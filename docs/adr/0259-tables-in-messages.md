@@ -26,3 +26,141 @@ A message's text had one gap for everything on the phone (8 points between a par
 - A three-column table reads whole on a phone; a wide one keeps its first column in view, and any table goes to a spreadsheet in one tap.
 - Kinds are read from the cells, so a column of short names written as text stays on one line even when a longer header wraps above it; a column of mixed long and short text wraps as text.
 - The chart's table view keeps its own box (`TableBox` on the web) but, on the phone, shares the fitted columns and the standing column of `Table`.
+
+## Amendment (2026-12-10): reading in a bubble
+
+A long reply in someone else's bubble read badly on a phone. Measured on a 430 pt wide phone: the bubble stopped 60 pt
+from the right edge, so the words had a column of 322 pt (about 40 letters a line), 32 pt from the left edge and 76 pt
+from the right. A table inside it sat on a second gray (the sunken plate) and its links on a third. The line height
+(17 on 24) was fine.
+
+- Someone else's bubbles stop 40 pt from the right edge on the phone (`BUBBLES_END`), and a table or code widens its
+  bubble only to that line. Never to the screen's edge: a bubble there read as a page, not a message.
+- A bubble's face: its own color a step lighter at the top left and a step darker at the bottom right (135°), never as
+  far as white. On the phone `bubbleFace` in `apps/mobile/src/features/chat/logic.ts`; on the web the same mix in
+  `apps/web/src/chat/looks.css` (`--face-up`, `--face-down`). A solid bubble and the dark page move less, so the words
+  keep their contrast; a mention's amber stays flat. The cards that are parts of a bubble take the same face. The
+  phone's gray goes from #efefee to #f1f1f0, so its face runs #f6f6f5 to #ebebea.
+- In a conversation of bubbles a table or code card on the phone is a sheet in the page's color with a hairline
+  (`useWordsCard`), as the web's already was; an address's pill has no plate there (on the web too), but on a solid
+  bubble of mine on the phone, whose dark words a pill keeps on its plate.
+
+## Amendment (2026-12-13) on grouped messages
+
+A group needs to identify each speaker while leaving enough width for a reply. Web and phone now use the
+same grouped bubbles by default in channels and direct messages. A saved choice of layout or tone still wins
+independently for each kind of conversation. Existing memberships need no update.
+
+- In a group, the speaker's name lines up with the first bubble's text. The avatar sits beside the bottom of
+  the last bubble, above any reactions. The rows keep the same left edge as the turn grows. Long names truncate
+  on one line and keep their full accessible label. In direct messages the sides identify the speakers.
+  A swipe on the phone or focus or hover on the web reveals each message's time.
+- Only the latest outgoing text bubble keeps its delivery or read check visible. A reply leaves it in place.
+  Sending another message retires it. The check sits inside the rounded corner, with extra padding on that side
+  only when the check is present. On the web, hovering or focusing an older message reveals its receipt without
+  moving its text. A tap or click opens the receipt details.
+- Flat fills replace the gradient described above. My words use the theme’s action colors by default. The light
+  and strong tones are still available. A table or code block keeps its own reading surface.
+- Consecutive bubbles stand 4 points apart. Only adjoining corners on the speaker’s side tighten from 18 to 6.
+  A new turn has 16 points of space. A divider starts a new turn, and a reaction or attachment interrupts the
+  join without repeating the speaker.
+- A standalone event is centered as a unit. Wrapped lines start under the first word. Its mark and time remain
+  on the first line. A join that names the inviter uses one sentence, such as “Lia added Ada to the channel”.
+
+## Addendum (2026-12-14): one material for a turn's bubbles and cards
+
+A turn mixed three materials: someone else's bubble, gray with no line; a card in a message (a request, a file, a
+block, a poll, a hand-off), white with a hairline; and what the card held (an option, a file's tile, a block's parts),
+a third gray. Beside iMessage and WhatsApp the turn read as broken. On the web and the phone, in every look:
+
+- A card in a message takes someone else's bubble's gray, with no line (web `--msg-card-face` from `--msg-bubble`,
+  `--msg-card-edge: none`; phone `cardMaterial` in `features/chat/logic.ts`, through `useMessageCardFrame`). Away from
+  a message a card stays raised.
+- What a card holds stands on wells of the page's color, 10 round, 8 from the card's edge: inside `.ac-msgcard` the
+  web's `--sunken`, `--raised` and `--msg-well` are the page's color, and the phone's frame gives its `well`.
+- Where rows show a hover plate (Confortável, Esquerda, Compacto) the card is a tint over its row, so the plate
+  darkens it too. Over a conversation's background it is lifted as the bubbles are.
+
+Code: `packages/ui/src/styles/tokens.css` (`--msg-bubble`), `components.css` (`.ac-msgcard`), the token generator in
+`packages/tokens`; phone `features/chat/look.ts` (`useMessageCardFrame`), `logic.ts` (`cardMaterial`),
+`shared/parts.tsx`, `blocks/SpecBlock.tsx`, `blocks/PollCard.tsx`, `files/MessageFiles.tsx`; tests
+`apps/mobile/test/features/card-material.test.ts`, `chat-bubble-cards.test.ts`.
+
+## Addendum (2026-12-14) on albums and captions
+
+In a bubble the photo comes first and its caption sits below it on the same side, with a short join between the two.
+A lone picture fits in the same height as a four-tile album at the available width. Photos taller than 3:4 use
+a centered portrait crop in the conversation, including during upload. The viewer opens the complete image.
+A quote, another kind of attachment or a separate voice message keeps the ordinary reading order. A voice message
+keeps its transcript under the player. On the phone an uploaded document in a bubble shows its name, type and size
+in one row. The person can open the file for the full preview.
+
+Two or more photos or videos in one message share a frame. A pair splits it down the middle. In a group of three
+the first takes the left column. Four fill two rows. The other files keep up to two rows below the frame. The layout
+uses the attachment references, so the phone can draw the same slots while uploading and once the message arrives.
+A video has a still, a play mark and its duration when known. A single video keeps the inline player.
+
+A tap opens the chosen photo or video. Paging visits just the media in send order. When the message has more media
+than fit, the last tile shows how many more there are. That count and the extra files button open one list of all
+available attachments in send order, including documents between photos. On the phone the list is a sheet. On the
+web it is a dialog. Choosing a photo or video there starts the same viewer at that item. The conversation loads only
+the visible previews and the list bounds its thumbnail requests.
+
+The shared split lives in `packages/client/src/lib/artifacts.ts` (`messageAlbum`). The phone lays out the cells in
+`features/files/mosaic.ts`. On the web `MessageFileCards` and `ImageSet` share the viewer order.
+
+## Addendum (2026-12-15) on requests and background work
+
+A request or a background job can be the speaker's entire message, or follow a sentence in the same message.
+In Bubbles the web and phone count each of those parts when joining the turn. The middle card of a three-part
+reply has both corners on the speaker's side tightened. A card that ends the turn keeps its bottom corner round.
+The same four-point gap separates the parts in either case.
+
+The first bubble carries the name and the last carries the avatar, above any reactions or thread link.
+Each decision remains a separate action. Its outcome keeps the same place. The time of each message is still
+available on a pull or on hover or focus. A job shows its title, status and optional update. Stop stays at the
+trailing edge of the first line, even if the update wraps.
+
+## Addendum (2026-12-17) on addresses and pills in a bubble
+
+An address's pill lost its plate on a bubble (the amendment of 2026-12-10) and kept nothing in its place: an agent's
+"cvc.com.br/…/ORL" read as the words around it, with only its site's icon apart. A solid bubble of mine also left
+some pills in the page's ink. My ink bubble, the default, is that very color, so they vanished: on the phone an
+address's and a #channel's words, on the web a #channel's, a message's and a file's pill, white words on the page's
+white plate in the light theme.
+
+- On a bubble an address's pill (a known service's, any other site's) has no plate and its words take a message
+  link's underline, so every link in a bubble reads as one. Off a bubble it keeps its plate and no underline. On the
+  web `.link-pill` in `components.css`, with no padding before the stop after it. On the phone `pillLook` in
+  `features/chat/logic.ts`, the words alone underlined, never the icon or the space after it.
+- On a solid bubble of mine (the ink and strong tones) every pill takes the bubble's words' color: an address's words,
+  underline and icons, a service's logo too (a brand's own color faded into the bubble), a #channel's words, and a
+  message's, a file's and an id's pill on a plate of that color, as a mention and code are there (on the web a
+  #channel's pill too, the phone drawing a #channel with no plate). A link's underline is that color at half. On the
+  web `--own-words` and its `--line-strong`; on the phone `ink` from `Spans` to every pill, `refLook` for the plated
+  ones. This ends the 2026-12-10 exception of a solid bubble of mine on the phone, whose pills kept their plate and
+  the page's dark words: they read as the web's.
+
+Code: `packages/ui/src/styles/components.css` (`.ac-msg[data-look="bubbles"] .ac-msg__text .link-pill`, the own
+bubble's rules), phone `features/chat/logic.ts` (`pillLook`, `refLook`), `LinkPillText.tsx`, `ChannelRefText.tsx`,
+`MessageRefText.tsx`, `FileRefText.tsx`, `IdRefText.tsx`, `UnreachableRef.tsx`; test
+`apps/mobile/test/features/message-links.test.ts`; story `Web/Chat/Links`.
+
+## Addendum (2026-12-17) on my bubbles' default color
+
+The ink bubble that became the default with the amendment of 2026-12-13 read too heavy: in the light theme a run of
+my messages was a black block beside the agent's gray, in the dark theme a white one. The owner chose the light tone
+as the default instead, after comparing it with a softer gray and with the strong tone.
+
+- My bubbles open in a light shade of the conversation's color: the agent's in a DM, the workspace's sky (its accent,
+  ADR 0193) in a channel or a group. The words stay in the page's ink. This is the light tone as it already was, a flat
+  fill, 20% of the color over the page in the light theme and 30% in the dark one.
+- Neutral (ink) and strong stay as choices for each kind of conversation, and a saved choice still wins: whoever
+  picked Neutral keeps the ink bubble, and the addendum above still governs pills on it.
+- The conversation's color behind my words bends the design system's rule that the sky is only identity
+  (`docs/design/design-system/README.md`), as the light default did before 2026-12-13.
+
+Code: `DEFAULT_CHAT_TONE` in `packages/client/src/lib/chat-look.ts`, read by the web and the phone; tests
+`packages/client/test/chat-look-lib.test.ts`, `apps/web/test/chat-looks.test.tsx`,
+`apps/mobile/test/features/chat-look.test.ts`; stories `Kit/Chat/Message` (grouped bubbles, neutral tone) and
+`Web/Chat/Links` (neutral bubbles).

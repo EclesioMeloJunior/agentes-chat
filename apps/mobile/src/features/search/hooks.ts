@@ -1,8 +1,43 @@
-import { useChannels, useDms, useMembers } from "@agenteschat/client";
+import {
+  type SearchFilterInput,
+  type SearchKind,
+  useChannels,
+  useDms,
+  useMembers,
+  useSearch,
+} from "@agenteschat/client";
 import type { SearchDirectory } from "@agenteschat/client/lib/search-filters";
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { readValue, writeValue } from "@/lib/storage";
 import { useDirectory, useOrgId } from "../shared/hooks";
+
+/** Coalesce a burst of typing without holding up local matches, a sort, or a filter with no words. */
+const SEARCH_PAUSE_MS = 150;
+
+export function useSearchHits(orgId: string, q: string, kinds: SearchKind[], filters?: SearchFilterInput) {
+  const words = q.trim();
+  const [settled, setSettled] = useState("");
+  useEffect(() => {
+    if (!words) {
+      setSettled("");
+      return;
+    }
+    const timer = setTimeout(() => setSettled(words), SEARCH_PAUSE_MS);
+    return () => clearTimeout(timer);
+  }, [words]);
+  // An empty query with no filters is disabled. Never ask for a partial word or the previous word with new filters.
+  const typing = words !== "" && words !== settled;
+  const hits = useSearch(orgId, typing ? "" : words, kinds, typing ? undefined : filters);
+  return {
+    data: hits.data,
+    isLoading: hits.isLoading || (typing && !hits.data),
+    isPlaceholderData: hits.isPlaceholderData,
+    isFetching: typing || hits.isFetching || hits.isPlaceholderData,
+    isSuccess: !typing && !hits.isPlaceholderData && hits.isSuccess,
+    isError: !typing && hits.isError,
+    refetch: hits.refetch,
+  };
+}
 
 /** Who and where a search's filters can name (ADR 0123): the workspace's people and agents, my channels and DMs. */
 export function useSearchDirectory(): SearchDirectory {

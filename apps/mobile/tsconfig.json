@@ -3,10 +3,20 @@
   "compilerOptions": {
     "strict": true,
     "noImplicitOverride": true,
+    "incremental": true,
     "types": ["node"],
     "paths": {
       "@/*": ["./src/*"]
     }
   },
-  "include": ["app/**/*.ts", "app/**/*.tsx", "src/**/*.ts", "src/**/*.tsx", "app.config.ts"]
+  "include": [
+    "app/**/*.ts",
+    "app/**/*.tsx",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "pictures/**/*.ts",
+    "pictures/**/*.tsx",
+    "app.config.ts",
+    "expo-env.d.ts"
+  ]
 }

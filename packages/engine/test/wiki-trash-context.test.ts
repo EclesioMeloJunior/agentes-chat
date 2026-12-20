@@ -361,13 +361,13 @@ describe("what goes into a run's context, on a 200-page vault", () => {
     f = await setup();
     const closed = await page("Fechada", "", "Só para outro agente.");
     const open = await page("Regras", "", "r".repeat(3000));
-    const named = await page("Contrato", "", "c".repeat(3000));
+    const named = await page("Contrato", "", "c".repeat(12_000));
     for (const p of [closed, open]) await setWikiPageAgentContext(deps(), f.owner.id, f.org.id, p.id, true);
     await setWikiPagesAgents(deps(), f.owner.id, f.org.id, [closed.id], []);
     const run = await retrieveWikiForRun(deps(), {
       orgId: f.org.id,
       text: "veja o [[Contrato]]",
-      budgetChars: 1800,
+      budgetChars: 10_300,
       reader: async () => ({ type: "agent", agentId: f.agent.id, requestedByUserId: f.owner.id }),
     });
     expect(run.held).toBe(false);

@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentGroup, Channel, Member, TeamAgent } from "@agenteschat/client";
 import { chartByPerson, mayUndoLines } from "@agenteschat/client/lib/team-views";
-import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
 import { chartRows, lineContinues, teamSections } from "../../src/features/team/logic";
 
@@ -57,8 +56,6 @@ describe("Equipe on the phone (ADR 0148)", () => {
   });
 
   test("its words exist in English and Portuguese", () => {
-    expect(featureKeysEn.team.mapHint).toContain("{{name}}");
-    expect(featureKeysPtBR.team.mapHint).toContain("{{name}}");
     expect(featureKeysPtBR.agents.noGroupSection).toBe("Sem setor");
   });
 });

@@ -1,3 +1,19 @@
+/** Room below the final message when the conversation is at rest. */
+export const LIST_END_AIR = 22;
+/** The transition from the conversation to the composer's background, in points. */
+export const DOCK_FADE = 16;
+const EDGE_LEAD = 32;
+
+/**
+ * The glass field floats over the list. UIKit handles its scroll edge, so there is no backdrop to draw.
+ * Solid controls keep the old transition, starting below the working line when it is docked.
+ */
+export function dockFade({ lead, glass }: { lead: boolean; glass: boolean }) {
+  if (glass) return null;
+  if (!lead) return { top: 0, height: DOCK_FADE };
+  return { top: -EDGE_LEAD, height: EDGE_LEAD + DOCK_FADE };
+}
+
 /**
  * The conversation's dock height (the composer's box with the lines over it), kept outside the screen's state: what is
  * drawn from it (the keyboard's gesture area, an empty conversation's greeting, the skeleton) redraws alone when it
@@ -53,23 +69,6 @@ export function createDockHeight(): DockHeight {
 export function composerLift(height: number, progress: number, lift: number): number {
   "worklet";
   return Math.max(0, -height - lift * progress);
-}
-
-/**
- * Where the composer's box lays its ground, in points from the box's top, where the field is glass (iOS 26 and later,
- * `DockBox`). The field's row ends at the box's bottom padding (`bottomPad`); `top` is the box's room over it, and
- * `line` the field's one-line height. Nothing over the field: the ground starts at the top of the field's last line and
- * fades in down it (`line` long, solid at the field's bottom), so what passes under the box shows through the glass
- * and dissolves as it goes under, as the system's soft edge under its bars. Behind every line of the field the field's
- * own blur takes what passes there (`FieldGlass`): its colors show, never its words behind the words typed. Something
- * over the field (a line, the reply bar, a banner, a voice take's bar) or no field measured yet (`row` 0): 0, the box's
- * top, its short fade there, so what stands there reads on the ground and never over words. A worklet.
- */
-export function dockGroundTop(box: number, row: number, bottomPad: number, top: number, line: number): number {
-  "worklet";
-  if (row <= 0) return 0;
-  const over = box - bottomPad - row - top;
-  return over > 0.5 ? 0 : Math.max(0, box - bottomPad - line);
 }
 
 /**

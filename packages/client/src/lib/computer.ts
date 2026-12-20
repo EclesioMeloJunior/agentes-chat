@@ -156,7 +156,7 @@ export interface SetupView {
     | `computerSetup.status.${SetupStatus}`;
   /** The short word for a chip. */
   chipKey: `computerSetup.chip.${SetupStatus}`;
-  /** `computerSetup.specs`'s values ("4 CPUs · 8 GB…"), once the provisioner said. */
+  /** `computerSetup.specs`'s values ("8 CPUs · 16 GB…"), once the provisioner said. */
   specs: ComputerSetup["specs"];
   /** The computer itself, once made (its page). */
   machineId: string | null;
@@ -435,7 +435,7 @@ const givenNames = (orgName: string): string[] => [
 
 /**
  * The agent's computer as this reader calls it. The workspace's own keeps the name it got in its first owner's
- * language (mirrors `managedMachineName` in packages/engine/src/machine-provisioning.ts) until someone renames
+ * language (mirrors `managedMachineName` in packages/engine/src/machine-names.ts) until someone renames
  * it: until then it reads in the reader's words, as before it exists, in the workspace's mode (a name given in the
  * other mode reads as this one's too). Any other computer goes by its own name, and the server's own, until its
  * runner names it, by what it is. `personal`: the workspace is personal (ADR 0159), where its own computer is its

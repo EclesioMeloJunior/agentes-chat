@@ -54,7 +54,7 @@ import {
 } from "./right-hand-seats";
 import { folderPickable, runByApp, runnerUpdateOf } from "./runner-update";
 
-const { machines, agents, users, organizationMembers } = schema;
+const { machines, agents, organizations, users, organizationMembers } = schema;
 
 /**
  * Connected computers (ADR 0025): the machine token, the list, pause and
@@ -273,7 +273,9 @@ type ReconnectRow = Pick<MachineRow, "online" | "lastSeenAt" | "deletedAt" | "ki
  * A computer just gone that comes back by itself (a network blip, its runner dialing again, our own restart): the
  * apps say it is reconnecting, never offline, for the outage grace (`TASK_OFFLINE_GRACE_MS`, when an outage starts
  * and its runs stop waiting quietly). One cut off by our own stop counts it from this server's start: no runner could
- * dial back while it was down. Not one that quit (`stopped`), went to another workspace, or sleeps in standby.
+ * dial back while it was down. Not one that quit (`stopped`), went to another workspace, or sleeps in standby. A
+ * workspace's own computer never quits: its runner stops only for the platform's own restarts (an update), so its
+ * `stopped` is a reconnect too.
  */
 export function shownReconnecting(row: ReconnectRow, now = new Date()): ShownMaintenance | null {
   if (row.deletedAt || row.movedToMachineId || !row.lastSeenAt || machineOnline(row, now)) return null;
@@ -282,7 +284,7 @@ export function shownReconnecting(row: ReconnectRow, now = new Date()): ShownMai
   const seen = row.lastSeenAt.getTime();
   const last = row.disconnects?.[0];
   const closed = last && Date.parse(last.at) >= seen ? last : undefined;
-  if (closed?.code === RUNNER_STOPPED_CLOSE) return null;
+  if (closed?.code === RUNNER_STOPPED_CLOSE && row.kind !== "managed") return null;
   const ourStop =
     closed?.code === SERVER_STOP_CLOSE.code &&
     serverStartedAt !== null &&
@@ -787,7 +789,15 @@ export async function usesOnlyLent(db: Executor, orgId: string): Promise<boolean
 /** The computers `orgId` is lent "only" (`usesOnlyLent`), the newest pick first. */
 const onlyLenders = (db: Executor, orgId: string) =>
   db
-    .select({ id: machines.id, name: machines.name })
+    .select({
+      id: machines.id,
+      name: machines.name,
+      stalledAt: machines.egressStalledAt,
+      paused: machines.paused,
+      pausedUntil: machines.pausedUntil,
+      lastSeenAt: machines.lastSeenAt,
+      pairedByUserId: machines.pairedByUserId,
+    })
     .from(machines)
     .where(
       and(
@@ -801,24 +811,48 @@ const onlyLenders = (db: Executor, orgId: string) =>
     )
     .orderBy(desc(sql`coalesce(${machines.egressShareAt}, ${machines.createdAt})`));
 
+const noInternetOf = (cause: string | undefined): "own" | "ours" | null =>
+  cause === "own" || cause === "ours" ? cause : null;
+
 /**
- * The computer `orgId`'s agents use only the internet of (`usesOnlyLent`), while none such is online: they have no
- * internet now. Null otherwise.
+ * The computer `orgId`'s agents use only the internet of (`usesOnlyLent`), while none such carries: offline or paused
+ * (a paused one lends nothing, the server passes it over, as the apps say in `machineViews`), or online with its lent
+ * connections failing (`stalled`, `egress_stalled_at`). They have no internet now. Null otherwise. `since`: when it
+ * stopped carrying (its stall, else when it was last seen), `pairedByUserId`: whose it is.
  */
 export async function lentOnlyOffline(
   deps: { db: Executor; machines?: { status(machineId: string): Promise<{ online: boolean } | null> } },
   orgId: string,
-): Promise<{ machineId: string; name: string } | null> {
+): Promise<{
+  machineId: string;
+  name: string;
+  stalled: boolean;
+  since: Date | null;
+  pairedByUserId: string | null;
+} | null> {
   const rows = await onlyLenders(deps.db, orgId);
   const [first] = rows;
   if (!first || !deps.machines) return null;
   const online = await Promise.all(rows.map((r) => deps.machines?.status(r.id).catch(() => null)));
-  return online.some((m) => m?.online) ? null : { machineId: first.id, name: first.name };
+  const up = rows.map((r, i) => online[i]?.online === true && !machinePause(r));
+  if (rows.some((r, i) => up[i] && !r.stalledAt)) return null;
+  const stalled = rows.find((_r, i) => up[i]);
+  const shown = stalled ?? first;
+  return {
+    machineId: shown.id,
+    name: shown.name,
+    stalled: stalled !== undefined,
+    since: (stalled ? shown.stalledAt : shown.lastSeenAt) ?? null,
+    pairedByUserId: shown.pairedByUserId,
+  };
 }
 
-/** What an agent reads when nothing reaches the internet because the computer it is lent "only" is offline. */
-export const lentOfflineText = (name: string) =>
-  `No internet: ${name} is offline, and this workspace's agents use only its internet ("Use only this computer's internet" on its page). Nothing reaches the internet until it is back online.`;
+/**
+ * What an agent reads when nothing reaches the internet because the computer it is lent "only" doesn't carry it:
+ * offline, or online but passing nothing on (`stalled`).
+ */
+export const lentOfflineText = (name: string, stalled = false) =>
+  `No internet: ${name} ${stalled ? "is online but doesn't pass its connection on" : "is offline"}, and this workspace's agents use only its internet ("Use only this computer's internet" on its page). Nothing reaches the internet until it ${stalled ? "carries connections again" : "is back online"}.`;
 
 /**
  * The workspace's computer's observed way out, its country kept only when it was seen on the route its agents take
@@ -891,11 +925,17 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
   const lenders = rows.filter(
     ({ machine: r }) => r.kind === "connected" && r.egressShare && r.protocol >= EGRESS_SHARE_PROTOCOL,
   );
-  const lends = ({ machine: r }: (typeof rows)[number]) => machineOnline(r, now) && !machinePause(r, now);
+  const lends = ({ machine: r }: (typeof rows)[number]) =>
+    machineOnline(r, now) && !machinePause(r, now) && r.egressStalledAt === null;
   const lenderOnline = lenders.some(lends);
   // Lent "only" (amendment 2026-11-27 c) and none such lends now: the agents have no internet, and the apps say whose.
   const onlyLenders = lenders.filter((r) => r.machine.egressOnly);
-  const onlyLender = onlyLenders.some(lends) ? undefined : onlyLenders.at(-1);
+  // One online that passes nothing on is the one to name: it is there, and the reason is its own.
+  const onlyLender = onlyLenders.some(lends)
+    ? undefined
+    : (onlyLenders.filter((r) => machineOnline(r.machine, now)).at(-1) ?? onlyLenders.at(-1));
+  // Runs waiting on a computer's own internet (`agentsReach`): its page says so.
+  const cutOff = await (await import("./agents-reach")).noInternetWaits(db, orgId);
   return rows.map(({ machine: m, pairedByName }) => {
     const mine = m.pairedByUserId === actorId;
     const pause = machinePause(m, now);
@@ -931,8 +971,17 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
        */
       egressOffline:
         managed && onlyLender
-          ? { machineId: onlyLender.machine.id, name: onlyLender.machine.name, userName: onlyLender.pairedByName }
+          ? {
+              machineId: onlyLender.machine.id,
+              name: onlyLender.machine.name,
+              userName: onlyLender.pairedByName,
+              /** Online, but its lent connections fail (`egress_stalled_at`). */
+              stalled: machineOnline(onlyLender.machine, now) && onlyLender.machine.egressStalledAt !== null,
+              userId: onlyLender.machine.pairedByUserId,
+            }
           : null,
+      /** Its agents wait for its own internet (`agentsReach` `own`, or `ours` on the workspace's computer). */
+      noInternet: noInternetOf(cutOff.get(m.id)?.cause),
       lastSeenAt: m.lastSeenAt?.toISOString() ?? null,
       hostname: managed ? "" : m.hostname,
       os: managed ? "other" : m.os,
@@ -1026,6 +1075,14 @@ async function machineViews(db: Database, actorId: string, orgId: string, only?:
             chromeForTesting: m.executors.browser.chromeForTesting === true,
           }
         : null,
+      /** Whether the agents' desktops can run there (protocol 18, ADR 0058); null when its runner doesn't say. */
+      desktop: m.executors?.desktop
+        ? {
+            available: m.executors.desktop.available,
+            reason: m.executors.desktop.reason ?? null,
+            code: m.executors.desktop.code ?? null,
+          }
+        : null,
       /** Whether agents can use their desktops there (protocol 21, ADR 0062); null when its runner doesn't say. */
       desktopUse: m.executors?.desktopUse
         ? {
@@ -1104,6 +1161,11 @@ export async function setMachineEgressWaiting(
     .returning({ id: machines.id });
   if (!row) return null;
   await publishMachineUpdated(deps.pubsub, orgId, machineId, { egressWaiting: waiting });
+  // Its way out is back: runs waiting on it as ours (`agentsReach`) go on now, not at their next retry.
+  if (!waiting) {
+    const { resumeRunsWaitingForMachine } = await import("./run-resume");
+    await resumeRunsWaitingForMachine(deps.db, machineId, { pubsub: deps.pubsub }).catch(() => []);
+  }
   return { waiting };
 }
 
@@ -1210,8 +1272,10 @@ export async function machineAgents(db: Database, orgId: string, machineId: stri
       account: agents.brainAccountId,
       builtin: agents.builtin,
       locale: users.locale,
+      accent: organizations.accent,
     })
     .from(agents)
+    .innerJoin(organizations, eq(organizations.id, agents.orgId))
     .leftJoin(users, eq(users.id, agents.ownerUserId))
     .where(
       and(
@@ -1264,6 +1328,7 @@ export async function machineAgents(db: Database, orgId: string, machineId: stri
       ...(a.appearance
         ? { look: { color: a.appearance.color, eyes: a.appearance.eyes, accessory: a.appearance.accessory } }
         : {}),
+      ...(a.accent ? { accent: a.accent } : {}),
       // System mode keeps an account's folder with this agent's user only while it thinks with it.
       ...(account ? { account } : {}),
       ...(extra.length > 0 ? { accounts: extra } : {}),
@@ -1285,8 +1350,14 @@ const agentLocale = (locale: string | null) => appLocale([locale], true) ?? "en"
 
 async function rightHandRow(db: Database, orgId: string) {
   const [row] = await db
-    .select({ handle: agents.handle, name: agents.name, appearance: agents.appearance })
+    .select({
+      handle: agents.handle,
+      name: agents.name,
+      appearance: agents.appearance,
+      accent: organizations.accent,
+    })
     .from(agents)
+    .innerJoin(organizations, eq(organizations.id, agents.orgId))
     .where(and(eq(agents.orgId, orgId), eq(agents.builtin, RIGHT_HAND), isNull(agents.archivedAt)));
   return row ?? null;
 }
@@ -1303,13 +1374,14 @@ const seatListed = (a: RightHandRow, seat: Awaited<ReturnType<typeof seatPlaces>
   ...(a.appearance
     ? { look: { color: a.appearance.color, eyes: a.appearance.eyes, accessory: a.appearance.accessory } }
     : {}),
+  ...(a.accent ? { accent: a.accent } : {}),
   // Its turns never run there (the locked chat turn is the agent's own), so its containers service is no way out.
   containers: true,
 });
 
 /**
  * The agents on the org's machines changed (pointed at or away, renamed, a
- * new look, archived): the replica holding each machine's socket sends its
+ * new look or workspace accent, archived): the replica holding each machine's socket sends its
  * `agents` frame again.
  */
 export async function publishMachineAgentsChanged(pubsub: PubSub | undefined, orgId: string) {

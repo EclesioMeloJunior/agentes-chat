@@ -300,6 +300,45 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     }
   });
 
+  test("a sign-in the computer refuses: Claude's login it can't run yet says to wait, one off how to connect again", async () => {
+    const realOpen = window.open;
+    window.open = (() => null) as unknown as typeof window.open;
+    try {
+      for (const [error, line] of [
+        [
+          new ApiError(409, "account.claude_login_starting", "not yet", { computer: "MacBook" }),
+          "O MacBook ainda está se preparando para o login do Claude para todos os agentes. Tente de novo em alguns minutos.",
+        ],
+        [
+          new ApiError(409, "account.claude_login_off", "off", { computer: "MacBook" }),
+          "O MacBook não consegue usar o login do Claude para todos os agentes agora. Remova esta conta em Contas de IA e conecte o Claude de novo.",
+        ],
+        // The computer's own English stays out of a translated screen.
+        [
+          new ApiError(503, "machine.bad_request", "Too many sign-ins are in progress on this computer."),
+          "O computador não conseguiu fazer isso agora. Confira se ele está ligado e tente de novo.",
+        ],
+        [
+          new ApiError(503, "machine.timeout", "the computer mac did not answer within 120 s"),
+          "O computador não respondeu a tempo.",
+        ],
+      ] as const) {
+        const { api } = await onMac({ accounts: [work, theos] });
+        api.machines.beginAccountLogin = async () => {
+          throw error;
+        };
+        const d = await brainDialog();
+        const block = await addLogin(d, "Pessoal");
+        await click(within(d).getByRole("button", { name: "Entrar com Claude" }));
+        await settle(6);
+        expect(shownText(block)).toContain(line);
+        cleanup();
+      }
+    } finally {
+      window.open = realOpen;
+    }
+  });
+
   test("Add account: Copy link begins the sign-in with no window, copies its link and shows the code step", async () => {
     const { state, api } = await onMac({ accounts: [work, theos] });
     const opened: string[] = [];
@@ -483,7 +522,10 @@ describe("Quem pensa: the account on the computer and the effort (ADR 0041)", ()
     machines?.endLogin(machines.lastLogin()?.loginId ?? "", { state: "failed" });
     (within(block).getByRole("textbox", { name: "Código do Claude" }) as HTMLInputElement).focus();
     await paste("c0de-from-claude#st4te");
-    expect(shownText(block)).toContain("Não deu para entrar nessa conta. Tente de novo.");
+    // The code is sealed first (WebCrypto, off the JS thread), as in `delivered`: wait for the answer, not for ticks.
+    await waitFor(() => expect(shownText(block)).toContain("Não deu para entrar nessa conta. Tente de novo."), {
+      timeout: 10_000,
+    });
     expect(within(block).getByRole("button", { name: "Tentar de novo" })).toBeTruthy();
     expect(within(block).queryByRole("status")).toBeNull();
     expect(document.activeElement === block).toBe(true);

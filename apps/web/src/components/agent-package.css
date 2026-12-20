@@ -1,0 +1,327 @@
+.agent-package,
+.agent-package__sections {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agent-package p,
+.agent-package__sections p {
+  margin: 0;
+}
+.agent-package__team {
+  container: agent-package / inline-size;
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.agent-package__hand {
+  display: flex;
+  isolation: isolate;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6) var(--space-4);
+  min-width: 0;
+}
+.agent-package__card {
+  flex: 0 1 148px;
+  min-width: 0;
+  transform: translateY(var(--rise, 0px)) rotate(var(--turn));
+  transform-origin: 50% 75%;
+}
+.agent-package__card + .agent-package__card {
+  margin-inline-start: max(calc(-1 * var(--space-8)), -9%);
+}
+/* With three cards, the two after the first overlap less. Count only siblings in this hand. */
+.agent-package__card:nth-last-child(n + 3) ~ .agent-package__card {
+  margin-inline-start: max(calc(-1 * var(--space-8)), -6%);
+}
+.agent-package__card[data-front="true"] {
+  --rise: calc(-1 * var(--space-2));
+  z-index: 1;
+}
+.agent-package__card:focus-within {
+  z-index: 2;
+}
+.agent-package__pick {
+  display: block;
+  width: 100%;
+  border-radius: var(--radius-lg);
+}
+.agent-package__print {
+  display: grid;
+  padding: var(--space-1);
+  background: var(--raised);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--e2);
+  min-width: 0;
+}
+.agent-package__card[data-front="true"] .agent-package__print {
+  box-shadow: var(--e3);
+}
+.agent-package__art {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-md);
+  min-width: 0;
+  aspect-ratio: 1.26;
+}
+.agent-package__face {
+  position: absolute;
+  bottom: 7%;
+  width: 49%;
+  display: grid;
+  aspect-ratio: 1;
+}
+/*
+ * The name: one line as wide as the picture over it, a size smaller while it runs past (`CardName`, `data-form`), its
+ * words wrapping in the smallest only when even that can't hold it. Every size keeps the line's height, so the cards of
+ * one hand stay level.
+ */
+.agent-package__name {
+  min-width: 0;
+  padding: var(--space-1) 0 var(--space-2);
+  text-align: center;
+  font-size: var(--text-md);
+  line-height: calc(var(--text-md) * 1.25);
+  white-space: nowrap;
+}
+.agent-package__name[data-form="1"] {
+  font-size: var(--text-sm);
+}
+.agent-package__name[data-form="2"],
+.agent-package__name[data-form="3"] {
+  font-size: var(--text-xs);
+}
+.agent-package__name[data-form="3"] {
+  white-space: normal;
+  text-wrap: balance;
+}
+.agent-package__caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: min(100%, 324px);
+  justify-self: center;
+  min-width: 0;
+}
+.agent-package__bio {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.agent-package__position {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.agent-package__bio strong {
+  color: var(--ink);
+  font-size: var(--text-md);
+}
+/* In a narrow message the two arrows would leave less than one line for the role and handle. */
+@container agent-package (max-width: 260px) {
+  .agent-package__caption {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+  .agent-package__caption > .agent-package__bio {
+    order: -1;
+    flex-basis: 100%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-package__card {
+    transition: transform 220ms ease;
+    animation: package-deal 430ms cubic-bezier(0.2, 0.9, 0.25, 1.08);
+  }
+  .agent-package__card:first-child:nth-last-child(2) {
+    --start: calc(50% - var(--space-4));
+  }
+  .agent-package__card:last-child:nth-child(2) {
+    --start: calc(var(--space-4) - 50%);
+  }
+  .agent-package__card:first-child:nth-last-child(3) {
+    --start: calc(100% - var(--space-8));
+  }
+  .agent-package__card:last-child:nth-child(3) {
+    --start: calc(var(--space-8) - 100%);
+  }
+  .agent-package__card:not([data-front="true"]):has(:hover, :focus-visible) {
+    --rise: calc(-1 * var(--space-3));
+  }
+}
+@keyframes package-deal {
+  from {
+    transform: translateX(var(--start, 0)) scale(0.94);
+  }
+}
+.agent-package__note {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+/* Install takes the first line. The two smaller actions share the next while their labels fit. */
+.agent-package__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-2);
+  width: 100%;
+}
+.agent-package__actions > * {
+  flex: auto;
+}
+/* The totals at the foot of the package review. */
+.agent-package__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.agent-package__counts > div {
+  display: flex;
+  gap: var(--space-1);
+}
+.agent-package__counts dd {
+  margin: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.agent-package__apps {
+  container-type: inline-size;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.agent-package__apps-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  justify-content: space-between;
+}
+.agent-package__apps-heading [role="status"] {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.agent-package__app {
+  padding-block: var(--space-1);
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+@media (pointer: coarse) {
+  .agent-package__app-action > button {
+    min-height: 44px;
+  }
+}
+.agent-package__sections {
+  gap: var(--space-6);
+}
+.agent-package__sections p {
+  white-space: pre-wrap;
+  padding-top: var(--space-1);
+  color: var(--muted);
+}
+/*
+ * The package's review (`PackageReview`): a section per kind under its heading, an item a line with its box, its name
+ * and a quiet line after it, and what ends the line (Editar, the arrow that opens its text). Under them, at the line's
+ * width, its text or an agent's fields. An item left out goes quiet, its box still there to bring it back.
+ */
+.agent-package__review {
+  display: grid;
+  gap: var(--space-6);
+  min-width: 0;
+}
+/* The heading keeps its own 8 above the list (`GroupHeading`). */
+.agent-package__part {
+  display: grid;
+  min-width: 0;
+}
+.agent-package__items {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.agent-package__item {
+  --pkg-line: 24px;
+  --pkg-text: 20px;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-block: var(--space-1);
+  min-width: 0;
+}
+.agent-package__box,
+.agent-package__lead {
+  flex: none;
+  display: flex;
+  height: var(--pkg-line);
+}
+.agent-package__lead {
+  align-items: center;
+}
+.agent-package__body {
+  flex: 1;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.agent-package__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/*
+ * The name and its quiet line on one line while they fit, the line wrapping under the name after it: its first line in
+ * the middle of the face's, the next ones a line of text apart, never a last word alone. Narrower than 10em beside what
+ * ends the line (a phone, a large text), that goes to a line of its own, at the end, and the words keep the width.
+ */
+.agent-package__text {
+  flex: 1 1 10em;
+  min-width: 0;
+  padding-block: calc((var(--pkg-line) - var(--pkg-text)) / 2);
+  line-height: var(--pkg-text);
+  text-wrap: pretty;
+  cursor: pointer;
+}
+.agent-package__row-title {
+  font-weight: 600;
+}
+.agent-package__row-line {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.agent-package__item[data-off] :is(.agent-package__lead, .agent-package__text, .agent-package__full) {
+  opacity: 0.5;
+}
+/* What ends the line, on the name's line however tall its plate. */
+.agent-package__open {
+  flex: none;
+  margin-inline-start: auto;
+  margin-block: calc((var(--pkg-line) - var(--control-h-sm)) / 2);
+}
+.agent-package__sections p.agent-package__full {
+  padding: 0;
+  font-size: var(--text-sm);
+}
+.agent-package__form {
+  display: grid;
+  gap: var(--form-gap);
+  padding-block-end: var(--space-2);
+}
+/* A portrait the sender left out in the review: still in the hand, quiet. */
+.agent-package__card[data-off] .agent-package__print {
+  opacity: 0.45;
+  filter: grayscale(1);
+}

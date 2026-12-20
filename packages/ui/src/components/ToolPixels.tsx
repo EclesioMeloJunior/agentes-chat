@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { bodyTones, drawAgent, idlePose, mixHex } from "../agent/engine.js";
 import { cx } from "../cx";
 import type { AgentColor, AgentEyes } from "./AgentLook";
-import { BAYER, reduced, token, useCanvas } from "./RunPixels";
+import { artTime, BAYER, token, useCanvas } from "./RunPixels";
 
 /**
  * The pixel pieces of a connector's tool review:
@@ -178,84 +178,6 @@ export function ToolLevelBar({
   );
 }
 
-const SPARK = ["..x..", "..x..", "xxlxx", "..x..", "..x.."];
-
-/** The suggestion mark: a small pixel sparkle in the agent's tones (sits on the reason's first line). */
-export function SuggestSpark({ color = "sky", className }: { color?: AgentColor; className?: string }) {
-  const ref = useCanvas((ctx) => {
-    const T = bodyTones(color);
-    ctx.clearRect(0, 0, 5, 5);
-    SPARK.forEach((r, y) => {
-      [...r].forEach((ch, x) => {
-        if (ch === ".") return;
-        ctx.fillStyle = (ch === "l" ? T[4] : T[1]) ?? "#888888";
-        ctx.fillRect(x, y, 1, 1);
-      });
-    });
-  }, false);
-  return <canvas ref={ref} className={cx("ac-toolpx-spark", className)} width={5} height={5} />;
-}
-
-const ASK = [
-  ".xxxxxxx.",
-  "xxxwwwxxx",
-  "xxwxxxwxx",
-  "xxxxxwwxx",
-  "xxxxwxxxx",
-  "xxxxxxxxx",
-  "xxxxwxxxx",
-  ".xxxxxxx.",
-  "..xx.....",
-  "..x......",
-];
-
-/**
- * "Needs your decision" (22×22 cells, 2 css px each; the mission settings'
- * family): the agent bottom-left and a "?" bubble top-right, alive (it
- * blinks, the bubble bobs); still with reduced motion.
- */
-export function AskPixels({
-  color = "sky",
-  eyes = "round",
-  className,
-}: {
-  color?: AgentColor;
-  eyes?: AgentEyes;
-  className?: string;
-}) {
-  const N = 22;
-  const ref = useCanvas((ctx, canvas, tt) => {
-    const dpr = Math.min(2, (typeof devicePixelRatio === "number" && devicePixelRatio) || 1);
-    const P = Math.round(2 * dpr);
-    const W = N * P;
-    if (canvas.width !== W) {
-      canvas.width = W;
-      canvas.height = W;
-    }
-    ctx.clearRect(0, 0, W, W);
-    ctx.imageSmoothingEnabled = false;
-    const still = reduced();
-    const t = still ? 2 : tt;
-    const tn = bodyTones(color);
-    const as = 14;
-    const pose = idlePose(t, 3, { every: 7, expressions: ["happy"] });
-    if (still) {
-      pose.blink = false;
-      pose.expression = undefined;
-    }
-    drawAgent(ctx, 0, (N - as) * P, as * P, { color, eyes, cells: 12, pose });
-    const gy = still ? 0 : Math.round((Math.sin(t * 3) + 1) / 2);
-    ASK.forEach((r, y) => {
-      [...r].forEach((ch, x) => {
-        if (ch === ".") return;
-        ctx.fillStyle = ch === "w" ? "#ffffff" : ((y < 4 ? tn[3] : tn[2]) ?? "#888888");
-        ctx.fillRect((12 + x) * P, (gy + y) * P, P, P);
-      });
-    });
-  }, true);
-  return <canvas ref={ref} className={cx("ac-toolpx-ask", className)} width={44} height={44} />;
-}
-
 /** The done card's agent: happy, idle, alive (still with reduced motion). Its size comes from CSS (64px). */
 export function HappyAgent({
   color = "sky",
@@ -268,7 +190,7 @@ export function HappyAgent({
   size?: number;
   className?: string;
 }) {
-  const t0 = useRef(typeof performance !== "undefined" ? performance.now() / 1000 : 0);
+  const [t0] = useState(() => (typeof performance !== "undefined" ? artTime() : 0));
   const ref = useCanvas((ctx, canvas, t) => {
     const dpr = Math.min(2, (typeof devicePixelRatio === "number" && devicePixelRatio) || 1);
     const s = Math.round((canvas.clientWidth || size) * dpr);
@@ -277,7 +199,7 @@ export function HappyAgent({
       canvas.height = s;
     }
     ctx.clearRect(0, 0, s, s);
-    const pose = idlePose(t - t0.current, 3, { expressions: [] });
+    const pose = idlePose(t - t0, 3, { expressions: [] });
     pose.expression = "happy";
     pose.blink = false;
     const inner = s * 0.82;

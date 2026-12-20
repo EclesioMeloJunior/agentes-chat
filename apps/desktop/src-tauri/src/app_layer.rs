@@ -381,6 +381,8 @@ fn ensure_layer(app: &AppHandle) -> Result<tauri::Webview, String> {
         .on_page_load(move |_, payload| {
             if matches!(payload.event(), PageLoadEvent::Finished) {
                 lock(&on_load).loaded = true;
+                // It draws the window's buttons on Windows: it hears how the window is (title_bar.rs).
+                crate::title_bar::page_loaded(&on_load, LABEL);
             }
         });
     window
@@ -402,19 +404,21 @@ fn own_page(url: &Url) -> bool {
     }
 }
 
-/// The window's inner size in points (see cover.rs `window_points`).
-fn window_points(app: &AppHandle) -> Option<LogicalSize<f64>> {
-    let window = app.get_window(main_window::LABEL)?;
-    let scale = window.scale_factor().ok()?;
-    Some(window.inner_size().ok()?.to_logical(scale))
-}
-
 /// Puts `route` on screen: the main window (made if needed, blank with no server yet), the layer made and told the
 /// route, then shown once it painted it. Never waits on the calling thread (menu events run on the main thread, which
 /// the layer needs to paint).
 pub fn show(app: &AppHandle, route: Route) -> Result<(), String> {
     main_window::ensure_window(app)?;
     ensure_layer(app)?;
+    // Size the hidden layer to the window's logical size before emitting the route so React lays out and starts
+    // entrance animations at real dimensions instead of 0x0.
+    if let (Some(layer), Some(Ok(size))) =
+        (app.get_webview(LABEL), app.get_window(main_window::LABEL).map(|w| main_window::window_points(&w)))
+    {
+        if !lock(app).shown {
+            let _ = layer.set_size(size);
+        }
+    }
     let mode = mode_for(&route, site_there(app), OVERLAY);
     let (seq, wait) = {
         let mut inner = lock(app);
@@ -445,10 +449,11 @@ fn reveal(app: &AppHandle, seq: u64) {
         (inner.route.clone(), inner.mode)
     };
     let Some(layer) = app.get_webview(LABEL) else { return };
-    if let Some(size) = window_points(app) {
+    if let Some(Ok(size)) = app.get_window(main_window::LABEL).map(|w| main_window::window_points(&w)) {
         let _ = layer.set_size(size);
     }
     let _ = layer.show();
+    crate::title_bar::tell(app);
     if let Some(site) = app.get_webview(main_window::LABEL) {
         if hides_site(mode, cfg!(target_os = "linux"), cfg!(target_os = "macos")) {
             let _ = site.hide();
@@ -458,7 +463,7 @@ fn reveal(app: &AppHandle, seq: u64) {
         }
     }
     // Named after what fills it (the Dock's list, the Window menu), never a second "agentes.chat".
-    let title = route.as_ref().and_then(Route::title_key).and_then(|k| crate::menus::labels(app).get(k).cloned());
+    let title = route.as_ref().and_then(Route::title_key).and_then(|k| crate::menus::label(app, k));
     if let (Mode::Full, Some(title), Some(window)) = (mode, title, app.get_window(main_window::LABEL)) {
         let _ = window.set_title(&title);
     }
@@ -539,9 +544,13 @@ pub fn site_changed(app: &AppHandle) {
     emit_state(app);
 }
 
-/// The site's title changed: kept for when the layer steps aside. False while the layer names the window itself.
+/// The site's title changed: kept for when the layer steps aside. False while the layer names the window itself,
+/// or when the title did not change (avoids redundant AppKit title-bar relayouts and traffic-light repositions).
 pub fn site_title(app: &AppHandle, title: &str) -> bool {
     let mut inner = lock(app);
+    if inner.site_title.as_deref() == Some(title) {
+        return false;
+    }
     inner.site_title = Some(title.to_string());
     !(inner.shown && inner.mode == Mode::Full && inner.route.as_ref().and_then(Route::title_key).is_some())
 }

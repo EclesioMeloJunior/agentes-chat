@@ -10,7 +10,8 @@
     ".": "./src/index.ts",
     "./api/http-client": "./src/api/http-client.ts",
     "./lib/*": "./src/lib/*.ts",
-    "./live/testing": "./src/live/testing.ts"
+    "./live/testing": "./src/live/testing.ts",
+    "./calls/testing": "./src/calls/testing.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

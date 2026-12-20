@@ -216,6 +216,10 @@ describe("a picture's, a video's and a PDF's conversation (ADR 0208)", () => {
     );
     expect(aboutWords(t, "video", { label: "1", time: 42.4 })).toBe('live.conversation.about.videoAt {"time":"0:42"}');
     expect(aboutWords(t, "pdf", { label: "1", page: 3 })).toBe('live.conversation.about.pdfPage {"page":3}');
+    expect(aboutWords(t, "page", { label: "2", element: "#planos > h2" })).toBe(
+      'live.conversation.about.pageElement {"n":"2"}',
+    );
+    expect(aboutWords(t, "page", { label: "Landing" })).toBe("live.conversation.about.page");
     expect(aboutWords(t, "image", { label: "Foto" })).toBe("live.conversation.about.image");
   });
 
@@ -233,6 +237,10 @@ describe("a picture's, a video's and a PDF's conversation (ADR 0208)", () => {
     expect(aboutParts(t, ref({ kind: "pdf", selection: { label: "3", page: 2 } }))).toEqual({
       what: 'live.conversation.what.page {"page":2}',
       where: "live.conversation.where.pdf",
+    });
+    expect(aboutParts(t, ref({ kind: "page", selection: { label: "4", element: "#cta", text: "Começar" } }))).toEqual({
+      what: 'live.conversation.what.element {"n":"4"}',
+      where: "live.conversation.where.page",
     });
     expect(aboutParts(t, ref({}))).toEqual({ what: "Banner.png", where: "live.conversation.where.image" });
   });
@@ -393,7 +401,6 @@ describe("a picture's, a video's and a PDF's conversation (ADR 0208)", () => {
   test("the viewer and the PDF's screen push the conversation; a held touch marks a point; a link opens it", () => {
     const viewer = src("features/files/ImageViewer.tsx");
     // One way in, the line; no Comment at the top. A played video's line opens it about that moment.
-    expect(viewer).toContain("{talkFile ? <FileTalkLine file={talkFile} bare onOpen={onLine} /> : null}");
     expect(viewer).toContain("onLine={openLine}");
     expect(viewer).not.toContain('icon="comment"');
     expect(viewer).toContain("if (talkFile && time > PLAYED_S) openTalk({ selection: commentSelection(pins, { time }");
@@ -408,8 +415,9 @@ describe("a picture's, a video's and a PDF's conversation (ADR 0208)", () => {
     expect(zoom).toContain("const gesture = useCompetingGestures(hold, taps);");
     expect(zoom).toContain("const gesture = useCompetingGestures(hold, rest);");
     const document = src("features/files/DocumentViewer.tsx");
-    expect(document).toContain("useTalkFocus(pdfTalk, focusId);");
-    expect(document).toContain("{pdfTalk ? <FileTalkLine file={pdfTalk} /> : null}");
+    // A PDF's or a page's conversation, under it; a page with comments has its line under the message too.
+    expect(document).toContain("useTalkFocus(docTalk, focusId);");
+    expect(src("features/files/MessageFiles.tsx")).toContain('kind === "pdf" || kind === "page" ? undefined : media,');
     expect(document).toContain("router.replace({ ...route, params: { ...route.params, m: focusId } });");
     // A PDF drawn by the system's renderer on both platforms, a held touch marking its page and point.
     expect(document).toContain('const pdf = info?.view === "pdf";');
@@ -424,10 +432,8 @@ describe("a picture's, a video's and a PDF's conversation (ADR 0208)", () => {
     expect(sheets).toContain("const resolvable = !m.local && isPinnedSelection(messageLiveRef(m)?.selection);");
     expect(sheets).toContain('key: "resolve",');
     expect(sheets).toContain('label: resolved ? t("files.comments.reopen") : t("files.comments.resolve"),');
-    // The system's menu on iOS writes through the same hand.
-    expect(src("features/chat/MessageMenu.tsx")).toContain(
-      "resolve: (input, options) => writes.current?.resolve(input, options),",
-    );
+    // A held message's menu writes through the same hand, on both systems (ADR 0310).
+    expect(src("features/chat/hold/HoldView.tsx")).toContain("const resolve = useResolveComment(orgId).mutate;");
     // `message.resolved` in the conversation and on the file's screen.
     expect(src("features/chat/live.ts")).toContain('case "message.resolved":');
     expect(src("features/live-files/talk/hooks.ts")).toContain('if (event.type === "message.resolved") {');
@@ -435,6 +441,29 @@ describe("a picture's, a video's and a PDF's conversation (ADR 0208)", () => {
     expect(src("features/chat/MessageRow.tsx")).toContain(
       "{resolved ? <ResolvedLine resolved={resolved} end={onRight} /> : null}",
     );
+  });
+});
+
+describe("a message whose talk is its file's comments (ADR 0199, addendum of 2026-12-14)", () => {
+  test("one picture, video, PDF or page: only its comments line, and Responder opens them", () => {
+    const row = src("features/chat/MessageRow.tsx");
+    // Its thread's link and "is replying in the thread" give way to the comments line its files draw.
+    expect(row).toContain("const talkFile = talkFileOf(artifactRefs(meta), () => oneFile);");
+    expect(row).toContain("const thread = talkFile ? undefined : threadIn;");
+    expect(row).toContain("const replying = talkFile ? undefined : replyingIn;");
+    // Responder in the conversation pushes the comments; in a thread it quotes as before.
+    const screen = src("features/chat/ChatScreen.tsx");
+    expect(screen).toContain("const file = isThread ? null : messageTalkFile(qc, orgId, m);");
+    expect(screen).toContain("if (!file) return quoteReply(m);");
+    expect(screen).toContain("openFileTalkOf(api, qc, orgId, file)");
+    // No "Responder em thread" on it: its comments are where its talk goes. A thread it started earlier keeps
+    // "Abrir thread", the phone's only way back to it.
+    expect(src("features/chat/sheets.tsx")).toContain(
+      "!inThread && !m.local && (thread || !messageTalkFile(qc, orgId, m))",
+    );
+    const hooks = src("features/live-files/talk/hooks.ts");
+    expect(hooks).toContain("if (m.threadId || m.local) return null;");
+    expect(hooks).toContain("router.push(chatHref(at.channelId, at.rootId));");
   });
 });
 

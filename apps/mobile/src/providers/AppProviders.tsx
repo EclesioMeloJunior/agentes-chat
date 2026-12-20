@@ -10,14 +10,16 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { frameClock } from "@/agent/clock";
 import { WorkspaceRowData } from "@/features/chat/row-data";
 import { RowEnvProvider } from "@/features/chat/row-env";
+import { HomeWidgetWork } from "@/features/home-widgets/HomeWidgetWork";
 import { PickerHost } from "@/features/shared/PickerSheet";
 import { afterLaunch } from "@/lib/after-launch";
 import { createApi, refreshCookieOnRefusal } from "@/lib/api";
+import { preconnectServer } from "@/lib/app-perf";
 import { authClient } from "@/lib/auth";
 import { outboxStoreFor } from "@/lib/outbox";
 import { startPerfReports } from "@/lib/perf";
-import { usePlace } from "@/lib/server";
-import { savedSnapshotFor, snapshotStoreFor } from "@/lib/snapshot";
+import { serverUrl, usePlace } from "@/lib/server";
+import { savedSnapshotFor, setActiveSnapshot, snapshotStoreFor } from "@/lib/snapshot";
 import { hintTouches } from "@/ui/hints";
 import { ToastHost } from "@/ui/Toast";
 import { DuoProvider } from "@/ui/TwoPane";
@@ -38,6 +40,9 @@ const i18n = setupI18n();
  */
 const SNAPSHOT_EVERY_MS = 60_000;
 
+/** Conversations kept in tier-2 per-chat storage: zero startup cost, instant open on tap. */
+const SNAPSHOT_MAX_CHATS = 25;
+
 /**
  * Everything the screens rely on, outermost first: gestures, the window's size class and fold (`useWide`,
  * `useWindowFold`), safe areas, the keyboard (its height and position on the UI thread, for the chat), theme, i18n,
@@ -56,9 +61,12 @@ export function AppProviders({ children }: { children: ReactNode }) {
     const snapshot = createSnapshot(queryClient, snapshotStoreFor(server), {
       saveAfterMs: SNAPSHOT_EVERY_MS,
       revalidate: "stale",
+      maxChats: SNAPSHOT_MAX_CHATS,
     });
     const saved = savedSnapshotFor(server);
     if (saved) snapshot.restoreSaved(saved);
+    setActiveSnapshot(snapshot);
+    preconnectServer(serverUrl());
     return { server, queryClient, snapshot, api: createApi(server), auth: authClient(server) };
   }, [server]);
 
@@ -99,8 +107,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
     };
   }, [scope]);
   useEffect(() => {
-    frameClock.setPaused(AppState.currentState !== "active");
-    const sub = AppState.addEventListener("change", (s) => frameClock.setPaused(s !== "active"));
+    // Not while `inactive` (Control Center, a permission prompt): the app still shows, and a frozen loader reads as hung.
+    frameClock.setPaused(AppState.currentState === "background");
+    const sub = AppState.addEventListener("change", (s) => frameClock.setPaused(s === "background"));
     return () => sub.remove();
   }, []);
 
@@ -126,6 +135,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
                           <RowEnvProvider>
                             <AppTextSize>
                               <RealtimeProvider>
+                                <HomeWidgetWork />
                                 <PushProvider>
                                   <ToastHost>
                                     {children}

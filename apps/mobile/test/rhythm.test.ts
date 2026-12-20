@@ -5,7 +5,9 @@ import { join, relative } from "node:path";
 import "./app-state";
 
 const {
+  BUBBLE_X,
   CARD_PAD,
+  CHAT_CARD_EDGES,
   GROUPED_ROW,
   GROUPED_ROW_OF,
   SCREEN_X,
@@ -32,6 +34,8 @@ const files = (dir: string): string[] =>
 test("the phone's page rhythm: sides 16, cards 16 inside, a toolbar's controls 32 with a finger's target, grouped rows 52", () => {
   expect(SCREEN_X).toBe(16);
   expect(CARD_PAD).toBe(16);
+  expect(CHAT_CARD_EDGES.bubbles.x).toBe(BUBBLE_X);
+  expect(CHAT_CARD_EDGES.lines.x).toBe(CARD_PAD);
   expect(TOOL_H).toBe(32);
   // A finger's target: Apple's 44 points, Android's 48dp (its accessibility minimum, Material's interactive size).
   expect(TOUCH_OF).toEqual({ ios: 44, android: 48 });
@@ -103,11 +107,15 @@ test("the kit's screens, grouped rows and toolbar controls read those numbers in
 test("a small button and a card's footer button are 34 tall (Android: 40), their targets grown to a finger's above and below only", () => {
   const button = source("Button.tsx");
   expect(button).toMatch(/const SMALL: ButtonMetrics = \{\s*height: 34,\s*radius: controlRadius\(34\),\s*padding: 14,/);
-  // Touch first, the wide one 50; primary the ink, solid; secondary the tonal fill.
+  // The wide one is 50 tall. The primary uses ink by default, with an optional tint for notifications.
+  // A request's other choices use the keys of its card (`DecisionKeys`) in place of the usual tonal fill.
   expect(button).toMatch(
     /md: \{ height: 50, radius: controlRadius\(50\), padding: 22, text: "headline", weight: weights\.semibold \},/,
   );
-  expect(button).toContain('const fill = primary ? colors.ink : variant === "secondary" ? colors.tonal : null;');
+  expect(button).toContain(
+    'const fill = primary ? (tint ?? colors.ink) : key ? key.fill : variant === "secondary" ? colors.tonal : null;',
+  );
+  expect(button).toMatch(/tint\s*\? TINT_TEXT\s*:\s*look\.text/);
   expect(button).not.toContain("LinearGradient");
   expect(button).toMatch(/card: SMALL,\s*sm: SMALL,/);
   // Android: Material 3's buttons. Small 40 with 16 at its sides and Label Large words; medium (the wide one) 56 with
@@ -137,15 +145,16 @@ test("a small button and a card's footer button are 34 tall (Android: 40), their
   expect(sized.map((f) => relative(SRC, f))).toEqual([]);
 });
 
-test("a chip's label wraps inside it instead of ending in …, its icon on the first line; one line is the 24 pill", () => {
+test("a chip wraps with its icon on the first line, 24 tall by default and 20 when compact", () => {
   const chip = source("Chip.tsx");
   const label = chip.slice(chip.indexOf("<RNText maxFontSizeMultiplier"), chip.indexOf("{label}"));
   expect(label).not.toContain("numberOfLines");
   expect(chip).toContain('alignItems: "flex-start"');
-  expect(chip).toContain("paddingVertical: (HEIGHT - LINE) / 2");
+  expect(chip).toContain("const height = compact ? 20 : HEIGHT;");
+  expect(chip).toContain("paddingVertical: (height - LINE) / 2");
   // The pill on iOS; on Android the same 24 with Material's small corner (8), the shape of its chips.
   expect(chip).toContain("const CORNER = ANDROID ? 8 : HEIGHT / 2;");
-  expect(chip).toContain("borderRadius: CORNER,");
+  expect(chip).toContain("borderRadius: compact ? 4 : CORNER,");
   expect(chip).toContain('<View style={{ height: line, justifyContent: "center" }}>');
 });
 
@@ -206,6 +215,14 @@ test("a row's ⓘ sits right after its label, and a short fact about its value g
   // A labeled field's ⓘ never shares the label's column (a two-word label broke in two lines): after the value.
   expect(grouped).toMatch(/\{children\}\n\s+<\/View>\n\s+\{info\.button\}/);
   expect(grouped).toMatch(/<View style=\{styles\.labelLine\}>\s*<Text\s+variant="body"/);
+  // The label keeps to its words, never the line's whole room (that put the ⓘ under the switch at the row's end), with
+  // Android's hair space of slack so a label that just fits keeps its last word; wrapped, the ⓘ follows its last word
+  // by the one-line gap (the last line's reported width counts the hair space, as the one-line box does).
+  expect(grouped).toMatch(
+    /<View style=\{styles\.labelLine\}>\s*<Text[^>]*style=\{\[styles\.shrink, \{ color: tone \}\]\}\s*>[\s\S]*?: label\}\s*\{LABEL_SLACK\}\s*<\/Text>\s*\{\/\*[\s\S]*?\*\/\}\s*\{tail \? <View style=\{styles\.tailRoom\} \/> : null\}\s*\{tail \? \(\s*<View style=\{\[styles\.tail, \{ left: tail\.x \+ LABEL_GAP, top: tail\.y \}\]\}>\{labelAfter\}<\/View>\s*\) : \(\s*labelAfter\s*\)\}/,
+  );
+  expect(grouped).toContain('const LABEL_SLACK = ANDROID ? "\\u200A" : "";');
+  expect(grouped).toContain('labelLine: { flexDirection: "row", alignItems: "flex-start", gap: LABEL_GAP },');
   // In the system's secondary label on iOS, the secondary ink on Android (4.5:1).
   expect(grouped).toMatch(
     /\{valueNote \? \(\s*<Text variant="footnote" numberOfLines=\{1\} style=\{\{ color: quiet \}\}>/,
@@ -245,7 +262,7 @@ test("a pressable control's corner is 30% of its height, the web's, and a button
 
 test("a hold button rests as Button's primary, and the hold sweeps a lighter shade of the ink across it", () => {
   const hold = source("HoldButton.tsx");
-  const rest = hold.slice(hold.indexOf("{off ? ("), hold.indexOf("<Animated.View style={[StyleSheet.absoluteFill"));
+  const rest = hold.slice(hold.indexOf("<Pressable"), hold.indexOf("<Animated.View style={[StyleSheet.absoluteFill"));
   expect(rest).toContain("<LinearGradient colors={look.gradient} style={StyleSheet.absoluteFill} />");
   expect(rest).not.toContain("mixHex");
   const sweep = hold.slice(
@@ -258,17 +275,13 @@ test("a hold button rests as Button's primary, and the hold sweeps a lighter sha
 
 test("a button that is working keeps its size: the spinner draws over its words, which stay laid out unseen", () => {
   const button = source("Button.tsx");
-  expect(button).toContain('{leading ? leading(loading ? "transparent" : textColor) : null}');
-  expect(button).toContain('{ color: loading ? "transparent" : textColor }');
+  expect(button).toContain('const labelColor = loading ? "transparent" : textColor;');
   expect(button).toMatch(
     /\{loading \? \(\s*<View pointerEvents="none" style=\{\[StyleSheet\.absoluteFill, styles\.spinner\]\}>\s*<ActivityIndicator size="small" color=\{textColor\} \/>/,
   );
   // Nothing else in the face appears or goes while it works.
-  const face = button.slice(
-    button.indexOf("<View\n        style={[\n          styles.face"),
-    button.indexOf("</PressScale>"),
-  );
-  expect(face.match(/loading \?/g)?.length).toBe(3);
+  const face = button.slice(button.indexOf("          styles.face,"), button.indexOf("</PressScale>"));
+  expect(face.match(/loading \?/g)?.length).toBe(1);
 });
 
 test("a grouped row says its help once: a sub line or an ⓘ, never both; beside an ⓘ only a status", () => {

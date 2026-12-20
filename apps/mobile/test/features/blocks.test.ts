@@ -4,11 +4,19 @@ import {
   faceOverlap,
   hostScript,
   MAX_LIVE_BLOCKS,
+  sendLine,
   themeScript,
   withLiveBlock,
 } from "../../src/features/blocks/logic";
 
 describe("live blocks on the phone", () => {
+  test("the answer says who it goes to, and never an empty name before a colon", () => {
+    const goesTo = (name: string) => `Goes to ${name}:`;
+    expect(sendLine("Go with Email", "Ada", goesTo)).toBe("Goes to Ada: Go with Email");
+    expect(sendLine("Go with Email", undefined, goesTo)).toBe("Go with Email");
+    expect(sendLine("Go with Email", "", goesTo)).toBe("Go with Email");
+  });
+
   test("a block never leaves its page", () => {
     expect(blockMayLoad("about:blank")).toBe(true);
     for (const url of [

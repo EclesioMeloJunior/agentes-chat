@@ -1,3 +1,5 @@
+import { AUTO_MODEL } from "./catalog";
+import { type ModelLimits, readModelLimits } from "./model-limits";
 /**
  * Coding plans that think through Claude Code on a computer with the key their
  * owner pastes ("key accounts", ADR 0059). Pure data, read by the runner (where
@@ -37,7 +39,7 @@ export type PlanModelTag = "cheap" | "fast" | "smart";
  */
 export type PlanModelNeed = "globalRegion" | "paidTraining" | "freeTraining";
 
-export interface PlanModel {
+export interface PlanModel extends Omit<ModelLimits, "reasoningContent"> {
   /** What Claude Code sends (`--model`, or `ANTHROPIC_DEFAULT_SONNET_MODEL` for its alias); `[1m]`: a 1M-token window. */
   id: string;
   label: string;
@@ -244,6 +246,7 @@ export const CODING_PLANS = {
  * 2026-11-17). Codex drops the tier without a word for any other model.
  */
 export const FAST_MODE_MODELS: readonly string[] = [
+  "gpt-6.3-astra",
   "gpt-6.2-sol",
   "gpt-6.2-astra",
   "gpt-6.1-sol",
@@ -353,8 +356,10 @@ export function readPlanModels(plan: CodingPlan, body: unknown): PlanModel[] {
     const needs = known?.needs ?? (maker === "deepseek" ? "globalRegion" : trains);
     const textOnly = known ? known.images === false : maker === "deepseek";
     const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    const { reasoningContent: _chatOnly, ...limits } = readModelLimits(raw);
     listed.set(id, {
       id,
+      ...limits,
       label: name && !/\p{C}/u.test(name) ? name.slice(0, 80) : id,
       maker,
       ...(known?.alias ? { alias: known.alias } : {}),
@@ -492,19 +497,46 @@ export function autoPlanModel(
 export const planModelById = (id: string): PlanModel | undefined =>
   PLAN_IDS.flatMap((p) => planOf(p)?.claudeCode.models ?? []).find((m) => m.id === id);
 
+/**
+ * Who makes a coding plan's model, for its logo (`markOf` ids): its own maker on a plan that sells several, else the
+ * plan's id. A usage row's provider is the account's kind (`claude_code` for MiniMax M3 through Claude Code), never it.
+ */
+export function planModelMaker(id: string): string | undefined {
+  for (const plan of PLAN_IDS) {
+    const model = planOf(plan)?.claudeCode.models.find((m) => m.id === id);
+    if (model) return model.maker ?? plan;
+  }
+  return undefined;
+}
+
 /** Every coding plan's model ids: what an agent on Claude Code may store besides Claude's own. */
 export const isPlanModelId = (v: string) => planModelById(v) !== undefined;
 
 /**
+ * A one-word name Claude Code may list before our aliases know it (a new alias): never "auto", "default" (its own
+ * default, never listed as a choice) nor any plan's model, one its live list dropped included.
+ */
+export const isClaudeListedName = (v: string) =>
+  /^[a-z][a-z0-9.-]{0,40}$/.test(v) &&
+  v !== AUTO_MODEL &&
+  v !== "default" &&
+  !isPlanModelId(v) &&
+  !PLAN_IDS.some((p) => CODING_PLANS[p].claudeCode.models.some((m) => m.id === v));
+
+/**
  * The `--model` of a Claude Code turn for a stored value: an alias as is (on a plan, the plan names its model);
- * with a plan, one of its models by id; without one, `fable` or a Claude id. Anything else (another plan's model,
- * none) runs `sonnet`.
+ * with a plan, one of its models by id; without one, `fable`, a Claude id or a one-word name its CLI listed that our
+ * aliases don't know yet, each also with a context variant (`opus[1m]`), kept whole. Anything else (another plan's
+ * model, none) runs `sonnet`.
  */
 export function claudeCodeModel(plan: CodingPlan | undefined, value: unknown): string {
   if (isAlias(value)) return value;
   if (typeof value !== "string") return "sonnet";
   if (plan) return plan.claudeCode.models.some((m) => m.id === value) ? value : "sonnet";
-  return isClaudeOnlyAlias(value) || /^claude-/.test(value) ? value : "sonnet";
+  const name = value.replace(/\[\w+\]$/, "");
+  return isAlias(name) || isClaudeOnlyAlias(name) || /^claude-/.test(name) || isClaudeListedName(name)
+    ? value
+    : "sonnet";
 }
 
 /**
@@ -588,6 +620,13 @@ export const accountOnlyBrain = (kind: string) => (ACCOUNT_ONLY_BRAINS as readon
  * Antigravity: Google forbids automating account rotation (ADR 0143). Not Grok, Cursor or OpenCode.
  */
 export const NEXT_ACCOUNT_KINDS: readonly string[] = ["claude_code", "codex"];
+
+/**
+ * The computer's own sign-in where a run's accounts and sign-ins go by id (a move's `from`, the accounts it tried, a
+ * switch's `from`, a sign-in's slot and wait keys): it has no account row, so it is never compared with an account's id
+ * in SQL. A run moves onto it only back, where it started (`nextAccountPlan`'s `own`).
+ */
+export const OWN_SIGN_IN = "own";
 
 /** What an account's place in the order of use is read from (`compareInOrder`). */
 export interface OrderKey {
@@ -749,6 +788,14 @@ export const providerFitsChoice = (provider: string | null | undefined, choice: 
  * names one takes no `--effort`.
  */
 export const ANTIGRAVITY_LEVEL = /-(?:low|medium|high|xhigh)$/;
+
+/**
+ * Whether an Antigravity model takes `--effort`: not a slug that names its level, a Neon model, nor an Orchestrator
+ * (plan-and-execute: its planner and executor keep their own effort; `gemini-pro-orchestrator-argon`, `-g1`, `-neon`).
+ * The CLI refuses `--effort` for each. No model: the CLI's own default, which keeps it.
+ */
+export const antigravityTakesEffort = (model?: string | null) =>
+  !model || !(ANTIGRAVITY_LEVEL.test(model) || /-(?:neon|orchestrator)(?:-|$)/.test(model));
 
 /** An Antigravity model slug's model in the catalog: `gemini-4-argon-high` → `gemini-4-argon`, `…-neon-xhigh` too. */
 export const antigravityBaseModel = (slug: string) => slug.replace(ANTIGRAVITY_LEVEL, "");

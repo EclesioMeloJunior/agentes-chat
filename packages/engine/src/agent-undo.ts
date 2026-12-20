@@ -1,6 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, eq, gt, gte, isNull, ne, or, schema, sql } from "@agenteschat/db";
-import { actionsFor, actionView, describeAction, publishMessageActions, UNDO_WINDOW_MS } from "./agent-actions";
+import { actionsFor, actionView, noteOnMessage, publishMessageActions, UNDO_WINDOW_MS } from "./agent-actions";
 import { getAgent } from "./agents";
 import { editsAgent, managesAgent, ownsAgent } from "./audience";
 import { recordAudit } from "./audit";
@@ -12,15 +12,15 @@ import { updateChannel } from "./management";
 import { announceMessageMemories } from "./message-memories";
 import { assertActiveMembership, can, getMembership } from "./organizations";
 import { hookMethodsOf, routineHookKeys } from "./routine-hooks";
-import { nextRoutineTime } from "./routines";
+import { nextRoutineTime, requireTrustSetter } from "./routines";
 import { enqueueIndex } from "./search";
 import { revertSettings } from "./settings-proposals";
 import { restoreSkillSnapshot, type SkillSnapshot } from "./skill-updates";
-import { writeSkillBody } from "./skills";
+import { sameSkillScope, writeSkillBody } from "./skills";
 import { closeThread, getThread, reopenThread, updateThread } from "./threads";
 import { canonicalJson } from "./tools/json-schema";
 import { deleteWikiPage, getWikiPage, getWikiVersion, restoreWikiPage, updateWikiPage } from "./wiki";
-import { revertWorkspaceAction } from "./workspace-actions";
+import { type ActionServices, revertWorkspaceAction } from "./workspace-actions";
 
 const {
   agentActions,
@@ -32,7 +32,6 @@ const {
   issueActivity,
   issues,
   messages,
-  users,
 } = schema;
 
 type Row = typeof agentActions.$inferSelect;
@@ -41,6 +40,8 @@ export interface AgentUndoDeps {
   db: Database;
   pubsub?: PubSub;
   now?: () => Date;
+  /** What a catalog action's Undo may need beyond the database (`ActionServices`). */
+  services?: ActionServices;
 }
 
 const same = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJson(b ?? null);
@@ -57,6 +58,7 @@ export function issueSnapshot(i: IssueView): Record<string, unknown> {
     title: i.title,
     description: i.description,
     status: i.status,
+    column: i.columnId,
     priority: i.priority,
     assignees: i.assignees.map((a) => ({ type: a.type, id: a.id })),
     labels: i.labels,
@@ -99,6 +101,7 @@ async function applyIssueFields(
   if ("title" in values) patch.title = String(values.title ?? "");
   if ("description" in values) patch.description = String(values.description ?? "");
   if ("status" in values) patch.status = values.status as IssueView["status"];
+  if (typeof values.column === "string") patch.columnId = values.column;
   if ("priority" in values) patch.priority = values.priority as IssueView["priority"];
   if ("assignees" in values) patch.assignees = (values.assignees as WorkActor[] | null) ?? [];
   if ("labels" in values) patch.labels = (values.labels as string[]) ?? [];
@@ -305,11 +308,12 @@ const handlers: Record<string, Handler> = {
         throw changedSince();
       }
       await updateIssue(deps, actor, a.orgId, issue.id, { status: "canceled" });
-      return { statusBefore: issue.status };
+      return { statusBefore: issue.status, columnBefore: issue.columnId };
     }
     if (issue.status !== "canceled") throw changedSince();
     await updateIssue(deps, actor, a.orgId, issue.id, {
       status: (state.statusBefore as IssueView["status"]) ?? "todo",
+      ...(typeof state.columnBefore === "string" ? { columnId: state.columnBefore } : {}),
     });
     return undefined;
   },
@@ -393,24 +397,28 @@ const handlers: Record<string, Handler> = {
     return undefined;
   },
 
-  async "routine.updated"(deps, a, _userId, direction) {
+  async "routine.updated"(deps, a, userId, direction) {
     const row = await routineRow(deps.db, a.orgId, a.targetId);
     if (!row || row.deletedAt) throw new NotFoundError("The routine is gone", "action.target_gone");
     const [from, to] = direction === "undo" ? [obj(a.after), obj(a.before)] : [obj(a.before), obj(a.after)];
-    // The methods its webhook address answers and its grouping are kept with the address, not on the routine.
-    const { methods: fromMethods, groupBy: fromGroupBy, ...fromRow } = from;
-    const { methods: toMethods, groupBy: toGroupBy, ...toRow } = to;
+    // The methods its webhook address answers, its grouping and its trust are kept with the address, not on the routine.
+    const { methods: fromMethods, groupBy: fromGroupBy, trusted: fromTrusted, ...fromRow } = from;
+    const { methods: toMethods, groupBy: toGroupBy, trusted: toTrusted, ...toRow } = to;
     const now = routineSnapshot(row);
     if (Object.keys(fromRow).some((k) => !same(now[k], fromRow[k]))) throw changedSince();
-    if (Array.isArray(toMethods) || "groupBy" in to) {
+    if (Array.isArray(toMethods) || "groupBy" in to || "trusted" in to) {
       const hook = (await routineHookKeys(deps.db, [row.id])).get(row.id);
       if (Array.isArray(toMethods) && !same(hook?.methods, fromMethods)) throw changedSince();
       if ("groupBy" in to && !same(hook?.groupBy ?? null, fromGroupBy ?? null)) throw changedSince();
+      if ("trusted" in to && !same(hook?.trusted ?? false, fromTrusted ?? false)) throw changedSince();
+      // Turning trust back on is its creator's word, as `updateRoutine` takes it.
+      if (toTrusted === true && !hook?.trusted) requireTrustSetter(userId, row);
       await deps.db
         .update(routineHooks)
         .set({
           ...(Array.isArray(toMethods) ? { methods: hookMethodsOf(toMethods.map(String)) } : {}),
           ...("groupBy" in to ? { groupBy: typeof toGroupBy === "string" ? toGroupBy : null } : {}),
+          ...("trusted" in to ? { trusted: toTrusted === true } : {}),
           updatedAt: new Date(),
         })
         .where(eq(routineHooks.routineId, row.id));
@@ -558,12 +566,13 @@ handlers["skill.created"] = async (deps, a, _userId, direction) => {
     .from(schema.skills)
     .where(and(eq(schema.skills.orgId, a.orgId), eq(schema.skills.id, a.targetId)));
   if (!skill) throw new NotFoundError("The skill is gone", "action.target_gone");
+  if (skill.scopeChangedAt && a.createdAt <= skill.scopeChangedAt) throw changedSince();
   const noteIds = (obj(a.after).noteIds as string[] | undefined) ?? [];
   if (direction === "undo" ? skill.deletedAt !== null : skill.deletedAt === null) throw changedSince();
   await deps.db
     .update(schema.skills)
     .set({ deletedAt: direction === "undo" ? new Date() : null, updatedAt: new Date() })
-    .where(eq(schema.skills.id, skill.id));
+    .where(sameSkillScope(skill));
   // Its how-tos come back while it is gone, and leave again with it.
   if (noteIds.length > 0)
     await setMemory(
@@ -580,6 +589,7 @@ handlers["skill.updated"] = async (deps, a, _userId, direction) => {
     .from(schema.skills)
     .where(and(eq(schema.skills.orgId, a.orgId), eq(schema.skills.id, a.targetId), isNull(schema.skills.deletedAt)));
   if (!skill) throw new NotFoundError("The skill is gone", "action.target_gone");
+  if (skill.scopeChangedAt && a.createdAt <= skill.scopeChangedAt) throw changedSince();
   // An update from its link (`update_skill_from_source`): each side a whole version, its text and files.
   if (typeof obj(a.before).version === "number") {
     const [from, to] = (direction === "undo" ? [a.after, a.before] : [a.before, a.after]) as SkillSnapshot[];
@@ -597,6 +607,25 @@ handlers["skill.updated"] = async (deps, a, _userId, direction) => {
 
 handlers["agent.settings_changed"] = async (deps, a, userId, direction) => {
   await revertSettings(deps, a, userId, direction, changedSince);
+  // The change itself says the same: its line and its history read the proposal.
+  const id = (a.params as { proposalId?: unknown }).proposalId;
+  if (typeof id === "string") {
+    const undone = direction === "undo";
+    await deps.db
+      .update(schema.contextProposals)
+      .set(
+        undone
+          ? { status: "undone", undoneByUserId: userId, undoneAt: new Date() }
+          : { status: "accepted", undoneByUserId: null, undoneAt: null },
+      )
+      .where(
+        and(
+          eq(schema.contextProposals.orgId, a.orgId),
+          eq(schema.contextProposals.id, id),
+          eq(schema.contextProposals.status, undone ? "accepted" : "undone"),
+        ),
+      );
+  }
   return undefined;
 };
 
@@ -644,19 +673,6 @@ async function requireMayUndo(db: Database, userId: string, a: Row) {
     "Only the person the agent worked for, its owner or an admin can undo this",
     "action.not_allowed",
   );
-}
-
-/** "Walter undid: created issue #23" on the agent's message, so its next turns know (`meta.actionNotes`). */
-async function noteOnMessage(db: Database, a: Row, userId: string, direction: Direction) {
-  if (!a.messageId) return;
-  const [user] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
-  const note = `${user?.name ?? "Someone"} ${direction === "undo" ? "undid" : "redid"}: ${describeAction(actionView(a))}`;
-  await db
-    .update(messages)
-    .set({
-      meta: sql`jsonb_set(${messages.meta}, '{actionNotes}', coalesce(${messages.meta}->'actionNotes', '[]'::jsonb) || ${JSON.stringify([note])}::jsonb)`,
-    })
-    .where(and(eq(messages.orgId, a.orgId), eq(messages.id, a.messageId)));
 }
 
 async function toggle(deps: AgentUndoDeps, userId: string, orgId: string, id: string, direction: Direction) {

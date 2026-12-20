@@ -1,6 +1,7 @@
 /*
- * A picture's, a video's or a PDF's comments in the viewer (ADR 0208): the conversation as the viewer's right column,
- * the video's and the PDF's stages (the picture keeps the viewer's own zoom), the bar over them, the video's marks.
+ * A picture's, a video's, a PDF's or a page's comments in the viewer (ADR 0208): the conversation as the viewer's right
+ * column, the video's, the PDF's and the page's stages (the picture keeps the viewer's own zoom), the bar over them,
+ * the video's marks.
  */
 
 /*
@@ -59,6 +60,69 @@
   }
 }
 
+/* Before the file has a conversation (`NoComments`): "No comments yet" in the middle, the field that starts it at the
+   foot, where the conversation's own will be. */
+.viewer-talk__none {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.viewer-talk__none-body {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 0 var(--space-6) var(--space-6);
+  text-align: center;
+}
+/* Who can be called, side by side, each name under its face (the Home's "Working now" empty shows the team the same
+   way). */
+.viewer-talk__faces {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-4);
+  max-width: 100%;
+  margin-bottom: var(--space-4);
+}
+.viewer-talk__face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* A long name wraps under its face, whole. */
+.viewer-talk__face-name {
+  max-width: 72px;
+  font-size: var(--text-sm);
+  line-height: 16px;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
+}
+.viewer-talk__none-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-lg);
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.viewer-talk__none-text {
+  max-width: 280px;
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 20px;
+  color: var(--ink-muted);
+  text-wrap: balance;
+}
+/* The conversation's field before there is one (`ComposerStart`), in the bar the thread's own composer has
+   (`.channel__composer`), so the first click changes nothing in view. */
+.viewer-talk__startbar {
+  flex: none;
+}
+
 /* A video's or a PDF's stage, the size the viewer gives a picture's. */
 .mf-viewstage {
   position: relative;
@@ -72,7 +136,7 @@
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: var(--sunken);
+  background: transparent;
   touch-action: none;
   user-select: none;
 }
@@ -88,9 +152,10 @@
     var(--e2);
 }
 
-/* The video: its box fits the stage; the comments' surface lies over the picture only while they are open. */
+/* The video: its box fits the stage, the chat tile's shape; the comments' surface lies over the picture only while
+   they are open. */
 .mf-box--video {
-  border-radius: 12px;
+  border-radius: 12px 12px 12px 4px;
   overflow: hidden;
   background: #000;
 }
@@ -192,6 +257,45 @@
   top: 12px;
   bottom: auto;
 }
+/* Under a page the bar stands in the column, below the frame: nothing of ours lies over what the page draws. */
+.mf-bar--flow.izoom__bar {
+  position: static;
+  flex: none;
+  align-self: center;
+  translate: none;
+}
+
+/* A page: its isolated frame as tall as the viewer, its comments' pins over it on their elements. */
+.mf-viewstage--page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  overflow: visible;
+}
+/* The frame rounds itself: the box doesn't clip, so a pin on an element at the page's top stands whole over its edge. */
+.mf-pagebox {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 1px var(--line);
+  background: #fff;
+}
+.mf-pagebox > .artifact-html {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: inherit;
+}
+/* The element under the pointer while marking: what a click comments on. */
+.mf-area--hover {
+  border-style: dashed;
+  background: rgb(255 255 255 / 0.06);
+}
+
 .mf-pages-now {
   padding: 0 var(--space-2);
   color: var(--muted);

@@ -664,6 +664,42 @@ describe("prompt cache: a stable prefix whatever tools load", () => {
     expect((plain.body.system as Record<string, unknown>[])[0]?.cache_control).toEqual({ type: "ephemeral" });
   });
 
+  test("promptCache false: no breakpoint anywhere, the rest as usual", async () => {
+    const { body } = await send({
+      promptCache: false,
+      cacheTtl: "1h",
+      tools: [tool("a", true), tool("b")],
+      system: [{ text: "org", cache: true }, { text: "turn" }],
+      messages: [{ role: "user", content: [{ type: "text", text: "oi", cache: true }] }],
+    });
+    expect(JSON.stringify(body)).not.toContain("cache_control");
+    expect(body.system).toEqual([
+      { type: "text", text: "org" },
+      { type: "text", text: "turn" },
+    ]);
+    expect((body.tools as { name: string }[]).map((t) => t.name)).toEqual(["a", "b"]);
+    expect(JSON.stringify((await send({ promptCache: false })).body)).not.toContain("cache_control");
+    // An agent's turn keeps them.
+    expect(breakpoints((await send({ tools: [tool("a", true)] })).body)).toBe(3);
+    // Another company's endpoint too: not even the plain system breakpoint.
+    const { fetcher, requests } = scripted(
+      sse([start(1), { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } }]),
+    );
+    await createAnthropicProvider({ fetch: fetcher, maxRetries: 0, compat: { toolChoiceAny: true } })
+      .stream(
+        {
+          model: "deepseek-v4-pro",
+          promptCache: false,
+          system: [{ text: "agent", cache: true }],
+          messages: [{ role: "user", content: "oi" }],
+          maxTokens: 10,
+        },
+        { apiKey: "k", onDelta: () => {} },
+      )
+      .catch(() => {});
+    expect(JSON.stringify(requests[0]?.body)).not.toContain("cache_control");
+  });
+
   test("another company's endpoint: the stable tools first all the same, no tool breakpoint or 1h", async () => {
     const { fetcher, requests } = scripted(
       sse([start(1), { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } }]),

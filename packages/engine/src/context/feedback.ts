@@ -8,6 +8,7 @@ import type { Judge } from "../judge";
 import { getMessage, groupReactions } from "../messages";
 import { notifyReaction } from "../notification-producers";
 import { enqueue } from "../outbox";
+import { queueSurfaceReaction } from "../surfaces/reactions";
 import type { Approval } from "../tools/gateway";
 import {
   type ConsolidateResult,
@@ -233,8 +234,11 @@ export async function addAgentReaction(
     messageId: input.messageId,
     reactions,
   });
+  // The person's own message from the outside chat: they see the reaction there, and hear of it nowhere else.
+  // Cosmetic, so it never fails the reaction.
+  const toSurface = inserted.length > 0 && (await queueSurfaceReaction(db, input.orgId, message).catch(() => false));
   // A person's message: its author hears the agent reacted.
-  if (inserted.length > 0 && message.authorType === "person" && options.notify !== false) {
+  if (inserted.length > 0 && message.authorType === "person" && options.notify !== false && !toSurface) {
     await notifyReaction(
       { db, pubsub },
       { orgId: input.orgId, messageId: input.messageId, agentId: input.agentId },

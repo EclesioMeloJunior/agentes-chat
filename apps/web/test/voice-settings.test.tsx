@@ -32,7 +32,7 @@ describe("voice messages in Configurações (ADR 0100)", () => {
   test("no engine: anyone else is told who turns voice on, the server's owner that the choice below does", async () => {
     await go({ media: { voiceAvailable: false } });
     expect(card().textContent).toContain(
-      "Nada transforma a voz em texto neste servidor ainda. Quem cuida dele escolhe o que faz isso, nesta mesma página.",
+      "Este servidor ainda não transforma voz em texto. Quem cuida dele pode configurar isso aqui.",
     );
     cleanup();
     await go({ speechKey: OFF, media: { voiceAvailable: false } });

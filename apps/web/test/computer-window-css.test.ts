@@ -61,10 +61,10 @@ test("the window's foot is as deep as its sides: the line steps aside over the w
   expect(await ships(COMPUTER, `src/${COMPUTER}`, ".cmp-body .brw-dim__box > *")).toContain("max-width:100%");
   // The line under the screen is as tall as the room the window keeps for it, a tablet's 40 px too, with its words on
   // its middle where no Keyboard button leads them, and so are the steps in its place.
-  const line = await ships(DESKTOP, `src/${DESKTOP}`, ".cmp-dialog:not(.is-screen-only) .dsk-line", WINDOW);
+  const line = await ships(DESKTOP, `src/${DESKTOP}`, ".cmp-dialog .dsk-line", WINDOW);
   expect(line).toContain("min-height:var(--cmp-line)");
   const middle = "margin-top:calc((var(--cmp-line)-22px)/2)";
-  const words = ".cmp-dialog:not(.is-screen-only) .dsk-line > :first-child:not(.ac-btn)";
+  const words = ".cmp-dialog .dsk-line > :first-child:not(.ac-btn)";
   expect(await ships(DESKTOP, `src/${DESKTOP}`, words, WINDOW)).toContain(middle);
   const steps = ".cmp-body:has(> .dsk) > .cmp-steps-row > .cmp-steps";
   expect(await ships(COMPUTER, `src/${COMPUTER}`, steps, WINDOW)).toContain(middle);
@@ -86,15 +86,15 @@ test("the head ships as one centred block: as much room over it as under it, the
   expect(await ships(COMPUTER, `src/${COMPUTER}`, ".cmp-dialog .ac-dialog__head")).toContain(
     "padding-block:var(--space-4)",
   );
-  expect(await ships(COMPUTER, `src/${COMPUTER}`, ".cmp-acts > .cmp-take", undefined, ["--lead-rise"])).toContain(
+  await ships(COMPUTER, `src/${COMPUTER}`, ".cmp-acts > .cmp-take", undefined, ["--lead-rise"]);
+  // The room for its ring in the window's head; in the dock the buttons beside it are raised as it is.
+  expect(await ships(COMPUTER, `src/${COMPUTER}`, ".cmp-acts:not(.cmp-dock *) > .cmp-take")).toContain(
     "margin-inline:1.5px",
   );
 });
 
 test("on a phone the screen and its covers ship as one box, one block with its line in the sheet's middle that the agent never moves, risen while the keyboard is up", async () => {
-  expect(await ships(COMPUTER, `src/${COMPUTER}`, ".cmp-dialog:not(.is-screen-only) > .cmp-body", PHONE)).toContain(
-    "container-type:size",
-  );
+  expect(await ships(COMPUTER, `src/${COMPUTER}`, ".cmp-dialog > .cmp-body", PHONE)).toContain("container-type:size");
   for (const selector of [
     ".cmp-body > .cmp-stage > .cmp-stage__box",
     '.cmp-body > .dsk:not([data-state="live"]) .dsk-screen',
@@ -121,12 +121,10 @@ test("on a phone the screen and its covers ship as one box, one block with its l
   // Over the block and under it (the box, then what goes under it: its line, the steps, a banner, after which it
   // comes), the same room that gives, so it sits in the middle, rising where it wouldn't fit. Neither adds a gap of its
   // own.
-  const body = ".cmp-dialog:not(.is-screen-only) > .cmp-body";
+  const body = ".cmp-dialog > .cmp-body";
   const under = await ships(COMPUTER, `src/${COMPUTER}`, `${body}:has(> :is(.dsk, .cmp-stage))::after`, PHONE);
   expect(under).toEqual(expect.arrayContaining(['content:""', "order:1", "flex:110", "margin-top:-8px"]));
-  expect(
-    await ships(COMPUTER, `src/${COMPUTER}`, ".cmp-dialog:not(.is-screen-only) .cmp-body > .cmp-banner", PHONE),
-  ).toContain("order:1");
+  expect(await ships(COMPUTER, `src/${COMPUTER}`, ".cmp-dialog .cmp-body > .cmp-banner", PHONE)).toContain("order:1");
   const over = await ships(COMPUTER, `src/${COMPUTER}`, `${body}:has(> :is(.dsk, .cmp-stage))::before`, PHONE);
   expect(over).toEqual(expect.arrayContaining(['content:""', "flex:110", "margin-bottom:-8px"]));
   expect(over.some((d) => d.startsWith("max-height:"))).toBe(false);

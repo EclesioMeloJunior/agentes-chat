@@ -500,8 +500,10 @@
 
 /* ── Who is here ────────────────────────────────────────────────────────────────────────────────────────────────── */
 
-/* A face ringed in its person's color, around the surface's own ring: the header's stack. */
+/* A face ringed in its person's color, around the surface's own ring: the header's stack. Its ring is twice the
+   stack's, so each face overlaps the one before by less (`--stack-overlap`): every face keeps three quarters showing. */
 .ac-avatar.lf-face--ring {
+  --stack-overlap: 2px;
   box-shadow:
     0 0 0 2px var(--pane),
     0 0 0 4px var(--peer, var(--line-strong));
@@ -662,11 +664,11 @@ html:not([data-pointer]) .lf-stack:focus-visible {
   white-space: nowrap;
   transition: opacity 0.2s;
 }
-/* An agent: its face and name on a tag of the surface, as its cursor over its browser. */
+/* An agent: its face and name on a tag of the surface beside the arrow's tail, as its cursor over its browser. */
 .lf-cur__who {
   position: absolute;
-  left: 11px;
-  top: 21px;
+  left: 10px;
+  top: 14px;
   display: flex;
   align-items: center;
   height: 24px;

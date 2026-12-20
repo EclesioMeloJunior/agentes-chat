@@ -1,5 +1,12 @@
 import type { Message, ComputerQueue as Queue, QueueWhere } from "@agenteschat/client";
-import { useAiAccounts, useChannels, useDms, useMachineQueue, useMachines } from "@agenteschat/client";
+import {
+  useAiAccounts,
+  useChannels,
+  useDms,
+  useMachineQueue,
+  useMachines,
+  useWorkspaceLimits,
+} from "@agenteschat/client";
 import {
   type ConversationWait,
   conversationWaits,
@@ -39,15 +46,25 @@ import {
   useNow,
 } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
-import { type CSSProperties, type ReactNode, useState } from "react";
+import { type CSSProperties, type ReactNode, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { BillingLinkButton, useOpenBilling } from "@/components/BillingLinkButton";
 import { useDevices, useUpdateComputer } from "@/components/devices/queries";
+import { useBillingAccess } from "@/components/Limits";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { OpensAgent } from "@/components/OpensAgent";
 import { useOrg } from "@/components/org-context";
 import { StopTaskButton, useTaskStop } from "@/components/tasks/TaskBits";
 import { useDirectory } from "@/hooks/useDirectory";
+import {
+  BIGGER_AFTER_MS,
+  BIGGER_NOT_NOW_MS,
+  biggerOfferShows,
+  readBiggerSeen,
+  useBiggerSeen,
+  writeBiggerSeen,
+} from "@/lib/bigger-computer";
 import { useLive } from "@/realtime/context";
 import "./computer-queue.css";
 
@@ -299,8 +316,80 @@ function QueueLists({
         </section>
       )}
       <p className="cq__rule">{t("queue.rule")}</p>
+      <BiggerComputer full={queue.full === true} />
       <SpillHere machineId={queue.machineId} />
     </div>
+  );
+}
+
+/**
+ * While agents wait for room on the workspace's computer, the bigger one another plan gives (`biggerComputer`, set by
+ * the billing service alone, so never on a self-hosted server): the way to it for whoever pays, whom to ask for other
+ * owners and admins, the fact alone for anyone else. Web only: the phone offers nothing to buy (App Store 3.1.1).
+ */
+function BiggerComputer({ full }: { full: boolean }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const limits = useWorkspaceLimits(org.id, full).data;
+  const billing = useBillingAccess();
+  const bigger = limits?.biggerComputer;
+  if (!full || !bigger) return null;
+  const payer = limits.members.payer;
+  return (
+    <section className="cq-spill" aria-labelledby="cq-bigger-title">
+      <h3 className="cq__title" id="cq-bigger-title">
+        <span>{t("queue.bigger.title")}</span>
+      </h3>
+      <p className="cq__rule">{t("queue.bigger.text", { cpus: bigger.cpus, memory: bigger.memoryGb })}</p>
+      {billing &&
+        (payer?.you ? (
+          <div className="ac-acts">
+            <BillingLinkButton orgId={org.id} from="computer_full" size="sm">
+              {t("queue.bigger.open")}
+            </BillingLinkButton>
+          </div>
+        ) : (
+          <p className="cq__rule">
+            {payer?.name ? t("queue.bigger.askPayer", { payer: payer.name }) : t("queue.bigger.ask")}
+          </p>
+        ))}
+    </section>
+  );
+}
+
+/**
+ * In a wait for room past `BIGGER_AFTER_MS`, the payer's link to the bigger computer, on one wait a day, hidden 14
+ * days by "Not now" (`biggerOfferShows`, kept in this browser).
+ */
+function BiggerTurnLink({ runId, since, full }: { runId: string; since: string | null; full: boolean }) {
+  const { t } = useTranslation();
+  const { org, me } = useOrg();
+  const limits = useWorkspaceLimits(org.id, full).data;
+  const billing = useBillingAccess();
+  const eligible = full && billing && Boolean(limits?.biggerComputer) && limits?.members.payer?.you === true;
+  const start = since ? Date.parse(since) : null;
+  const now = useNow(eligible && start !== null ? 10_000 : false);
+  const seen = useBiggerSeen(me.user.id, org.id);
+  const open = useOpenBilling(org.id, "computer_full");
+  const shows = eligible && start !== null && now - start >= BIGGER_AFTER_MS && biggerOfferShows(seen, runId, now);
+  // Read again here: another turn's effect in the same commit may have claimed today's showing.
+  useLayoutEffect(() => {
+    if (!shows || seen?.runId === runId) return;
+    if (!biggerOfferShows(readBiggerSeen(me.user.id, org.id), runId, Date.now())) return;
+    writeBiggerSeen(me.user.id, org.id, { runId, at: Date.now() });
+  }, [shows, seen, runId, me.user.id, org.id]);
+  if (!shows) return null;
+  const notNow = () =>
+    writeBiggerSeen(me.user.id, org.id, { runId, at: Date.now(), hiddenUntil: Date.now() + BIGGER_NOT_NOW_MS });
+  return (
+    <>
+      <Button variant="link" wrap loading={open.isPending} onClick={() => open.mutate()}>
+        {t("queue.bigger.turn")}
+      </Button>
+      <Button variant="link" className="cq-link--quiet" onClick={notNow}>
+        {t("queue.bigger.notNow")}
+      </Button>
+    </>
   );
 }
 
@@ -385,6 +474,7 @@ function QueueWaitTurn({ wait: { agentId, runId }, channelId }: { wait: Conversa
     <MessageRow
       agent
       stacked
+      bare
       className="cq-turn"
       avatar={<AgentAvatar agentId={agentId} name={name} state="idle" />}
       author={name}
@@ -397,6 +487,7 @@ function QueueWaitTurn({ wait: { agentId, runId }, channelId }: { wait: Conversa
       <span className="cq-turn__acts">
         {first && <Chip className="cq-first">{t("queue.youFirst")}</Chip>}
         {machineId && <SeeQueue machineId={machineId} />}
+        {w && <BiggerTurnLink runId={w.runId} since={w.since ?? null} full={queue?.full === true} />}
       </span>
     </MessageRow>
   );
@@ -418,7 +509,7 @@ export function FanOutStrip({ message, otherwise = null }: { message: Message; o
   const fan = fanOutOf(receipt, q.data);
   if (!fanShows(message, fan, receipt)) return otherwise;
   return (
-    <section className="cq-fan" aria-label={fanOutText(t, fan)}>
+    <section className="cq-fan ac-msgcard" aria-label={fanOutText(t, fan)}>
       <p className="cq-fan__head">
         <span>{fanOutText(t, fan)}</span>
         {machineId && <SeeQueue machineId={machineId} />}

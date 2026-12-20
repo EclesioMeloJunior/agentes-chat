@@ -20,6 +20,7 @@ import type { AuthClient } from "@/auth/client";
 import { OrgProvider } from "@/components/org-context";
 import { forgetComposerDrafts } from "@/hooks/useComposerDraft";
 import { createI18n, type LocaleCode, setLocale } from "@/i18n";
+import { queryVisible } from "@/lib/activity-dom";
 import { STORAGE_KEYS, sessionStore } from "@/lib/storage";
 import { createToastStore } from "@/lib/toast";
 import { RealtimeProvider } from "@/realtime/context";
@@ -27,6 +28,7 @@ import { routeTree } from "@/routeTree.gen";
 import { fakeLiveOf } from "./fake-api";
 import { createFakeAuth } from "./fake-auth";
 import { fakeSockets } from "./fake-socket";
+import { fakeCallMedia } from "./fakes/calls";
 
 // Screen tests check end states: with reduced motion, streamed text shows whole at once and scrolls
 // jump instead of gliding. The reveal pace itself is unit-tested in `chat-motion.test.ts`.
@@ -47,7 +49,7 @@ export function makeServices(
   });
   // A query that retries by itself (an invitation that got no answer) does so at once.
   queryClient.setDefaultOptions({ queries: { retry: false, retryDelay: 0, refetchOnWindowFocus: false } });
-  return { api, auth, queryClient, i18n, toasts, createSocket };
+  return { api, auth, queryClient, i18n, toasts, createSocket, connectCall: fakeCallMedia(api) };
 }
 
 /** Lets pending promises and React updates settle. */
@@ -78,13 +80,17 @@ const entryName = (item: HTMLElement) => {
   return label?.querySelector(":scope > span:not(.ac-menu__desc)")?.textContent ?? label?.textContent ?? "";
 };
 
-/** The entries of the ⋯ inside `scope`, by name, with what each says under it and at its end; then it closes. */
+/**
+ * The entries of the ⋯ inside `scope`, by name, with what each says under it and at its end, and `faint` on one that
+ * shows but can't be picked; then it closes.
+ */
 export async function moreItems(scope: HTMLElement) {
   const menu = await openMore(scope);
   const items = menu.getAllByRole("menuitem").map((i) => ({
     name: entryName(i),
     description: i.querySelector(".ac-menu__desc")?.textContent ?? null,
     hint: i.querySelector(".ac-menu__hint")?.textContent ?? null,
+    ...(i.hasAttribute("data-disabled") ? { faint: true } : {}),
   }));
   await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
   await settle(2);
@@ -100,8 +106,28 @@ export async function pickMore(scope: HTMLElement, name: string) {
   await settle(4);
 }
 
+/**
+ * A channel's settings, opened as a person does: the channel's name in its header opens the channel's menu, and
+ * "Editar canal" ("Detalhes" for one who doesn't manage it) opens them. Returns the dialog.
+ */
+export async function openChannelSettings(scope: HTMLElement = screen().getByRole("main")) {
+  const trigger = scope.querySelector<HTMLElement>(".channel__header .channel__name-menu");
+  if (!trigger) throw new Error("no channel name in the header");
+  trigger.focus();
+  await act(async () => fireEvent.keyDown(trigger, { key: "Enter" }));
+  await settle(4);
+  const item = within(screen().getByRole("menu"))
+    .getAllByRole("menuitem")
+    .find((i) => ["Editar canal", "Detalhes do canal"].includes(entryName(i)));
+  if (!item) throw new Error("no Editar canal in the channel's menu");
+  await act(async () => fireEvent.click(item));
+  await settle(4);
+  return screen().getByRole("dialog");
+}
+
 /** A conversation header's search field, opened from its icon when it is still closed. */
-export function headerSearchBox(header = document.querySelector(".channel__header") as HTMLElement) {
+export function headerSearchBox(header = queryVisible(".channel__header")) {
+  if (!header) throw new Error("no visible conversation header");
   const field = () => within(header).queryByRole("combobox", { name: "Buscar" }) as HTMLInputElement | null;
   if (!field()) fireEvent.click(within(header).getByRole("button", { name: "Buscar" }));
   return field() as HTMLInputElement;
@@ -125,12 +151,29 @@ export function talkWords(line: Element | null | undefined) {
   return text?.textContent;
 }
 
+/** A talk line's state as its arrows carry it: their tone, and the words their label ends with. Null once done. */
+export function talkState(line: Element | null | undefined) {
+  const arrows = line?.querySelector(".talk-line__arrows");
+  const tone = arrows?.getAttribute("class")?.match(/talk-line__arrows--(\w+)/)?.[1];
+  if (!arrows || !tone) return null;
+  const label = arrows.getAttribute("aria-label") ?? "";
+  return { tone, words: label.slice(label.lastIndexOf(", ") + 2) };
+}
+
 /**
  * Elements matching `selector` are on screen once observed, as a browser's IntersectionObserver says (happy-dom's
  * never answers): what streams only while on screen, like the browser card in the conversation, streams. Returns
  * the undo.
  */
-export function onScreen(selector: string) {
+export const onScreen = (selector: string) => observedAs(selector, true);
+
+/**
+ * Elements matching `selector` are out of view once observed: a request waiting for you (`[data-ask-id]`) is then
+ * one the activity bar speaks for. Returns the undo.
+ */
+export const offScreen = (selector: string) => observedAs(selector, false);
+
+function observedAs(selector: string, isIntersecting: boolean) {
   const native = globalThis.IntersectionObserver;
   globalThis.IntersectionObserver = class {
     answer: IntersectionObserverCallback;
@@ -139,7 +182,7 @@ export function onScreen(selector: string) {
     }
     observe(target: Element) {
       if (target.matches(selector))
-        this.answer([{ isIntersecting: true, target } as IntersectionObserverEntry], this as never);
+        this.answer([{ isIntersecting, target } as IntersectionObserverEntry], this as never);
     }
     unobserve() {}
     disconnect() {}

@@ -4,19 +4,20 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
-import { COMPACT_QUERY } from "@/components/NavDrawer";
+import { COMPACT_QUERY, PHONE_QUERY } from "@/components/NavDrawer";
 import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { createFakeAuth } from "./fake-auth";
 import { renderApp, screen, settle } from "./render";
 
-/* The account button at the foot of the sidebar: a menu right above it, me on top, my status in a menu beside it. */
+/* The account tile at the foot of a team's tool column: my face, its menu on its right with me on top (my profile opens
+   from there), my status in a menu beside it. */
 
-/** A phone: only the compact query matches (the rest goes to the real `matchMedia`). */
+/** A phone: the drawer and inline submenus (the rest goes to the real `matchMedia`). */
 let restore: (() => void) | null = null;
 function onPhone() {
   const real = window.matchMedia.bind(window);
   window.matchMedia = ((query: string) =>
-    query === COMPACT_QUERY
+    query === COMPACT_QUERY || query === PHONE_QUERY
       ? ({
           matches: true,
           media: query,
@@ -73,7 +74,7 @@ const press = async (k: string, el = document.activeElement ?? document.body) =>
   await settle(2);
 };
 const openMenu = async () => {
-  account().focus();
+  await act(async () => account().focus());
   await press("Enter", account());
   return screen().getAllByRole("menu")[0] as HTMLElement;
 };
@@ -85,37 +86,75 @@ const openStatus = async () => {
   return screen().getAllByRole("menu")[1] as HTMLElement;
 };
 const names = (els: HTMLElement[]) => els.map((el) => el.getAttribute("aria-label") ?? el.textContent);
+/** My row, the menu's first: my face, my name and my line (or how I appear). */
+const meRow = (menu: HTMLElement) => within(menu).getAllByRole("menuitem")[0] as HTMLElement;
+const nameOf = (row: HTMLElement) => row.querySelector(".ac-menu__label > span:first-child")?.textContent;
+const lineOf = (row: HTMLElement) => row.querySelector(".ac-menu__desc")?.textContent ?? null;
+/** Every item after my row. */
+const items = (menu: HTMLElement) => names(within(menu).getAllByRole("menuitem")).slice(1);
 const statusCalls = (state: ReturnType<typeof seedState>) =>
   state.calls.filter((c) => c.method === "orgs.setStatus").map((c) => c.args);
 
 describe("the account menu", () => {
-  test("Enter opens it: me on top, my face first, then four items; Esc closes it and focus is back on the row", async () => {
-    await go();
-    const row = account();
-    expect(row.getAttribute("aria-haspopup")).toBe("menu");
+  test("a status arriving while the menu is open updates my face's name and my row without moving keyboard focus", async () => {
+    const api = createFakeApi(seedState());
+    const pending = Promise.withResolvers<void>();
+    const people = api.orgs.people;
+    api.orgs.people = async (orgId) => {
+      await pending.promise;
+      return people(orgId);
+    };
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    const tile = account();
     const menu = await openMenu();
-    expect(row.getAttribute("aria-expanded")).toBe("true");
-    // Not a full-screen sheet: nothing blurs the app behind it.
-    expect(document.documentElement.hasAttribute("data-menu-overlay")).toBe(false);
-    const head = menu.querySelector(".profile-menu__head");
-    expect(head?.textContent).toContain("Walter");
-    expect(head?.textContent).toContain("@walter · Online");
-    expect(head?.querySelector(".ac-presence")?.getAttribute("data-presence")).toBe("online");
-    expect(names(within(menu).getAllByRole("menuitem"))).toEqual([
-      "Trocar foto",
-      "Definir status",
-      "Editar perfil",
-      "Configurações",
-      "Sair",
-    ]);
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Trocar foto");
+    const focused = meRow(menu);
+    expect(document.activeElement === focused).toBe(true);
+    expect(tile.getAttribute("aria-label")).toBe("Conta: Walter");
+    expect(nameOf(focused) ?? focused.querySelector(".ac-menu__label")?.textContent).toBe("Walter");
+    expect(lineOf(focused)).toBeNull();
+
+    await act(async () => pending.resolve());
+    await settle(6);
+    expect(tile.getAttribute("aria-label")).toBe("Conta: Walter · Disponível");
+    expect(nameOf(meRow(menu))).toBe("Walter");
+    expect(lineOf(meRow(menu))).toBe("Disponível");
+    expect(document.activeElement === meRow(menu)).toBe(true);
+  });
+
+  test("Enter opens it: me first (face, name, how I appear), then four items; Esc closes it and focus is back on my face", async () => {
+    await go();
+    const tile = account();
+    expect(tile.getAttribute("aria-haspopup")).toBe("menu");
+    // My face alone, a tile of the tool column, my name and how I appear in its tip.
+    expect(tile.closest(".sidebar__col")).toBeTruthy();
+    expect(tile.getAttribute("title")).toBe("Walter · Disponível");
+    expect(tile.querySelector(".ac-presence")?.getAttribute("data-presence")).toBe("online");
+    const menu = await openMenu();
+    expect(tile.getAttribute("aria-expanded")).toBe("true");
+    // No copy of the tile laid over it: the menu opens beside it.
+    expect(menu.querySelector("[data-menu-head]")).toBeNull();
+    const me = meRow(menu);
+    expect(nameOf(me)).toBe("Walter");
+    expect(lineOf(me)).toBe("Disponível");
+    expect(me.querySelector(".ac-presence")?.getAttribute("data-presence")).toBe("online");
+    expect(items(menu)).toEqual(["Definir status", "Configurações", "Abrir em outro dispositivo", "Sair"]);
+    expect(document.activeElement === me).toBe(true);
     await press("ArrowDown");
     expect(document.activeElement?.textContent).toBe("Definir status");
-    await press("ArrowDown");
-    expect(document.activeElement?.textContent).toBe("Editar perfil");
     await press("Escape");
     expect(screen().queryByRole("menu")).toBeNull();
-    expect(document.activeElement === row).toBe(true);
+    expect(document.activeElement === tile).toBe(true);
+  });
+
+  test("Fale conosco and Enviar feedback are not in it (the Help menu has them)", async () => {
+    await go(
+      seedState({
+        authConfig: { feedback: true, supportChat: { url: "https://chat.example.com", websiteToken: "t" } },
+      }),
+    );
+    const menu = await openMenu();
+    expect(items(menu)).toEqual(["Definir status", "Configurações", "Abrir em outro dispositivo", "Sair"]);
   });
 
   test("Definir status: → opens how I appear (mine checked) and what I'm up to, ← goes back to the item", async () => {
@@ -144,23 +183,22 @@ describe("the account menu", () => {
     await click(within(await openStatus()).getByRole("menuitemradio", { name: "Ocupado" }));
     expect(statusCalls(state)).toEqual([[ORG_ID, { availability: "busy" }]]);
     expect(screen().queryByRole("menu")).toBeNull();
-    expect(account().querySelector(".sidebar__user-line")?.textContent).toBe("Ocupado");
+    expect(account().getAttribute("aria-label")).toBe("Conta: Walter · Ocupado");
     expect(account().querySelector(".ac-presence")?.getAttribute("data-presence")).toBe("busy");
     expect(screen().getByText("Você aparece como ocupado")).toBeTruthy();
     await click(within(await openStatus()).getByRole("menuitemradio", { name: "Ocupado" }));
     expect(statusCalls(state)).toHaveLength(1);
   });
 
-  test("with a line: it sits under my name in a well with when it clears, and what I'm up to opens it to change", async () => {
+  test("with a line: it is under my name on my row, and what I'm up to opens it to change", async () => {
     const state = seedState();
     state.statuses = new Map([
       ["u-walter", { availability: "busy", status: { text: "Em reunião", emoji: "📅", until: null } }],
     ]);
     await go(state);
     const menu = await openMenu();
-    expect(menu.querySelector(".profile-menu__head")?.textContent).toContain("@walter · Ocupado");
-    expect(menu.querySelector(".profile-menu__line")?.textContent).toBe("📅Em reuniãoAté você mudar");
-    // Past my face, the first row.
+    expect(lineOf(meRow(menu))).toBe("📅Em reunião");
+    expect(meRow(menu).querySelector(".ac-presence")?.getAttribute("data-presence")).toBe("busy");
     await press("ArrowDown");
     await press("ArrowRight");
     const status = screen().getAllByRole("menu")[1] as HTMLElement;
@@ -172,10 +210,20 @@ describe("the account menu", () => {
     );
   });
 
-  test("Editar perfil opens my profile over the page, on my @; closing it, focus is back on the row", async () => {
+  test("Abrir em outro dispositivo, one click from the name: its dialog over the page, with a code made for it", async () => {
+    const { router, state } = await go();
+    await click(within(await openMenu()).getByRole("menuitem", { name: "Abrir em outro dispositivo" }));
+    // Its dialog loads when first asked for.
+    await settle(6);
+    expect(screen().getByRole("dialog", { name: "Abrir em outro dispositivo" })).toBeTruthy();
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
+    expect(state.calls.filter((c) => c.method === "account.phoneSignIn")).toHaveLength(1);
+  });
+
+  test("my row opens my profile over the page, on my @; closing it, focus is back on my face", async () => {
     const { router } = await go();
     const row = account();
-    await click(within(await openMenu()).getByRole("menuitem", { name: "Editar perfil" }));
+    await click(meRow(await openMenu()));
     const dialog = screen().getByRole("dialog", { name: "Seu perfil neste workspace" });
     expect(document.activeElement === within(dialog).getByLabelText("Seu nome")).toBe(true);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
@@ -184,77 +232,22 @@ describe("the account menu", () => {
     expect(document.activeElement === row).toBe(true);
   });
 
-  test("my face on top changes my photo: Enter on it asks how I want to appear, Esc brings focus back to the row", async () => {
-    const { router } = await go();
-    const row = account();
-    const menu = await openMenu();
-    const face = within(menu).getByRole("menuitem", { name: "Trocar foto" });
-    // My face as everywhere, with how I appear; the glyph over it shows on hover and focus, the photo badge on a touch
-    // screen, both for the eyes only.
-    expect(face.getAttribute("title")).toBe("Trocar foto");
-    expect(face.querySelector(".ac-avatar .ac-presence")?.getAttribute("data-presence")).toBe("online");
-    for (const part of [".ac-face-edit__glyph", ".ac-face-edit__badge"])
-      expect(face.querySelector(part)?.getAttribute("aria-hidden")).toBe("true");
-    expect(document.activeElement === face).toBe(true);
-    await press("Enter");
-    await settle(2);
-    expect(screen().queryByRole("menu")).toBeNull();
-    const ask = screen().getByRole("dialog", { name: "Como você quer aparecer?" });
-    expect(within(ask).getByRole("button", { name: /^Criar um avatar/ })).toBeTruthy();
-    expect(within(ask).getByRole("button", { name: /^Enviar uma foto/ })).toBeTruthy();
-    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
-    await press("Escape");
-    expect(screen().queryByRole("dialog")).toBeNull();
-    expect(document.activeElement === row).toBe(true);
-  });
-
-  test("its question leads where Editar perfil's does: the photo to upload, or the avatar builder", async () => {
-    await go();
-    await click(within(await openMenu()).getByRole("menuitem", { name: "Trocar foto" }));
-    await click(
-      within(screen().getByRole("dialog", { name: "Como você quer aparecer?" })).getByRole("button", {
-        name: /^Enviar uma foto/,
-      }),
-    );
-    const photo = screen().getByRole("dialog", { name: "Foto do perfil" });
-    expect(within(photo).getByRole("button", { name: /Solte uma imagem aqui/ })).toBeTruthy();
-    expect(screen().queryByRole("dialog", { name: "Como você quer aparecer?" })).toBeNull();
-    await press("Escape");
-    expect(screen().queryByRole("dialog")).toBeNull();
-
-    await click(within(await openMenu()).getByRole("menuitem", { name: "Trocar foto" }));
-    await click(
-      within(screen().getByRole("dialog", { name: "Como você quer aparecer?" })).getByRole("button", {
-        name: /^Criar um avatar/,
-      }),
-    );
-    const builder = screen().getByRole("dialog", { name: "Seu avatar" });
-    expect(within(builder).getByRole("radio", { name: "Masculino" })).toBeTruthy();
-    // The photo is one link away there too.
-    await click(within(builder).getByRole("button", { name: "Enviar foto" }));
-    expect(screen().getByRole("dialog", { name: "Foto do perfil" })).toBeTruthy();
-    expect(screen().queryByRole("dialog", { name: "Seu avatar" })).toBeNull();
-  });
-
-  test("a long name and @ are whole on top and at the foot, the name's capitals at the face's top", async () => {
+  test("a long name: my face's tip says it whole, and my row in the menu shows it too", async () => {
     const long = "Maria Eduarda Albuquerque de Vasconcelos Figueiredo";
     const state = seedState();
     const walter = state.members.find((m) => m.userId === "u-walter");
     if (walter) Object.assign(walter, { name: long, handle: "maria.eduarda.vasconcelos.figueiredo" });
     if (state.me) state.me.user.name = long;
     await go(state);
-    expect(account().querySelector(".sidebar__user-name")?.textContent).toBe(long);
-    const head = (await openMenu()).querySelector(".profile-menu__head");
-    // The name's capitals start at the face's top, as beside any face taller than its line.
-    expect(head?.querySelector(".profile-card__name.ac-captop")?.textContent).toBe(long);
-    expect(head?.textContent).toContain("@maria.eduarda.vasconcelos.figueiredo · Online");
+    expect(account().getAttribute("title")).toBe(`${long} · Disponível`);
+    expect(nameOf(meRow(await openMenu()))).toBe(long);
   });
 
   test("my name is in my profile: one Salvar saves it, and the directory shows it at once", async () => {
     const state = seedState();
     const { authCalls } = await go(state);
     const me = state.me;
-    await click(within(await openMenu()).getByRole("menuitem", { name: "Editar perfil" }));
+    await click(meRow(await openMenu()));
     const dialog = screen().getByRole("dialog", { name: "Seu perfil neste workspace" });
     const name = within(dialog).getByLabelText<HTMLInputElement>("Seu nome");
     expect(name.value).toBe(me?.user.name ?? "");
@@ -270,7 +263,7 @@ describe("the account menu", () => {
 
   test("an empty name can't be saved", async () => {
     const { authCalls, state } = await go();
-    await click(within(await openMenu()).getByRole("menuitem", { name: "Editar perfil" }));
+    await click(meRow(await openMenu()));
     const dialog = screen().getByRole("dialog", { name: "Seu perfil neste workspace" });
     await act(async () => fireEvent.change(within(dialog).getByLabelText("Seu nome"), { target: { value: "   " } }));
     expect(within(dialog).getByText("Escreva seu nome.")).toBeTruthy();
@@ -300,25 +293,28 @@ describe("the account menu", () => {
     localStorage.removeItem("agentes.signedOut");
   });
 
-  test("on a phone, with no room beside it, how I appear is in the menu itself", async () => {
+  test("on a phone status takes one row and opens its choices in place, with my current one checked", async () => {
     onPhone();
-    await go();
+    const { state } = await go();
     await click(screen().getAllByRole("button", { name: "Abrir menu" })[0] as HTMLElement);
     const menu = await openMenu();
-    expect(within(menu).queryByRole("menuitem", { name: "Definir status" })).toBeNull();
-    expect(names(within(menu).getAllByRole("menuitemradio"))).toEqual([
+    expect(within(menu).queryByRole("menuitemradio")).toBeNull();
+    expect(items(menu)).toEqual(["Definir status", "Configurações", "Abrir em outro dispositivo", "Sair"]);
+    await click(within(menu).getByRole("menuitem", { name: "Definir status" }));
+    expect(screen().getAllByRole("menu")).toHaveLength(1);
+    const choices = within(within(menu).getByRole("group", { name: "Definir status" }));
+    expect(names(choices.getAllByRole("menuitemradio"))).toEqual([
       "Online",
       "Ausente",
       "Ocupado",
       "Fora do escritório",
       "Oculto",
     ]);
-    expect(names(within(menu).getAllByRole("menuitem"))).toEqual([
-      "Trocar foto",
-      "O que você está fazendo?",
-      "Editar perfil",
-      "Configurações",
-      "Sair",
-    ]);
+    expect(choices.getByRole("menuitemradio", { name: "Online" }).getAttribute("aria-checked")).toBe("true");
+    expect(choices.getByRole("menuitem", { name: "O que você está fazendo?" })).toBeTruthy();
+    await click(choices.getByRole("menuitemradio", { name: "Ausente" }));
+    expect(statusCalls(state)).toEqual([[ORG_ID, { availability: "away" }]]);
+    expect(screen().queryByRole("menu")).toBeNull();
+    expect(document.activeElement === account()).toBe(true);
   });
 });

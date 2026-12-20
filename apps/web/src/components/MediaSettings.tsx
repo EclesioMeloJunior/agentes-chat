@@ -134,15 +134,19 @@ function AgentMediaRow({ agent }: { agent: Agent }) {
     <SettingRow
       id={id}
       lead={<AgentAvatar agentId={agent.id} name={agent.name} size="sm" />}
-      title={agent.name}
-      status={agent.role || undefined}
+      title={
+        // Face, name and role on one line, as the agents' lists show them: under the face the role hung off its edge.
+        <>
+          {agent.name}
+          {agent.role && <span className="muted"> · {agent.role}</span>}
+        </>
+      }
     >
       <Switch
         checked={asked ?? saved}
         onCheckedChange={(next) => update.mutate({ mediaReplies: next })}
         disabled={!managesAgent(agent)}
         aria-label={t("settings.media.agentOn", { name: agent.name })}
-        aria-describedby={agent.role ? `${id}-help` : undefined}
       />
     </SettingRow>
   );

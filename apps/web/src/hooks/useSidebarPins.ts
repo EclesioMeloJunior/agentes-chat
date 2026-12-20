@@ -1,5 +1,5 @@
 import type { SidebarPins } from "@agenteschat/client";
-import { useAgentGroups, useChannels, useDms, useSetSidebarView, useSidebarView } from "@agenteschat/client";
+import { useAgentGroups, useChannels, useDms, useSetSidebarView, useSidebarViewQuery } from "@agenteschat/client";
 import { dmHoldsMessages, hiddenAgentIds } from "@agenteschat/client/lib/audience";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import {
@@ -9,6 +9,7 @@ import {
   favoritesOf,
   moveBy,
   parseFavorite,
+  SIDEBAR_VIEW_DEFAULT,
   toggleFavorite,
 } from "@agenteschat/client/lib/sidebar-view";
 import { useTranslation } from "react-i18next";
@@ -27,7 +28,8 @@ export function useSidebarFavorites() {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const toast = useToast();
-  const view = useSidebarView(org.id);
+  const { data: saved, isLoading } = useSidebarViewQuery(org.id);
+  const view = saved ?? SIDEBAR_VIEW_DEFAULT;
   const setView = useSetSidebarView(org.id);
   const dir = useDirectory(org.id);
   const dms = useDms(org.id).data;
@@ -52,7 +54,7 @@ export function useSidebarFavorites() {
     channel: channels?.filter((c) => c.isMember || c.visibility === "public").map((c) => c.id),
     person: dir.members.map((m) => m.userId),
   };
-  const list = favoritesOf(view, dayOne, known);
+  const list = favoritesOf(saved, dayOne, known);
   const save = (next: (from: string[]) => string[]) =>
     setView((now) => ({ ...now, favorites: next(favoritesOf(now, dayOne, known)) }));
   const toggle = (kind: FavoriteKind, id: string) => {
@@ -68,6 +70,7 @@ export function useSidebarFavorites() {
   const pins: SidebarPins = { agents: ids("agent"), channels: ids("channel"), people: ids("person") };
   return {
     view,
+    isLoading,
     setView,
     /** Favoritos as keys (`agent:<id>`…), in order. */
     list,

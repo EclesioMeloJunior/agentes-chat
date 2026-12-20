@@ -2,12 +2,13 @@ import { type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode, useRef 
 import { cx } from "../cx";
 import { Icon } from "../icons/Icon";
 import { useMorph } from "../motion";
+import { Button } from "./Button";
 
 export interface EventPillProps extends Omit<HTMLAttributes<HTMLDivElement>, "children"> {
   /** A request waiting for someone: its words in ink (the pulsing mark and a `primary` action say the rest). */
   waiting?: boolean;
-  /** The event's mark (an `Icon`, `PixelStop`), quiet. */
-  mark: ReactNode;
+  /** The event's mark (an `Icon`, `PixelStop`), quiet. None where the sentence carries its own (faces by names). */
+  mark?: ReactNode;
   /** One sentence: what happened ("You stopped Ada", "Routine «Sentry» delivered a report"). */
   children: ReactNode;
   time?: string;
@@ -18,10 +19,6 @@ export interface EventPillProps extends Omit<HTMLAttributes<HTMLDivElement>, "ch
   /** The pill drawn in its place by another component once its state changes (a request decided) glides and fades
    * from this one: the same key on both. */
   morphKey?: string;
-  /** `talk`: one agent asking another ("Lodi ⇄ Nick"), its `mark` the two faces. */
-  variant?: "line" | "talk";
-  /** Said after the sentence only while it isn't done: at work, waiting on you, failed. */
-  state?: { label: ReactNode; tone: "working" | "waiting" | "failed" };
 }
 
 /**
@@ -38,29 +35,17 @@ export function EventPill({
   waiting = false,
   className,
   morphKey,
-  variant = "line",
-  state,
   ...rest
 }: EventPillProps) {
   const ref = useRef<HTMLDivElement>(null);
   // A size or state change glides and fades in place (a request decided, a stop continued).
   useMorph(ref, { key: morphKey, live: waiting });
   return (
-    <div
-      ref={ref}
-      className={cx(
-        "ac-eventpill",
-        waiting && "ac-eventpill--waiting",
-        variant === "talk" && "ac-eventpill--talk",
-        className,
-      )}
-      {...rest}
-    >
+    <div ref={ref} className={cx("ac-eventpill", waiting && "ac-eventpill--waiting", className)} {...rest}>
       <span className="ac-eventpill__frame">
         <span className="ac-eventpill__main">
-          <span className="ac-eventpill__mark">{mark}</span>
+          {mark && <span className="ac-eventpill__mark">{mark}</span>}
           <span className="ac-eventpill__text">{children}</span>
-          {state && <span className={`ac-eventpill__state ac-eventpill__state--${state.tone}`}>{state.label}</span>}
           {time && <span className="ac-eventpill__time">{time}</span>}
         </span>
         {actions && <span className="ac-eventpill__actions">{actions}</span>}
@@ -72,11 +57,11 @@ export function EventPill({
 
 export interface EventPillActionProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   lead?: ReactNode;
-  /** What a request waiting for the viewer asks for ("Connect", "Continue now"): a soft tint, no border. */
+  /** What a request waiting for the viewer asks for ("Connect", "Try again"): the kit's small button. */
   primary?: boolean;
 }
 
-/** One action of an `EventPill` ("Continue", "Add a reason", "Cancel"): its words, set apart from the next by space. */
+/** One action of an `EventPill` ("Continue", "Cancel", "Show"): its words, set apart from the next by space. */
 export function EventPillAction({
   lead,
   primary = false,
@@ -85,12 +70,16 @@ export function EventPillAction({
   type = "button",
   ...rest
 }: EventPillActionProps) {
+  // A plated button like every other (32 tall, 8 from a tab's edges), so the geometry check's `edge` rule holds it too.
+  if (primary)
+    return (
+      <Button size="sm" type={type} className={cx("ac-eventpill__action--primary", className)} {...rest}>
+        {lead}
+        {children}
+      </Button>
+    );
   return (
-    <button
-      type={type}
-      className={cx("ac-eventpill__action", primary && "ac-eventpill__action--primary", className)}
-      {...rest}
-    >
+    <button type={type} className={cx("ac-eventpill__action", className)} {...rest}>
       {lead}
       {children}
     </button>

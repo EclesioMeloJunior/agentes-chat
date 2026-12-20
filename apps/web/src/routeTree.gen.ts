@@ -11,7 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AutorizarRouteImport } from './routes/autorizar'
-import { Route as BaixarRouteImport } from './routes/baixar'
+import { Route as ConectadoRouteImport } from './routes/conectado'
 import { Route as ConectandoRouteImport } from './routes/conectando'
 import { Route as ConectarRouteImport } from './routes/conectar'
 import { Route as DownloadRouteImport } from './routes/download'
@@ -19,14 +19,13 @@ import { Route as EmailUndoRouteImport } from './routes/email-undo'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as OwnerRouteImport } from './routes/owner'
-import { Route as PrivacidadeRouteImport } from './routes/privacidade'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ReferRouteImport } from './routes/refer'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
-import { Route as SurfacePageRouteImport } from './routes/surface-page'
-import { Route as TermosRouteImport } from './routes/termos'
+import { Route as SurfaceLinkRouteImport } from './routes/surface-link'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as VRouteImport } from './routes/v'
 import { Route as DesktopBackRouteImport } from './routes/desktop.back'
 import { Route as DesktopConnectorRouteImport } from './routes/desktop.connector'
 import { Route as DesktopHandoverRouteImport } from './routes/desktop.handover'
@@ -35,6 +34,7 @@ import { Route as DesktopSignedInRouteImport } from './routes/desktop.signed-in'
 import { Route as DevGalleryRouteImport } from './routes/dev.gallery'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as OrgOrgIdRouteImport } from './routes/org.$orgId'
+import { Route as VKindRouteImport } from './routes/v_.$kind'
 import { Route as WelcomeOrgIdRouteImport } from './routes/welcome.$orgId'
 import { Route as OrgOrgIdIndexRouteImport } from './routes/org.$orgId.index'
 import { Route as OrgOrgIdApprovalsRouteImport } from './routes/org.$orgId.approvals'
@@ -56,6 +56,7 @@ import { Route as OrgOrgIdWaitingRouteImport } from './routes/org.$orgId.waiting
 import { Route as OrgOrgIdWikiRouteImport } from './routes/org.$orgId.wiki'
 import { Route as OrgOrgIdAgentsNewRouteImport } from './routes/org.$orgId.agents.new'
 import { Route as OrgOrgIdCChannelIdRouteImport } from './routes/org.$orgId.c.$channelId'
+import { Route as OrgOrgIdCallChannelIdRouteImport } from './routes/org.$orgId.call.$channelId'
 import { Route as OrgOrgIdCodeIndexRouteImport } from './routes/org.$orgId.code.index'
 import { Route as OrgOrgIdCodeSessionIdRouteImport } from './routes/org.$orgId.code.$sessionId'
 import { Route as OrgOrgIdDashboardsIndexRouteImport } from './routes/org.$orgId.dashboards.index'
@@ -90,9 +91,9 @@ const AutorizarRoute = AutorizarRouteImport.update({
   path: '/autorizar',
   getParentRoute: () => rootRouteImport,
 } as any)
-const BaixarRoute = BaixarRouteImport.update({
-  id: '/baixar',
-  path: '/baixar',
+const ConectadoRoute = ConectadoRouteImport.update({
+  id: '/conectado',
+  path: '/conectado',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConectandoRoute = ConectandoRouteImport.update({
@@ -130,11 +131,6 @@ const OwnerRoute = OwnerRouteImport.update({
   path: '/owner',
   getParentRoute: () => rootRouteImport,
 } as any)
-const PrivacidadeRoute = PrivacidadeRouteImport.update({
-  id: '/privacidade',
-  path: '/privacidade',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
@@ -155,19 +151,19 @@ const SignupRoute = SignupRouteImport.update({
   path: '/signup',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SurfacePageRoute = SurfacePageRouteImport.update({
-  id: '/surface-page',
-  path: '/surface-page',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TermosRoute = TermosRouteImport.update({
-  id: '/termos',
-  path: '/termos',
+const SurfaceLinkRoute = SurfaceLinkRouteImport.update({
+  id: '/surface-link',
+  path: '/surface-link',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VRoute = VRouteImport.update({
+  id: '/v',
+  path: '/v',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DesktopBackRoute = DesktopBackRouteImport.update({
@@ -208,6 +204,11 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
 const OrgOrgIdRoute = OrgOrgIdRouteImport.update({
   id: '/org/$orgId',
   path: '/org/$orgId',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VKindRoute = VKindRouteImport.update({
+  id: '/v_/$kind',
+  path: '/v/$kind',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WelcomeOrgIdRoute = WelcomeOrgIdRouteImport.update({
@@ -313,6 +314,11 @@ const OrgOrgIdAgentsNewRoute = OrgOrgIdAgentsNewRouteImport.update({
 const OrgOrgIdCChannelIdRoute = OrgOrgIdCChannelIdRouteImport.update({
   id: '/c/$channelId',
   path: '/c/$channelId',
+  getParentRoute: () => OrgOrgIdRoute,
+} as any)
+const OrgOrgIdCallChannelIdRoute = OrgOrgIdCallChannelIdRouteImport.update({
+  id: '/call/$channelId',
+  path: '/call/$channelId',
   getParentRoute: () => OrgOrgIdRoute,
 } as any)
 const OrgOrgIdCodeIndexRoute = OrgOrgIdCodeIndexRouteImport.update({
@@ -443,7 +449,7 @@ const OrgOrgIdSettingsDevicesPhonesPhoneIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/autorizar': typeof AutorizarRoute
-  '/baixar': typeof BaixarRoute
+  '/conectado': typeof ConectadoRoute
   '/conectando': typeof ConectandoRoute
   '/conectar': typeof ConectarRoute
   '/download': typeof DownloadRoute
@@ -451,14 +457,13 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/owner': typeof OwnerRoute
-  '/privacidade': typeof PrivacidadeRoute
   '/privacy': typeof PrivacyRoute
   '/refer': typeof ReferRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/surface-page': typeof SurfacePageRoute
-  '/termos': typeof TermosRoute
+  '/surface-link': typeof SurfaceLinkRoute
   '/terms': typeof TermsRoute
+  '/v': typeof VRoute
   '/desktop/back': typeof DesktopBackRoute
   '/desktop/connector': typeof DesktopConnectorRoute
   '/desktop/handover': typeof DesktopHandoverRoute
@@ -467,6 +472,7 @@ export interface FileRoutesByFullPath {
   '/dev/gallery': typeof DevGalleryRoute
   '/invite/$token': typeof InviteTokenRoute
   '/org/$orgId': typeof OrgOrgIdRouteWithChildren
+  '/v/$kind': typeof VKindRoute
   '/welcome/$orgId': typeof WelcomeOrgIdRoute
   '/org/$orgId/approvals': typeof OrgOrgIdApprovalsRoute
   '/org/$orgId/calendar': typeof OrgOrgIdCalendarRoute
@@ -488,6 +494,7 @@ export interface FileRoutesByFullPath {
   '/org/$orgId/': typeof OrgOrgIdIndexRoute
   '/org/$orgId/agents/new': typeof OrgOrgIdAgentsNewRoute
   '/org/$orgId/c/$channelId': typeof OrgOrgIdCChannelIdRoute
+  '/org/$orgId/call/$channelId': typeof OrgOrgIdCallChannelIdRoute
   '/org/$orgId/code/$sessionId': typeof OrgOrgIdCodeSessionIdRoute
   '/org/$orgId/dashboards/$dashboardId': typeof OrgOrgIdDashboardsDashboardIdRoute
   '/org/$orgId/drive/$fileId': typeof OrgOrgIdDriveFileIdRoute
@@ -515,7 +522,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/autorizar': typeof AutorizarRoute
-  '/baixar': typeof BaixarRoute
+  '/conectado': typeof ConectadoRoute
   '/conectando': typeof ConectandoRoute
   '/conectar': typeof ConectarRoute
   '/download': typeof DownloadRoute
@@ -523,14 +530,13 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/owner': typeof OwnerRoute
-  '/privacidade': typeof PrivacidadeRoute
   '/privacy': typeof PrivacyRoute
   '/refer': typeof ReferRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/surface-page': typeof SurfacePageRoute
-  '/termos': typeof TermosRoute
+  '/surface-link': typeof SurfaceLinkRoute
   '/terms': typeof TermsRoute
+  '/v': typeof VRoute
   '/desktop/back': typeof DesktopBackRoute
   '/desktop/connector': typeof DesktopConnectorRoute
   '/desktop/handover': typeof DesktopHandoverRoute
@@ -538,6 +544,7 @@ export interface FileRoutesByTo {
   '/desktop/signed-in': typeof DesktopSignedInRoute
   '/dev/gallery': typeof DevGalleryRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/v/$kind': typeof VKindRoute
   '/welcome/$orgId': typeof WelcomeOrgIdRoute
   '/org/$orgId/approvals': typeof OrgOrgIdApprovalsRoute
   '/org/$orgId/calendar': typeof OrgOrgIdCalendarRoute
@@ -559,6 +566,7 @@ export interface FileRoutesByTo {
   '/org/$orgId': typeof OrgOrgIdIndexRoute
   '/org/$orgId/agents/new': typeof OrgOrgIdAgentsNewRoute
   '/org/$orgId/c/$channelId': typeof OrgOrgIdCChannelIdRoute
+  '/org/$orgId/call/$channelId': typeof OrgOrgIdCallChannelIdRoute
   '/org/$orgId/code/$sessionId': typeof OrgOrgIdCodeSessionIdRoute
   '/org/$orgId/dashboards/$dashboardId': typeof OrgOrgIdDashboardsDashboardIdRoute
   '/org/$orgId/drive/$fileId': typeof OrgOrgIdDriveFileIdRoute
@@ -587,7 +595,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/autorizar': typeof AutorizarRoute
-  '/baixar': typeof BaixarRoute
+  '/conectado': typeof ConectadoRoute
   '/conectando': typeof ConectandoRoute
   '/conectar': typeof ConectarRoute
   '/download': typeof DownloadRoute
@@ -595,14 +603,13 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/owner': typeof OwnerRoute
-  '/privacidade': typeof PrivacidadeRoute
   '/privacy': typeof PrivacyRoute
   '/refer': typeof ReferRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
-  '/surface-page': typeof SurfacePageRoute
-  '/termos': typeof TermosRoute
+  '/surface-link': typeof SurfaceLinkRoute
   '/terms': typeof TermsRoute
+  '/v': typeof VRoute
   '/desktop/back': typeof DesktopBackRoute
   '/desktop/connector': typeof DesktopConnectorRoute
   '/desktop/handover': typeof DesktopHandoverRoute
@@ -611,6 +618,7 @@ export interface FileRoutesById {
   '/dev/gallery': typeof DevGalleryRoute
   '/invite/$token': typeof InviteTokenRoute
   '/org/$orgId': typeof OrgOrgIdRouteWithChildren
+  '/v_/$kind': typeof VKindRoute
   '/welcome/$orgId': typeof WelcomeOrgIdRoute
   '/org/$orgId/approvals': typeof OrgOrgIdApprovalsRoute
   '/org/$orgId/calendar': typeof OrgOrgIdCalendarRoute
@@ -632,6 +640,7 @@ export interface FileRoutesById {
   '/org/$orgId/': typeof OrgOrgIdIndexRoute
   '/org/$orgId/agents/new': typeof OrgOrgIdAgentsNewRoute
   '/org/$orgId/c/$channelId': typeof OrgOrgIdCChannelIdRoute
+  '/org/$orgId/call/$channelId': typeof OrgOrgIdCallChannelIdRoute
   '/org/$orgId/code/$sessionId': typeof OrgOrgIdCodeSessionIdRoute
   '/org/$orgId/dashboards/$dashboardId': typeof OrgOrgIdDashboardsDashboardIdRoute
   '/org/$orgId/drive_/$fileId': typeof OrgOrgIdDriveFileIdRoute
@@ -661,7 +670,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/autorizar'
-    | '/baixar'
+    | '/conectado'
     | '/conectando'
     | '/conectar'
     | '/download'
@@ -669,14 +678,13 @@ export interface FileRouteTypes {
     | '/login'
     | '/onboarding'
     | '/owner'
-    | '/privacidade'
     | '/privacy'
     | '/refer'
     | '/reset-password'
     | '/signup'
-    | '/surface-page'
-    | '/termos'
+    | '/surface-link'
     | '/terms'
+    | '/v'
     | '/desktop/back'
     | '/desktop/connector'
     | '/desktop/handover'
@@ -685,6 +693,7 @@ export interface FileRouteTypes {
     | '/dev/gallery'
     | '/invite/$token'
     | '/org/$orgId'
+    | '/v/$kind'
     | '/welcome/$orgId'
     | '/org/$orgId/approvals'
     | '/org/$orgId/calendar'
@@ -706,6 +715,7 @@ export interface FileRouteTypes {
     | '/org/$orgId/'
     | '/org/$orgId/agents/new'
     | '/org/$orgId/c/$channelId'
+    | '/org/$orgId/call/$channelId'
     | '/org/$orgId/code/$sessionId'
     | '/org/$orgId/dashboards/$dashboardId'
     | '/org/$orgId/drive/$fileId'
@@ -733,7 +743,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/autorizar'
-    | '/baixar'
+    | '/conectado'
     | '/conectando'
     | '/conectar'
     | '/download'
@@ -741,14 +751,13 @@ export interface FileRouteTypes {
     | '/login'
     | '/onboarding'
     | '/owner'
-    | '/privacidade'
     | '/privacy'
     | '/refer'
     | '/reset-password'
     | '/signup'
-    | '/surface-page'
-    | '/termos'
+    | '/surface-link'
     | '/terms'
+    | '/v'
     | '/desktop/back'
     | '/desktop/connector'
     | '/desktop/handover'
@@ -756,6 +765,7 @@ export interface FileRouteTypes {
     | '/desktop/signed-in'
     | '/dev/gallery'
     | '/invite/$token'
+    | '/v/$kind'
     | '/welcome/$orgId'
     | '/org/$orgId/approvals'
     | '/org/$orgId/calendar'
@@ -777,6 +787,7 @@ export interface FileRouteTypes {
     | '/org/$orgId'
     | '/org/$orgId/agents/new'
     | '/org/$orgId/c/$channelId'
+    | '/org/$orgId/call/$channelId'
     | '/org/$orgId/code/$sessionId'
     | '/org/$orgId/dashboards/$dashboardId'
     | '/org/$orgId/drive/$fileId'
@@ -804,7 +815,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/autorizar'
-    | '/baixar'
+    | '/conectado'
     | '/conectando'
     | '/conectar'
     | '/download'
@@ -812,14 +823,13 @@ export interface FileRouteTypes {
     | '/login'
     | '/onboarding'
     | '/owner'
-    | '/privacidade'
     | '/privacy'
     | '/refer'
     | '/reset-password'
     | '/signup'
-    | '/surface-page'
-    | '/termos'
+    | '/surface-link'
     | '/terms'
+    | '/v'
     | '/desktop/back'
     | '/desktop/connector'
     | '/desktop/handover'
@@ -828,6 +838,7 @@ export interface FileRouteTypes {
     | '/dev/gallery'
     | '/invite/$token'
     | '/org/$orgId'
+    | '/v_/$kind'
     | '/welcome/$orgId'
     | '/org/$orgId/approvals'
     | '/org/$orgId/calendar'
@@ -849,6 +860,7 @@ export interface FileRouteTypes {
     | '/org/$orgId/'
     | '/org/$orgId/agents/new'
     | '/org/$orgId/c/$channelId'
+    | '/org/$orgId/call/$channelId'
     | '/org/$orgId/code/$sessionId'
     | '/org/$orgId/dashboards/$dashboardId'
     | '/org/$orgId/drive_/$fileId'
@@ -877,7 +889,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AutorizarRoute: typeof AutorizarRoute
-  BaixarRoute: typeof BaixarRoute
+  ConectadoRoute: typeof ConectadoRoute
   ConectandoRoute: typeof ConectandoRoute
   ConectarRoute: typeof ConectarRoute
   DownloadRoute: typeof DownloadRoute
@@ -885,14 +897,13 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   OnboardingRoute: typeof OnboardingRoute
   OwnerRoute: typeof OwnerRoute
-  PrivacidadeRoute: typeof PrivacidadeRoute
   PrivacyRoute: typeof PrivacyRoute
   ReferRoute: typeof ReferRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignupRoute: typeof SignupRoute
-  SurfacePageRoute: typeof SurfacePageRoute
-  TermosRoute: typeof TermosRoute
+  SurfaceLinkRoute: typeof SurfaceLinkRoute
   TermsRoute: typeof TermsRoute
+  VRoute: typeof VRoute
   DesktopBackRoute: typeof DesktopBackRoute
   DesktopConnectorRoute: typeof DesktopConnectorRoute
   DesktopHandoverRoute: typeof DesktopHandoverRoute
@@ -901,6 +912,7 @@ export interface RootRouteChildren {
   DevGalleryRoute: typeof DevGalleryRoute
   InviteTokenRoute: typeof InviteTokenRoute
   OrgOrgIdRoute: typeof OrgOrgIdRouteWithChildren
+  VKindRoute: typeof VKindRoute
   WelcomeOrgIdRoute: typeof WelcomeOrgIdRoute
 }
 
@@ -920,11 +932,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AutorizarRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/baixar': {
-      id: '/baixar'
-      path: '/baixar'
-      fullPath: '/baixar'
-      preLoaderRoute: typeof BaixarRouteImport
+    '/conectado': {
+      id: '/conectado'
+      path: '/conectado'
+      fullPath: '/conectado'
+      preLoaderRoute: typeof ConectadoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/conectando': {
@@ -976,13 +988,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OwnerRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/privacidade': {
-      id: '/privacidade'
-      path: '/privacidade'
-      fullPath: '/privacidade'
-      preLoaderRoute: typeof PrivacidadeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/privacy': {
       id: '/privacy'
       path: '/privacy'
@@ -1011,18 +1016,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignupRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/surface-page': {
-      id: '/surface-page'
-      path: '/surface-page'
-      fullPath: '/surface-page'
-      preLoaderRoute: typeof SurfacePageRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/termos': {
-      id: '/termos'
-      path: '/termos'
-      fullPath: '/termos'
-      preLoaderRoute: typeof TermosRouteImport
+    '/surface-link': {
+      id: '/surface-link'
+      path: '/surface-link'
+      fullPath: '/surface-link'
+      preLoaderRoute: typeof SurfaceLinkRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terms': {
@@ -1030,6 +1028,13 @@ declare module '@tanstack/react-router' {
       path: '/terms'
       fullPath: '/terms'
       preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v': {
+      id: '/v'
+      path: '/v'
+      fullPath: '/v'
+      preLoaderRoute: typeof VRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/desktop/back': {
@@ -1086,6 +1091,13 @@ declare module '@tanstack/react-router' {
       path: '/org/$orgId'
       fullPath: '/org/$orgId'
       preLoaderRoute: typeof OrgOrgIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/v_/$kind': {
+      id: '/v_/$kind'
+      path: '/v/$kind'
+      fullPath: '/v/$kind'
+      preLoaderRoute: typeof VKindRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/welcome/$orgId': {
@@ -1233,6 +1245,13 @@ declare module '@tanstack/react-router' {
       path: '/c/$channelId'
       fullPath: '/org/$orgId/c/$channelId'
       preLoaderRoute: typeof OrgOrgIdCChannelIdRouteImport
+      parentRoute: typeof OrgOrgIdRoute
+    }
+    '/org/$orgId/call/$channelId': {
+      id: '/org/$orgId/call/$channelId'
+      path: '/call/$channelId'
+      fullPath: '/org/$orgId/call/$channelId'
+      preLoaderRoute: typeof OrgOrgIdCallChannelIdRouteImport
       parentRoute: typeof OrgOrgIdRoute
     }
     '/org/$orgId/code/': {
@@ -1420,6 +1439,7 @@ interface OrgOrgIdRouteChildren {
   OrgOrgIdIndexRoute: typeof OrgOrgIdIndexRoute
   OrgOrgIdAgentsNewRoute: typeof OrgOrgIdAgentsNewRoute
   OrgOrgIdCChannelIdRoute: typeof OrgOrgIdCChannelIdRoute
+  OrgOrgIdCallChannelIdRoute: typeof OrgOrgIdCallChannelIdRoute
   OrgOrgIdCodeSessionIdRoute: typeof OrgOrgIdCodeSessionIdRoute
   OrgOrgIdDashboardsDashboardIdRoute: typeof OrgOrgIdDashboardsDashboardIdRoute
   OrgOrgIdDriveFileIdRoute: typeof OrgOrgIdDriveFileIdRoute
@@ -1466,6 +1486,7 @@ const OrgOrgIdRouteChildren: OrgOrgIdRouteChildren = {
   OrgOrgIdIndexRoute: OrgOrgIdIndexRoute,
   OrgOrgIdAgentsNewRoute: OrgOrgIdAgentsNewRoute,
   OrgOrgIdCChannelIdRoute: OrgOrgIdCChannelIdRoute,
+  OrgOrgIdCallChannelIdRoute: OrgOrgIdCallChannelIdRoute,
   OrgOrgIdCodeSessionIdRoute: OrgOrgIdCodeSessionIdRoute,
   OrgOrgIdDashboardsDashboardIdRoute: OrgOrgIdDashboardsDashboardIdRoute,
   OrgOrgIdDriveFileIdRoute: OrgOrgIdDriveFileIdRoute,
@@ -1502,7 +1523,7 @@ const OrgOrgIdRouteWithChildren = OrgOrgIdRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AutorizarRoute: AutorizarRoute,
-  BaixarRoute: BaixarRoute,
+  ConectadoRoute: ConectadoRoute,
   ConectandoRoute: ConectandoRoute,
   ConectarRoute: ConectarRoute,
   DownloadRoute: DownloadRoute,
@@ -1510,14 +1531,13 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   OnboardingRoute: OnboardingRoute,
   OwnerRoute: OwnerRoute,
-  PrivacidadeRoute: PrivacidadeRoute,
   PrivacyRoute: PrivacyRoute,
   ReferRoute: ReferRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignupRoute: SignupRoute,
-  SurfacePageRoute: SurfacePageRoute,
-  TermosRoute: TermosRoute,
+  SurfaceLinkRoute: SurfaceLinkRoute,
   TermsRoute: TermsRoute,
+  VRoute: VRoute,
   DesktopBackRoute: DesktopBackRoute,
   DesktopConnectorRoute: DesktopConnectorRoute,
   DesktopHandoverRoute: DesktopHandoverRoute,
@@ -1526,6 +1546,7 @@ const rootRouteChildren: RootRouteChildren = {
   DevGalleryRoute: DevGalleryRoute,
   InviteTokenRoute: InviteTokenRoute,
   OrgOrgIdRoute: OrgOrgIdRouteWithChildren,
+  VKindRoute: VKindRoute,
   WelcomeOrgIdRoute: WelcomeOrgIdRoute,
 }
 export const routeTree = rootRouteImport

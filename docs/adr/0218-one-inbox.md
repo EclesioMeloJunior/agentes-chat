@@ -4,11 +4,12 @@
 - Date: 2026-11-22
 - Extends: ADR 0172 (what waits on me: one count, one list), ADR 0071 (a click on a notification opens it as the
   inbox does)
-- Code: web `apps/web/src/pages/NotificationsPage.tsx` (`InboxRow`, `InboxRead`, `ProposalRow`, `RequestRead`, the
-  filter menu), `apps/web/src/hooks/useInboxWaiting.ts`, the routes `org.$orgId.notifications.tsx`, `…waiting.tsx`
-  and `…approvals.tsx`, the sidebar's entry (`Sidebar.tsx`, `SidebarSetup.tsx`, `sidebar-items.ts` in the client and
-  the engine); phone `apps/mobile/src/features/activity/ActivityScreen.tsx` (`WaitingRow`, `DecidedRequests`),
-  `OpenItem.tsx`, `QuestionScreen.tsx`, `apps/mobile/src/features/approvals/ApprovalSheet.tsx`
+- Code: web `apps/web/src/pages/NotificationsPage.tsx` (`InboxRow`, `InboxRead`, `HistoryRead`, the filter menu),
+  `InboxImprovements.tsx`, `apps/web/src/hooks/useInboxWaiting.ts`, the routes `org.$orgId.notifications.tsx`,
+  `…waiting.tsx`, `…approvals.tsx` and `…proposals.tsx`, the sidebar's entry (`Sidebar.tsx`, `SidebarSetup.tsx`,
+  `sidebar-items.ts` in the client and the engine). On the phone, `apps/mobile/src/features/activity/ActivityScreen.tsx`
+  (`WaitingRow`, `DecidedRequests`),
+  `InboxImprovements.tsx`, `OpenItem.tsx`, `QuestionScreen.tsx`, `apps/mobile/src/features/approvals/ApprovalSheet.tsx`
 
 ## Context
 
@@ -66,3 +67,32 @@ the same three pieces:
 
 Where a request stands (`approvalPhase`, `PHASE_STATUS`) moved from the web's page to the client
 (`lib/approval-card.ts`) so both apps read it the same way.
+
+## Addendum 2026-12-06: the phone's request is a sheet again
+
+A request to approve opens as its conversation card in the system's sheet, sized to what it holds, its details and
+the whole of what it changes as sheets over it (ADR 0277, addendum of 2026-12-06). A question still opens on a pushed
+screen as §6 says.
+
+## Addendum 2026-12-13. Agent improvements in the inbox
+
+Since ADR 0219, agents review their own changes. The daily notice can cover several changes, and the history
+also includes changes the review left out. The inbox now has an **Agent improvements** filter beside **Decided
+requests** on the web and phone. It loads the proposals themselves, with the review, evidence and the same
+permissions to undo or apply a change. The filter stays available even when there are no notifications.
+
+The filter replaces the separate page and its navigation entries. Old links and the daily notice open the filtered
+inbox. Saved positions for the former tool are ignored. The history contributes nothing to the waiting count, and
+the commands to mark notifications read or done are hidden in both history filters.
+
+## Addendum 2026-12-18. Today's summary
+
+The first entry in the unfiltered inbox opens a summary in the reader. On a wide screen it starts open. On a
+narrow screen the list still comes first. Back from an item follows the way in, through the summary when opened
+there. A direct request link takes priority. Filtered lists and histories keep their own selection rules.
+
+The summary uses the same visible notifications and permission checks as the list. It groups up to five open
+requests by channel, including requests from previous days, and shows up to three of today's latest updates.
+The person can reach the full queue from the list. Viewing the summary leaves read state and counts untouched.
+Choosing an item opens the existing reader and decision controls. The summary itself cannot be marked read,
+snoozed or completed. The phone app opens the same overview in a sheet.

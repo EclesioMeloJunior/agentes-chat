@@ -223,3 +223,48 @@ test("a list a screen kept current reads only what came after its newest message
   expect(asked.at(-1)).toBeUndefined();
   again();
 });
+
+test("closing one conversation only invalidates that channel's threads, never another channel's prefetched threads", () => {
+  const qc = new QueryClient();
+  const c1Threads = keys.channelThreads("o1", "c1", "all");
+  const c2Threads = keys.channelThreads("o1", "c2", "all");
+  qc.setQueryData(c1Threads, { threads: [], nextCursor: null });
+  qc.setQueryData(c2Threads, { threads: [], nextCursor: null });
+  const close = openConversation(qc, "o1", "c1");
+  close();
+  expect(qc.getQueryState(c1Threads)?.isInvalidated).toBe(true);
+  expect(qc.getQueryState(c2Threads)?.isInvalidated).toBe(false);
+});
+
+test("catchUpChannel with recent skips a duplicate read when a fresh messages fetch is already in flight", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const calls: { limit?: number }[] = [];
+  const first = msg({ id: "m-1", createdAt: "2026-11-08T21:10:00.000Z" });
+  let release!: (rows: Message[]) => void;
+  const api = {
+    chat: {
+      messages: async (_o: string, _c: string, options: { limit?: number } = {}) => {
+        calls.push({ limit: options.limit });
+        if (calls.length === 1) {
+          return new Promise<Message[]>((resolve) => {
+            release = resolve;
+          });
+        }
+        return [first];
+      },
+    },
+  } as unknown as ApiClient;
+  const key = keys.messages("o1", "c1");
+  const observer = new QueryObserver(qc, {
+    queryKey: key,
+    queryFn: () => api.chat.messages("o1", "c1", { limit: 50 }),
+    staleTime: 30_000,
+  });
+  const off = observer.subscribe(() => {});
+  const pending = catchUpChannel(api, qc, "o1", "c1", { recent: 20 });
+  release([first]);
+  await pending;
+  expect(calls).toHaveLength(1);
+  expect(qc.getQueryData<Message[]>(key)?.map((m) => m.id)).toEqual(["m-1"]);
+  off();
+});

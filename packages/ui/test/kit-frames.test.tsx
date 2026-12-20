@@ -126,20 +126,13 @@ describe("one dialog frame", () => {
     expect(body().getByRole("button", { name: "Fechar dois" }).className).toContain("ac-close");
   });
 
-  test("a size names its width; the old number still works until every caller moves", () => {
+  test("a size names its width", () => {
     render(
       <Dialog open onOpenChange={() => {}} title="Confirmar" size="sm">
         <p>a</p>
       </Dialog>,
     );
     expect(body().getByRole("dialog", { name: "Confirmar" }).classList.contains("ac-dialog--sm")).toBe(true);
-    cleanup();
-    render(
-      <Dialog open onOpenChange={() => {}} title="Antigo" width={480}>
-        <p>b</p>
-      </Dialog>,
-    );
-    expect(body().getByRole("dialog", { name: "Antigo" }).getAttribute("style")).toContain("--ac-dialog-width: 480px");
   });
 
   test("a list keeps its floor only under a search: a short list with none ends at its last row", () => {
@@ -165,7 +158,13 @@ describe("one dialog frame", () => {
     function Harness() {
       const [page, setPage] = useState<"app" | "folders">("app");
       return (
-        <Dialog open onOpenChange={() => {}} title="Este Mac" size="lg">
+        <Dialog
+          open
+          onOpenChange={() => {}}
+          title="Este Mac"
+          sectionTitle={page === "app" ? "App" : "Pastas"}
+          size="lg"
+        >
           <DialogSections
             label="Configurações"
             sections={[
@@ -185,6 +184,8 @@ describe("one dialog frame", () => {
     expect(within(nav).getByRole("button", { name: "App" }).getAttribute("aria-current")).toBe("page");
     await act(async () => fireEvent.click(within(nav).getByRole("button", { name: "Pastas" })));
     expect(body().getByText("Página das pastas")).toBeTruthy();
+    expect(body().getByRole("dialog", { name: "Este Mac" })).toBeTruthy();
+    expect(body().getByRole("heading", { name: "Pastas" }).getAttribute("aria-live")).toBe("polite");
   });
 
   test("the CSS: one inset token, one scrim token, parts 16 apart, a body that hosts card-bleed parts", async () => {
@@ -282,6 +283,31 @@ describe("Section, SettingRow and the one fold", () => {
     fireEvent.click(back);
     expect(reset).toBe(1);
   });
+
+  test("a header fold controls a separate body and leaves the other action independent", () => {
+    function Header() {
+      const [open, setOpen] = useState(true);
+      return (
+        <>
+          <Disclosure summary="Conversas" controls="recent" open={open} onOpenChange={setOpen} />
+          <Button>Ver tudo</Button>
+          <div id="recent" hidden={!open}>
+            Reunião
+          </div>
+        </>
+      );
+    }
+    render(<Header />);
+    const toggle = body().getByRole("button", { name: "Conversas", expanded: true });
+    expect(toggle.getAttribute("aria-controls")).toBe("recent");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById("recent")?.hidden).toBe(true);
+    fireEvent.click(body().getByRole("button", { name: "Ver tudo" }));
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(document.getElementById("recent")?.hidden).toBe(false);
+  });
 });
 
 describe("MoreMenu", () => {
@@ -330,18 +356,32 @@ describe("BulkBar and useSelection", () => {
     fireEvent.click(within(bar).getByRole("button", { name: "Limpar" }));
     expect(cleared).toBe(1);
   });
+
+  test("the last visible toolbar releases the room under the list and toasts", () => {
+    const show = () =>
+      render(
+        <BulkBar label="Conversas" count="1" clear={{ label: "Limpar", onClear: () => {} }}>
+          <Button>Fechar</Button>
+        </BulkBar>,
+      );
+    const reserved = () => document.documentElement.hasAttribute("data-bulkbar");
+    expect(reserved()).toBe(false);
+    const first = show();
+    const next = show();
+    expect(reserved()).toBe(true);
+    first.unmount();
+    expect(reserved()).toBe(true);
+    next.unmount();
+    expect(reserved()).toBe(false);
+  });
 });
 
 describe("the one automatic line, and the approval's one row", () => {
-  test("a talk line says who asked whom, with a state word only while it isn't done", () => {
-    render(
-      <EventPill variant="talk" mark={<span>faces</span>} state={{ label: "esperando você", tone: "waiting" }}>
-        Lodi perguntou à Nina
-      </EventPill>,
-    );
+  test("a line with no mark is its sentence alone (a talk line's faces stand by their names)", () => {
+    render(<EventPill>Lodi ⇄ Nina</EventPill>);
     const pill = document.querySelector(".ac-eventpill") as HTMLElement;
-    expect(pill.classList.contains("ac-eventpill--talk")).toBe(true);
-    expect(pill.querySelector(".ac-eventpill__state--waiting")?.textContent).toBe("esperando você");
+    expect(pill.querySelector(".ac-eventpill__mark")).toBeNull();
+    expect(pill.querySelector(".ac-eventpill__text")?.textContent).toBe("Lodi ⇄ Nina");
   });
 
   test("an approval's ⋯ sits in its one row of actions", () => {
@@ -446,13 +486,7 @@ describe("worst cases", () => {
   test("a bulk bar with a long count and long actions, and a talk line with long names", () => {
     render(
       <>
-        <EventPill
-          variant="talk"
-          mark={<span style={{ display: "inline-block", width: 18, height: 18 }} />}
-          state={{ label: "wartet auf dich", tone: "waiting" }}
-        >
-          Maximilian-Alexander fragte Wolfeschlegelsteinhausen-Bergmann
-        </EventPill>
+        <EventPill>Maximilian-Alexander ⇄ Wolfeschlegelsteinhausen-Bergmann</EventPill>
         <BulkBar
           label="Ausgewählte Unterhaltungen"
           count="12.480 ausgewählt"

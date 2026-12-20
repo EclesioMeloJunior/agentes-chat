@@ -8,6 +8,7 @@ import {
   useModels,
 } from "@agenteschat/client";
 import { ownsAgentMe } from "@agenteschat/client/lib/agent-owner";
+import { CUSTOM_PROVIDER } from "@agenteschat/client/lib/endpoints";
 import { errorText, keyRefusal } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import {
@@ -21,43 +22,28 @@ import {
   planTitle,
 } from "@agenteschat/client/lib/no-ai";
 import { can, makesAgents } from "@agenteschat/client/lib/permissions";
-import {
-  keyLooksValid,
-  type ProviderId,
-  providerGuess,
-  providerLabel,
-  providerOf,
-} from "@agenteschat/client/lib/providers";
-import {
-  isRightHand,
-  rightHandOnKey,
-  type SavedKey,
-  settleSavedKey,
-  thinksWithLine,
-} from "@agenteschat/client/lib/right-hand";
+import { keyLooksValid, type ProviderId, providerGuess, providerOf } from "@agenteschat/client/lib/providers";
+import { isRightHand, rightHandOnKey, type SavedKey, settleSavedKey } from "@agenteschat/client/lib/right-hand";
 import { useQueryClient } from "@tanstack/react-query";
-import { Stack, useIsFocused, useLocalSearchParams } from "expo-router";
-import { useHeaderHeight } from "expo-router/react-navigation";
-import { StatusBar } from "expo-status-bar";
+import { Stack, useLocalSearchParams } from "expo-router";
 import type { TFunction } from "i18next";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
-import Animated, { useAnimatedReaction } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { scheduleOnRN } from "react-native-worklets";
 import { useOrg } from "@/providers/org";
-import { Button, SkeletonList, Text, useToast } from "@/ui";
-import { CoverBarBackdrop, useCoverScroll } from "@/ui/cover";
+import { Button, ProviderLogo, SkeletonList, Text, useToast } from "@/ui";
 import { NavBarScrim, router, useScrolledBar } from "@/ui/navigation";
 import { usePane } from "@/ui/pane";
 import { useColors, useDirectory, useMeId, useOwnerRoles } from "../shared/hooks";
 import { ownerNameIn } from "../shared/owner";
 import { BottomBar, PushedHeader } from "../shared/parts";
 import { ConnectAiPage, viewOf } from "./ConnectAiSteps";
-import { ConnectScene } from "./ConnectScene";
+import { AgentScene, ConnectScene } from "./ConnectScene";
+import { CoverStep } from "./CoverStep";
 import {
+  answerOnce,
   askOf,
   type ConnectAiFlow,
   connectAiHref,
@@ -68,9 +54,9 @@ import {
   startConnectAi,
   useConnectAi,
 } from "./connect-flow";
-import { FLOW_STEPS, type FlowView, flowStep } from "./logic";
+import { FLOW_STEPS, type FlowView, flowStep, keyEnding } from "./logic";
 import { openConnectAi } from "./NoAiCard";
-import { PlanHoldNote, usePlanHold } from "./parts";
+import { OpenPage, PlanHoldNote, usePlanHold } from "./parts";
 
 /**
  * The workspace's API key typed on the key's page (the web's key panel, saved by the page's button): a pay-as-you-go
@@ -90,11 +76,11 @@ export function useConnectKey(orgId: string, draft: KeyDraft, setDraft: (patch: 
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
   const [refused, setRefused] = useState<ReturnType<typeof keyRefusal>>(null);
-  const [savedNote, setSavedNote] = useState<string>();
   // The workspace already had this key: the save updated it instead of adding a copy.
   const [resaved, setResaved] = useState(false);
-  // What the save came to (`settleSavedKey`), and "Usar esta chave para todos" while it runs.
-  const [settled, setSettled] = useState<{ key: Credential; outcome: SavedKey }>();
+  // What the save came to (`settleSavedKey`; null when moving anything onto it failed, which said why), and "Usar esta
+  // chave para todos" while it runs.
+  const [settled, setSettled] = useState<{ key: Credential; outcome: SavedKey | null }>();
   const [makingDefault, setMakingDefault] = useState(false);
   const forAll = async () => {
     if (!settled || makingDefault) return;
@@ -127,8 +113,6 @@ export function useConnectKey(orgId: string, draft: KeyDraft, setDraft: (patch: 
       const entry = providerOf(provider);
       const saved = await api.agents.addCredential(orgId, { provider, label: entry?.label ?? provider, apiKey: clean });
       setResaved(saved.reused === true);
-      if (saved.check === "unchecked")
-        setSavedNote(t("connectAi.key.savedUnchecked", { provider: providerLabel(provider) }));
       // `aiStatus` lives under `credentials`: both refresh.
       await qc.invalidateQueries({ queryKey: keys.credentials(orgId) });
       return saved;
@@ -153,8 +137,6 @@ export function useConnectKey(orgId: string, draft: KeyDraft, setDraft: (patch: 
     saving,
     failed,
     refused,
-    savedNote,
-    setSavedNote,
     resaved,
     settled,
     setSettled,
@@ -168,15 +150,17 @@ export type ConnectKey = ReturnType<typeof useConnectKey>;
 
 /**
  * "Conectar uma IA" (`/connect-ai?from=<messageId>&intent=<step>&provider=<id>&agentId=<id>&plan=<plan>
- * &email=<address>&ready=1&forNew=1&again=<login>`): its first page, which starts the flow from its address. The flow
- * is one pushed screen per question, asked in the bar ("Como a Dora vai pensar?") over a line that counts the steps
- * ("1 de 3"): how the agent will think (a plan or a key, and what the workspace already has), then the plan's sign-in
- * on the agent's computer or the workspace's API key, then done. Each page past this one is pushed over the one before
- * (`ConnectAiPushed`), so the system's back (the bar's button and the edge swipe) goes one page back, and from this
- * one leaves the flow. A message that asked for a plan or a key opens on that page, and `plan` on that plan's (Sign in
- * again). Once connected from a message, the agent answers it by itself. `email`: one more login of the account other
- * agents use. `again`: with `plan`, Settings' Sign in again (a new key for a coding plan's): that exact login, `email`
- * its own. `ready`: opened because the workspace's computer just got ready (its notification): a plan's page says so.
+ * &email=<address>&ready=1&forNew=1&again=<login>&brain=1`): its first page, which starts the flow from its address.
+ * The flow is one pushed screen per question, asked in the bar ("How will Dora think?") over a line that counts the
+ * steps ("1 de 3"): how the agent will think (a plan or a key, and what the workspace already has), then the plan's
+ * sign-in on the agent's computer or the workspace's API key, then done. Each page past this one is pushed over the one
+ * before (`ConnectAiPushed`), so the system's back (the bar's button and the edge swipe) goes one page back, and from
+ * this one leaves the flow. A message that asked for a plan or a key opens on that page, and `plan` on that plan's
+ * (Sign in again). Once connected from a message, the agent answers it by itself. `email`: one more login of the
+ * account other agents use. `again`: with `plan`, Settings' Sign in again (a new key for a coding plan's): that exact
+ * login, `email` its own. `ready`: opened because the workspace's computer just got ready (its notification): a plan's
+ * page says so. `brain=1`: the key's or a plan's page as a step of an agent's own brain screens, over its
+ * "Add account".
  */
 export function ConnectAiStart() {
   const params = useLocalSearchParams<Partial<Record<string, string>>>();
@@ -272,9 +256,10 @@ function FlowScreen({
   const [keySaved, setKeySaved] = useState(false);
   const [accountAdded, setAccountAdded] = useState(false);
   const [planDone, setPlanDone] = useState(false);
+  // Once per message: the agent's "Thinks with" under a step of its brain screens may see it able to think first.
   const answer = () => {
     void qc.invalidateQueries({ queryKey: keys.aiStatus(orgId) });
-    if (ask.from) void api.chat.answerNow(orgId, ask.from).catch(() => undefined);
+    if (ask.from) answerOnce(ask.from, (id) => api.chat.answerNow(orgId, id));
   };
   // Opened for one agent: its name in the title.
   const one = named?.length === 1 ? dir.agentById.get(named[0] ?? "") : undefined;
@@ -289,6 +274,8 @@ function FlowScreen({
       void qc.invalidateQueries({ queryKey: keys.settings(orgId) });
       if (keyAgent) void qc.invalidateQueries({ queryKey: keys.agentBrain(orgId, keyAgent.id) });
     } catch (error) {
+      // Saved all the same: the result says so and no more.
+      form.setSettled({ key, outcome: null });
       toast({ title: errorText(t, error), icon: "x" });
     }
   };
@@ -311,50 +298,35 @@ function FlowScreen({
         : t("noAi.lockedAdmins");
   // The next page, pushed over this one: the system's back comes back here.
   const go = (next: PushedPage) => router.push(connectAiHref(flowId, depth + 1, next) as never);
-  // Pronto: every page of the flow goes, down to its first, back to where it was opened from.
-  const leave = () => router.dismiss(depth);
+  // Done: every page of the flow goes, down to its first, back to where it was opened from; a step of an agent's
+  // brain screens takes its "Add account" along, back on its "Thinks with" (`brain-flow.ts`).
+  const leave = () => router.dismiss(depth + (ask.brain === "1" ? 1 : 0));
   const insets = useSafeAreaInsets();
-  // Where the bar ends: on Android the navigator's own (Material 3's 64-point bar under the status bar), on iOS its 44.
-  const headerHeight = useHeaderHeight();
-  const barBottom = ANDROID ? headerHeight : insets.top + BAR_HEIGHT;
-  // The first page's cover: its scroll, and the bar's title once the question under it has gone under the bar (set
-  // when the scroll crosses that line, never per frame).
-  const { y, onScroll } = useCoverScroll();
-  const [titled, setTitled] = useState(false);
-  useAnimatedReaction(
-    () => y.value > SCENE_HEIGHT + QUESTION_UNDER_BAR,
-    (now, before) => {
-      if (now !== before) scheduleOnRN(setTitled, now);
-    },
-  );
-  // Android: whether the bar still stands over the night, its band (`CoverBarBackdrop`) less than half in: until then
-  // the clock and the back arrow are white over it, then the theme's over the band.
-  const [overNight, setOverNight] = useState(true);
-  useAnimatedReaction(
-    () => y.value < SCENE_HEIGHT,
-    (now, before) => {
-      if (now !== before) scheduleOnRN(setOverNight, now);
-    },
-  );
   // The steps' opaque bar takes the bars' tone once their page scrolls under it (Android); in a pane (ADR 0212) the
   // bar is the pane's.
   const onPageScroll = useScrolledBar(usePane() === null);
-  const focused = useIsFocused();
   const done = keySaved || planDone || accountAdded || hasPlan;
   // After a plan's sign-in, one more account of the same maker, straight to its next sign-in.
   const anotherOf = view.page === "plan" && (planDone || accountAdded) ? view.choice : null;
   const step = flowStep(view, done);
   const home = view.page === "home" && !done;
-  // The back arrow's color on Android, set on every page: the bar keeps the last one set, so a first page that
-  // finishes (the steps' layout, an opaque bar) never keeps the white of its night.
-  const night = home && overNight;
-  const tint = useMemo(() => ({ headerTintColor: night ? NIGHT_INK : c.ink }), [night, c.ink]);
+  // The back arrow's color on Android, set on every page past the cover (which sets its own): the bar keeps the last
+  // one set, so a first page that finishes (the steps' layout, an opaque bar) never keeps the white of its night.
+  const tint = useMemo(() => ({ headerTintColor: c.ink }), [c.ink]);
   const barTint = ANDROID ? <Stack.Screen options={tint} /> : null;
   // Where the flow stands, a line of the page (the system's bar has no line under its title): the steps alone on the
   // first page, whose question names the agent; past it, the agent it is for too ("2 of 3 · Dora").
   const stepLine = [t("mobile.ai.stepOf", { step, total: FLOW_STEPS }), home ? null : (one?.name ?? null)]
     .filter(Boolean)
     .join(" · ");
+  // What saving the key came to is a screen of its own (`keyEnding`): the team (or the one agent) awake and happy
+  // under the day, or the night with the trail broken in red and a way back to the key.
+  const ending = keyEnding(t, view, form.settled, form.refused);
+  // The page under the button that saved it is gone: the screen reader hears what took its place.
+  const said = ending ? [ending.title, ending.line].filter(Boolean).join(". ") : null;
+  useEffect(() => {
+    if (said) AccessibilityInfo.announceForAccessibility(said);
+  }, [said]);
   const title = done
     ? t("connectAi.done")
     : view.page === "home"
@@ -382,6 +354,7 @@ function FlowScreen({
       locked={locked}
       bare={bare}
       more={more}
+      {...(more && ask.machine ? { machine: ask.machine } : {})}
       onAccount={() => {
         setAccountAdded(true);
         void qc.invalidateQueries({ queryKey: keys.aiAccounts(orgId) });
@@ -406,8 +379,7 @@ function FlowScreen({
                 return false;
               },
             );
-            if (moved && key.check !== "unchecked")
-              form.setSavedNote(thinksWithLine(t, "workspace", one.name, key.label));
+            form.setSettled({ key, outcome: moved ? { kind: "agent", agent: one.name } : null });
             void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
             void qc.invalidateQueries({ queryKey: keys.agentBrain(orgId, one.id) });
           } else await settleKey(key);
@@ -422,7 +394,6 @@ function FlowScreen({
         setKeySaved(true);
         answer();
       }}
-      {...(keyAgent ? { keyForLine: t("connectAi.key.forAgent", { agent: keyAgent.name }) } : {})}
       // Computers live in the app: no site opens for one.
       onComputer={() => router.push("/computer-setup" as never)}
       onPlanDone={(id) => {
@@ -432,45 +403,54 @@ function FlowScreen({
       }}
     />
   );
+  if (ending) {
+    const mark = form.custom ? CUSTOM_PROVIDER : (form.settled?.key.provider ?? form.provider);
+    const end = { day: ending.day, failed: !ending.day };
+    return (
+      <CoverStep
+        scene={(y, height) =>
+          one ? (
+            <AgentScene y={y} height={height} agentId={one.id} mark={<ProviderLogo id={mark} size="sm" />} {...end} />
+          ) : (
+            <ConnectScene y={y} height={height} {...end} />
+          )
+        }
+        title={ending.title}
+        line={ending.line}
+        day={end.day}
+        foot={
+          ending.day ? (
+            <Button variant="primary" wide label={t("connectAi.done")} onPress={leave} />
+          ) : (
+            // Back to the key's page, its field empty and its provider kept.
+            <Button variant="primary" wide label={t("common.retry")} onPress={() => form.setKey("")} />
+          )
+        }
+      >
+        {ending.forAll ? (
+          <View style={styles.endActs}>
+            <Button
+              variant="secondary"
+              label={t("connectAi.key.useForAll")}
+              loading={form.makingDefault}
+              disabled={form.makingDefault}
+              onPress={() => void form.forAll()}
+            />
+          </View>
+        ) : ending.fix ? (
+          <View style={styles.endActs}>
+            <OpenPage href={ending.fix.href} label={ending.fix.label} />
+          </View>
+        ) : null}
+      </CoverStep>
+    );
+  }
   if (home)
     return (
-      <View style={[styles.screen, { backgroundColor: c.grouped }]}>
-        <Animated.ScrollView
-          onScroll={onScroll}
-          scrollEventThrottle={16}
-          keyboardShouldPersistTaps="handled"
-          automaticallyAdjustKeyboardInsets
-          contentContainerStyle={{ paddingBottom: insets.bottom + 32 }}
-        >
-          <ConnectScene y={y} height={barBottom + SCENE_HEIGHT} />
-          <View style={styles.body}>
-            {/* The question under the cover, with what it leaves open, then the ways. */}
-            <View style={styles.intro}>
-              <Text variant="footnote" tone="muted">
-                {stepLine}
-              </Text>
-              <Text variant="display2" accessibilityRole="header">
-                {title}
-              </Text>
-              {hold || more ? null : (
-                <Text variant="subhead" tone="muted">
-                  {t("mobile.ai.questionLead")}
-                </Text>
-              )}
-            </View>
-            {page}
-          </View>
-        </Animated.ScrollView>
-        {/* What the clear bar becomes once the cover is under it (the system draws it on iOS 26). */}
-        <CoverBarBackdrop y={y} from={SCENE_HEIGHT - 30} to={SCENE_HEIGHT + 30} height={barBottom} />
-        <NavBarScrim color={c.grouped} />
-        {/* The clock over the night reads in white, in both themes: until the bar takes the question on iOS, until
-            the band comes over the night on Android. */}
-        {focused && (ANDROID ? night : !titled) ? <StatusBar style="light" /> : null}
-        {/* The system's bar, clear over the cover: no title while the question shows under it. */}
-        <PushedHeader title={titled ? title : ""} plate solid={false} />
-        {barTint}
-      </View>
+      // The question under the cover, then the ways: no line that only reassures.
+      <CoverStep scene={(y, height) => <ConnectScene y={y} height={height} />} over={stepLine} title={title}>
+        {page}
+      </CoverStep>
     );
   return (
     <View style={[styles.screen, { backgroundColor: c.grouped }]}>
@@ -530,23 +510,16 @@ function FlowScreen({
 }
 
 const ANDROID = Platform.OS === "android";
-/** The bar's height on iOS (Android's is the navigator's), and the first page's cover under it (the scene at its foot). */
-const BAR_HEIGHT = 44;
-const SCENE_HEIGHT = 150;
-/** The back arrow over the night, in both themes (the clock over it is white too). */
-const NIGHT_INK = "#ffffff";
-/** How far the question scrolls past the cover's foot before the bar takes it as its title. */
-const QUESTION_UNDER_BAR = 70;
 /** Between a focused field and the keyboard when a step's page scrolls it into view. */
 const FIELD_CLEARANCE = 24;
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   body: { paddingHorizontal: 16, paddingTop: 4 },
-  // The first page's step, question and what it leaves open, in the lists' text column, 20 clear of the list.
-  intro: { paddingHorizontal: 16, paddingTop: 16, paddingBottom: 20, gap: 6 },
   // Past it, where the flow stands at the top of the page, in the same column.
   step: { paddingHorizontal: 16, paddingBottom: 12 },
   center: { textAlign: "center" },
   foot: { gap: 8 },
+  // What a result offers, under its words in their column (the cover's `intro`).
+  endActs: { paddingHorizontal: 16, alignItems: "flex-start" },
 });

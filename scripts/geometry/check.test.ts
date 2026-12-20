@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -13,11 +13,10 @@ import {
   lasting,
   PHONE_ONLY,
   parseShard,
-  playwrightChromes,
   SELF_TESTED,
   sliceOf,
 } from "./check";
-import { LIMIT, SCROLL_TWINS, scoreOf, scrollFaults, TWINS } from "./shifts";
+import { LIMIT, SCROLL_TWINS, SETTLE_TWINS, scoreOf, scrollFaults, TWINS } from "./shifts";
 
 describe("geometry check", () => {
   test("CI's slices of the screens: each as large as the others, together every screen once", () => {
@@ -59,25 +58,45 @@ describe("geometry check", () => {
     expect(compare(["a", "b", "b"], ["b", "c"])).toEqual({ fresh: ["a"], gone: ["c"] });
   });
 
-  test("with no Chrome installed, Playwright's newest Chromium will do", () => {
-    const home = mkdtempSync(join(tmpdir(), "geometry-home-"));
-    for (const v of ["1200", "1248"]) {
-      const dir = join(home, ".cache/ms-playwright", `chromium-${v}`, "chrome-linux");
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, "chrome"), "#!/bin/sh\n");
-    }
-    const was = process.env.HOME;
-    process.env.HOME = home;
-    try {
-      expect(playwrightChromes()[0]).toBe(join(home, ".cache/ms-playwright/chromium-1248/chrome-linux/chrome"));
-    } finally {
-      process.env.HOME = was;
-    }
-  });
-
   test("a pair is a parent and a child with their classes, void tags closing themselves", () => {
     const edges = edgesOf('<ul class="list"><li><input class="x"><b>a</b></li></ul>');
     expect([...edges]).toEqual(["root>ul.list", "ul.list>li.", "li.>input.x", "li.>b."]);
+  });
+
+  test("an icon's tone is only its color: the icon keeps its name, and its screen makes no new pair", () => {
+    const plain = '<p class="row"><svg class="ac-icon sk-a sk-b"></svg></p>';
+    const toned = plain.replace("ac-icon ", "ac-icon ac-icon--faint ");
+    expect([...edgesOf(toned)]).toEqual([...edgesOf(plain)]);
+    const window: { geometry?: { sig: (el: object) => string } } = {};
+    new Function("window", readFileSync(join(import.meta.dir, "rules.js"), "utf8"))(window);
+    const svg = (className: string) => ({ tagName: "SVG", className: { baseVal: className }, matches: () => false });
+    expect(window.geometry?.sig(svg("ac-icon ac-icon--faint sk-a sk-b"))).toBe("svg.ac-icon.sk-a.sk-b");
+    expect(window.geometry?.sig(svg("ac-btn ac-btn--sm sk-a sk-b"))).toBe("svg.ac-btn.ac-btn--sm.sk-a");
+    // A modifier that moves the icon is part of what it is.
+    expect(window.geometry?.sig(svg("ac-icon ac-icon--inline ac-icon--faint"))).toBe("svg.ac-icon.ac-icon--inline");
+    expect([...edgesOf('<p class="row"><svg class="ac-icon ac-icon--inline ac-icon--faint"></svg></p>')]).toEqual([
+      "root>p.row",
+      "p.row>svg.ac-icon ac-icon--inline",
+    ]);
+    expect([...edgesOf('<span class="ac-icon--orbit ac-pixspin"><i class="ac-icon--ok x"></i></span>')]).toEqual([
+      "root>span.ac-icon--orbit ac-pixspin",
+      "span.ac-icon--orbit ac-pixspin>i.x",
+    ]);
+  });
+
+  test("sig and edgesOf leave out every tone the kit's Icon takes", () => {
+    const icon = readFileSync(join(import.meta.dir, "../../packages/ui/src/icons/Icon.tsx"), "utf8");
+    const tones = [...(icon.match(/type IconTone = ([^;]+);/)?.[1] ?? "").matchAll(/"(\w+)"/g)].map((m) => m[1]);
+    expect(tones.length).toBeGreaterThan(0);
+    const window: { geometry?: { sig: (el: object) => string } } = {};
+    new Function("window", readFileSync(join(import.meta.dir, "rules.js"), "utf8"))(window);
+    for (const tone of tones) {
+      const className = `ac-icon ac-icon--${tone} sk-a`;
+      expect(window.geometry?.sig({ tagName: "SVG", className: { baseVal: className }, matches: () => false })).toBe(
+        "svg.ac-icon.sk-a",
+      );
+      expect([...edgesOf(`<svg class="${className}"></svg>`)]).toEqual(["root>svg.ac-icon sk-a"]);
+    }
   });
 
   test("a screen that adds no new pair isn't laid out again, whatever order they came in", () => {
@@ -109,12 +128,13 @@ describe("geometry check", () => {
     for (const rule of ["pagetop", "groupedge", "menuitem", "rowpad", "emptyselect", "toolorder", "toolrow", "captop"])
       expect(SELF_TESTED).toContain(rule);
     for (const rule of ["timeedge", "panefill", "bleed", "stampout", "stampover"]) expect(SELF_TESTED).toContain(rule);
-    // Words squeezed beside actions, a lone main button on a phone, buttons 8 apart and never split by words before
-    // them, one height in a row, a fact on one line, Desfazer in its sentence, a count that calls on someone readable
-    // on what's behind it.
+    // Words squeezed beside actions, a lone main button on a phone, a notice's action under its words there, buttons 8
+    // apart and never split by words before them, one height in a row, a fact on one line, Desfazer in its sentence, a
+    // count that calls on someone readable on what's behind it.
     for (const rule of [
       "squeeze",
       "loneprimary",
+      "noticeact",
       "btngap",
       "btnsplit",
       "toolheight",
@@ -125,8 +145,14 @@ describe("geometry check", () => {
       expect(SELF_TESTED).toContain(rule);
     // A calendar item never covers another: what meets sits beside it.
     expect(SELF_TESTED).toContain("calstack");
+    // A count or a dot on an icon stands on its corner, a longer count too; on a plated button it stands on the plate.
+    expect(SELF_TESTED).toContain("iconmark");
+    for (const twin of ["bad-iconmark", "good-iconmark--long", "bad-iconmark--dot", "good-iconmark--plated"])
+      expect(fixture).toContain(twin);
     // The working line's stop is at its end before its time comes, not beside its words.
     expect(SELF_TESTED).toContain("barend");
+    // A size container never shrinks below what it holds (a call bar's buttons one per line).
+    expect(SELF_TESTED).toContain("collapse");
     // A task card's line of facts wraps between facts, never inside one.
     for (const twin of ["bad-factwrap--line", "good-factwrap--line"]) expect(fixture).toContain(twin);
     // A title in a row that wraps a word a line is squeezed; one long address wrapping its full lines is not.
@@ -138,10 +164,29 @@ describe("geometry check", () => {
     expect(rules).toContain('".ac-facts__value, .ac-factline__fact"');
     // A word broken at its syllables in a box that hyphenates (a narrow calendar item's title) is no midword.
     expect(fixture).toContain("good-midword--hyphens");
+    // A name alone broken on two lines is one (an agent's card); an address of one piece wrapping its lines is not, nor
+    // a word longer than any line, nor Japanese, which breaks between any two letters.
+    for (const twin of [
+      "bad-midword--name",
+      "good-midword--name",
+      "good-midword--address",
+      "good-midword--long",
+      "good-midword--script",
+    ])
+      expect(fixture).toContain(twin);
     // The face on a menu's top that changes the photo (`MenuFace`) is no row: neither its height nor its room.
     for (const twin of ["good-menuitem--face", "good-rim--face"]) expect(fixture).toContain(twin);
     // A glyph-led action among faces wraps its line under its name: a described row's height, not an option's.
     expect(fixture).toContain("good-menuitem--glyph");
+    // A select's option with no description, among ones with it, takes their height.
+    for (const twin of ["bad-menuitem--even", "good-menuitem--even"]) expect(fixture).toContain(twin);
+    // So does a search list's option, in a search select's `.ac-tz__list` with its search field over it or without,
+    // or in a plain list, its options straight in the list or in a run of their own.
+    for (const twin of ["good-menuitem--search", "good-menuitem--searchfield"]) expect(fixture).toContain(twin);
+    expect(fixture).toContain("good-menuitem--tz");
+    for (const twin of ["bad-menuitem--ungrouped", "good-menuitem--ungrouped"]) expect(fixture).toContain(twin);
+    // A search select's footer stands outside its list: a bare row there keeps a line's height beside a described one.
+    expect(fixture).toContain("good-menuitem--foot");
     // A chip field grown to a second line of tokens is still the stack's height on its first.
     expect(fixture).toContain("good-fieldwidth--grown");
     for (const rule of SELF_TESTED) {
@@ -163,19 +208,33 @@ describe("geometry check", () => {
     ]);
     expect(scoreOf({ entries: [], jumps: [] }).total).toBe(0);
     const fixture = readFileSync(join(import.meta.dir, "shifts-fixture.html"), "utf8");
-    for (const twin of TWINS) {
-      expect(fixture).toContain(twin);
-      expect(TWINS).toContain(twin.startsWith("bad-") ? twin.replace("bad-", "good-") : twin.replace("good-", "bad-"));
-    }
+    for (const twins of [TWINS, SETTLE_TWINS])
+      for (const twin of twins) {
+        expect(fixture).toContain(twin);
+        expect(twins).toContain(
+          twin.startsWith("bad-") ? twin.replace("bad-", "good-") : twin.replace("good-", "bad-"),
+        );
+      }
   });
 
-  test("scrolling: rows moving by themselves and waits at the top fail anywhere, rows drawn late only with no anchoring", () => {
+  test("scrolling: rows moving by themselves and older pages asked too late fail anywhere, rows drawn late only with no anchoring", () => {
     const still = { off: 0, worst: 0, wall: 0, resized: 0, frames: 900 };
     expect(scrollFaults(still, true)).toEqual([]);
     expect(scrollFaults({ ...still, off: 476, worst: 416 }, false)).toEqual([
       "rows on screen moved 476 px by themselves (at most 416 px in a frame)",
     ]);
-    expect(scrollFaults({ ...still, wall: 24 }, false)).toEqual(["waited 24 frames at the top for older messages"]);
+    // An ask answered before a 60 frames a second scroll reaches the top passes however many frames the runner waited.
+    const early = { top: 2232, ms: 157, drawn: 59, lead: 620 };
+    expect(scrollFaults({ ...still, wall: 24, asks: [early] }, false)).toEqual([]);
+    expect(scrollFaults({ ...still, wall: 24, asks: [] }, false)).toEqual([
+      "waited 24 frames at the top and never asked for older messages",
+    ]);
+    expect(scrollFaults({ ...still, asks: [early, { top: 0, ms: 160, drawn: 3, lead: 0 }] }, false)).toEqual([
+      "older messages asked for 0 px from the top, answered in 160 ms: the scroll reaches the top in 0 ms",
+    ]);
+    expect(scrollFaults({ ...still, asks: [{ top: 300, ms: 157, drawn: 3, lead: 83 }] }, true)).toEqual([
+      "older messages asked for 300 px from the top, answered in 157 ms: the scroll reaches the top in 83 ms",
+    ]);
     // Chromium draws a skipped row before it reaches the screen and anchors the list: only its height changed.
     expect(scrollFaults({ ...still, resized: 238 }, false)).toEqual([]);
     expect(scrollFaults({ ...still, resized: 238 }, true)).toEqual([
@@ -197,12 +256,15 @@ describe("geometry check", () => {
     expect(check).toContain(
       "const here = (r: string) => (width >= 640 ? !PHONE_ONLY.includes(r) : !DESKTOP_ONLY.includes(r));",
     );
-    expect(DESKTOP_ONLY).toEqual(["floating", "toolorder"]);
-    expect(PHONE_ONLY).toEqual(["loneprimary"]);
+    expect(DESKTOP_ONLY).toEqual(["floating", "toolorder", "ghostedge"]);
+    expect(PHONE_ONLY).toEqual(["loneprimary", "noticeact"]);
     for (const rule of [...DESKTOP_ONLY, ...PHONE_ONLY]) expect(SELF_TESTED).toContain(rule);
-    // The rule itself says nothing at a desktop's width, so a screen never fails it there.
+    // The rules themselves say nothing at a desktop's width, so a screen never fails them there.
     const rules = readFileSync(join(import.meta.dir, "rules.js"), "utf8");
-    expect(rules).toMatch(/loneprimary\(out\) \{\s*if \(innerWidth >= 640\) return;/);
+    for (const rule of PHONE_ONLY)
+      expect(rules).toMatch(new RegExp(`${rule}\\(out\\) \\{\\s*if \\(innerWidth >= 640\\) return;`));
+    // A ghost's plate shows only under a pointer: its rule says nothing at a phone's width.
+    expect(rules).toMatch(/ghostedge\(out\) \{[\s\S]*?if \(innerWidth < 640\) return;/);
   });
 
   test("the self-test opens a card, a popover, a dialog and a list over each other: each must be the topmost", () => {
@@ -293,5 +355,49 @@ describe("the baseline only shrinks", () => {
     const now = [...base, "edge@320 a.b in c.d", "pad@320 span.x in div.y", "formfill@1280 div.x in div.y"];
     expect(unexplained(base, now, rules, accepted)).toEqual(["edge@320 a.b in c.d"]);
     expect(unexplained(now, base, rules, new Set())).toEqual([]);
+  });
+
+  test("an entry whose element only gained or lost a kit modifier is renamed, not added", async () => {
+    const { unexplained } = await import("./baseline-shrinks");
+    const rules = new Set(["captop", "edge"]);
+    const base = ["captop@1280 span.ac-avatar.ac-avatar--agent in a.team-who", "edge@320 a.b in c.d"];
+    const renamed = [
+      "captop@1280 span.ac-avatar.ac-avatar--agent.ac-avatar--fill in a.team-who",
+      "edge@320 a.b in c.d",
+    ];
+    expect(unexplained(base, renamed, rules, new Set())).toEqual([]);
+    // Kept beside the old entry, or moved to another box, it is a new offender.
+    expect(unexplained(base, [...base, renamed[0] as string], rules, new Set())).toEqual([renamed[0]]);
+    const moved = "captop@1280 span.ac-avatar.ac-avatar--fill in a.team-row";
+    expect(unexplained(base, [moved, "edge@320 a.b in c.d"], rules, new Set())).toEqual([moved]);
+  });
+
+  test("a gained modifier that pushes the app's class out of the three-class name is still a rename", async () => {
+    const { unexplained } = await import("./baseline-shrinks");
+    const rules = new Set(["pad", "clip"]);
+    const base = ["pad@1280 button.ac-btn.ac-btn--sm.cmp-take"];
+    const ghost = "pad@1280 button.ac-btn.ac-btn--ghost.ac-btn--sm at div.cmp-row";
+    const renamed: [string, string][] = [];
+    expect(unexplained(base, [ghost], rules, new Set(), renamed)).toEqual([]);
+    expect(renamed).toEqual([[base[0], ghost]]);
+    // and back again
+    expect(unexplained([ghost], base, rules, new Set())).toEqual([]);
+    // Two new entries cannot both claim one removed entry.
+    const outline = "pad@1280 button.ac-btn.ac-btn--outline.ac-btn--sm at div.cmp-row";
+    expect(unexplained(base, [ghost, outline], rules, new Set())).toEqual([outline]);
+    // A modifier on the box renames too.
+    const roles = "clip@320 div.roles-row in div.ac-list.ac-list--settled.roles-list";
+    expect(unexplained([roles], [roles.replace("--settled", "--settled.ac-list--x")], rules, new Set())).toEqual([]);
+    expect(
+      unexplained([roles], ["clip@320 div.roles-row in div.ac-list.ac-list--x.roles-list"], rules, new Set()),
+    ).toEqual([]);
+    // A name left a bare tag without its modifiers names nothing.
+    const orbit = "clip@320 span.ac-icon--orbit in div.foo";
+    const chip = "clip@320 span.ac-chip--x in div.foo";
+    expect(unexplained([orbit], [chip], rules, new Set())).toEqual([chip]);
+    // Another app class is another element.
+    expect(unexplained(base, ["pad@1280 button.ac-btn.ac-btn--sm.cmp-drop"], rules, new Set())).toEqual([
+      "pad@1280 button.ac-btn.ac-btn--sm.cmp-drop",
+    ]);
   });
 });

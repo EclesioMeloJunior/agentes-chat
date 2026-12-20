@@ -26,7 +26,6 @@ const defaults: Adapters = {
   presence: createMemoryPresence(),
   rateLimiter: createMemoryRateLimiter(),
   keyWrapper: { id: "local:v1", wrap: async () => "", unwrap: async () => new Uint8Array() },
-  legacyKeyWrappers: [],
   platformCredentials: noPlatformCredentials,
   email: createLogEmailSender(() => {}),
   platformBlobs: createMemoryBlobStore(),

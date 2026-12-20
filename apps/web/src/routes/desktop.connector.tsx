@@ -10,10 +10,11 @@ const text = (value: unknown) => (typeof value === "string" && value.length <= 2
 export const Route = createFileRoute("/desktop/connector")({
   validateSearch: (
     search: Record<string, unknown>,
-  ): { org?: string; state?: string; code?: string; error?: string } => ({
+  ): { org?: string; state?: string; code?: string; iss?: string; error?: string } => ({
     org: text(search.org),
     state: text(search.state),
     code: text(search.code),
+    iss: text(search.iss),
     error: text(search.error),
   }),
   component: function DesktopConnector() {

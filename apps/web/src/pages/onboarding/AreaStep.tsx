@@ -1,19 +1,13 @@
 import type { FirstAgents } from "@agenteschat/client";
 import type { AppClient } from "@agenteschat/client/lib/app-clients";
-import { errorText } from "@agenteschat/client/lib/errors";
 import { areasFor, FIRST_AREAS, type FirstArea } from "@agenteschat/client/lib/first-areas";
-import { lowerFirst } from "@agenteschat/client/lib/format";
 import type { ImportCard } from "@agenteschat/client/lib/import/flow";
-import { browserTimezone, timezoneName } from "@agenteschat/client/lib/routines";
 import {
   Button,
   Dialog,
   DialogBody,
-  DialogFooter,
-  Field,
   GroupHeading,
   Icon,
-  Input,
   Locked,
   normalizeAppearance,
   type OptionLinkItem,
@@ -23,13 +17,10 @@ import {
 } from "@agenteschat/ui";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ConnectorIcon } from "@/components/ConnectorIcon";
-import { ZonePicker } from "@/components/ZoneSelect";
 import { CARD_MARK } from "@/lib/import-marks";
 import { useTheme } from "@/lib/theme";
-import { useToast } from "@/lib/toast";
 import { ASK_CLIENTS, type AskVariant, AskYourAi } from "./AskStep";
-import { AREA_ICON, useAreaApps } from "./areas";
+import { AREA_ICON } from "./areas";
 import { AppWall, Box, type ShellFace } from "./Shell";
 import "./area-step.css";
 
@@ -77,19 +68,6 @@ export function areaFaces(personal: boolean): ShellFace[] {
   }));
 }
 
-/** An area's apps as its row ends: their bare marks, at a line icon's size. */
-function AreaMarks({ area }: { area: FirstArea }) {
-  const { apps } = useAreaApps(FIRST_AREAS[area].apps, true);
-  if (apps.length === 0) return null;
-  return (
-    <span className="onb-area__apps" aria-hidden="true">
-      {apps.map((a) => (
-        <ConnectorIcon key={a.id} def={a.def} label={a.label} />
-      ))}
-    </span>
-  );
-}
-
 export function AreaStep({
   orgId,
   org,
@@ -97,7 +75,6 @@ export function AreaStep({
   variant,
   eyebrow,
   busy,
-  place,
   note,
   onArea,
   onCustom,
@@ -112,12 +89,7 @@ export function AreaStep({
   eyebrow?: ReactNode;
   /** The agent is being made: the rows wait. */
   busy: boolean;
-  /**
-   * The workspace's name and time zone (its IANA id) in the footer, with "Change" (who set the workspace up); none for
-   * a member.
-   */
-  place?: { name: string; zone: string; onSave: (next: { name: string; timezone: string }) => Promise<void> } | null;
-  /** The footer's note where there is no place to show (a member's first step). */
+  /** The footer's note (a member's first step). */
   note?: ReactNode;
   onArea: (area: FirstArea) => void;
   onCustom: () => void;
@@ -126,9 +98,8 @@ export function AreaStep({
   /** An agent app picked (null: "Another app"): the page's import dialog, on that app. None for a member. */
   onImport?: (card: ImportCard | null) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [asking, setAsking] = useState(false);
-  const [changing, setChanging] = useState(false);
   const title = t("onboarding.areas.title");
   const rows: OptionLinkItem[] = [
     ...areasFor(personal).map((a) => ({
@@ -136,7 +107,6 @@ export function AreaStep({
       leading: <Icon name={AREA_ICON[a]} size={20} />,
       title: t(`onboarding.areas.list.${a}.title`),
       description: t(`onboarding.areas.list.${a}.line`),
-      side: <AreaMarks area={a} />,
       disabled: busy,
       onSelect: () => onArea(a),
     })),
@@ -156,21 +126,7 @@ export function AreaStep({
       eyebrow={eyebrow}
       title={title}
       lead={t("onboarding.areas.lead")}
-      note={
-        place ? (
-          // The workspace's name, from the work e-mail, and its time zone: the name step's two answers, in one line.
-          <span className="onbx__note onb-place-line">
-            <span>
-              {t("onboarding.areas.place", { name: place.name, zone: zoneWords(place.zone, i18n.language) })} ·{" "}
-              <button type="button" className="ac-link onb__link" onClick={() => setChanging(true)}>
-                {t("onboarding.areas.change")}
-              </button>
-            </span>
-          </span>
-        ) : (
-          note
-        )
-      }
+      note={note}
     >
       <Locked when={busy}>
         <div className="onb-areas">
@@ -199,15 +155,6 @@ export function AreaStep({
             : undefined
         }
       />
-      {place && (
-        <PlaceDialog
-          open={changing}
-          name={place.name}
-          zone={place.zone}
-          onClose={() => setChanging(false)}
-          onSave={place.onSave}
-        />
-      )}
     </Box>
   );
 }
@@ -298,7 +245,6 @@ function StartDialog({
               value: c.id,
               leading: c.mark ? <ProviderLogo id={c.mark} size="xs" /> : <Icon name="plug" size={20} />,
               title: c.name,
-              description: t("onboarding.areas.startAiLine"),
               onSelect: () => setAsking({ client: c.id }),
             },
           ]
@@ -318,13 +264,12 @@ function StartDialog({
           value: a.card,
           leading: <CardMark card={a.card} />,
           title: a.name,
-          description: t("onboarding.areas.startAppsLine"),
           onSelect: () => onApp(a.card),
         })),
         {
           value: "more-app",
           leading: (
-            <span className="onb-marks" aria-hidden="true">
+            <span className="ac-brand-stack" aria-hidden="true">
               {MORE_APPS.map((a) => (
                 <span key={a.card} className="onb-marks__plate">
                   <CardMark card={a.card} />
@@ -392,90 +337,3 @@ function StartDialog({
     </Dialog>
   );
 }
-
-/** "Change": the workspace's name and time zone, the old name step's two fields, in the kit's small dialog. */
-function PlaceDialog({
-  open,
-  name,
-  zone,
-  onClose,
-  onSave,
-}: {
-  open: boolean;
-  name: string;
-  zone: string;
-  onClose: () => void;
-  onSave: (next: { name: string; timezone: string }) => Promise<void>;
-}) {
-  const { t } = useTranslation();
-  const toast = useToast();
-  const [draft, setDraft] = useState(name);
-  const [tz, setTz] = useState(zone);
-  const [saving, setSaving] = useState(false);
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) onClose();
-        else {
-          setDraft(name);
-          setTz(zone);
-        }
-      }}
-      title={t("onboarding.areas.changeTitle")}
-      closeLabel={t("common.close")}
-      size="sm"
-    >
-      <DialogBody>
-        <div className="onb-place-form">
-          <Field label={t("onboarding.workspace.name")} id="onb-place-name">
-            <Input
-              id="onb-place-name"
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={t("onboarding.workspace.namePlaceholder")}
-              spellCheck={false}
-              maxLength={80}
-            />
-          </Field>
-          <Field
-            label={t("onboarding.workspace.timezone")}
-            id="onb-place-zone"
-            hint={{
-              name: t("common.about", { label: t("onboarding.workspace.timezone") }),
-              text: t("onboarding.workspace.timezoneHelp"),
-            }}
-          >
-            <ZonePicker
-              id="onb-place-zone"
-              value={tz}
-              onChange={setTz}
-              suggested={[browserTimezone() ?? "", "UTC"].filter(Boolean)}
-            />
-          </Field>
-        </div>
-      </DialogBody>
-      <DialogFooter>
-        <Button onClick={onClose}>{t("common.cancel")}</Button>
-        <Button
-          variant="primary"
-          disabled={!draft.trim() || saving}
-          loading={saving}
-          onClick={() => {
-            setSaving(true);
-            // A save that failed keeps the dialog open with what was typed, and says why.
-            onSave({ name: draft.trim(), timezone: tz })
-              .then(onClose)
-              .catch((error: unknown) => toast.show(errorText(t, error), "error"))
-              .finally(() => setSaving(false));
-          }}
-        >
-          {t("common.save")}
-        </Button>
-      </DialogFooter>
-    </Dialog>
-  );
-}
-
-/** The zone as the footer says it, in the sentence's case ("horário de Brasília"). */
-export const zoneWords = (zone: string, locale: string) => lowerFirst(timezoneName(zone, locale), locale);

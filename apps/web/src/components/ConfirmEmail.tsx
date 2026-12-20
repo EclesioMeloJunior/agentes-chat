@@ -118,7 +118,7 @@ export function ConfirmEmailBanner() {
           </span>
         </span>
         <span className="outage__acts">
-          <Button size="sm" disabled={resend.isPending} onClick={() => setAccount("email")}>
+          <Button size="sm" variant="ghost" disabled={resend.isPending} onClick={() => setAccount("email")}>
             {t("auth.confirm.change")}
           </Button>
           <Button

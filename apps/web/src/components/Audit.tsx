@@ -129,7 +129,7 @@ export function AuditSection({ agent }: { agent?: string }) {
           <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
         ) : rows.length === 0 ? (
           show === "all" && agentId === ANY ? (
-            <EmptyState size="page" agent={look} mood="deal" title={t("audit.emptyTitle")}>
+            <EmptyState size="panel" agent={look} mood="deal" title={t("audit.emptyTitle")}>
               {t("audit.empty")}
             </EmptyState>
           ) : (
@@ -258,6 +258,7 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
   const where = auditWhere(t, row);
   const connector = auditStr(row.details.connector);
   const look = auditOutcome(t, row);
+  const hint = auditHint(t, row);
 
   const facts: [string, ReactNode][] = [];
   if (isCall) {
@@ -298,7 +299,6 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
   else if (auditUnasked(row))
     facts.push([t("audit.panel.approval"), t("audit.panel.unasked", { level: t("approvalsLevel.never.title") })]);
   if (row.secret) facts.push([t("audit.panel.secret"), auditSecretText(t, row.secret)]);
-  facts.push([t("audit.panel.when"), whenAt(t, i18n.language, row.at)]);
 
   const input = isCall ? (row.details.input as Record<string, unknown> | undefined) : undefined;
   const changeDetails = isCall ? undefined : auditDetailEntries(row.details, row.action);
@@ -313,7 +313,7 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
         </span>
         <div className="thread-head__text">
           <h1 className="channel__title thread-title">
-            <span className="thread-title__text">{auditHint(t, row) ?? auditPhrase(t, row, i18n.language)}</span>
+            <span className="thread-title__text">{hint ?? auditPhrase(t, row, i18n.language)}</span>
           </h1>
           <MetaLine where={name} parts={[whenAt(t, i18n.language, row.at)]} />
         </div>
@@ -332,9 +332,12 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
       </header>
 
       <div className="thread-panel__page audit-panel__body">
-        <p className="audit-panel__lead">
-          <Sentence row={row} />
-        </p>
+        {/* Under the call's own title, who did what; without one the title is that already. */}
+        {hint && (
+          <p className="audit-panel__lead">
+            <Sentence row={row} />
+          </p>
+        )}
         {look && (
           <div>
             <OutcomeChip row={row} />
@@ -365,7 +368,6 @@ function AuditPanel({ row, onClose }: { row: AuditRow; onClose: () => void }) {
           <div className="audit-panel__sent">
             <h4>{t("audit.panel.sent")}</h4>
             <KeyValues entries={Object.entries(input)} />
-            <p className="audit-panel__hint">{t("audit.panel.sentHint")}</p>
           </div>
         )}
         {changeDetails && changeDetails.length > 0 && (

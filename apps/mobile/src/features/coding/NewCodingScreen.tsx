@@ -1,22 +1,26 @@
 import { useCodeSessions, useCodeStart, useCreateCodeSession } from "@agenteschat/client";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
-import { ScrollView, StyleSheet, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, View } from "react-native";
 import {
-  fieldText,
+  Button,
+  EmptyState,
   GROUPED_ROW,
   GroupedField,
   GroupedFooter,
   GroupedList,
+  GroupedTextField,
   Icon,
   Locked,
   MEDIA_ROW,
   SCREEN_X,
+  SkeletonList,
   Text,
   useTheme,
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { AgentFace } from "../shared/Face";
+import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useErrorToast, useOrgId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
 import { PushedHeader } from "../shared/parts";
@@ -27,7 +31,7 @@ import { CODING_WHERE_HREF, isLocalRepo, sessionChatHref } from "./logic";
  * New session (ADR 0215), pushed from Code: the web home's field and its two choices as a grouped form. What to do,
  * then the agent (the app's own picker, faces as the web's select) and where it works ("Where to work", its own
  * pushed screen: the agent's repositories, the projects only on its computer, or a new one); "Start" in the bar.
- * The last pick comes back as on the web: the first agent and its first repository otherwise. Starting it replaces
+ * The first agent and its first repository are selected initially. Starting a session replaces
  * this screen with the session's conversation, so back goes to the list.
  */
 export function NewCodingScreen() {
@@ -36,7 +40,7 @@ export function NewCodingScreen() {
   const orgId = useOrgId();
   const dir = useDirectory();
   const start = useCodeStart(orgId);
-  const sessions = useCodeSessions(orgId).data ?? [];
+  const sessions = useCodeSessions(orgId).data;
   const create = useCreateCodeSession(orgId);
   const failed = useErrorToast();
   const [text, setText] = useState("");
@@ -59,7 +63,7 @@ export function NewCodingScreen() {
   const picked = agents.find((a) => a.agentId === draft?.agentId) ?? null;
   // The projects only on this agent's computer that my sessions used, offered beside its repositories.
   const locals = useMemo(
-    () => [...new Set(sessions.filter((s) => s.local && s.agentId === picked?.agentId).map((s) => s.repo))],
+    () => [...new Set(sessions?.filter((s) => s.local && s.agentId === picked?.agentId).map((s) => s.repo))],
     [sessions, picked?.agentId],
   );
   useEffect(() => {
@@ -107,7 +111,7 @@ export function NewCodingScreen() {
       <PushedHeader
         title={t("codeSessions.list.new")}
         grouped
-        action={{ label: t("codeSessions.home.start"), onPress: submit, disabled: !ready }}
+        {...(picked ? { action: { label: t("codeSessions.home.start"), onPress: submit, disabled: !ready } } : {})}
       />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
@@ -116,26 +120,34 @@ export function NewCodingScreen() {
         contentContainerStyle={styles.body}
       >
         <Locked when={create.isPending}>
-          {agents.length === 0 && start.isSuccess ? (
-            <Text variant="callout" tone="muted" style={styles.none}>
-              {t("codeSessions.home.noAgents")}
-            </Text>
+          {start.isLoading ? (
+            <SkeletonList rows={3} />
+          ) : start.isError && !start.data ? (
+            <LoadFailed onRetry={() => void start.refetch()} size="page" />
+          ) : agents.length === 0 ? (
+            // Nothing to start with yet: what to do, and the way to the agents to do it (Start would stay off).
+            <EmptyState
+              size="panel"
+              icon="code"
+              title={t("mobile.coding.noAgentTitle")}
+              subtitle={t("mobile.coding.noAgentText")}
+              action={
+                <Button variant="primary" label={t("mobile.tabs.agents")} onPress={() => router.navigate("/agents")} />
+              }
+            />
           ) : (
             <>
               <GroupedList>
-                <View style={styles.field}>
-                  <TextInput
-                    value={text}
-                    onChangeText={setText}
-                    placeholder={t("codeSessions.home.placeholder")}
-                    placeholderTextColor={c.faint}
-                    accessibilityLabel={t("codeSessions.home.label")}
-                    multiline
-                    autoFocus
-                    textAlignVertical="top"
-                    style={[styles.input, { color: c.ink }]}
-                  />
-                </View>
+                <GroupedTextField
+                  label={t("codeSessions.home.label")}
+                  value={text}
+                  onChangeText={setText}
+                  placeholder={t("codeSessions.home.placeholder")}
+                  multiline
+                  autoFocus
+                  textAlignVertical="top"
+                  style={styles.input}
+                />
               </GroupedList>
               <GroupedFooter>{t("codeSessions.home.hint")}</GroupedFooter>
               <GroupedList>
@@ -162,7 +174,6 @@ export function NewCodingScreen() {
                   </View>
                 </GroupedField>
               </GroupedList>
-              <GroupedFooter>{t("codeSessions.home.repoNote")}</GroupedFooter>
             </>
           )}
         </Locked>
@@ -173,9 +184,7 @@ export function NewCodingScreen() {
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: SCREEN_X, paddingTop: 12, paddingBottom: 32 },
-  field: { minHeight: GROUPED_ROW.minHeight * 2, paddingHorizontal: GROUPED_ROW.padX, paddingVertical: 10 },
-  input: { flex: 1, minHeight: 72, ...fieldText("body") },
+  input: { minHeight: GROUPED_ROW.minHeight * 2 },
   value: { flexDirection: "row", alignItems: "center", gap: 8, minWidth: 0 },
   grow: { flex: 1, minWidth: 0 },
-  none: { paddingHorizontal: 4, paddingTop: 16 },
 });

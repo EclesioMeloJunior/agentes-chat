@@ -11,6 +11,7 @@ import {
   IPHONE_REPAIR_LIMIT,
   installHelpClis,
   listDevices,
+  listPersonalBrowsers,
   lookForPhones,
   normalizeUserCode,
   openConnectLink,
@@ -52,6 +53,7 @@ import {
   security,
 } from "./app/context";
 import { MaintenanceView } from "./app/schemas";
+import { BrowserFields } from "./browser-devices";
 
 const tags = ["Devices"];
 
@@ -160,10 +162,20 @@ const Computer = z
     maintenance: MaintenanceView.nullable().optional().openapi({
       description: "What we do to the workspace's own computer now, away (`status` says it too) or while it works.",
     }),
-    shareInternet: z.object({ on: z.boolean(), inUse: z.boolean(), only: z.boolean() }).nullable().openapi({
-      description:
-        "A person's computer where computers lend their internet (ADR 0237, `lendsInternet`): whether its owner lends it, whether it carried agents' web traffic in the last five minutes, and whether the workspace's agents use only its internet, AI calls included, never their usual way (`only`). Null: nothing to lend to.",
-    }),
+    shareInternet: z
+      .object({
+        on: z.boolean(),
+        inUse: z.boolean(),
+        only: z.boolean(),
+        stalled: z.boolean().optional().openapi({
+          description: "Online, but its lent connections fail: it carries nothing now. Absent from an older server.",
+        }),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "A person's computer where computers lend their internet (ADR 0237, `lendsInternet`): whether its owner lends it, whether it carried agents' web traffic in the last five minutes, and whether the workspace's agents use only its internet, AI calls included, never their usual way (`only`). Null: nothing to lend to.",
+      }),
     systemMode: z.boolean().openapi({ description: "Each agent works as its own OS user there (a server install)." }),
     audience: Audience,
     status: Status,
@@ -185,6 +197,9 @@ const Computer = z
     }),
     lastSeenAt: z.string().nullable(),
     mayUse: z.boolean(),
+    commandsAllowed: z.boolean().optional().openapi({
+      description: "Commands are enabled on this computer and you have ongoing access to it.",
+    }),
     mayManage: z.boolean(),
     phones: z.array(Phone),
   })
@@ -317,12 +332,13 @@ export function deviceAppRoutes(deps: AppDeps) {
       summary:
         "The workspace's devices: computers (the workspace's own first) with their phones, and computers asking to join",
       description:
-        "Every member sees every device; `requests` only the maker of their link and admins. Changes come as the `devices.changed` org event and the `machine.*` ones: refetch.",
+        "Each member sees only their own browsers, and all computers and phones. `requests` only the maker of their link and admins. Changes come as the `devices.changed` org event and the `machine.*` ones: refetch.",
       request: { params: OrgParams },
       responses: {
         200: json(
           z.object({
             devices: z.array(Computer),
+            ...BrowserFields,
             requests: z.array(JoinRequest),
             devicesHelp: z.boolean().openapi({
               description: "People's computers may help when the workspace's is full or away (an admin's switch).",
@@ -342,7 +358,12 @@ export function deviceAppRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId } = c.req.valid("param");
-      return c.json(await listDevices(db, orgId, c.get("user").id), 200);
+      const userId = c.get("user").id;
+      const [list, personal] = await Promise.all([
+        listDevices(db, orgId, userId),
+        listPersonalBrowsers(db, orgId, userId),
+      ]);
+      return c.json({ ...list, ...personal }, 200);
     },
   );
 

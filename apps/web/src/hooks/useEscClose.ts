@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { queryVisible } from "@/lib/activity-dom";
 import { holdsText } from "@/lib/keys";
 
 /** What takes Esc before any panel. */
@@ -10,7 +11,7 @@ const LAYERS = '[role="dialog"], [role="menu"], [role="listbox"], dialog[open], 
  * inside itself (a live file's conversation beside the file, ADR 0199) asks this too.
  */
 export function nearerEsc(e: KeyboardEvent): boolean {
-  if (document.querySelector(LAYERS)) return true;
+  if (queryVisible(LAYERS)) return true;
   const from = e.target instanceof Element ? e.target : null;
   return Boolean(from?.closest("[data-esc-own]") || (holdsText(from) && !from?.closest("[data-esc-free]")));
 }
@@ -51,7 +52,7 @@ export function useEscClose(close: (() => void) | undefined) {
       if (!escaped || document.activeElement !== document.body) return;
       opener?.focus({ preventScroll: true });
       if (document.activeElement === document.body)
-        document.querySelector<HTMLElement>('[id^="composer-"]')?.focus({ preventScroll: true });
+        queryVisible<HTMLElement>('[id^="composer-"]')?.focus({ preventScroll: true });
     };
   }, [active, opener]);
 }

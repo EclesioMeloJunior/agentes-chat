@@ -57,7 +57,7 @@ const { agentRuns, agents, messages, outbox, users } = schema;
  */
 
 /** A wait no message can move (`parkedWaitOf`). */
-export type ParkedWait = "plan" | "budget" | "queued" | "away";
+export type ParkedWait = "plan" | "budget" | "queued" | "away" | "offline" | "reconnecting";
 
 /** What a waiting run waits on when a message can't move it: its plan, its budget or its computer. */
 export const parkedWaitOf = (run: Pick<AgentRun, "status" | "waitingMachineId" | "transcript">): ParkedWait | null =>
@@ -665,6 +665,7 @@ function waitWords(p: ParkedOn, now = Date.now()) {
   if (p.wait === "plan") return `is waiting for its plan's limit to reset${when}`;
   if (p.wait === "budget") return `is waiting for its monthly budget to renew${when}`;
   if (p.wait === "queued") return "is in line for its computer";
+  if (p.wait === "offline" || p.wait === "reconnecting") return "has no internet and answers when it's back";
   return "is waiting for its computer to come back";
 }
 

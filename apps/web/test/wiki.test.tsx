@@ -5,7 +5,9 @@ setupDom();
 
 import { ApiError, type WikiGraph } from "@agenteschat/client";
 import {
+  labelWidth,
   outlineOf,
+  placeLabels,
   prefixLines,
   resolveWikiLink,
   splitSection,
@@ -20,6 +22,7 @@ import { HOVER_CLOSE_MS, trackInput } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import { setMermaidRenderer } from "@/components/artifacts/Mermaid";
 import { graphWidth, layoutGraph, neighborsOf } from "@/components/WikiGraph";
+import { previewOf } from "@/components/WikiLinks";
 import { headingId, Markdown, parseWikiToken, wikiLinksIn } from "@/lib/markdown";
 import {
   filesFromList,
@@ -32,7 +35,7 @@ import {
   vaultBatches,
   vaultInputs,
 } from "@/lib/obsidian";
-import { ADA_ID, ADMIN_ROLE_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, ADMIN_ROLE_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -143,12 +146,124 @@ describe("wiki rules", () => {
     expect([...neighborsOf(g, "a")].sort()).toEqual(["b", "c"]);
   });
 
+  test("graph layout: 40 pages spread inside the padded box, no dot on another, none on the walls; 1 sits in the middle, 0 is empty", () => {
+    const nodes = Array.from({ length: 40 }, (_, i) => ({ slug: `p${i}` }));
+    const edges = [
+      ...[1, 2, 3, 4, 5, 6].map((i) => ({ from: "p0", to: `p${i}` })),
+      { from: "p7", to: "p8" },
+      { from: "p8", to: "p9" },
+      { from: "p10", to: "p11" },
+    ];
+    const pad = { top: 60, right: 48, bottom: 60, left: 48 };
+    for (const [w, h] of [
+      [560, 560],
+      [1248, 560],
+      [400, 560],
+    ] as const) {
+      const placed = layoutGraph({ nodes, edges }, w, h, 240, pad);
+      expect(placed).toHaveLength(40);
+      const xs = placed.map((p) => p.x);
+      const ys = placed.map((p) => p.y);
+      expect(Math.min(...xs)).toBeGreaterThanOrEqual(pad.left);
+      expect(Math.max(...xs)).toBeLessThanOrEqual(w - pad.right);
+      expect(Math.min(...ys)).toBeGreaterThanOrEqual(pad.top);
+      expect(Math.max(...ys)).toBeLessThanOrEqual(h - pad.bottom);
+      // The cloud uses the box: most of its width and height, not a corner or a line on one wall.
+      expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan((w - pad.left - pad.right) * 0.6);
+      expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan((h - pad.top - pad.bottom) * 0.6);
+      // Only a few on the box's edges, as the old layout pinned every unlinked page to the walls.
+      const onWall = placed.filter((p) => p.x <= pad.left + 2 || p.x >= w - pad.right - 2).length;
+      expect(onWall).toBeLessThanOrEqual(4);
+      let closest = Number.POSITIVE_INFINITY;
+      for (const a of placed)
+        for (const b of placed) if (a !== b) closest = Math.min(closest, Math.hypot(a.x - b.x, a.y - b.y));
+      expect(closest).toBeGreaterThanOrEqual(18);
+      // Linked pages keep a name's line between them, whatever the box's shape.
+      const linked = new Set(edges.flatMap((e) => [e.from, e.to]));
+      const hubs = placed.filter((p) => linked.has(p.slug));
+      for (const p of hubs)
+        for (const q of hubs) if (p !== q) expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(44);
+    }
+    expect(layoutGraph({ nodes: [{ slug: "solo" }], edges: [] }, 600, 400, 240, pad)).toEqual([
+      { slug: "solo", x: 300, y: 200 },
+    ]);
+    expect(layoutGraph({ nodes: [], edges: [] }, 600, 400)).toEqual([]);
+  });
+
+  test("graph labels: the first ones win, under, over or beside the dot, never over a label or a dot, inside the box", () => {
+    const hub = { id: "hub", x: 200, y: 100, r: 10, width: labelWidth("Product overview") };
+    const near = { id: "near", x: 250, y: 96, r: 6, width: labelWidth("Pricing and plans") };
+    const edge = { id: "edge", x: 395, y: 40, r: 6, width: labelWidth("A long page title at the edge") };
+    const out = { id: "out", x: 900, y: 40, r: 6, width: 40 };
+    const at = placeLabels([hub, near, edge, out], 400, 300);
+    // Under the hub.
+    expect(at.get("hub")).toEqual({ x: 200, top: 112 });
+    // Under it would cross the hub's label: over its dot instead.
+    expect(at.get("near")).toEqual({ x: 250, top: 72 });
+    // Its dot is outside the box.
+    expect(at.has("out")).toBe(false);
+    // Beside its own dot at the box's side, moved in, it would cover that dot: never.
+    const side = { id: "side", x: 392, y: 280, r: 6, width: 120 };
+    const sideAt = placeLabels([side], 400, 300).get("side");
+    expect(sideAt?.top).toBe(256);
+    expect(sideAt && Math.abs(sideAt.x - 392) < 6 + 60 && sideAt.top + 16 > 274 && sideAt.top < 286).toBe(false);
+    // Moved in from the right side, whole.
+    expect((at.get("edge")?.x ?? 0) + edge.width / 2).toBeLessThanOrEqual(400);
+    // A dot under it: the label goes over.
+    expect(placeLabels([hub, { ...out, x: 200, y: 122 }], 400, 300).get("hub")).toEqual({ x: 200, top: 72 });
+    // Boxed in on every side: none.
+    const ring = [
+      { ...out, id: "s", x: 200, y: 122 },
+      { ...out, id: "n", x: 200, y: 78 },
+      { ...out, id: "e", x: 260, y: 100 },
+      { ...out, id: "w", x: 140, y: 100 },
+    ];
+    expect(placeLabels([hub, ...ring], 400, 300).has("hub")).toBe(false);
+    // The hovered page's label shows whatever it covers.
+    expect(placeLabels([{ ...hub, always: true }, ...ring], 400, 300).has("hub")).toBe(true);
+    expect(labelWidth("页面")).toBe(24);
+  });
+
+  test("graph labels: the biggest hub always gets one; on hover the others stay where they were", () => {
+    const hub = { id: "hub", x: 200, y: 100, r: 10, width: 90, always: true };
+    const ring = [
+      { id: "s", x: 200, y: 122, r: 6, width: 40 },
+      { id: "n", x: 200, y: 78, r: 6, width: 40 },
+      { id: "e", x: 235, y: 100, r: 6, width: 40 },
+      { id: "w", x: 165, y: 100, r: 6, width: 40 },
+      { id: "se", x: 240, y: 125, r: 6, width: 40 },
+      { id: "sw", x: 160, y: 125, r: 6, width: 40 },
+      { id: "ne", x: 240, y: 75, r: 6, width: 40 },
+      { id: "nw", x: 160, y: 75, r: 6, width: 40 },
+    ];
+    expect(placeLabels([hub, ...ring], 400, 300).has("hub")).toBe(true);
+    expect(placeLabels([{ ...hub, always: false }, ...ring], 400, 300).has("hub")).toBe(false);
+
+    const a = { id: "a", x: 100, y: 100, r: 6, width: 60 };
+    const b = { id: "b", x: 300, y: 100, r: 6, width: 60 };
+    const c = { id: "c", x: 100, y: 200, r: 6, width: 60 };
+    const resting = placeLabels([a, b, c], 400, 300);
+    // Hovering a: b, not lit, keeps its spot; a dot lit by the hover may cover a dimmed one.
+    const lit = { ...a, always: true, lit: true };
+    const hovered = placeLabels([lit, b, c], 400, 300, { dots: [lit], prior: resting });
+    expect(hovered.get("b")).toEqual(resting.get("b"));
+    expect(hovered.get("a")).toEqual(resting.get("a"));
+    // A label that isn't lit never moves to a new spot: it hides when its own is taken.
+    const taker = { id: "t", x: 100, y: 170, r: 6, width: 200, always: true, lit: true };
+    const moved = placeLabels([taker, c], 400, 300, { dots: [taker], prior: new Map([["c", { x: 100, top: 172 }]]) });
+    expect(moved.has("c")).toBe(false);
+  });
+
   test("the full graph draws in its box's shape: a wide box gets a wide drawing, not side bands", () => {
     expect(graphWidth(1516, 680)).toBe(1248);
     expect(graphWidth(2200, 1220)).toBe(1010);
-    expect(graphWidth(400, 560)).toBe(560);
+    // A phone's tall box: a tall drawing, never one shrunk into its middle.
+    expect(graphWidth(400, 560)).toBe(400);
+    expect(graphWidth(200, 900)).toBe(280);
     expect(graphWidth(9000, 420)).toBe(2240);
     expect(graphWidth(0, 0)).toBe(960);
+    // The home's preview, drawn 200 tall in a narrow column's 248x180 box: its own shape, not a wide strip shrunk.
+    expect(graphWidth(248, 180, 200)).toBe(276);
   });
 });
 
@@ -185,10 +300,9 @@ describe("the wiki", () => {
     // One column: what is around the page comes after its text, no side column.
     expect(screen().queryByRole("complementary", { name: "Sobre a página" })).toBeNull();
     const aside = screen().getByRole("region", { name: "Sobre a página" });
-    expect(aside.textContent).toContain("por Ada, a pedido de Walter");
-    expect(within(aside).getByRole("region", { name: "Agentes que usam esta página" }).textContent).toContain(
-      "Nenhum agente consultou ainda",
-    );
+    // Only what it holds: no agent used it yet, so no empty column says so; its history opens from "editou".
+    expect(within(aside).queryByRole("region", { name: "Agentes que usam esta página" })).toBeNull();
+    expect(within(aside).queryByRole("region", { name: "Histórico" })).toBeNull();
     // Search filters the tree.
     await type(screen().getByRole("searchbox", { name: "Buscar páginas" }), "glos");
     expect(within(tree).queryByRole("link", { name: "Onboarding" })).toBeNull();
@@ -224,6 +338,39 @@ describe("the wiki", () => {
     expect(call?.args[1]).toBe("deploy");
     expect(call?.args[2]).toMatchObject({ baseVersion: 1 });
     expect(document.body.textContent).toContain("Página salva.");
+  });
+
+  test("the page's folder while editing: the folders with a search, a name not there made a folder, saved with the page", async () => {
+    const { state } = await go("wiki/deploy");
+    await click(screen().getByRole("button", { name: /^Editar/ }));
+    const props = document.querySelector(".wiki-props") as HTMLElement;
+    const options = () =>
+      within(screen().getByRole("listbox", { name: "Pasta (opcional)" }))
+        .getAllByRole("option")
+        .map((o) => [o.textContent, o.getAttribute("aria-selected")]);
+    await click(within(props).getByRole("button", { name: "Processos" }));
+    expect(options()).toEqual([
+      ["Sem pasta", "false"],
+      ["Processos", "true"],
+    ]);
+    const search = screen().getByRole("searchbox", { name: "Buscar pasta" });
+    await type(search, "Processos/RH");
+    expect(options()).toEqual([["Criar pasta “Processos/RH”", "false"]]);
+    await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
+    expect(screen().queryByRole("listbox", { name: "Pasta (opcional)" })).toBeNull();
+    // The new folder is a choice under its parent at once.
+    await click(within(props).getByRole("button", { name: "Processos/RH" }));
+    expect(options()).toEqual([
+      ["Sem pasta", "false"],
+      ["Processos", "false"],
+      ["RH", "true"],
+    ]);
+    await act(async () =>
+      fireEvent.keyDown(screen().getByRole("searchbox", { name: "Buscar pasta" }), { key: "Escape" }),
+    );
+    await click(screen().getByRole("button", { name: /^Salvar/ }));
+    await settle(6);
+    expect(state.calls.find((c) => c.method === "wiki.update")?.args[2]).toMatchObject({ folder: "Processos/RH" });
   });
 
   test("one column: the page's actions on its bar, who sees it under the title", async () => {
@@ -421,7 +568,7 @@ describe("the wiki", () => {
   });
 
   test("Grafo: nodes are links; hover lights the neighbors", async () => {
-    await go("wiki");
+    await go("wiki", withChatPrefs(seedState(), { wikiView: "graph" }));
     await click(screen().getByRole("button", { name: /^Grafo/ }));
     await settle(4);
     const graph = screen().getByRole("region", { name: "Grafo" });
@@ -429,6 +576,32 @@ describe("the wiki", () => {
     await act(async () => fireEvent.pointerEnter(node));
     expect(within(graph).getByRole("link", { name: "Glossário" }).hasAttribute("data-lit")).toBe(true);
     expect(within(graph).getByRole("link", { name: "Onboarding" }).hasAttribute("data-lit")).toBe(true);
+    // Fitted, nothing to undo; Ctrl + wheel zooms in, Ajustar fits it again.
+    const fit = within(graph).getByRole("button", { name: "Ajustar" }) as HTMLButtonElement;
+    expect(fit.disabled).toBe(true);
+    const svg = graph.querySelector(".wiki-graph__svg") as SVGSVGElement;
+    // happy-dom's WheelEvent drops ctrlKey from its init.
+    const pinch = new WheelEvent("wheel", { deltaY: -100, cancelable: true });
+    Object.defineProperty(pinch, "ctrlKey", { value: true });
+    await act(async () => fireEvent(svg, pinch));
+    expect(fit.disabled).toBe(false);
+    expect(svg.hasAttribute("data-zoomed")).toBe(true);
+    await click(fit);
+    expect(fit.disabled).toBe(true);
+    // Fitted, the wheel alone scrolls the page: the graph stays as it is.
+    await act(async () => fireEvent.wheel(svg, { deltaY: 100 }));
+    expect(svg.hasAttribute("data-zoomed")).toBe(false);
+  });
+
+  test("Grafo of an empty wiki: its title stays, and whoever edits gets a way to start", async () => {
+    await go("wiki", seedState(), false);
+    await click(screen().getByRole("button", { name: /^Grafo/ }));
+    await settle(4);
+    const graph = screen().getByRole("region", { name: "Grafo" });
+    expect(within(graph).getByRole("heading", { name: "Grafo" })).toBeTruthy();
+    expect(within(graph).getByRole("button", { name: "Nova página" })).toBeTruthy();
+    expect(within(graph).getByRole("button", { name: "Importar" })).toBeTruthy();
+    expect(graph.textContent).not.toContain("Quem edita a wiki");
   });
 
   test("a link's hover card shows a page's ```mermaid as code: it has only the page's first lines", async () => {
@@ -439,9 +612,10 @@ describe("the wiki", () => {
     });
     try {
       const api = createFakeApi(seedState());
+      const steps = Array.from({ length: 10 }, (_, i) => `  S${i} --> S${i + 1}`);
       const glossary = await api.wiki.get(ORG_ID, "glossario");
       await api.wiki.update(ORG_ID, "glossario", {
-        body: "```mermaid\nflowchart LR\n  PR --> Review\n  Review --> Merge\n  Merge --> Deploy\n```",
+        body: ["```mermaid", "flowchart LR", ...steps, "```"].join("\n"),
         baseVersion: glossary.version,
       });
       await renderApp(`/org/${ORG_ID}/wiki/onboarding`, { api });
@@ -451,14 +625,23 @@ describe("the wiki", () => {
       await act(async () => fireEvent.pointerEnter(link, { pointerType: "mouse" }));
       await settle(4);
       const card = document.querySelector(".wiki-preview") as HTMLElement;
+      // Eight lines: the fence, its first line and six steps.
       expect(card.querySelector(".code-card__code")?.textContent).toBe(
-        "flowchart LR\n  PR --> Review\n  Review --> Merge",
+        ["flowchart LR", ...steps.slice(0, 6)].join("\n"),
       );
       expect(card.querySelector("img")).toBeNull();
       expect(asked).toEqual([]);
     } finally {
       setMermaidRenderer(null);
     }
+  });
+
+  test("a hover card's preview of long paragraphs stops at whole lines within its length, one long line cut at a word", () => {
+    const para = (n: number) => `P${n} ${"palavra ".repeat(20).trim()}`;
+    expect(previewOf([para(1), para(2), para(3)].join("\n\n"))).toBe(`${para(1)}\n${para(2)}`);
+    const long = previewOf("palavra ".repeat(100));
+    expect(long.length).toBeLessThanOrEqual(361);
+    expect(long.endsWith("palavra…")).toBe(true);
   });
 });
 
@@ -816,8 +999,16 @@ describe("Obsidian vaults", () => {
         name: "Mais ações: Wiki",
       }),
     ).toBeTruthy();
-    const [open] = screen().getAllByRole("button", { name: /^Importar$/ });
-    await click(open as HTMLElement);
+    const more = within(document.querySelector(".ac-pagehead") as HTMLElement).getByRole("button", {
+      name: "Mais opções",
+    });
+    more.focus();
+    await act(async () => {
+      fireEvent.keyDown(more, { key: "Enter" });
+      fireEvent.keyUp(more, { key: "Enter" });
+    });
+    await settle(2);
+    await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Importar" }));
     const dialog = screen().getByRole("dialog", { name: "Importar para a wiki" });
     await click(within(dialog).getByRole("button", { name: "Obsidian" }));
     const input = within(dialog).getByLabelText("Escolher .zip ou .md") as HTMLInputElement;
@@ -856,16 +1047,21 @@ describe("Obsidian vaults", () => {
 });
 
 describe("the wiki's header", () => {
-  test("one subtitle line, then one link to how the wiki works", async () => {
+  test("one subtitle line and the wiki menu keeps import, Git sync and help together", async () => {
     await go("wiki");
     const head = document.querySelector(".ac-pagehead") as HTMLElement;
-    expect(head.querySelector(".ac-pagehead__meta")?.textContent).toBe(
-      "O que a empresa sabe, em páginas ligadas. Como a wiki funciona",
-    );
-    const how = within(head).getByRole("link", { name: "Como a wiki funciona" });
-    expect(how.getAttribute("href")).toBe("https://agentes.chat/pt/docs/wiki");
-    expect(how.getAttribute("target")).toBe("_blank");
-    expect(how.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(how.className).toBe("ac-link ac-link--muted");
+    expect(head.querySelector(".ac-pagehead__meta")?.textContent).toBe("O que a empresa sabe, em páginas ligadas.");
+    expect(within(head).queryByRole("link", { name: "Como a wiki funciona" })).toBeNull();
+    const more = within(head).getByRole("button", { name: "Mais opções" });
+    more.focus();
+    await act(async () => {
+      fireEvent.keyDown(more, { key: "Enter" });
+      fireEvent.keyUp(more, { key: "Enter" });
+    });
+    await settle(2);
+    const items = within(screen().getByRole("menu"))
+      .getAllByRole("menuitem")
+      .map((i) => i.textContent);
+    expect(items).toEqual(["Importar", "Sincronização com Git", "Como a wiki funciona"]);
   });
 });

@@ -20,27 +20,52 @@ import {
   type PointerEvent,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { FullScreenButton } from "@/components/computer/head";
 import { useToast } from "@/lib/toast";
 import { SocketFactoryContext } from "@/realtime/context";
 import { useOrg } from "../org-context";
+import "./devices.css";
 
 /** The keys a keyboard presses on the phone; any other printable key types itself. */
 const KEYS: Record<string, "enter" | "delete" | "back"> = { Enter: "enter", Backspace: "delete", Escape: "back" };
 
 /** A phone's screen before its first picture: a common phone's shape. */
-const PHONE_SHAPE = { width: 9, height: 19.5 };
+export const PHONE_SHAPE = { width: 9, height: 19.5 };
 
 /**
- * A phone's screen live on its page (bring your own devices): watching for whoever may use it, and control for
- * whoever may take it (`mayTakePhone`), which pauses an agent holding it until they give it back. In control a click
- * taps, a drag swipes, the keyboard types (Enter, Backspace and Esc press the phone's own keys), and an Android phone
- * gets its Back and Home buttons. It opens again by itself after drops, as a watcher after control ends.
+ * A phone's screen live (bring your own devices): watching for whoever may use it, and control for whoever may take
+ * it (`mayTakePhone`), which pauses an agent holding it until they give it back. In control a click taps, a drag
+ * swipes, the keyboard types (Enter, Backspace and Esc press the phone's own keys), and an Android phone gets its Back
+ * and Home buttons. It opens again by itself after drops, as a watcher after control ends.
+ *
+ * It draws the line over the screen and the screen; its buttons (take control or give it back, full screen) go where
+ * the page that shows it says (`slots.actions`: its card's header, a code session's section header), else above the
+ * screen. In a code session (ADR 0215 §18), `sessionId` opens it as the session's, and `watch` (the session lets this
+ * person watch it) shows it to someone who may not use it: control stays theirs who may.
  */
-export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string }) {
+export function PhoneLive({
+  phone: p,
+  host,
+  sessionId,
+  watch = false,
+  slots,
+  onMode,
+}: {
+  phone: PhoneDevice;
+  host: string;
+  sessionId?: string;
+  watch?: boolean;
+  /** Where its buttons go; while that place isn't there yet, they wait for it. */
+  slots?: { actions?: HTMLElement | null };
+  /** Watching or in control, as it changes (its card's hint says what control does). */
+  onMode?: (mode: DesktopMode) => void;
+}) {
   const { t } = useTranslation();
   const { org, me } = useOrg();
   const toast = useToast();
@@ -63,20 +88,25 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
   const mayTake = mayTakePhone(p, me.user.id);
   const agent = s.kind === "in_use" && s.agentId ? (s.agentName ?? name) : null;
   const person = s.kind === "in_use" && s.userName ? firstName(s.userName) : null;
+  // Watching by the session's leave counts as using it, for watching only.
+  const sees = p.mayUse || watch;
+  useEffect(() => onMode?.(mode), [mode, onMode]);
 
   // A phone that can't show opens nothing (offline, or waiting on its person): the list says when that changes.
   const away = phoneScreenAway(p);
   // `t`, `toast` and the names only word a close: a new socket for them would drop the screen for nothing.
   // biome-ignore lint/correctness/useExhaustiveDependencies: see above
   useEffect(() => {
-    if (!p.mayUse || away) return;
+    if (!sees || away) return;
     let done = false;
     let pictured = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     // A new stream (control taken, given back) shows nothing of its own until its first picture: an iPhone's test
     // helper starts in several seconds, and input before then would go nowhere.
     setView("connecting");
-    const socket = createSocket(phoneScreenUrl(window.location, { orgId: org.id, phoneId: p.id, mode }));
+    const socket = createSocket(
+      phoneScreenUrl(window.location, { orgId: org.id, phoneId: p.id, mode, session: sessionId }),
+    );
     (socket as unknown as WebSocket).binaryType = "arraybuffer";
     socketRef.current = socket;
     socket.onmessage = (ev) => {
@@ -132,7 +162,7 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
       socket.close(1000);
       socketRef.current = null;
     };
-  }, [createSocket, org.id, p.id, p.mayUse, away, mode, round]);
+  }, [createSocket, org.id, p.id, sees, away, mode, round, sessionId]);
 
   useEffect(() => {
     const onChange = () => setFull(document.fullscreenElement === stageRef.current);
@@ -186,7 +216,14 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
       <Button size="sm" icon="pointer" onClick={() => setMode("control")}>
         {t("devices.screen.take")}
       </Button>
-    ) : undefined;
+    ) : null;
+  // Full screen once there is a picture to fill it with.
+  const actions = (
+    <>
+      {action}
+      {shown && <FullScreenButton full={full} onToggle={toggleFull} />}
+    </>
+  );
   const banner = inControl
     ? { title: t("devices.screen.yours"), text: null }
     : mode === "control"
@@ -201,28 +238,12 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
               text: mayTake ? t("devices.screen.takeHint", { agent }) : t("devices.screen.noTake", { agent }),
             }
           : null;
-  const cover = phoneScreenCover(t, view, p, host);
+  // Watched by the session's leave, it shows as for whoever may use it.
+  const cover = phoneScreenCover(t, view, sees === p.mayUse ? p : { ...p, mayUse: sees }, host);
 
   return (
-    <Card aria-labelledby="dv-screen-title">
-      <CardHeader
-        id="dv-screen-title"
-        title={t("devices.screen.title")}
-        hint={mode === "control" ? { name: t("devices.screen.title"), text: t("devices.screen.yoursHint") } : undefined}
-        action={
-          <div className="dv-screen__acts">
-            {action}
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              aria-label={full ? t("devices.screen.fullExit") : t("common.fullScreen")}
-              onClick={toggleFull}
-              disabled={!shown}
-            />
-          </div>
-        }
-      />
+    <>
+      {slots ? slots.actions && createPortal(actions, slots.actions) : <div className="dv-screen__acts">{actions}</div>}
       {banner && (
         <div className="dv-statusline dv-screen__banner" data-status="inuse" role="status">
           <span className="dv-statusline__text">
@@ -284,6 +305,29 @@ export function PhoneLive({ phone: p, host }: { phone: PhoneDevice; host: string
           </div>
         )}
       </div>
+    </>
+  );
+}
+
+/**
+ * A phone's screen on its own page: a card named Screen, with the screen's buttons in its header and, while this
+ * person controls it, the hint of what control does. Its title's id is its own, so several phones on one page never
+ * share one.
+ */
+export function PhoneLiveCard({ phone, host }: { phone: PhoneDevice; host: string }) {
+  const { t } = useTranslation();
+  const titleId = useId();
+  const [acts, setActs] = useState<HTMLDivElement | null>(null);
+  const [mode, setMode] = useState<DesktopMode>("watch");
+  return (
+    <Card aria-labelledby={titleId}>
+      <CardHeader
+        id={titleId}
+        title={t("devices.screen.title")}
+        hint={mode === "control" ? { name: t("devices.screen.title"), text: t("devices.screen.yoursHint") } : undefined}
+        action={<div className="dv-screen__acts" ref={setActs} />}
+      />
+      <PhoneLive phone={phone} host={host} slots={{ actions: acts }} onMode={setMode} />
     </Card>
   );
 }

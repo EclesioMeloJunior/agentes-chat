@@ -94,11 +94,12 @@ const styles = StyleSheet.create({
   field: {
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 14,
+    // The words where a row's and a one-line field's start (16 in), under the label over the field.
+    paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 12,
   },
   // Under the field's words, as far in as they are.
-  line: { paddingHorizontal: 14 },
+  line: { paddingHorizontal: 16 },
   count: { alignSelf: "flex-end", fontVariant: ["tabular-nums"] },
 });

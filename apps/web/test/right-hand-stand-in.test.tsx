@@ -10,13 +10,13 @@ import { renderApp, screen, settle, showIn } from "./render";
 
 /*
  * ADR 0137 §7, amended 2026-11-15: Lodi answers with another AI while its plan can't, with one quiet line under the
- * reply and "Change"; the dialog that picks its AI dims the plans it can't think with, each with why. No Lodi-only
+ * reply and "See accounts"; the dialog that picks its AI dims the plans it can't think with, each with why. No Lodi-only
  * button to give it a computer.
  */
 
-const LINE = "Answered with Acme OpenAI: Claude Max needs a computer.";
+const LINE = "The Claude Max account needs a computer, so I answered with the workspace's API key (billed by use).";
 
-test("the stand-in line under Lodi's reply: a quiet pill with Change, Lodi shown ready, no no-AI card", async () => {
+test("the stand-in line under Lodi's reply: a quiet pill with See accounts, Lodi shown ready, no no-AI card", async () => {
   const state = withRightHand(
     seedState({
       aiStatus: {
@@ -58,13 +58,13 @@ test("the stand-in line under Lodi's reply: a quiet pill with Change, Lodi shown
     ),
     said("m-line", { type: "agent", id: LODI_ID }, LINE, 59_000, {
       bodyCode: "right_hand_stand_in",
-      bodyParams: { via: "Acme OpenAI", plan: "Claude Max", why: "needsComputer" },
+      bodyParams: { via: "Acme OpenAI", plan: "Claude Max", why: "needsComputer", viaKind: "key" },
       noAi: {
         agentId: LODI_ID,
         forUserId: "u-walter",
         reason: "no_computer",
         intent: "task",
-        standIn: { via: "Acme OpenAI", plan: "Claude Max", why: "needsComputer" },
+        standIn: { via: "Acme OpenAI", plan: "Claude Max", why: "needsComputer", viaKind: "key" },
         runId: "r-1",
       },
     }),
@@ -84,7 +84,7 @@ test("the stand-in line under Lodi's reply: a quiet pill with Change, Lodi shown
       .getAllByText(LINE)
       .filter((el) => !el.closest("#app-nav")),
   ).toHaveLength(1);
-  expect(within(pill as HTMLElement).getByRole("button", { name: "Change" })).toBeTruthy();
+  expect(within(pill as HTMLElement).getByRole("button", { name: "See accounts" })).toBeTruthy();
   expect(document.querySelector(".noai-banner")).toBeNull();
   expect(screen().queryByText(/Give Lodi a computer/)).toBeNull();
   cleanup();

@@ -52,22 +52,18 @@ export function DiffView({
   }
   return (
     <View style={[styles.diff, styles.lines, { borderColor: colors.line }]}>
-      {lines.map((l, i) => (
-        <RNText
+      {lines.map((l, i) => {
+        const look = [prose ? words : styles.line, { color: l.kind === "del" ? colors.muted : colors.ink2 }];
+        return (
+          // The sign in a column of its own: a line that wraps goes on under its words, not under the sign. A screen
+          // reader stops once on the line.
           // biome-ignore lint/suspicious/noArrayIndexKey: lines are positional
-          key={i}
-          style={[
-            prose ? words : styles.line,
-            styles.edge,
-            band(l.kind),
-            { color: l.kind === "del" ? colors.muted : colors.ink2 },
-            l.kind === "del" && styles.removed,
-          ]}
-        >
-          {l.kind === "add" ? "+ " : l.kind === "del" ? "− " : "  "}
-          {l.text || " "}
-        </RNText>
-      ))}
+          <View key={i} style={[styles.edge, styles.row, band(l.kind)]} accessible>
+            <RNText style={look}>{l.kind === "add" ? "+ " : l.kind === "del" ? "− " : "  "}</RNText>
+            <RNText style={[look, styles.grow, l.kind === "del" && styles.removed]}>{l.text || " "}</RNText>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -78,6 +74,8 @@ const styles = StyleSheet.create({
   line: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 19 },
   // Every line and block 12 from the edge.
   edge: { paddingHorizontal: 12 },
+  row: { flexDirection: "row" },
+  grow: { flex: 1, minWidth: 0 },
   block: { paddingVertical: 8 },
   fold: { paddingVertical: 4, paddingHorizontal: 12 },
   removed: { textDecorationLine: "line-through" },

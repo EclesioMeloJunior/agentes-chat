@@ -125,7 +125,7 @@ describe("essentialsOf", () => {
     expect(needsYou(list)).toBe(0);
   });
 
-  test("open at login and the permissions off: each with the one action that turns it on, each counted", () => {
+  test("open at login and the permissions off: each with the one action that turns it on, the permissions counted once", () => {
     const list = essentialsOf(
       input({ health: health({ autostart: false, notifications: "notDetermined", screen: false, disk: false }) }),
     );
@@ -133,7 +133,8 @@ describe("essentialsOf", () => {
     expect(byId(list, "notifications").fix).toEqual({ kind: "permission", permission: "notifications" });
     expect(byId(list, "screen").fix).toEqual({ kind: "permission", permission: "screen" });
     expect(byId(list, "disk").fix).toEqual({ kind: "permission", permission: "disk" });
-    expect(needsYou(list)).toBe(4);
+    // As This Mac's settings show them: one row with one Allow.
+    expect(needsYou(list)).toBe(2);
   });
 
   test("notifications: off until macOS allows them, never asked and turned off alike", () => {

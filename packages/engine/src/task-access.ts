@@ -81,6 +81,16 @@ export const channelReadersSql = (orgId: SQL, channelId: SQL) => sql`(select cr.
   where cr.org_id = ${orgId} and ${channelReaderSql(channelId, sql`cr.user_id`)})`;
 
 /**
+ * Everyone of `orgId` who may read the conversation `channelId`, as a subquery of `user_id` (ADR 0017): the whole
+ * workspace for a public channel, which anyone in it may open, else who reads it (`channelReadersSql`). What another
+ * conversation holds is repeated in this one only when all of them read it there too.
+ */
+export const everyReaderSql = (orgId: SQL, channelId: SQL): SQL => sql`(select cr.user_id from organization_members cr
+  where cr.org_id = ${orgId} and (exists (select 1 from ${channels} pc where pc.id = ${channelId}
+      and pc.kind = 'channel' and pc.visibility = 'public')
+    or ${channelReaderSql(channelId, sql`cr.user_id`)}))`;
+
+/**
  * The audience an agent picks for what it makes in a conversation (ADR 0151): the workspace from a public channel, and
  * from a room no person reads (a routine's); the people there from a DM or a private channel; from a task's own
  * conversation, who sees that task.

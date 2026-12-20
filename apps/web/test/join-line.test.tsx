@@ -45,10 +45,10 @@ test("who joined, who added them and who left are lines in the reader's words, t
   );
   await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
   await settle(6);
-  expect(screen().getByText("Ada e Atlas entraram no canal · João adicionou")).toBeTruthy();
+  expect(screen().getByText("João adicionou Ada e Atlas ao canal")).toBeTruthy();
   expect(screen().getByText("João entrou no canal")).toBeTruthy();
   expect(screen().getByText("Atlas saiu do canal")).toBeTruthy();
-  expect(screen().getByText("Ada entrou no canal · João adicionou")).toBeTruthy();
+  expect(screen().getByText("João adicionou Ada ao canal")).toBeTruthy();
   expect(document.body.textContent).not.toContain("Written for the agents");
   // The one just in waves (the kit's sticker); an older one shows the still face.
   const pill = (id: string) => document.querySelector(`[data-message-id="${id}"]`) as HTMLElement;

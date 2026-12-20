@@ -1,0 +1,29 @@
+diff --git a/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift b/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift
+--- a/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift
++++ b/ios/ExpoNotifications/Permissions/ExpoNotificationsPermissionsRequester.swift
+@@ -30,5 +30,5 @@
+   }
+
+-  private func getPermissionsAsync() async -> [AnyHashable: Any] {
++  func getPermissionsAsync() async -> [AnyHashable: Any] {
+     let settings = await UNUserNotificationCenter.current().notificationSettings()
+     return makePermissionsResult(from: settings)
+diff --git a/ios/ExpoNotifications/Permissions/PermissionsModule.swift b/ios/ExpoNotifications/Permissions/PermissionsModule.swift
+--- a/ios/ExpoNotifications/Permissions/PermissionsModule.swift
++++ b/ios/ExpoNotifications/Permissions/PermissionsModule.swift
+@@ -19,9 +19,8 @@
+     AsyncFunction("getPermissionsAsync") { (promise: Promise) in
+-      appContext?
+-        .permissions?
+-        .getPermissionUsingRequesterClass(
+-          ExpoNotificationsPermissionsRequester.self,
+-          resolve: promise.legacyResolver,
+-          reject: promise.legacyRejecter
+-        )
++      // The legacy synchronous requester waits on a semaphore. A slow notification
++      // service then holds up other Expo modules on the same queue, including Camera.
++      Task {
++        let permission = await self.requester.getPermissionsAsync()
++        promise.legacyResolver(EXPermissionsService.parsePermission(fromRequester: permission))
++      }
+     }

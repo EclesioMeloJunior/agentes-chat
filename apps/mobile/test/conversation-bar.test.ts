@@ -137,18 +137,22 @@ describe("the agent's face on the pill", () => {
     expect(aura).toContain("const r = (round ? side / 2 : side * 0.3) + by;");
     expect(aura).not.toContain("auraWithin");
     const pills = src("features/chat/screen/pills.tsx");
-    // A person's face and an agent's framed face (the sky in a circle) take the same round corner.
-    expect(pills.match(/radius=\{LEAD_RADIUS\}/g)?.length).toBeGreaterThanOrEqual(2);
+    // A person's face and an agent's framed face (the sky in a circle) take the same round corner in the glass pill;
+    // on Android's bar both are the app's tile, as tall as the name and its line.
+    expect(pills).toContain("const DM_CORNER = ANDROID ? undefined : LEAD_RADIUS;");
+    expect(pills.match(/radius=\{DM_CORNER\}/g)?.length).toBeGreaterThanOrEqual(2);
     expect(pills).not.toContain("framed={false}");
     // Sized for the pill on every bar, where the aura comes and goes with each reply and its tasks' work.
-    expect(pills).toContain("auraSize={LEAD_AURA}");
+    expect(pills).toContain("const DM_AURA = ANDROID ? BAR_FACE : LEAD_AURA;");
+    expect(pills).toContain("auraSize={DM_AURA}");
     expect(pills).toContain("const glowing = Boolean(agentId) && (aura || busy);");
     expect(src("features/chat/screen/ChatHeader.tsx")).toContain("const aura = layout.aura;");
     expect(pills).toContain("return <LivePause paused={!inView}>{face}</LivePause>;");
     // A face sized for its aura always stands in its frame, which draws it only while it works (`on`), in both of an
     // agent's faces: no swap of the face for the face in its aura.
     const face = src("features/shared/Face.tsx");
-    expect(face.match(/<AuraFace /g)).toHaveLength(1);
+    const frame = face.slice(face.indexOf("function inAura("), face.indexOf("export function AgentFace("));
+    expect(frame.match(/<AuraFace /g)).toHaveLength(1);
     expect(face).toContain("return aura || auraSize !== undefined ? (");
     expect(face).toContain("<AuraFace color={color} size={size} side={auraSize} round={round} on={aura}>");
     expect(face.match(/inAura\(face, look\.color, size, aura, auraSize, isRound\(/g)).toHaveLength(2);

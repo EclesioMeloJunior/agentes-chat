@@ -27,7 +27,8 @@ test("a settings row's control centres on its words, the row one compact control
   // Several controls (a day, an hour and a button) wrap among themselves, never past the row's edge.
   expect(last(top, ".ac-setrow__end", "flex-wrap")).toBe("wrap");
   expect(last(top, ".ac-setrow__end", "max-width")).toBe("100%");
-  // On a phone a switch or a chevron stays centred on the words; any other end sits on the first line's top.
+  // On a phone a switch, a chevron or a title alone stays centred on the words; what ends a row of several lines sits
+  // on the first line's top.
   const phone = atRule(css, "@media (max-width: 760px)");
   expect(last(phone, ".ac-setrow:is(.ac-setrow--toggle,.ac-setrow--open)", "align-items")).toBe("center");
 });
@@ -66,10 +67,12 @@ test("what a row says wraps instead of losing its end to an ellipsis", () => {
   expect(last(top, ".level-matrix td", "white-space")).toBe("nowrap");
 });
 
-test("usage on a phone: the figures under the name, as wide as the row, not squeezed into a column beside it", () => {
+test("usage on a phone: the bar and the money under the name, as wide as the row, not squeezed into a column beside it", () => {
   const phone = atRule(css, "@media (max-width: 720px)");
-  expect(last(phone, ".plan-api__row", "grid-template-columns")?.replace(/\s+/g, "")).toBe("28pxminmax(0,1fr)");
-  expect(last(phone, ".plan-api__value", "grid-column")?.replace(/\s+/g, "")).toBe("1/-1");
+  for (const list of [".plan-api", ".plan-api[data-money]"])
+    expect(last(phone, list, "grid-template-columns")?.replace(/\s+/g, "")).toBe("28pxminmax(0,1fr)auto");
+  for (const below of [".plan-api__meter", ".plan-api__value"])
+    expect(last(phone, below, "grid-column")?.replace(/\s+/g, "")).toBe("1/-1");
   expect(last(phone, ".plan-api__value", "text-align")).toBe("left");
   expect(last(phone, ".plan-source", "grid-template-columns")?.replace(/\s+/g, "")).toBe("minmax(0,1fr)");
   expect(last(phone, ".plan-source__n", "align-items")).toBe("flex-start");
@@ -80,8 +83,14 @@ test("a long workspace name never widens the settings' nav", () => {
 });
 
 test("an agent's identity on a phone: its card as wide as the page, a long role wrapping inside its tag", () => {
-  for (const sheet of [atRule(css, "@media (max-width: 640px)"), atRule(css, "@container agp-side (max-width: 640px)")])
+  for (const sheet of [
+    atRule(css, "@media (max-width: 640px)"),
+    atRule(css, "@container agp-side (max-width: 640px)"),
+  ]) {
     expect(last(sheet, ".agp-id__fields", "align-self")).toBe("stretch");
+    // The face above the name and role, so a long one is not squeezed beside it (the panel beside a DM too).
+    expect(last(sheet, ".agp-idrow", "flex-direction")).toBe("column");
+  }
   expect(last(top, ".agp-roletag", "height")).toBeUndefined();
   expect(last(top, ".agp-roletag", "min-height")).toBe("28px");
   expect(last(top, ".agp-roletag__text", "white-space")).toBeUndefined();
@@ -132,6 +141,20 @@ test("titles and names in lists, panels and the inbox wrap whole; only a preview
     expect([selector, last(lists, selector, "white-space")]).toEqual([selector, undefined]);
     expect([selector, last(lists, selector, "overflow-wrap")]).toEqual([selector, "anywhere"]);
   }
+  // A Drive row's line under its name (who sees a private file, where Where folds away) breaks between whole facts,
+  // and its name keeps to the first line with its checkbox whatever a column beside it wraps to.
+  expect(last(lists, ".drive-row__subtext", "text-overflow")).toBeUndefined();
+  expect(last(lists, ".drive-row__subtext", "white-space")).toBe("normal");
+  expect(last(lists, ".drive-row__subtext", "overflow-wrap")).toBe("anywhere");
+  expect(last(lists, ".drive-row__name", "align-self")).toBe("start");
+  // An agent's files where the list is narrow: the preview beside the title alone, the facts (who sees a private file
+  // among them) under both at the row's full width, whole, never cut.
+  const narrow = atRule(css, "@container (max-width: 479px)");
+  expect(last(narrow, ".agp-file__text", "display")).toBe("contents");
+  for (const under of [".agp-file__text>.small", ".agp-file__open"])
+    expect([under, last(narrow, under, "grid-column")]).toEqual([under, "1/-1"]);
+  expect(last(narrow, ".agp-file__text>.small", "white-space")).toBe("normal");
+  expect(last(narrow, ".agp-file__title", "white-space")).toBe("normal");
   // The previews stay one line: a thread's last message, a notification's excerpt.
   for (const preview of [".thread-row__last", ".ib-row__sub"])
     expect([preview, last(lists, preview, "text-overflow")]).toEqual([preview, "ellipsis"]);

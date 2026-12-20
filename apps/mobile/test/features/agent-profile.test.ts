@@ -8,11 +8,15 @@ import {
   canEditMemories,
   dayWord,
   didLines,
+  freeAppsOf,
   freeSections,
   knownAboutMe,
+  lineAsked,
   memoryOrigin,
   modelRow,
   plainRole,
+  profileAiRows,
+  profileFormats,
   statusCardShown,
   teamLines,
   usesOf,
@@ -361,10 +365,62 @@ describe("Perfil: o que pode usar", () => {
     ]);
     expect(asks).toBe(true);
     expect(usesOf(null)).toEqual({ lines: [], asks: false });
+    // Each line carries the levels its picker offers: an app with a read tool all three.
+    expect(lines[0]?.levels).toEqual(["none", "read", "write"]);
+  });
+
+  // The workspace's apps: GitHub given, Linear and PostHog not yet (PostHog's one tool writes), the viewer's own Notion.
+  const connector = (connectionId: string, label: string, scopes: [string, string][], ownerUserId?: string) => ({
+    connectionId,
+    connector: label.toLowerCase(),
+    label,
+    custom: false,
+    state: "off",
+    ...(ownerUserId ? { ownerUserId } : {}),
+    scopes: scopes.map(([scope, state]) => ({
+      scope,
+      label: scope,
+      state,
+      tools: [{ ...tool(scope, state), connectionId }],
+    })),
+  });
+  const workspace = {
+    all: false,
+    builtins: [],
+    connectors: [
+      connector("c9", "Notion", [["notion:pages.read", "off"]], "u-me"),
+      connector("c1", "GitHub", [["github:repo.read", "granted"]]),
+      connector("c2", "Linear", [
+        ["linear:issues.read", "off"],
+        ["linear:issues.write", "off"],
+      ]),
+      connector("c3", "PostHog", [["posthog:exec", "off"]]),
+    ],
+  } as unknown as AgentAccess;
+
+  test("Add an app: the team's apps it doesn't use yet, then the viewer's own, each at its first level", () => {
+    expect(freeAppsOf(workspace).map((a) => [a.name, a.first])).toEqual([
+      ["Linear", "read"],
+      ["PostHog", "write"],
+      ["Notion", "read"],
+    ]);
+    expect(freeAppsOf(workspace)[0]).toMatchObject({ key: "connector:c2", connectionId: "c2" });
+    expect(freeAppsOf(undefined)).toEqual([]);
+  });
+
+  test("a level picked in its row shows while it saves; No access keeps the row until the save is done", () => {
+    const [github] = usesOf(workspace).lines;
+    if (!github) throw new Error("GitHub is used");
+    expect(github.level).toBe("read");
+    expect(lineAsked(github, { "connector:c1": "write" }).level).toBe("write");
+    expect(lineAsked(github, { "connector:c1": "none" })).toBe(github);
+    expect(lineAsked(github, { "connector:c2": "write" })).toBe(github);
+    expect(lineAsked(github, undefined)).toBe(github);
   });
 });
 
 describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
+  const formats = profileFormats("pt-BR");
   const usage = (windows: PlanUsage["windows"]): PlanUsage => ({ windows, source: "probe", at: NOW.toISOString() });
 
   test("the compact line in the plan's words, tightest first; near the limit, when it renews; nothing unknown", async () => {
@@ -377,9 +433,14 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
     expect(planLine(both, pt, NOW.getTime())?.line).toBe("semana 40% · 5h 12%");
     expect(planLine(both, en, NOW.getTime())?.line).toBe("week 40% · 5h 12%");
     expect(planLine(both, pt, NOW.getTime())?.alert).toBeNull();
-    // The profile's month row keeps the tightest window alone as its value.
-    const top = planLine(both, pt, NOW.getTime())?.top;
-    expect(top ? `${pt.short(top)} ${top.used}%` : null).toBe("semana 40%");
+    const profile = profileAiRows(await translator("pt-BR"), formats, NOW.getTime(), {
+      brain: { kind: "claude_code", model: "Sonnet", usage: both },
+      fallback: "Claude",
+      name: "Lia",
+      month: null,
+      unpriced: false,
+    });
+    expect(profile.usage.sub).toBe("semana 40% · 5h 12%");
     const soon = new Date(NOW.getTime() + 90 * 60_000).toISOString();
     expect(planLine(usage([{ kind: "five_hour", usedPercent: 92, resetsAt: soon }]), pt, NOW.getTime())?.alert).toBe(
       "Quase no limite · renova às 16:30",
@@ -392,28 +453,60 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
     });
   });
 
-  test("the screen: one row for the month, the plan's account named first, the budget only once it spent through the API", async () => {
-    // The screens are components the tests can't render: what they wire in, as text.
-    const read = (file: string) => Bun.file(new URL(`../../src/features/${file}`, import.meta.url).pathname).text();
-    const [screen, parts] = await Promise.all([read("agents/AgentProfileScreen.tsx"), read("usage/parts.tsx")]);
-    expect(screen).toContain("const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent ?? 0);");
-    // Its name: the plan's account, else the plan, else its model; its value: the plan's tightest window.
-    expect(screen).toContain("shown.plan?.account ?? thinksPlan ?? thinks?.text ?? apiModel");
-    expect(screen).toContain("const planNow = shown.plan ? planLine(shown.plan.usage, meter, now) : null;");
-    expect(screen).toContain("meter.short(planNow.top)");
-    // The budget only where it shows, its share as the web says it ("<1%" for a little spent).
-    expect(screen).toContain("if (!spend || !shown.budget) return null;");
-    expect(screen.match(/formatPercent\(i18n\.language, spend\.percent\)/g)).toHaveLength(1);
-    // No meter card and no separate usage card: the row itself opens the usage page.
-    expect(screen).not.toContain("<PlanMeter");
-    expect(screen).toContain("onPress={() => openAgentUsage(id)}");
-    // The phone's meter draws the same line as the web's (`planLine`).
-    expect(parts).toContain("const shown = planLine(usage, text, now);");
-    // The budget is never called a limit next to a plan's limits.
+  test("the account and usage each get the whole text column, with the API budget below the plan", async () => {
     const t = await translator("pt-BR");
-    expect(t("mobile.agent.ofMonthBudget")).toBe("do orçamento do mês");
-    expect(t("mobile.agent.exhaustedF", { name: "Ada" })).toBe("A Ada usou todo o orçamento do mês.");
-    expect(t("settings.usageAgentLine", { spent: "US$ 3,20", budget: "US$ 50,00" })).toBe("US$ 3,20 de US$ 50,00");
+    const account = "conta.equipe.de.pesquisa@example.com · Team";
+    const brain = {
+      kind: "claude_code" as const,
+      model: "Sonnet",
+      account,
+      usage: usage([{ kind: "seven_day", usedPercent: 67 }]),
+    };
+    const input = { brain, fallback: "Claude", name: "Lia", unpriced: false };
+    const rows = profileAiRows(t, formats, NOW.getTime(), {
+      ...input,
+      month: {
+        budgetUsedPercent: 1.16,
+        defaultBudgetUsd: 50,
+        usage: { agentId: "a1", handle: "lia", costUsd: 0.58, calls: 1, inputTokens: 10, outputTokens: 4 },
+      },
+    });
+    const wrapped = "conta.equipe.de.pesquisa@\u200bexample.com · Team";
+    expect(rows.thinks).toEqual({ label: "Pensa com", labelLines: 0, sub: wrapped, subLines: 0 });
+    expect(rows.usage).toMatchObject({ label: "Uso", subLines: 0 });
+    expect(rows.usage.sub?.replaceAll("\u00a0", " ")).toBe("semana 67%\nUS$ 0,58 de US$ 50,00");
+    expect(rows.usage).not.toHaveProperty("value");
+    const planOnly = profileAiRows(t, formats, NOW.getTime(), { ...input, month: { budgetUsedPercent: 0 } });
+    expect(planOnly.usage.sub).toBe("semana 67%");
+    const waiting = profileAiRows(t, formats, NOW.getTime(), {
+      ...input,
+      brain: { kind: "claude_code", model: "Sonnet", account },
+      month: null,
+    });
+    expect(waiting.thinks.sub).toBe(wrapped);
+    expect(waiting.usage).not.toHaveProperty("sub");
+  });
+
+  test("a refused plan keeps its alert, the API shows only the budget this viewer can read", async () => {
+    const t = await translator("pt-BR");
+    const rows = profileAiRows(t, formats, NOW.getTime(), {
+      brain: { kind: "codex", model: null, usage: { ...usage([]), limited: true } },
+      fallback: "ChatGPT",
+      month: null,
+      name: "Lia",
+      unpriced: false,
+    });
+    expect(rows.thinks.sub).toBe("ChatGPT");
+    expect(rows.usage.sub).toBe("No limite");
+    const api = profileAiRows(t, formats, NOW.getTime(), {
+      brain: { kind: "model", model: null },
+      fallback: "Claude Sonnet",
+      month: { budgetUsedPercent: 0.5 },
+      name: "Lia",
+      unpriced: true,
+    });
+    expect(api.thinks.sub).toBe("Claude Sonnet");
+    expect(api.usage.sub).toBe(`<1% do orçamento do mês\n${t("endpoint.budgetUnpriced")}`);
   });
 
   test("Pensa com: the plan as the row's name, the model and a fixed model's effort under it, on two lines", async () => {
@@ -434,8 +527,8 @@ describe("Perfil: o mês, com os limites do plano (ADR 0063 §5)", () => {
 
   test("the bars as the web colors them: each window by its own level, the words and the compact bar by the plan's", async () => {
     const parts = await Bun.file(new URL("../../src/features/usage/parts.tsx", import.meta.url).pathname).text();
-    expect(parts).toContain('const tone = c[PLAN_TONE[planLevel(shown.top?.used ?? 0, shown.state === "limited")]];');
-    expect(parts).toContain('{ color: c[PLAN_TONE[planLevel(used, state === "limited")]] }');
+    expect(parts).toContain("const tone = c[PLAN_TONE[shown.level]];");
+    expect(parts).toContain('{ color: c[PLAN_TONE[paid ? "almost" : planLevel(used, state === "limited")]] }');
     expect(parts).toContain('const level = w.stale ? "ok" : planLevel(w.used);');
     expect(parts.match(/color=\{tone\}/g)).toHaveLength(2);
   });
@@ -487,10 +580,11 @@ describe("Perfil: agora, cada coisa uma vez", () => {
     expect(screen).toContain('onPress={() => openAgentView(id, "memory")}');
     expect(screen).toContain('onPress={() => openAgentView(id, "did")}');
     expect(screen).toContain('router.push({ pathname: "/agent-view/[id]", params: { id, v: view } })');
-    // Who may talk to it and who answers for it, as the web's card; then the message field at the foot.
+    // Who may talk to it and who answers for it, as the web's card; no message field at the foot (a conversation with
+    // it opens from the conversations).
     expect(screen).toContain("{agent ? <AudienceGroup agent={agent} /> : null}");
     expect(screen).toContain('label={t("mobile.agent.responsible")}');
-    expect(screen).toContain('label={t("home.ask.label", agentGrammar(name))}');
+    expect(screen).not.toContain("MessageDock");
     // The request waiting on you as the conversation's card has it: no kind line (no shield, no "Asks your approval"),
     // its title first; a screen reader still hears what it is.
     const waiting = screen.slice(screen.indexOf("<WaitingCard"), screen.indexOf("/>", screen.indexOf("<WaitingCard")));
@@ -505,7 +599,9 @@ describe("Perfil: agora, cada coisa uma vez", () => {
     expect(screen).toContain('!(waitingNow && l.href?.kind === "approval" && l.href.id === waitingNow.id)');
     expect(screen).toContain("statusCardShown(statusLine, { working: busy, asking: asking.length > 0 })");
     // What it works on now: each row led by its face in its aura, never a spinner beside it (ADR 0084 §26).
-    expect(screen).toContain('leading={<Face who={{ type: "agent", id }} size={36} mode="run" live={false} />}');
+    expect(screen).toContain(
+      'leading={<Face who={{ type: "agent", id }} size={GROUPED_ROW.lead} mode="run" live={false} />}',
+    );
     expect(screen).not.toContain("PixelOrbit");
     // One surface level: grouped lists on the gray, no pills, sections or cards of its own.
     expect(screen).not.toContain("NowPill");
@@ -531,7 +627,7 @@ describe("Perfil: agora, cada coisa uma vez", () => {
     expect(screen.indexOf("<KeptRunningList agentId={id} />")).toBeLessThan(
       screen.indexOf("<AudienceGroup agent={agent} />"),
     );
-    expect(computer).toContain("asksPicture(focused, view.desktopQ.data ?? null)");
+    expect(computer).toContain("enabled: focused && view.ready && !view.forbidden,");
     expect(screen).toContain(
       "      {knows.data ? memoryKnows : knows.isError ? memoryFailed : null}\n      {/* What people told it to always do, under what it learned, as the web's Memória. */}\n      <GivenRules agentId={id} name={name} rightHand={rightHand} />",
     );
@@ -548,8 +644,8 @@ describe("Perfil: agora, cada coisa uma vez", () => {
       '<GroupedHeader>{t("rightHand.settings.mine")}</GroupedHeader>\n            <RightHandMine',
     );
     const t = await translator("pt-BR");
-    const tabs = [t("common.today"), t("agentPage.fields.levels"), t("agentPage.tabs.memory")];
-    expect(tabs).toEqual(["Hoje", "Acesso", "Memória"]);
+    const tabs = [t("common.today"), t("agentPage.tabs.access"), t("agentPage.tabs.memory")];
+    expect(tabs).toEqual(["Hoje", "Aplicativos", "Memória"]);
     expect(t("ask.kind.approval")).toBe("Pede sua aprovação");
     expect(t("mobile.agent.canUse")).toBe("Pode usar");
   });
@@ -560,20 +656,15 @@ describe("an agent that doesn't answer me", () => {
   const admin = { permissions: ["manage_agents", "talk_to_agents"] } as unknown as OrgSummary;
   const member = { permissions: ["talk_to_agents"] } as unknown as OrgSummary;
 
-  test("the message field on its page opens the locked conversation for who manages it, not for a member outside", async () => {
-    // What the server's `openDm` takes, as text (the screen is a component the tests can't render): whom it answers or
-    // who manages it (its `canManage`) starts one, one already there opens for anyone; editing it alone talks to nobody.
+  test("its page says when a role can't write to it or its plan answers only its owner; the list names it for who manages it", async () => {
+    // As text (the screen is a component the tests can't render).
     const screen = await Bun.file(
       new URL("../../src/features/agents/AgentProfileScreen.tsx", import.meta.url).pathname,
     ).text();
-    expect(screen).toMatch(
-      /const talkable =\s*canTalk\(agent\) \|\|\s*managesAgent\(agent\) \|\|\s*Boolean\(dms\.data\?\.some\(\(d\) => d\.with\.type === "agent" && d\.with\.id === id\)\);/,
-    );
-    // A role that doesn't write to agents in DMs gets the way to its channel instead of the field (ADR 0085 addendum
-    // of 2026-12-02).
+    // A role that doesn't write to agents in DMs gets the way to its channel (ADR 0085 addendum of 2026-12-02).
     expect(screen).toContain("const noDm = Boolean(agent) && canTalk(agent) && !writesDm(org, agent);");
-    // Its plan answering only its owner says so in place of the field too.
-    expect(screen).toContain("const docked = talksHere && talkable && !noDm && !planOnly;");
+    // Its plan answering only its owner says so too.
+    expect(screen).toContain("const planOnly = Boolean(planKeepsOut(agent));");
     // The Agents list still names it for who manages it (the server's `canManage`), its lock saying whom it answers, and
     // for who edits it; "Edit agents" alone doesn't reach someone's private agent (ADR 0085 addendum of 2026-11-17).
     expect(listsAgent(admin, { ...kept, canManage: true })).toBe(true);
@@ -655,6 +746,14 @@ describe("Perfil: the page's order and rhythm", () => {
     expect(screen).not.toContain("styles.setup");
   });
 
+  test("what it can use: each built-in area is its name and its level, a line only where it speaks (no ⓘ per row)", async () => {
+    const screen = await read("agents/AgentProfileScreen.tsx");
+    expect(screen).not.toContain("areaLevelText(");
+    expect(screen).toContain("{...areaHelp(u.label.area, u.level)}");
+    // The lines that do speak stay: code on its computer, a browser with no Chrome.
+    expect(screen).toContain("const note = runCodeNote(t, area, agent?.brain?.kind, level);");
+  });
+
   test("its computer is always there for whoever may watch it: its shape while it loads, the computer until a picture", async () => {
     const card = await read("computer/AgentComputerRow.tsx");
     // Loading: the card's shape, never nothing (only a refusal or an edition that failed to load draws nothing).
@@ -669,6 +768,9 @@ describe("Perfil: the page's order and rhythm", () => {
     );
     expect(card).toContain("kind={entryKind(f.edition, view.machine)}");
     expect(card).toContain("state={entryPortrait(state, f.setup)}");
+    // Offline with no picture kept: the agent on its sky, dimmed as the kept picture is.
+    expect(card).toContain('const face = shows || state.kind === "offline";');
+    expect(card).toContain('state.kind === "offline" && styles.away');
     expect(card).toMatch(/\{picture \? \(\s+<Image/);
     // The frame keeps the screen's proportions, picture or not, and opens the computer as the row does.
     expect(card).toContain(

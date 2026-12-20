@@ -25,7 +25,6 @@ import { PasswordField } from "@/ui/auth/PasswordField";
 import { rememberSignIn } from "@/ui/auth/SocialButtons";
 import { goBack, router } from "@/ui/navigation";
 import { useTheme } from "@/ui/theme";
-import { LAST_EMAIL, NameHint, Quiet } from "./AuthFlow";
 import { rememberConfirmationSent } from "./confirmation";
 import { useHumanCheck } from "./HumanCheck";
 import { CheckCancelled, failureText, refusalOf, refusalText, signUpClosed } from "./human-check";
@@ -33,6 +32,7 @@ import { forgetInvite, rememberInvite } from "./invite";
 import { updateEmailInvite, updateLinkInvite, useInviteStepFlow } from "./invite-flow";
 import { ErrorLine, InviteTerms, LeaveButton, LockedEmail } from "./invite-parts";
 import { type AskStep, askAction, askProgress } from "./invite-steps";
+import { LAST_EMAIL, NameHint, Quiet } from "./sign-in-parts";
 
 /*
  * An invitation's steps after its first screen (`EmailSteps`, `LinkSteps`), each pushed over the one before
@@ -265,12 +265,8 @@ export function InviteForgot() {
     );
 
   return (
-    <AuthScaffold
-      title={t("auth.flow.forgot")}
-      subtitle={t("auth.flow.forgotLead")}
-      agentMode={pending ? "run" : "idle"}
-      overlay={human.view}
-    >
+    // The address is right under the question, on its plate: no line to say "check it".
+    <AuthScaffold title={t("auth.flow.forgot")} agentMode={pending ? "run" : "idle"} overlay={human.view}>
       <LockedEmail email={invited} />
       <ErrorLine error={error} />
       <Button
@@ -284,11 +280,10 @@ export function InviteForgot() {
   );
 }
 
-/** "1 de 3 · Seu e-mail": where an ask's step stands. */
+/** "Passo 1 de 3": where an ask's step stands, as the first run says it (the title names the step). */
 function useAskProgress(step: AskStep) {
   const { t } = useTranslation();
-  const { n, total } = askProgress(step);
-  return t("mobile.invite.ask.stepOf", { n, total, name: t(`mobile.invite.ask.step.${step}`) });
+  return t("invite.ask.stepOf", askProgress(step));
 }
 
 /**
@@ -361,9 +356,12 @@ export function InviteCode() {
   };
 
   return (
+    // The address on a line of its own under the question (in the title, a long one stood alone on its second line), as
+    // the sign-in's code says it.
     <AuthScaffold
-      title={t("invite.ask.codeTitle", { email: typed })}
-      subtitle={t("invite.ask.codeLead")}
+      title={t("auth.flow.emailCode")}
+      subtitle={typed}
+      subtitleStrong
       progress={progress}
       // One sky for the three steps, the lower one the "you" step's fields need.
       sky="low"
@@ -557,7 +555,7 @@ export function InviteYou() {
           {t("mobile.invite.ask.emailConfirmed")}
         </Text>
       </View>
-      <Locked when={asking} keepKeyboard style={{ gap: 8 }}>
+      <Locked when={asking} keepKeyboard style={{ gap: 16 }}>
         <AuthField
           value={name}
           onChangeText={setName}
@@ -611,10 +609,19 @@ export function InviteYou() {
 }
 
 /**
- * Under the code: how long until another may go, then "Resend code" (unless `hidden`). Its own clock, so only this
- * line repaints each second while it counts down, never the step's field.
+ * Under the code: how long until another may go, said with what it waits for ("Send another in 0:42": a bare 1:00 read
+ * as nothing), then "Send another code" in the same words (unless `hidden`). Its own clock, so only this line repaints
+ * each second while it counts down, never the step's field.
  */
-function ResendLine({ resendAt, hidden, onResend }: { resendAt: number; hidden: boolean; onResend: () => void }) {
+export function ResendLine({
+  resendAt,
+  hidden,
+  onResend,
+}: {
+  resendAt: number;
+  hidden: boolean;
+  onResend: () => void;
+}) {
   const { t } = useTranslation();
   const left = Math.max(0, resendAt - Date.now());
   // A repaint every second while it counts down; the time itself is read just above.
@@ -627,8 +634,8 @@ function ResendLine({ resendAt, hidden, onResend }: { resendAt: number; hidden: 
         accessibilityLabel={t("invite.ask.resendIn", { count: Math.ceil(left / 1000) })}
         style={[CENTER, { fontVariant: ["tabular-nums"] }]}
       >
-        {formatTimeLeft(left)}
+        {t("proof.resendIn", { time: formatTimeLeft(left) })}
       </Text>
     );
-  return hidden ? null : <Quiet label={t("invite.ask.resendCode")} onPress={onResend} />;
+  return hidden ? null : <Quiet label={t("auth.flow.resendCode")} onPress={onResend} />;
 }

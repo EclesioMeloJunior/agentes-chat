@@ -27,11 +27,17 @@ const STATES: ReadonlySet<string> = new Set<TerminalState>([
   "outdated",
   "unavailable",
   "busy",
+  "sessionFull",
+  "ownFull",
+  "machineFull",
   "paused",
   "failed",
 ]);
 
-/** Each closed state's line (`codeTerminal.*`, the web's). */
+/**
+ * Each closed state's line (`codeTerminal.*`, the web's). A cap the computer met (ADR 0215 §4) takes its `{{max}}`
+ * from `terminalEndParams`.
+ */
 export const TERMINAL_END_WORDS = {
   ended: "codeTerminal.ended",
   dropped: "codeTerminal.dropped",
@@ -42,6 +48,9 @@ export const TERMINAL_END_WORDS = {
   outdated: "codeTerminal.outdated",
   unavailable: "codeTerminal.unavailable",
   busy: "codeTerminal.busy",
+  sessionFull: "codeTerminal.sessionFull",
+  ownFull: "codeTerminal.ownFull",
+  machineFull: "codeTerminal.machineFull",
   paused: "codeTerminal.paused",
   failed: "codeTerminal.failed",
 } as const satisfies Record<Exclude<TerminalState, "opening" | "live">, string>;

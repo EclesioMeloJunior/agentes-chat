@@ -23,6 +23,7 @@ import {
 import {
   Alert,
   Avatar,
+  AvatarStack,
   Button,
   Card,
   CardHeader,
@@ -31,18 +32,19 @@ import {
   GroupHeading,
   HintLine,
   Icon,
-  type IconName,
   List,
   Locked,
   Menu,
   MenuItem,
   MenuSeparator,
   MoreMenu,
+  Notice,
   RoleMark,
   SavedNote,
   SearchField,
   SettingRow,
   SettingRows,
+  Switch,
   TabPanel,
   Tabs,
   Tip,
@@ -126,14 +128,16 @@ function RoleGone({ deleted }: { deleted: boolean }) {
   const nav = useRoleNav();
   return (
     <div className="roles">
-      <Alert tone="neutral">
-        <span className="ac-actline">
-          <span>{deleted ? t("rolesPage.gone") : t("errors.role.unknown")}</span>
+      <Notice
+        icon="alert"
+        action={
           <Button size="sm" onClick={nav.list}>
             {t("rolesPage.backToList")}
           </Button>
-        </span>
-      </Alert>
+        }
+      >
+        {deleted ? t("rolesPage.gone") : t("errors.role.unknown")}
+      </Notice>
     </div>
   );
 }
@@ -143,11 +147,11 @@ function PeopleStack({ people }: { people: Person[] }) {
   const { t } = useTranslation();
   return (
     <span className="roles-row__people">
-      <span className="roles-stack" aria-hidden="true">
+      <AvatarStack className="roles-stack" aria-hidden="true">
         {people.slice(0, 3).map((p) => (
           <Avatar key={p.userId} size="xs" name={p.name} imageUrl={p.avatarUrl ?? p.image} />
         ))}
-      </span>
+      </AvatarStack>
       <span className="roles-row__count tabular" aria-hidden="true">
         {people.length}
       </span>
@@ -806,10 +810,10 @@ function OwnerPage({ data, people }: { data: OrgRoles; people: Person[] }) {
   const mine = can(org, "manage_owners");
   const sole = owners.length === 1;
   const fail = (e: unknown) => toast.show(errorText(t, e), "error");
-  const items: { icon: IconName; title: string; desc: string }[] = [
-    { icon: "audienceOwner", title: t("rolesPage.owner.transfer"), desc: t("rolesPage.owner.transferDesc") },
-    { icon: "members", title: t("rolesPage.owner.owners"), desc: t("rolesPage.owner.ownersDesc") },
-    { icon: "trash", title: t("rolesPage.owner.delete"), desc: t("rolesPage.owner.deleteDesc") },
+  const items: { title: string; desc: string }[] = [
+    { title: t("rolesPage.owner.transfer"), desc: t("rolesPage.owner.transferDesc") },
+    { title: t("rolesPage.owner.owners"), desc: t("rolesPage.owner.ownersDesc") },
+    { title: t("rolesPage.owner.delete"), desc: t("rolesPage.owner.deleteDesc") },
   ];
   return (
     <div className="roles">
@@ -820,9 +824,12 @@ function OwnerPage({ data, people }: { data: OrgRoles; people: Person[] }) {
       <RoleHead cargo={null} data={data} people={people} />
       <Card aria-labelledby="owner-only">
         <CardHeader id="owner-only" title={t("rolesPage.owner.title")} />
+        {/* Each power on and locked, as a locked role's permissions show: rows with nothing at their end read as empty. */}
         <SettingRows>
           {items.map((i) => (
-            <SettingRow key={i.title} title={i.title} hint={i.desc} />
+            <SettingRow key={i.title} title={i.title} hint={i.desc}>
+              <Switch checked disabled onCheckedChange={() => {}} />
+            </SettingRow>
           ))}
         </SettingRows>
       </Card>
@@ -844,7 +851,6 @@ function OwnerPage({ data, people }: { data: OrgRoles; people: Person[] }) {
               {mine && (
                 <Button
                   size="sm"
-                  variant="ghost"
                   disabled={sole || change.isPending}
                   aria-label={t("rolesPage.removeOf", { person: p.name, name: t("roles.owner") })}
                   onClick={() => change.mutate({ userId: p.userId, role: "member" }, { onError: fail })}

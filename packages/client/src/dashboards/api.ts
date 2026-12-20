@@ -13,9 +13,7 @@ import type {
   UpdateDashboardInput,
   UpdateWidgetInput,
   Widget,
-  WidgetCostEstimate,
   WidgetDetail,
-  WidgetSchedule,
   WidgetSuggestions,
 } from "./types";
 
@@ -26,8 +24,9 @@ export interface DashboardsApi {
   get(orgId: string, dashboardId: string): Promise<Dashboard>;
   /** My home board, made on first use. */
   home(orgId: string): Promise<Dashboard>;
-  /** "Use on Home": Início shows this board instead of my own home (null: my own again). */
+  /** A visible board, null for My Home, or "default" to follow the workspace. */
   setHome(orgId: string, dashboardId: string | null): Promise<{ homeDashboardId: string | null }>;
+  setDefault(orgId: string, dashboardId: string | null): Promise<{ defaultDashboardId: string | null }>;
   /** "New dashboard": an empty board (an agent builds one when asked in a chat). */
   create(orgId: string, input: CreateDashboardInput): Promise<Dashboard>;
   /** Title, about, pinned. */
@@ -39,8 +38,6 @@ export interface DashboardsApi {
   saveLayout(orgId: string, dashboardId: string, input: DashboardLayoutInput): Promise<Dashboard>;
   /** An agent's request to show it to more people: Publish or Keep only for me. */
   decideProposal(orgId: string, dashboardId: string, decision: DashboardProposalDecision): Promise<Dashboard>;
-  /** "+ Widget": the agent builds it (`building`). */
-  createWidget(orgId: string, dashboardId: string, input: CreateWidgetInput): Promise<Widget>;
   /**
    * "Test": a draft of the widget (`draft: true`, `building`), built at once with real data, seen only by me. Testing
    * again or closing the dialog drops it (`removeWidget`).
@@ -60,8 +57,6 @@ export interface DashboardsApi {
   refreshWidget(orgId: string, widgetId: string, auto?: boolean): Promise<Widget>;
   /** "Ask for a change". */
   askWidgetChange(orgId: string, widgetId: string, text: string): Promise<Widget>;
-  /** "≈ $ a day of <agent>'s budget". */
-  widgetCost(orgId: string, agentId: string, schedule: WidgetSchedule): Promise<WidgetCostEstimate>;
   /** What the agent reads and three things it could keep up to date. */
   widgetSuggestions(orgId: string, agentId: string): Promise<WidgetSuggestions>;
   /** "Pin from chat": charts agents sent where I read, newest first. */
@@ -82,6 +77,11 @@ export function createDashboardsApi(request: Requester): DashboardsApi {
         method: "PUT",
         json: { homeDashboardId: dashboardId },
       }),
+    setDefault: (orgId, dashboardId) =>
+      request<{ defaultDashboardId: string | null }>(`${org(orgId)}/dashboards/default`, {
+        method: "PUT",
+        json: { defaultDashboardId: dashboardId },
+      }),
     create: (orgId, input) => request<Dashboard>(`${org(orgId)}/dashboards`, { json: input }),
     update: (orgId, dashboardId, patch) =>
       request<Dashboard>(board(orgId, dashboardId), { method: "PATCH", json: patch }),
@@ -92,8 +92,6 @@ export function createDashboardsApi(request: Requester): DashboardsApi {
       request<Dashboard>(`${board(orgId, dashboardId)}/layout`, { method: "PUT", json: input }),
     decideProposal: (orgId, dashboardId, decision) =>
       request<Dashboard>(`${board(orgId, dashboardId)}/proposal`, { json: { decision } }),
-    createWidget: (orgId, dashboardId, input) =>
-      request<Widget>(`${board(orgId, dashboardId)}/widgets`, { json: input }),
     testWidget: (orgId, dashboardId, input) =>
       request<Widget>(`${board(orgId, dashboardId)}/widgets/test`, { json: input }),
     confirmWidget: (orgId, widgetId, input) => request<Widget>(`${widget(orgId, widgetId)}/confirm`, { json: input }),
@@ -107,8 +105,6 @@ export function createDashboardsApi(request: Requester): DashboardsApi {
       request<Widget>(`${widget(orgId, widgetId)}/refresh`, { json: auto ? { auto } : {} }),
     askWidgetChange: (orgId, widgetId, text) =>
       request<Widget>(`${widget(orgId, widgetId)}/change`, { json: { text } }),
-    widgetCost: (orgId, agentId, schedule) =>
-      request<WidgetCostEstimate>(`${org(orgId)}/widget-cost`, { query: { agentId, schedule } }),
     widgetSuggestions: (orgId, agentId) =>
       request<WidgetSuggestions>(`${org(orgId)}/widget-suggestions/${enc(agentId)}`),
     pinnableBlocks: async (orgId, limit) =>

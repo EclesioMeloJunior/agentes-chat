@@ -1,4 +1,4 @@
-import { EmptyState } from "@agenteschat/ui";
+import { EmptyState, scrollMotion } from "@agenteschat/ui";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import { type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -88,7 +88,7 @@ export function PdfStage({
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per comment opened
   useEffect(() => {
     const n = focus?.selection.page;
-    if (n) pages.current.get(n)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    if (n) pages.current.get(n)?.scrollIntoView({ block: "start", behavior: scrollMotion() });
   }, [marks.focusId, doc]);
 
   const onScroll = () => {

@@ -4,11 +4,11 @@ import { type AudienceIcon, audienceWords, portraitOf, statusLook, statusPill } 
 import { downloadHref } from "@agenteschat/client/lib/machines";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
-  Avatar,
   Button,
   Chip,
   ComputerPortrait,
   Icon,
+  InfoHint,
   Menu,
   MenuItem,
   PixelSpinner,
@@ -18,7 +18,6 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
-import { OrgMark } from "@/components/ProfilePhoto";
 import { useDesktopHere } from "@/hooks/useDesktopHere";
 import { useDirectory } from "@/hooks/useDirectory";
 import "./devices.css";
@@ -68,24 +67,6 @@ export function DevicePortrait({ device, size = 48 }: { device: ComputerDevice |
   );
 }
 
-/** Whose it is: a person's face and name, or the workspace's mark for one that belongs to the workspace. */
-export function OwnerLine({ device, className }: { device: { ownerUserId: string | null }; className?: string }) {
-  const { t } = useTranslation();
-  const { org, me } = useOrg();
-  // A personal workspace names no workspace (ADR 0159): a device of nobody in particular is its person's.
-  const owner = useOwner(device.ownerUserId ?? (isPersonal(org) ? me.user.id : null));
-  return (
-    <span className={className ?? "dv-row__owner"}>
-      {owner ? (
-        <Avatar kind="person" size="xs" name={owner.name} imageUrl={owner.image} />
-      ) : (
-        <OrgMark logo={org.logo} size={18} />
-      )}
-      {owner ? owner.name : t("devices.workspace")}
-    </span>
-  );
-}
-
 export function useOwner(userId: string | null) {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
@@ -99,22 +80,42 @@ export function useOwner(userId: string | null) {
 export const ownerOf = (d: ComputerDevice) =>
   d.belongsToWorkspace || d.machineKind === "managed" ? null : d.ownerUserId;
 
-/** "Everyone", "Only Sam", "Same as Sam's MacBook Pro", with the audience's icon. */
-export function WhoLine({ device, host }: { device: ComputerDevice | PhoneDevice; host?: ComputerDevice | null }) {
+/**
+ * Who can use a device, as its audience's icon: its hint says whose it is (a person, or the workspace) and who can use
+ * it ("Everyone", "Only Sam", "Same as Sam's MacBook Pro"). `ownerUserId`: whose it reads as (`ownerOf` for a computer).
+ */
+export function DeviceAccess({
+  device,
+  ownerUserId,
+  host,
+}: {
+  device: ComputerDevice | PhoneDevice;
+  ownerUserId: string | null;
+  host?: ComputerDevice | null;
+}) {
   const { t } = useTranslation();
-  const owner = useOwner(device.ownerUserId);
+  const { org, me } = useOrg();
+  // A personal workspace names no workspace (ADR 0159): a device of nobody in particular is its person's.
+  const owner = useOwner(ownerUserId ?? (isPersonal(org) ? me.user.id : null));
+  const deviceOwner = useOwner(device.ownerUserId);
   const words = audienceWords(t, {
     audience: device.audience,
-    ownerName: owner?.name ?? null,
+    ownerName: deviceOwner?.name ?? null,
     belongsToWorkspace: "belongsToWorkspace" in device ? device.belongsToWorkspace : host?.belongsToWorkspace,
     host: host ? { name: host.name, audience: host.audience } : null,
     short: true,
   });
+  return <AccessHint icon={words.icon} owner={owner ? owner.name : t("devices.workspace")} who={words.text} />;
+}
+
+/** A device row's access icon: its hint says whose the device is, then who can use it. */
+export function AccessHint({ icon, owner, who }: { icon: AudienceIcon; owner: string; who: string }) {
+  const { t } = useTranslation();
   return (
-    <span className="dv-row__who">
-      <Icon name={words.icon} size={14} />
-      {words.text}
-    </span>
+    <InfoHint icon={icon} name={t("devices.who.title")} centred align="end">
+      <span className="dv-access__line">{owner}</span>
+      <span className="dv-access__line">{who}</span>
+    </InfoHint>
   );
 }
 
@@ -210,11 +211,6 @@ export function DownloadButtons({
   primary?: boolean;
   /** The build whose download was started (the install steps under it follow it). */
   onPick?: (build: DesktopDownload) => void;
-  /**
-   * @deprecated Not used: a system with no build is disabled with "Em breve", and its terminal line is reached from
-   * the flow's own link.
-   */
-  onLine?: (shell: "unix" | "windows") => void;
 }) {
   const { t } = useTranslation();
   const { latest, href, soon, mine, others } = useDesktopDownloads();

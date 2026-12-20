@@ -3,15 +3,17 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ApiError,
+  type ComputerDevice,
   type Connection,
   type ConnectorDef,
   type CustomServer,
   type GitHubAppInfo,
   type GitHubAppInstallation,
 } from "@agenteschat/client";
+import { brandLook } from "@agenteschat/client/lib/brand-look";
 import { connectedItems, isMcpItem, itemName } from "@agenteschat/client/lib/connected";
 import { isServerUrl } from "@agenteschat/client/lib/custom-tools";
-import { knownErrorText } from "@agenteschat/client/lib/errors";
+import { knownErrorText, oauthReturnText } from "@agenteschat/client/lib/errors";
 import {
   appAccountsText,
   githubAppName,
@@ -34,8 +36,9 @@ import {
   brandOf,
   capabilityLines,
   catalogShelves,
-  categoryIcon,
+  codingTiles,
   connectHow,
+  connectionBrand,
   connectionOf,
   doneFinishing,
   galleryTiles,
@@ -44,16 +47,17 @@ import {
   isFinishing,
   isHttpsUrl,
   markFinishing,
-  monogram,
   needsKeyText,
   ownMarkUri,
-  relatedServices,
-  searchConnectors,
+  packageHandoffLink,
+  searchStore,
   serviceFacts,
   shelfColumns,
   shownMailboxes,
   stateOf,
+  storeDetails,
   suggestionsOf,
+  tileConnected,
 } from "../../src/features/connectors/logic";
 import { translator } from "./fixtures";
 
@@ -73,6 +77,12 @@ const def = (id: string, over: Partial<ConnectorDef> = {}): ConnectorDef => ({
   tools: [],
   ...over,
 });
+
+/** The store's search rows (a service each), and their ids, best first. */
+const rows = (list: ConnectorDef[]) => list.map((d) => ({ def: d }));
+const ids = (list: { def: ConnectorDef }[]) => list.map((r) => r.def.id);
+/** Whether the language has a key, as `i18n.exists` says on the phone. */
+const existsIn = (t: TFunction) => (key: string) => (t as unknown as (k: string) => string)(key) !== key;
 
 const conn = (connector: string, over: Partial<Connection> = {}): Connection => ({
   id: `c-${connector}`,
@@ -95,6 +105,112 @@ const server = (serverUrl: string): CustomServer => ({
   tools: [],
   reviewedAt: "2026-10-23T12:00:00.000Z",
   createdAt: "2026-10-23T12:00:00.000Z",
+});
+
+describe("coding apps in the store", () => {
+  const base = { team: true, pair: true, servers: [], devices: [] };
+  const computer = (toolchains: Record<string, string>) =>
+    ({ id: "mac-1", name: "Studio", os: "darwin", toolchains, mayUse: true, commandsAllowed: true }) as ComputerDevice;
+  const t3: CustomServer = {
+    ...server("https://mcp.example.com/t3"),
+    label: "Studio projects",
+    tools: [{ name: "t3_thread_launch", description: "", access: null, readOnlyHint: false }],
+  };
+
+  test("both coding apps live in Development and each is searchable by name or command", async () => {
+    const apps = codingTiles(base);
+    expect(catalogShelves(apps).map(({ key, defs }) => [key, defs.map((d) => d.label)])).toEqual([
+      ["dev", ["T3 Code", "Orca"]],
+    ]);
+    expect(apps.some(tileConnected)).toBe(false);
+    const t = await translator("pt-BR");
+    const search = (query: string) =>
+      searchStore(
+        t,
+        existsIn(t),
+        apps.map((def) => ({ def })),
+        query,
+      )[0]?.def.id;
+    expect(search("T3 Code")).toBe("coding:t3");
+    expect(search("t3code")).toBe("coding:t3");
+    expect(search("Orca")).toBe("coding:orca");
+    expect(search("orca-ide")).toBe("coding:orca");
+  });
+
+  test("native service details and account artwork use the same catalog marks and facts", async () => {
+    const t = await translator("pt-BR");
+    const apps = codingTiles(base);
+    for (const app of apps) {
+      expect(brandLook(app.iconUrl, app.brandColor).mark).toBe(`/connectors/${app.provider}.svg`);
+      const facts = storeDetails(t, existsIn(t), app, false, false);
+      expect(facts.how).toBe(t(app.provider === "t3" ? "coding.storeViaMcp" : "coding.storeViaComputer"));
+      expect(facts.who).toBe(t("coding.storeWho"));
+      expect(facts.can.map((c) => c.text)).toEqual([
+        t(app.provider === "t3" ? "coding.storeCanT3" : "coding.storeCanOrca"),
+        t("coding.storeCanCode"),
+        t("coding.storeCanFollow"),
+      ]);
+      expect(facts.after).toBe(t("coding.storeAfter"));
+      expect(facts.host).toBeNull();
+    }
+    const [account] = connectedItems([], [t3], []);
+    if (!account) throw new Error("Missing account");
+    expect(connectionBrand(account)?.iconUrl).toBe(apps.find((app) => app.provider === "t3")?.iconUrl);
+  });
+
+  test("ordinary services retain their own access and address on the shared page", async () => {
+    const t = await translator("en");
+    const item = def("linear", { kind: "remote_mcp", serverUrl: "https://mcp.example.com/tools" });
+    const details = (personal: boolean, connected: boolean) => storeDetails(t, existsIn(t), item, personal, connected);
+    expect(details(false, false)).toMatchObject({
+      how: t("connectors.howShort.oneClick"),
+      who: t("connectors.store.whoAll"),
+      host: "mcp.example.com",
+    });
+    expect(details(true, false).who).toBe(t("connectors.personal.note"));
+    expect(details(false, true).who).toBeNull();
+  });
+
+  test("only a usable connection offers a chat example, an expired account needs reconnecting first", async () => {
+    const t = await translator("pt-BR");
+    const details = (account: CustomServer) => {
+      const [app] = codingTiles({ ...base, pair: false, servers: [account] });
+      if (!app) throw new Error("Missing T3 Code");
+      return storeDetails(t, existsIn(t), app, false, app.connected);
+    };
+    expect(details(t3)).toMatchObject({
+      afterTitle: t("coding.askHint"),
+      after: t("coding.askExample", { app: "T3 Code" }),
+    });
+    expect(details({ ...t3, status: "needs_reconnect" }).after).toBeNull();
+  });
+
+  test("the T3 form belongs only to the team, with existing and reconnecting accounts available for management", () => {
+    const personal = { ...t3, id: "mine", ownerUserId: "me" };
+    const servers = [personal, { ...t3, status: "needs_reconnect" as const }];
+    expect(codingTiles({ ...base, servers, team: false, pair: false })).toEqual([]);
+    const [app] = codingTiles({ ...base, servers, pair: false });
+    expect(app?.targets).toEqual([{ id: t3.id, name: t3.label, reconnect: true }]);
+    expect(app?.connected).toBe(false);
+    expect(
+      codingTiles({ ...base, servers: [personal, t3] })
+        .filter(tileConnected)
+        .map((d) => d.id),
+    ).toEqual(["coding:t3"]);
+  });
+
+  test("pairing without an available Orca CLI doesn't count, existing usable computers stay manageable", () => {
+    const orca = computer({ orca: "1" });
+    const devices = [
+      computer({}),
+      { ...orca, os: "linux" },
+      { ...orca, commandsAllowed: false },
+      { ...orca, mayUse: false },
+    ];
+    expect(codingTiles({ ...base, team: false, devices })[0]?.connected).toBe(false);
+    const existing = codingTiles({ ...base, team: false, pair: false, devices: [...devices, orca] });
+    expect(existing.filter(tileConnected).map((d) => d.targets)).toEqual([[{ id: orca.id, name: orca.name }]]);
+  });
 });
 
 describe("connectors gallery", () => {
@@ -146,15 +262,19 @@ describe("connectors gallery", () => {
     expect(shelfColumns([])).toEqual([]);
   });
 
-  test("the gallery: what is connected a grouped list, the catalog in shelves of rows that open the service", () => {
-    const gallery = readFileSync(join(import.meta.dir, "../../src/features/connectors/ConnectorsScreen.tsx"), "utf8");
-    expect(gallery).toMatch(/<GroupedHeader>\{`\$\{t\("mobile\.connectors\.connected"\)\} · \$\{connectedCount\}`\}/);
-    expect(gallery).toContain("const shelves = useMemo(() => catalogShelves(offered), [offered]);");
-    // The suggested services are featured cards above what is connected: those that open here, six at most, each
-    // opening its page (no button of their own).
-    expect(gallery).toContain("return suggestionsOf(list, items, FEATURED * 2)");
-    expect(gallery).toContain(".filter((d) => opens.has(d.id))");
-    expect(gallery).toMatch(/<FeaturedCards\s+defs=\{featured\}[\s\S]*?onOpen=\{open\}/);
+  test("Apps: what is connected a grouped list; the app store: the catalog in shelves of rows that open the service", () => {
+    // Apps and the app store (ADR 0016, addendum of 2026-12-13): the catalog left Apps for the store, read together.
+    const [gallery = "", store = ""] = ["ConnectorsScreen.tsx", "AppStoreScreen.tsx"].map((file) =>
+      readFileSync(join(import.meta.dir, "../../src/features/connectors", file), "utf8"),
+    );
+    expect(gallery).toMatch(/\{`\$\{t\("mobile\.connectors\.connected"\)\} · \$\{connectedCount\}`\}/);
+    expect(gallery).not.toContain("catalogShelves(");
+    expect(store).toContain("const shelves = useMemo(() => catalogShelves(offered), [offered]);");
+    // The suggested services are featured cards at the store's top: those that open here, six at most, each opening
+    // its page (no button of their own).
+    expect(store).toContain("return suggestionsOf(list, items, FEATURED * 2, plugins)");
+    expect(store).toContain(".filter((d) => opens.has(d.id))");
+    expect(store).toMatch(/<FeaturedCards\s+defs=\{featured\}[\s\S]*?onOpen=\{open\}/);
     const cards = readFileSync(join(import.meta.dir, "../../src/features/connectors/FeaturedCards.tsx"), "utf8");
     expect(cards).toContain("snapToInterval={card + GAP}");
     // Each card on its brand's art, as the web's features: the brand's light, its mark huge behind.
@@ -169,8 +289,10 @@ describe("connectors gallery", () => {
     expect(row).toContain("<Disclosure />");
     expect(row).not.toContain("<Button");
     // No filter chips and no flat list of every service under them: the shelves are the catalog.
-    expect(gallery).not.toContain("<Filters");
-    expect(gallery).not.toContain("mobile.connectors.allServices");
+    for (const screen of [gallery, store]) {
+      expect(screen).not.toContain("<Filters");
+      expect(screen).not.toContain("mobile.connectors.allServices");
+    }
   });
 
   test("'Em breve': a vendor that hasn't approved agentes.chat yet is last, greyed with a lock, and opens nothing", () => {
@@ -213,6 +335,34 @@ describe("connectors gallery", () => {
     expect(items[0]?.account).toBeNull();
   });
 
+  test("a vendor that keeps services like agentes.chat out, and a sign-in back from another server: said plainly, in the phone's words", async () => {
+    const closed = new ApiError(400, "connector.closed_to_gateways", "HeyGen doesn't let gateways sign in", {
+      name: "HeyGen",
+    });
+    const pt = await translator("pt-BR");
+    expect(knownErrorText(pt, closed)).toBe(
+      "HeyGen ainda não deixa serviços como o agentes.chat entrarem, então não dá para conectar aqui.",
+    );
+    const en = await translator("en");
+    expect(knownErrorText(en, closed)).toBe(
+      "HeyGen doesn't let services like agentes.chat sign in yet, so it can't be connected here.",
+    );
+    expect(oauthReturnText(en, "connector.wrong_issuer")).toBe(
+      "That sign-in came back from a different server than the one it started at, so it was stopped. Connect again.",
+    );
+    expect(oauthReturnText(en, "connector.missing_issuer")).toBe(
+      "The sign-in came back without the server's name, which that server says it always sends, so it was stopped. Ask whoever runs the server to fix its sign-in.",
+    );
+    // A vendor that would let this server in by its CIMD document, out of reach of a private or http PUBLIC_URL.
+    expect(needsKeyText(en, { status: "needs_key", reason: "not_approved", cimdUnreachable: true }, "Example")).toBe(
+      "Example lets in apps it can look up online, but this server's address isn't public https. Whoever runs this server can set PUBLIC_URL to a public https address.",
+    );
+    // The shared copy marks PUBLIC_URL as code for the web; the phone's plain line shows it without the backticks.
+    expect(needsKeyText(pt, { status: "needs_key", reason: "not_approved", cimdUnreachable: true }, "Example")).toBe(
+      "Example deixa entrar apps que consegue consultar na internet, mas o endereço deste servidor não é https público. Quem cuida deste servidor pode definir o PUBLIC_URL com um endereço https público.",
+    );
+  });
+
   test("a server whose OAuth only lets in apps it approved says so; one with no sign-in just asks for a key", async () => {
     const pt = await translator("pt-BR");
     expect(needsKeyText(pt, { status: "needs_key", reason: "not_approved" }, "Asana")).toBe(
@@ -237,12 +387,14 @@ describe("connectors gallery", () => {
     );
   });
 
-  test("search covers the name, id, description and the translated text", () => {
-    const list = [def("github"), def("stripe", { description: "Payments" })];
-    expect(searchConnectors(list, "pay").map((d) => d.id)).toEqual(["stripe"]);
-    const shown = (d: ConnectorDef) => (d.id === "stripe" ? "Cobranças" : "");
-    expect(searchConnectors(list, "cobrança", shown).map((d) => d.id)).toEqual(["stripe"]);
-    expect(searchConnectors(list, "  ")).toHaveLength(2);
+  test("search: the web's ranking over the name, what it does in the phone's language and its words, best first", async () => {
+    const pt = await translator("pt-BR");
+    const list = rows([def("github"), def("stripe", { description: "Payments", category: "payments" })]);
+    // Its description in English, its words in Portuguese (one of many, no accent), its name with a slip of the keys.
+    expect(ids(searchStore(pt, existsIn(pt), list, "pay"))).toEqual(["stripe"]);
+    expect(ids(searchStore(pt, existsIn(pt), list, "assinatura"))).toEqual(["stripe"]);
+    expect(ids(searchStore(pt, existsIn(pt), list, "gihtub"))).toEqual(["github"]);
+    expect(searchStore(pt, existsIn(pt), list, "  ")).toEqual([]);
   });
 
   test("how it connects on the phone", () => {
@@ -250,6 +402,26 @@ describe("connectors gallery", () => {
     expect(connectHow(def("sentry", { oauthConfigured: false }))).toBe("key");
     expect(connectHow(def("drive", { auth: ["oauth"] }))).toBe("signIn");
     expect(connectHow(def("linear", { kind: "remote_mcp" }))).toBe("signIn");
+  });
+
+  test("ElevenLabs on the phone: found by what it does in the phone's language, its plain lines, signing in only", async () => {
+    const pt = await translator("pt-BR");
+    const elevenlabs = def("elevenlabs", {
+      label: "ElevenLabs",
+      kind: "remote_mcp",
+      category: "marketing",
+      description: "ElevenLabs voices, speech and voice agents.",
+      auth: ["oauth"],
+    });
+    const list = [def("github"), elevenlabs];
+    expect(ids(searchStore(pt, existsIn(pt), rows(list), "agentes de voz"))).toEqual(["elevenlabs"]);
+    const tr = pt as unknown as (k: string) => string;
+    const exists = (k: string) => tr(k) !== k;
+    expect(capabilityLines(tr, exists, elevenlabs, () => "").map((l) => l.text)).toEqual([
+      "Ver agentes de voz e suas conversas",
+      "Gerar fala e criar agentes de voz",
+    ]);
+    expect(connectHow(elevenlabs)).toBe("signIn");
   });
 
   test("what agents could do: our plain lines when we have them (ask last), else the scopes", () => {
@@ -275,6 +447,28 @@ describe("connectors gallery", () => {
       { text: "Read issues", asks: false },
       { text: "Resolve issues", asks: true },
     ]);
+  });
+
+  test("Mailchimp and Ramp on the phone: found by what they do in the phone's language, their plain lines, what asks last", async () => {
+    const pt = await translator("pt-BR");
+    const tile = (id: string, label: string, description: string) =>
+      def(id, { label, kind: "remote_mcp", category: "marketing", description, auth: ["oauth", "api_key"] });
+    const mailchimp = tile("mailchimp", "Mailchimp", "Mailchimp audiences, campaigns and reports.");
+    const ramp = tile("ramp", "Ramp", "Ramp spend, cards, receipts, bills and reimbursements, read only.");
+    const list = [def("github"), mailchimp, ramp];
+    expect(ids(searchStore(pt, existsIn(pt), rows(list), "públicos"))).toEqual(["mailchimp"]);
+    expect(ids(searchStore(pt, existsIn(pt), rows(list), "reembolsos"))).toEqual(["ramp"]);
+    const tr = pt as unknown as (k: string) => string;
+    const exists = (k: string) => tr(k) !== k;
+    expect(capabilityLines(tr, exists, mailchimp, () => "")).toEqual([
+      { text: "Ver públicos, campanhas e resultados", asks: false },
+      { text: "Criar segmentos e rascunhos de campanha", asks: false },
+      { text: "Emails de teste e agendamentos pedem sua aprovação", asks: true, said: true },
+    ]);
+    expect(capabilityLines(tr, exists, ramp, () => "").map((l) => l.text)).toEqual([
+      "Ver gastos, recibos e contas a pagar",
+    ]);
+    expect(connectHow(mailchimp)).toBe("signIn");
   });
 
   test("the connected row leaves out sign-ins still pending", () => {
@@ -361,7 +555,7 @@ describe("the browser round trip", () => {
   });
 });
 
-test("icons only from our own path; brand colors only as #rrggbb; monograms; https addresses", () => {
+test("icons only from our own path; brand colors only as #rrggbb; https addresses", () => {
   expect(iconUri("https://app.agentes.chat", "/connectors/github.svg")).toBe(
     "https://app.agentes.chat/connectors/github.svg",
   );
@@ -377,8 +571,6 @@ test("icons only from our own path; brand colors only as #rrggbb; monograms; htt
   expect(ownMarkUri("https://app.agentes.chat", "https://evil.example/brands/x.svg")).toBeNull();
   expect(brandOf("#1a2b3c")).toBe("#1a2b3c");
   expect(brandOf("red")).toBeNull();
-  expect(monogram("Google Drive")).toBe("GD");
-  expect(monogram("acme")).toBe("A");
   expect(isHttpsUrl("https://mcp.acme.dev/sse")).toBe(true);
   expect(isHttpsUrl("http://mcp.acme.dev")).toBe(false);
   // A custom server's address may be http:// too: a self-hosted server reaches one on a host its operator listed.
@@ -388,54 +580,53 @@ test("icons only from our own path; brand colors only as #rrggbb; monograms; htt
   expect(isServerUrl("mcp.acme.dev")).toBe(false);
 });
 
-describe("Ferramentas: Salvar stays at hand", () => {
+describe("Ferramentas: each pick saves at once (ADR 0016 addendum of 2026-12-09)", () => {
   const read = (path: string) =>
     Bun.file(new URL(`../../src/features/connectors/${path}`, import.meta.url).pathname).text();
 
-  test("Salvar is pinned outside the scroll, and no changed tool waits for an Aceitar", async () => {
+  test("no Salvar and nothing to decide: a pick saves that tool alone, as a person's decision", async () => {
     const [screen, review] = await Promise.all([read("ToolsScreen.tsx"), read("ToolReview.tsx")]);
     expect(screen).not.toContain("ChangedTools");
-    // Salvar sits in the settings page's docked bar under the scroll (over the keyboard while the search is typed
-    // in), never at the end of a long list.
-    expect(screen).toContain("<SettingsPage");
-    expect(screen).toMatch(/bottom: \(\s+<Button/);
-    expect(screen).not.toContain("<ScrollView");
-    expect(review).toMatch(/\{onSaveBar \? null : \(?\s*<Button/);
+    expect(screen).not.toMatch(/bottom: \(\s+<Button/);
+    expect(review).not.toContain("onSaveBar");
+    expect(review).toContain("tools: reviewDecisions([tool], { [tool.name]: level }, new Set([tool.name])),");
+    // Tools work as they come in: no group waiting for a decision, no accepting the suggestions.
+    for (const key of ["toolReview.decideTitle", "toolReview.acceptAll", "toolReview.review", "toolReview.missing"])
+      expect(review).not.toContain(key);
   });
 
-  test("a save on its way spins in its button and keeps its words; reading the tools again only holds it", async () => {
-    const [screen, review, sheet] = await Promise.all([
-      read("ToolsScreen.tsx"),
-      read("ToolReview.tsx"),
-      read("ConnectSheet.tsx"),
-    ]);
-    expect(screen).toContain("loading={save.saving}");
-    expect(review).toContain("onSaveBar?.({ label: saveLabel, saving, busy: refresh.isPending");
+  test("a mailbox's save on its way spins in its button and keeps its words, as connecting does", async () => {
+    const [review, form] = await Promise.all([read("ToolReview.tsx"), read("ConnectForm.tsx")]);
     expect(review).toContain("loading={update.isPending}");
     // No button trades its words for "Saving…" or "Connecting…" any more: the spinner says it.
-    for (const file of [review, sheet]) {
+    for (const file of [review, form]) {
       expect(file).not.toContain("mobile.connectors.review.saving");
       expect(file).not.toContain("mobile.connectors.working");
     }
-    expect(sheet).toMatch(/label=\{t\("mobile\.connectors\.connect"\)\}\s*loading=\{busy\}/);
-    expect(sheet).toMatch(/label=\{t\("githubApp\.install"\)\}\s*loading=\{busy\}/);
+    expect(form).toMatch(
+      /label=\{viaApp \? t\("githubApp\.install"\) : t\("mobile\.connectors\.connect"\)\}\s*loading=\{busy\}/,
+    );
   });
 });
 
 describe("a connection's screen and the gallery, at a finger's reach", () => {
   const read = (path: string) => readFileSync(join(import.meta.dir, "../../src/features/connectors", path), "utf8");
 
-  test("renaming opens straight from the bar's own button, with no menu of one item in between", () => {
+  test("what isn't a row is in the bar's own menu: sign in again, rename, another account, to the team, disconnect", () => {
     const screen = read("ConnectionScreen.tsx");
-    // The system's bar button (`actions`), never a view of ours drawn in the bar.
+    // The system's bar button (`actions`) with its menu, never a view of ours drawn in the bar.
     expect(screen).toMatch(
       /icon: "pen" as const,\s+sf: "pencil" as const,\s+label: t\("connectors\.rename"\),\s+onPress: \(\) => openRename\(item\.id\),/,
     );
-    expect(screen).toContain("{...(barAction ? { actions: [barAction] } : {})}");
+    expect(screen).toContain("{...(more ? { actions: [more] } : {})}");
     expect(screen).not.toContain("<IconButton");
-    // A menu only when there are two things to do (one's own connection may also go to the team).
-    expect(screen).toMatch(/choices\.length > 1\s+\? \{\s+icon: "more",/);
-    expect(screen).toContain("? { ...only, disabled: move.isPending }");
+    for (const key of [
+      "connectors.detail.reconnect",
+      "connectorUse.addAccountOf",
+      "connectors.personal.moveToTeam",
+      "connectors.disconnect",
+    ])
+      expect(screen).toContain(`t("${key}"`);
   });
 
   test("a connection that didn't load, or is gone, says so instead of a blank page", () => {
@@ -445,12 +636,11 @@ describe("a connection's screen and the gallery, at a finger's reach", () => {
     expect(screen).not.toContain("ActivityIndicator");
   });
 
-  test("what waits on you says so in amber in its own row, which opens where it is decided", () => {
+  test("what waits on you says so in amber in its own row; a tap opens the connection, no tools wait on you", () => {
     const gallery = read("ConnectorsScreen.tsx");
     expect(gallery).toContain('{...(why ? { sub: why, subTone: "amber" as const } : fact ? { sub: fact } : {})}');
-    expect(gallery).toContain(
-      "connectionActs(item, me, manages).change && item.pending > 0 ? openTools(item.id) : openConnection(item.id);",
-    );
+    expect(gallery).toContain("const openItem = (item: ConnectedItem) => openConnection(item.id);");
+    expect(gallery).not.toContain("mobile.connectors.waitLine");
   });
 });
 
@@ -679,18 +869,16 @@ describe("GitHub through the agentes.chat app (ADR 0156), as the web shows it", 
     }
   });
 
-  test("the sheet offers the app first and finishes its install itself; the link route finishes it with the app closed", async () => {
+  test("connecting offers the app first and finishes its install itself; the link route finishes it with the app closed", async () => {
     const read = (path: string) =>
       Bun.file(new URL(`../../src/features/connectors/${path}`, import.meta.url).pathname).text();
-    const [sheet, back, app] = await Promise.all([
-      read("ConnectSheet.tsx"),
+    const [connect, back, app] = await Promise.all([
+      read("connect.tsx"),
       read("OAuthReturn.tsx"),
       read("GitHubApp.tsx"),
     ]);
-    expect(sheet).toContain("useInstallGitHubAppHere()");
-    expect(sheet.indexOf('t("githubApp.install")')).toBeLessThan(
-      sheet.indexOf('t("mobile.connectors.githubApp.useAccount")'),
-    );
+    expect(connect).toContain("useInstallGitHubAppHere()");
+    expect(connect).toContain('if (way === "app") end = await actions.installApp();');
     expect(back).toContain("useCompleteGitHubApp(orgId)");
     expect(back).toContain("installationIdOf(params.installation_id)");
     // The server's own app is made in the browser, which a one-time sign-in of the app's signs in, back to Conectores.
@@ -751,8 +939,10 @@ describe("a connection that stopped working", () => {
     const screen = src("ConnectionScreen.tsx");
     expect(screen).toContain('t("mobile.connectors.noTools", { name })');
     // Its way out right under it, for whoever manages connectors: read the server's tools again.
-    expect(screen).toContain('label={t("mobile.connectors.readAgain")}');
-    expect(screen).toContain("refresh.mutate(server.id, {");
+    expect(screen).toContain("<RefreshToolsRow server={item.server} />");
+    const row = src("ToolReview.tsx");
+    expect(row).toContain('t("mobile.connectors.readAgain")');
+    expect(row).toContain("refresh.mutate(server.id, {");
   });
 });
 
@@ -769,23 +959,6 @@ describe("a service's own page", () => {
     const vendor = def("notion", { kind: "remote_mcp", serverUrl: "https://mcp.notion.example/mcp" });
     expect(serviceFacts(vendor)).toEqual({ tools: null, asks: 0, how: "signIn", host: "mcp.notion.example" });
     expect(serviceFacts(def("keyonly", { auth: ["api_key"], oauthConfigured: false })).how).toBe("key");
-    expect(categoryIcon("payments")).toBe("wallet");
-    expect(categoryIcon("dev")).toBe("code");
-  });
-
-  test("more in its category: the others it could connect, never itself, up to six", () => {
-    const offered = [
-      def("a"),
-      def("b", { category: "docs" }),
-      def("c"),
-      def("d"),
-      def("e"),
-      def("f"),
-      def("g"),
-      def("h"),
-    ];
-    expect(relatedServices(def("a"), offered).map((d) => d.id)).toEqual(["c", "d", "e", "f", "g", "h"]);
-    expect(relatedServices(def("b", { category: "docs" }), offered)).toEqual([]);
   });
 
   test("its page: the brand's art on top, its mark in tilted rows, as the web's service dialog", () => {
@@ -796,16 +969,15 @@ describe("a service's own page", () => {
 
   test("a catalog row pushes the page; the page connects straight, or says who does, and leads to the connection", () => {
     const gallery = readFileSync(join(import.meta.dir, "../../src/features/connectors/ConnectorsScreen.tsx"), "utf8");
-    expect(gallery).toContain("const open = (def: ConnectorDef) => openService(def.id, personal);");
+    expect(gallery).toContain(
+      "const open = (def: StoreDef) => (isPluginTile(def) ? openPlugin(def.recipe.id) : openService(def.id, personal));",
+    );
     // Under the base in use: pushed over the app's screens, or inside the sheet the bar opens.
     expect(gallery).toContain("router.push(connectorsHref(`/service/");
     expect(gallery).toContain('{ personal: personal ? "1" : undefined }) as never);');
     const page = readFileSync(join(import.meta.dir, "../../src/features/connectors/ServicePage.tsx"), "utf8");
-    expect(page).toContain("sheet.open(<ConnectSheet def={def} personal={personal} fromPage />)");
-    // The sheet skips what the page already said: a new one starts on connecting.
-    expect(readFileSync(join(import.meta.dir, "../../src/features/connectors/ConnectSheet.tsx"), "utf8")).toContain(
-      'connecting || (fromPage && !existing && mayConnect) ? "connect" : firstStep(existing, mayConnect, start),',
-    );
+    // Straight to the service's page: nothing asked between Conectar and its sign-in.
+    expect(page).toContain("const connect = () => void connectNow.run({ def, personal });");
     expect(page).toContain('t(modeKey(org, "mobile.connectors.adminsOnly"), { org: org?.name ?? "" })');
     expect(page).toContain("onPress={() => openConnection(existing.id)}");
     expect(page).toContain('template="pattern"');
@@ -823,8 +995,8 @@ describe("strips that scroll sideways say so", () => {
     expect(strip).toContain(
       "const left = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, x.value / FADE)) }));",
     );
+    // A service's facts share the page's width instead (none hidden past its edge).
     for (const file of [
-      "features/connectors/ServicePage.tsx",
       "features/connectors/ConnectorsScreen.tsx",
       "features/connectors/FeaturedCards.tsx",
       "features/chats/PinnedStrip.tsx",
@@ -842,17 +1014,14 @@ describe("strips that scroll sideways say so", () => {
 });
 
 describe("a service's page reads as one hierarchy", () => {
-  test("every section under the grouped header; capabilities as grouped rows; nothing the strip already says", () => {
+  test("every section under the grouped header; capabilities as plain rows; no facts strip, no shelf", () => {
     const page = readFileSync(join(import.meta.dir, "../../src/features/connectors/ServicePage.tsx"), "utf8");
     expect(page).not.toContain('<Text variant="title2">{t("mobile.connectors.page.canTitle")}</Text>');
     expect(page).toContain('<GroupedHeader>{t("mobile.connectors.page.canTitle")}</GroupedHeader>');
-    expect(page).toContain('leading={l.asks ? <IconTile icon="shield" tint="orange" /> : <IconTile icon="sparkle" />}');
-    // Informações repeated the strip: only the address stays, with its note.
+    expect(page).not.toContain("<IconTile");
     expect(page).not.toContain("mobile.connectors.page.info");
     expect(page).toContain('<GroupedHeader>{t("mobile.connectors.page.address")}</GroupedHeader>');
-    expect(page).toContain('<GroupedFooter>{t("mobile.connectors.page.addressNote")}</GroupedFooter>');
-    // The related shelf under the same header, with its whole category one tap away.
-    expect(page).toMatch(/<ShelfRow\s+grouped/);
+    expect(page).not.toContain("<ShelfRow");
   });
 });
 
@@ -861,17 +1030,12 @@ describe("connectors' words at a large text size, and their fields' hints", () =
 
   test("a featured card's words stay under its mark: the card's height is fixed, so they grow only so far", () => {
     const cards = read("FeaturedCards.tsx");
-    expect(cards).toContain('<Text variant="title2" numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>');
+    expect(cards).toContain(
+      '<Text variant="title2" numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.name}>',
+    );
     expect(cards).toContain(
       '<Text variant="small" tone="muted" numberOfLines={2} maxFontSizeMultiplier={CHROME_MAX_SCALE}>',
     );
-  });
-
-  test("a fact's number grows in a box that grows with it, never over the captions", () => {
-    const page = read("ServicePage.tsx");
-    expect(page).toContain("const valueHeight = FACT_VALUE * useFontScale();");
-    expect(page).toContain("<View style={[styles.factValue, { height: valueHeight }]}>");
-    expect(page).not.toMatch(/factValue: \{ height: \d/);
   });
 
   test("every field of ours with a hint colors it with a token, never the platform's theme (Android's hint color)", () => {
@@ -882,5 +1046,58 @@ describe("connectors' words at a large text size, and their fields' hints", () =
         expect({ file, colored: field.includes("placeholderTextColor=") }).toEqual({ file, colored: true });
       }
     }
+  });
+});
+
+describe("a sign-in through the computer on the phone (ADR 0299)", () => {
+  test("a package's fallback reopens the receipt in this workspace with no account or agent parameters", () => {
+    const server = "https://app.example.com";
+    const org = crypto.randomUUID();
+    const id = crypto.randomUUID();
+    for (const place of ["c", "threads"]) {
+      const path = `/org/${org}/${place}/${crypto.randomUUID()}?m=${id}`;
+      expect(packageHandoffLink(`${server}/`, org, path)).toBe(`${server}${path}`);
+      expect(packageHandoffLink(server, crypto.randomUUID(), path)).toBeNull();
+      expect(packageHandoffLink(server, org, `https://other.example.com${path}`)).toBeNull();
+      expect(packageHandoffLink(server, org, `${path}&personal=false`)).toBeNull();
+    }
+    expect(packageHandoffLink(server, org)).toBeNull();
+  });
+
+  const read = (path: string) => readFileSync(join(import.meta.dir, "../../src/features/connectors", path), "utf8");
+
+  test("no app on the phone catches it: the hand-off screen, never the phone's browser sheet", () => {
+    const connect = read("connect.tsx");
+    // Both ways in (a catalog service, a server by its address) hand it off before the browser sheet opens.
+    expect(connect).toContain(
+      "handOff(begun, name, { service: def.id }, again) ?? (await signInWith(begun.authorizeUrl",
+    );
+    expect(connect).toContain("handOff(res, input.name, to, again) ?? (await signInWith(res.authorizeUrl");
+    const handoff = read("ComputerHandoff.tsx");
+    // A computer whose app answered opens it there; else the link to this service (or this address) on the web.
+    expect(handoff).toContain('t("connectFlow.computer.openOn", { device: d.device })');
+    // Its port taken there, it opened nothing: never said as opened.
+    expect(handoff).toContain("busy.some((d) => d.deviceId === sentTo.deviceId)");
+    expect(handoff).toContain("if (sentBusy) setSentTo(null);");
+    expect(handoff).toContain(
+      "connectOnWebLink(server, orgId, { ...(service ? { service } : {}), ...(address ? { address } : {}) })",
+    );
+    // Refused, expired or gone: started again the same way.
+    expect(handoff).toContain('label={t("connectFlow.computer.startAgain")} onPress={() => void startAgain()}');
+    expect(handoff).toContain('t("connectFlow.computer.phone.copy")');
+    expect(handoff).toContain("Share.share({ message: link })");
+  });
+
+  test("its words, in the phone's languages", async () => {
+    const pt = await translator("pt-BR");
+    expect(pt("connectFlow.computer.phone.text", { name: "Canva" })).toBe(
+      "Canva só conecta por um app num computador. Abra o agentes.chat no seu computador para conectar.",
+    );
+    expect(pt("connectFlow.computer.openOn", { device: "Example Mac" })).toBe("Abrir em Example Mac");
+    const en = await translator("en");
+    expect(en("connectFlow.computer.phone.text", { name: "Canva" })).toBe(
+      "Canva only connects through an app on a computer. Open agentes.chat on your computer to connect.",
+    );
+    expect(en("connectFlow.computer.phone.copy")).toBe("Copy link");
   });
 });

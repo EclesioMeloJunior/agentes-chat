@@ -133,7 +133,7 @@ function Form({ board }: { board: Dashboard }) {
         ) : (
           <>
             <Locked when={share.isPending}>
-              <AudienceFields draft={draft} onChange={setDraft} members={members.data?.length ?? 0} />
+              <AudienceFields draft={draft} onChange={setDraft} />
             </Locked>
             <GroupedHeader>{t("dashboards.share.access")}</GroupedHeader>
             <GroupedList>
@@ -142,8 +142,9 @@ function Form({ board }: { board: Dashboard }) {
                   key={m.userId}
                   leading={<Face who={{ type: "person", id: m.userId }} size={28} live={false} />}
                   label={m.userId === meId ? t("dashboards.share.you", { name: m.name }) : m.name}
-                  {...(m.role === "owner" ? { sub: t("dashboards.share.owner") } : {})}
                   value={accessWord(access)}
+                  // On the access's line ("Edits · Workspace owner"): a line of its own made the face stand by three.
+                  {...(m.role === "owner" ? { valueNote: t("dashboards.share.owner") } : {})}
                   faint={access === "none"}
                 />
               ))}

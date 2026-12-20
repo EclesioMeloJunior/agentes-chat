@@ -20,7 +20,15 @@ const COVER = 132;
  * a conversation opens no file), its name, its kind and size, and the faces of who is in it now. A tap opens it on its
  * own screen, as it is now. In a message, the message card's corners, as every card there (`useMessageCardCorners`).
  */
-export const LiveFileCard = memo(function LiveFileCard({ detail, width }: { detail: ArtifactDetail; width: number }) {
+export const LiveFileCard = memo(function LiveFileCard({
+  detail,
+  width,
+  onHold,
+}: {
+  detail: ArtifactDetail;
+  width: number;
+  onHold?: (() => void) | undefined;
+}) {
   const { t } = useTranslation();
   const { colors: c } = useTheme();
   const card = useMessageCardFrame();
@@ -45,6 +53,7 @@ export const LiveFileCard = memo(function LiveFileCard({ detail, width }: { deta
     <PressScale
       haptic={false}
       onPress={() => router.push(liveRoute(kind, detail.id))}
+      onLongPress={onHold}
       accessibilityRole="button"
       accessibilityLabel={`${detail.title}, ${label}`}
       style={[styles.card, { width }, card.style]}

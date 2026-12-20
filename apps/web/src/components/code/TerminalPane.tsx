@@ -1,12 +1,13 @@
 import {
   type TerminalEnd,
   terminalCloseState,
+  terminalEndParams,
   terminalFrame,
   terminalSize,
   terminalSocketUrl,
   useMachines,
 } from "@agenteschat/client";
-import { Button } from "@agenteschat/ui";
+import { Button, movesByKeys } from "@agenteschat/ui";
 import type { Terminal } from "@xterm/xterm";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,7 +19,7 @@ import "./code-terminal.css";
 /** What the pane shows: the shell opening or live, or why it closed (`dropped`: it was live, then its socket broke). */
 type PaneState = "opening" | "live" | "dropped" | "moved" | TerminalEnd;
 
-/** Each closed state's line. */
+/** Each closed state's line; a cap the computer met (ADR 0215 §4) takes its `{{max}}` from `terminalEndParams`. */
 const END_WORDS = {
   ended: "codeTerminal.ended",
   dropped: "codeTerminal.dropped",
@@ -29,6 +30,9 @@ const END_WORDS = {
   outdated: "codeTerminal.outdated",
   unavailable: "codeTerminal.unavailable",
   busy: "codeTerminal.busy",
+  sessionFull: "codeTerminal.sessionFull",
+  ownFull: "codeTerminal.ownFull",
+  machineFull: "codeTerminal.machineFull",
   paused: "codeTerminal.paused",
   failed: "codeTerminal.failed",
 } as const satisfies Record<Exclude<PaneState, "opening" | "live">, string>;
@@ -72,6 +76,7 @@ export function TerminalPane({
   machineId,
   sessionId,
   focused,
+  focusKey,
   keep,
 }: {
   orgId: string;
@@ -81,6 +86,12 @@ export function TerminalPane({
   sessionId: string;
   /** A terminal in a tab: the keys are its own whenever its tab comes on screen. */
   focused?: boolean;
+  /**
+   * The page asking for the cursor in this shell (⌘J, ADR 0215): each new value puts it there once the shell is live,
+   * the value it opens with included (the key that opened it). 0 or none asks nothing, so a terminal that opens with
+   * the page leaves the focus where it is.
+   */
+  focusKey?: number | string;
   /**
    * The terminal's name on this browser: its shell stays on the computer when the page is read again or the pane
    * goes off screen, and the same name comes back to it (`endKeptTerminal` ends it, when the person closes it).
@@ -99,9 +110,24 @@ export function TerminalPane({
   // later: whatever opened it (a menu) has given the focus back to its own button by then.
   useEffect(() => {
     if (!focused || state !== "live") return;
-    const frame = requestAnimationFrame(() => shellRef.current?.focus());
+    const frame = requestAnimationFrame(() => {
+      // Moving along the tabs with the arrows (ADR 0215 §16): the keys stay on the tabs, and Tab goes on to the shell.
+      const held = document.activeElement;
+      if (movesByKeys() && held instanceof HTMLElement && held.getAttribute("role") === "tab") return;
+      shellRef.current?.focus();
+    });
     return () => cancelAnimationFrame(frame);
   }, [focused, state]);
+  // Asked for the cursor (`focusKey`): once per request, when the shell is live (a shell still opening takes it then).
+  const answered = useRef<number | string | undefined>(undefined);
+  useEffect(() => {
+    if (!focusKey || focusKey === answered.current || state !== "live") return;
+    const frame = requestAnimationFrame(() => {
+      answered.current = focusKey;
+      shellRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusKey, state]);
   // Refused for want of the computer's switch: the computer, for the way to turn the terminal on.
   const machines = useMachines(orgId, state === "unavailable" && machineId !== null);
   const machine = machines.data?.find((m) => m.id === machineId) ?? null;
@@ -296,7 +322,9 @@ export function TerminalPane({
       )}
       {state !== "opening" && state !== "live" && (
         <div className="code-term__end">
-          <p role="status">{off ? t("codeTerminal.off", { computer: machine.name }) : t(END_WORDS[state])}</p>
+          <p role="status">
+            {off ? t("codeTerminal.off", { computer: machine.name }) : t(END_WORDS[state], terminalEndParams(state))}
+          </p>
           {off ? (
             <ToolOffWayOut machine={machine} tool="terminal">
               <Button size="sm" icon="refresh" onClick={() => setRound((r) => r + 1)}>

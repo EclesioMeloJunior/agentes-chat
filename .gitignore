@@ -1,6 +1,7 @@
 node_modules
 dist/
 .data/
+apps/web/public/downloads/agentes-chat-chromium.zip
 .env
 .env.*
 !.env.example
@@ -10,6 +11,8 @@ dist/
 files-*.tar.gz
 .DS_Store
 coverage/
+# TypeScript's incremental state (incremental: true in the tsconfigs)
+*.tsbuildinfo
 __pycache__/
 # Coding agents' local state stays out; the project's skills (.claude/skills/) are tracked.
 .claude/*
@@ -22,6 +25,10 @@ packages/engine/scripts/out/
 docs/design/telas/
 *.keystore
 *.jks
+
+# Catalog pictures and reports (bun run check:catalog, catalog:capture)
+catalog-out/
+tools/catalog/emails/
 
 # Translation work files (bun run i18n:missing)
 i18n-work/

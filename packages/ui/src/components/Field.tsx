@@ -124,13 +124,20 @@ export function Field({ label, id, example, error, labelAside, hint, group, clas
   );
 }
 
-export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
+export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "size"> {
   invalid?: boolean;
+  /** The control ruler: `md` 40 (default: forms), `sm` 32 (a field among a bar's small buttons, one height with them). */
+  size?: "md" | "sm";
 }
 
-export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ className, invalid, ...rest }, ref) {
+export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
+  { className, invalid, size = "md", ...rest },
+  ref,
+) {
   const { labelledBy: _, ...wiring } = useFieldControl({ ...rest, "aria-invalid": invalid ?? rest["aria-invalid"] });
-  return <input ref={ref} className={cx("ac-input", className)} {...rest} {...wiring} />;
+  return (
+    <input ref={ref} className={cx("ac-input", size === "sm" && "ac-input--sm", className)} {...rest} {...wiring} />
+  );
 });
 
 /**
@@ -198,12 +205,19 @@ export function Locked({ when, children }: { when: boolean; children: ReactNode 
  * A border-box height that fits the text: `scrollHeight` leaves the border out. `grows`: text only added at the end,
  * which can't take a line away, so the height is read as it stands; the "auto" that lets it shrink would lay out
  * everything around the box twice per key.
+ * Shrunk to be measured, the box would give its room back for that one layout, and WebKit clamps a scroller at every
+ * layout, a forced one too: a conversation pinned to its end beside the composer jumped up by as much on a key that
+ * took text away (or an accent typed with a dead key). Its parent holds the room meanwhile.
  */
 function fitText(el: HTMLTextAreaElement, grows = false) {
   const border = el.offsetHeight - el.clientHeight;
+  const room = grows ? null : el.parentElement;
+  const was = room?.style.minHeight ?? "";
+  if (room) room.style.minHeight = getComputedStyle(room).height;
   if (!grows) el.style.height = "auto";
   const height = `${el.scrollHeight + border}px`;
   if (el.style.height !== height) el.style.height = height;
+  if (room) room.style.minHeight = was;
 }
 
 /**
@@ -348,18 +362,19 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
  * Input with a fixed prefix, e.g. "agentes.chat/" + address, or a small action inside its end (a ghost `sm` icon
  * button: the + that adds what's typed).
  */
-export const AffixInput = forwardRef<HTMLInputElement, InputProps & { prefix?: ReactNode; action?: ReactNode }>(
-  function AffixInput({ prefix, action, className, invalid, ...rest }, ref) {
-    const { labelledBy: _, ...wiring } = useFieldControl({ ...rest, "aria-invalid": invalid ?? rest["aria-invalid"] });
-    return (
-      <div className={cx("ac-input-affix", className)}>
-        {prefix && <span className="ac-input-affix__prefix">{prefix}</span>}
-        <input ref={ref} {...rest} {...wiring} />
-        {action && <span className="ac-input-affix__action">{action}</span>}
-      </div>
-    );
-  },
-);
+export const AffixInput = forwardRef<
+  HTMLInputElement,
+  Omit<InputProps, "size"> & { prefix?: ReactNode; action?: ReactNode }
+>(function AffixInput({ prefix, action, className, invalid, ...rest }, ref) {
+  const { labelledBy: _, ...wiring } = useFieldControl({ ...rest, "aria-invalid": invalid ?? rest["aria-invalid"] });
+  return (
+    <div className={cx("ac-input-affix", className)}>
+      {prefix && <span className="ac-input-affix__prefix">{prefix}</span>}
+      <input ref={ref} {...rest} {...wiring} />
+      {action && <span className="ac-input-affix__action">{action}</span>}
+    </div>
+  );
+});
 
 /**
  * Search box above a list: the shared SearchField (a field of the ruler; `size="sm"` in

@@ -1,4 +1,5 @@
 import type { IconShape } from "./types";
+import { windowMarks } from "./window";
 
 /**
  * Icons the app needs that don't have a file in docs/design/icons yet. Same
@@ -72,6 +73,11 @@ export const extraIcons = {
   at: [
     ["circle", { cx: "10", cy: "10", r: "2.75" }],
     ["path", { d: "M12.75 7.25v3.45a2.05 2.05 0 0 0 4.1 0V10a6.85 6.85 0 1 0-2.7 5.45" }],
+  ],
+  /** Record a call: a ring round a filled dot, the mark every recorder wears. */
+  recordCall: [
+    ["circle", { cx: "10", cy: "10", r: "6.75" }],
+    ["circle", { cx: "10", cy: "10", r: "3.25", fill: "currentColor" }],
   ],
   /** The stages of a task, a circle that fills as the work goes (to do, doing, review, done). */
   stageTodo: [["circle", { cx: "10", cy: "10", r: "6.75" }]],
@@ -205,6 +211,8 @@ export const extraIcons = {
   ],
   /** A text tool: a T. */
   textTool: [["path", { d: "M4.5 6V4.5h11V6M10 4.5v11M7.5 15.5h5" }]],
+  /** A subheading: the text tool's T, smaller, standing on the same line. */
+  subheading: [["path", { d: "M6.5 9V7.5h7V9M10 7.5v8M8.25 15.5h3.5" }]],
   /** The select tool: the classic arrow pointer. */
   pointerTool: [["path", { d: "M5.5 3.5v12.2l3.2-3 2.2 4.8 2-.9-2.1-4.7h4.4z" }]],
   /** The hand: drag the view around. */
@@ -352,8 +360,8 @@ export const extraIcons = {
   ],
   /** "Sons": a speaker and its waves. */
   sound: [
-    ["path", { d: "M3.5 8v4h3l4 3.5v-11L6.5 8z" }],
-    ["path", { d: "M13.5 7.5a3.5 3.5 0 0 1 0 5M15.75 5.25a6.75 6.75 0 0 1 0 9.5" }],
+    ["path", { d: "M3 7.5v5h3.2l4.8 4v-13l-4.8 4z" }],
+    ["path", { d: "M13.2 7.4a3.8 3.8 0 0 1 0 5.2M15.2 5a7 7 0 0 1 0 10" }],
   ],
   /** The inbox: a tray, what arrives resting in it. */
   inbox: [
@@ -401,6 +409,7 @@ export const extraIcons = {
     ["rect", { x: "3", y: "4", width: "14", height: "12", rx: "2.5" }],
     ["path", { d: "M12.5 4v12" }],
   ],
+  ...windowMarks,
   /** "Ativa", "Rodar agora". */
   play: [["path", { d: "M7 4.8v10.4a.6.6 0 0 0 .9.5l8-5.2a.6.6 0 0 0 0-1L7.9 4.3a.6.6 0 0 0-.9.5z" }]],
   /** "Pausada". */
@@ -408,19 +417,12 @@ export const extraIcons = {
     ["rect", { x: "5.5", y: "4.5", width: "3", height: "11", rx: "1" }],
     ["rect", { x: "11.5", y: "4.5", width: "3", height: "11", rx: "1" }],
   ],
-  /** Voice messages: record. */
-  mic: [
-    ["rect", { x: "7.5", y: "3", width: "5", height: "9", rx: "2.5" }],
-    ["path", { d: "M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.5" }],
-  ],
   /** A voice message's words, opened on demand. */
   note: [["path", { d: "M4.5 6h11M4.5 10h11M4.5 14h6.5" }]],
   /** "Ver de novo": a video that ended. */
   replay: [["path", { d: "M4.5 10a5.5 5.5 0 1 0 1.7-4M5.5 3v3.5H9" }]],
-  /** "Tirar o som": a speaker with its sound. */
-  volume: [["path", { d: "M3.5 8v4h3l4 3.5v-11l-4 3.5zM13.5 7.5a3.5 3.5 0 0 1 0 5M15.5 5.5a6.3 6.3 0 0 1 0 9" }]],
   /** "Ligar o som": the speaker crossed. */
-  mute: [["path", { d: "M3.5 8v4h3l4 3.5v-11l-4 3.5zM13.5 8l4 4M17.5 8l-4 4" }]],
+  mute: [["path", { d: "M3 7.5v5h3.2l4.8 4v-13l-4.8 4zM13.5 8l4 4M17.5 8l-4 4" }]],
   /** "Tela cheia": four corners pointing out. */
   fullscreen: [["path", { d: "M3.5 7.5v-4h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4" }]],
   /** "Sair da tela cheia": four corners pointing in. */
@@ -570,6 +572,13 @@ export const extraIcons = {
   shield: [["path", { d: "M10 3 4 5.5v4.5c0 3.6 2.6 6.4 6 7 3.4-.6 6-3.4 6-7V5.5z" }]],
   /** Criar agente: "Conectar outro app". */
   plug: [["path", { d: "M7.5 3v4M12.5 3v4M5 7h10v2.5a5 5 0 0 1-10 0zM10 14.5V17" }]],
+  /** The app store: three apps and the place of one more (a plus), on the grid view's squares. */
+  apps: [
+    ["rect", { x: "3.5", y: "3.5", width: "5.5", height: "5.5", rx: "1.6" }],
+    ["rect", { x: "3.5", y: "11", width: "5.5", height: "5.5", rx: "1.6" }],
+    ["rect", { x: "11", y: "11", width: "5.5", height: "5.5", rx: "1.6" }],
+    ["path", { d: "M13.75 3.5v5.5M11 6.25h5.5" }],
+  ],
   /** Criar agente: "Voltar ao original". */
   undo: [["path", { d: "M7.5 11.5 3.5 7.5l4-4M3.5 7.5h8a5 5 0 0 1 0 10H9" }]],
   /** Live files: redo, undo's mirror. */
@@ -775,4 +784,23 @@ export const extraIcons = {
   comment: [["path", { d: "M10 3.5a6 6 0 0 1 0 12H4.5V10a6.5 6.5 0 0 1 5.5-6.5z" }]],
   /** Agora: what the agents are doing now, a line of activity. `pathLength` lets it draw itself (agora.css). */
   activity: [["path", { d: "M2.5 10h3.5l2-5 4 10 2-5h3.5", pathLength: "1" }]],
+  /** What you hear in a call: a headset, the band over two ear cups. */
+  headphones: [
+    ["path", { d: "M3.5 13v-2.5a6.5 6.5 0 0 1 13 0V13" }],
+    ["rect", { x: "3", y: "11.5", width: "3.5", height: "5", rx: "1.5" }],
+    ["rect", { x: "13.5", y: "11.5", width: "3.5", height: "5", rx: "1.5" }],
+  ],
+  /** Deafened: the headset struck through, as the microphone off is. */
+  headphonesOff: [
+    ["path", { d: "M3.5 13v-2.5a6.5 6.5 0 0 1 13 0V13" }],
+    ["rect", { x: "3", y: "11.5", width: "3.5", height: "5", rx: "1.5" }],
+    ["rect", { x: "13.5", y: "11.5", width: "3.5", height: "5", rx: "1.5" }],
+    ["path", { d: "M3.5 3.5l13 13" }],
+  ],
+  /** A connection's strength: three bars, the ones it doesn't reach dimmed by the caller (`ac-signal__n`). */
+  signal: [
+    ["path", { className: "ac-signal__1", d: "M4.5 16v-3" }],
+    ["path", { className: "ac-signal__2", d: "M10 16v-6.5" }],
+    ["path", { className: "ac-signal__3", d: "M15.5 16V6" }],
+  ],
 } satisfies Record<string, IconShape[]>;

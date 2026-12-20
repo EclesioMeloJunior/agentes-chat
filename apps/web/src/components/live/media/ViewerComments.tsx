@@ -1,14 +1,17 @@
-import type { ArtifactDetail, FileMediaKind, LiveSelection } from "@agenteschat/client";
+import type { Agent, ArtifactDetail, FileMediaKind, LiveSelection } from "@agenteschat/client";
 import { keys, useApi, useFileConversation, useThreadMessages } from "@agenteschat/client";
+import { mayAsk } from "@agenteschat/client/lib/audience";
 import { MAX_PREVIEW_BYTES } from "@agenteschat/client/lib/files";
 import { formatPercent } from "@agenteschat/client/lib/format";
-import { Button, cx } from "@agenteschat/ui";
+import { Button, ComposerStart, cx } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FileView, usePreviewUrl } from "@/components/artifacts/FileView";
+import { AgentAvatar } from "@/components/AgentAvatar";
+import { FileView, usePageText, usePreviewUrl } from "@/components/artifacts/FileView";
 import { ImageZoom } from "@/components/artifacts/ImageZoom";
 import { useOrg } from "@/components/org-context";
+import { useDirectory } from "@/hooks/useDirectory";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { ChannelSkeleton } from "@/pages/ChannelPage";
 import { ThreadPage } from "@/pages/ThreadPage";
@@ -18,16 +21,20 @@ import { FileAgentContext, type FileTalk, FileTalkContext, LiveAskContext, takeR
 import { DraftMark } from "./DraftMark";
 import { MediaPins } from "./MediaPins";
 import { type Mark, type MarkPictures, mediaPinsOf, type StageMarks, takeMarkPictures } from "./marks";
+import { type PageHandle, type PageMarked, PageStage } from "./PageStage";
 import { PdfStage } from "./PdfStage";
 import { type StagePad, type VideoHandle, VideoStage } from "./VideoStage";
 import "./media.css";
 
 /*
- * A picture's, a video's or a PDF's comments in the viewer (ADR 0208): its pins over the file, and "Comments" opens
- * the file's conversation (ADR 0199) as the viewer's right column. With it open, a press on the file marks it (a
- * point, or an area when dragged; a video at that moment, a PDF on that page) and the conversation's composer gets
- * "About area 4 of the image" with the app's picture of the place, which goes up only with the message. "Mark" on the
- * file's bar turns that off and on (kept per person): off, a press zooms, plays or scrolls as with the comments closed.
+ * A picture's, a video's, a PDF's or a page's comments in the viewer (ADR 0208): its pins over the file, and "Comments"
+ * opens the file's conversation (ADR 0199) as the viewer's right column, open from the start where there is room. The
+ * conversation is made with the first comment (a press on the file, the field, an @), never by looking: until then the
+ * column says there are none yet and holds the field that starts it. With it open, a press on the file marks it (a
+ * point, or an area when dragged; a video at that moment, a PDF on that page; on a page, the element clicked) and the
+ * conversation's composer gets "About area 4 of the image" with the app's picture of the place, which goes up only
+ * with the message. "Mark" on the file's bar turns that off and on (kept per person): off, a press zooms, plays or
+ * scrolls as with the comments closed, and a page's links and buttons work again.
  */
 
 type FileContent = Extract<ArtifactDetail["content"], { kind: "file" }>;
@@ -85,8 +92,10 @@ export function ViewerComments({
   const version = artifact.shownVersion;
   const content = artifact.content.kind === "file" ? artifact.content : null;
 
-  // ── The conversation (ADR 0199), made on first opening ───────────────────────────────────────────────────────
-  const made = useFileConversation(org.id, artifact, open);
+  // ── The conversation (ADR 0199), made with the first comment ────────────────────────────────────────────────
+  // Opening the file opens its comments: a file only looked at keeps no conversation of its own.
+  const [started, setStarted] = useState(false);
+  const made = useFileConversation(org.id, artifact, open && started);
   const talkRef = artifact.conversation ?? made ?? null;
   useFileTalkLive(fileId, talkRef?.channelId);
   const fileAgent = useFileAgent(artifact);
@@ -115,9 +124,39 @@ export function ViewerComments({
   const [pageCount, setPageCount] = useState(0);
   const [prefill, setPrefill] = useState<{ text: string; key: number } | null>(null);
   const video = useRef<VideoHandle | null>(null);
+  const pageView = useRef<PageHandle | null>(null);
+  /** An element to show once the page is there (a link to a comment opens the viewer before its page loads). */
+  const revealWaiting = useRef<string | null>(null);
+  const revealElement = useCallback((element: string) => {
+    if (pageView.current) pageView.current.reveal(element);
+    else revealWaiting.current = element;
+  }, []);
   // The viewer's body the conversation is a column of: its handle sets the column's width there.
   const [body, setBody] = useState<HTMLElement | null>(null);
-  const placeGrip = useCallback((el: HTMLElement | null) => setBody(el?.parentElement ?? null), []);
+  const placeGrip = useCallback((el: HTMLElement | null) => {
+    aside.current = el;
+    setBody(el?.parentElement ?? null);
+  }, []);
+
+  // Started from the empty column's field: the conversation's own field takes the focus as soon as it is drawn.
+  const aside = useRef<HTMLElement | null>(null);
+  const focusField = useRef(false);
+  const rootId = talkRef?.rootId;
+  useEffect(() => {
+    if (!rootId || !focusField.current) return;
+    focusField.current = false;
+    let tries = 0;
+    const find = () => {
+      const field = aside.current?.querySelector<HTMLElement>('[contenteditable="true"], textarea');
+      if (field) field.focus();
+      else if (++tries < 20) requestAnimationFrame(find);
+    };
+    requestAnimationFrame(find);
+  }, [rootId]);
+  const start = useCallback(() => {
+    focusField.current = true;
+    setStarted(true);
+  }, []);
 
   // The draft's picture goes with it.
   useEffect(() => {
@@ -133,39 +172,46 @@ export function ViewerComments({
     setDraftPage(undefined);
   }, [open]);
 
-  /** A pin was pressed: the conversation opens at its message, and a video goes to its moment. */
+  /** A pin was pressed: the conversation opens at its message, a video goes to its moment, a page to its element. */
   const openPin = useCallback(
     (messageId: string) => {
       setFocusId(messageId);
       const pin = pins.find((p) => p.message.id === messageId);
       if (pin?.selection.time !== undefined) video.current?.seek(pin.selection.time);
+      if (pin?.selection.element) revealElement(pin.selection.element);
       onOpen(true);
       setJump(undefined);
       requestAnimationFrame(() => setJump(messageId));
     },
-    [pins, onOpen],
+    [pins, onOpen, revealElement],
   );
 
-  /** A message's line about this file: its pin, its moment, its page. */
+  /** A message's line about this file: its pin, its moment, its page, its element. */
   const reveal = useCallback(
     (part: LiveSelection) => {
-      const pin = pins.find(
-        (p) =>
-          (part.crop && p.selection.crop === part.crop) ||
-          (JSON.stringify(p.selection.mark) === JSON.stringify(part.mark) &&
-            p.selection.time === part.time &&
-            p.selection.page === part.page),
-      );
+      // A page's comment is its element (the one with the same number first, when two are about one element).
+      const pin = part.element
+        ? (pins.find((p) => p.selection.element === part.element && p.selection.label === part.label) ??
+          pins.find((p) => p.selection.element === part.element))
+        : pins.find(
+            (p) =>
+              (part.crop && p.selection.crop === part.crop) ||
+              (!p.selection.element &&
+                JSON.stringify(p.selection.mark) === JSON.stringify(part.mark) &&
+                p.selection.time === part.time &&
+                p.selection.page === part.page),
+          );
       if (pin) {
         setFocusId(pin.message.id);
         setJump(pin.message.id);
       }
+      if (part.element) revealElement(part.element);
       if (part.time !== undefined) {
         video.current?.pause();
         video.current?.seek(part.time);
       }
     },
-    [pins],
+    [pins, revealElement],
   );
   // A message's line elsewhere opened this file at part of it: the comments open there.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once the comments are read
@@ -183,6 +229,7 @@ export function ViewerComments({
       const agent = request.agentId === null ? null : fileAgent;
       const words = [agent ? `@${agent.handle}` : "", request.text?.trim() ?? ""].filter(Boolean).join(" ");
       if (words) setPrefill({ text: `${words} `, key: Date.now() });
+      setStarted(true);
       onOpen(true);
     },
     [fileAgent, onOpen],
@@ -208,12 +255,35 @@ export function ViewerComments({
       setDraft({ selection, thumb: null, pictures: null, key });
       setDraftPage(extra.page);
       setFocusId(null);
+      setStarted(true);
       onOpen(true);
       if (!mark || !picture) return;
       const pictures = await takeMarkPictures(picture.source, picture.width, picture.height, mark);
       if (!pictures) return;
       const thumb = URL.createObjectURL(pictures.crop);
       setDraft((d) => (d?.key === key ? { ...d, thumb, pictures } : d));
+    },
+    [pins.length, version, onOpen],
+  );
+
+  /**
+   * An element of a page clicked: the composer gets it ("About element 2 of the page"). The comment keeps the element
+   * itself (its CSS path, its words, its markup for the agents), no picture: the page draws only in its own frame.
+   */
+  const commentOnElement = useCallback(
+    (marked: PageMarked) => {
+      const selection: LiveSelection = {
+        label: String(pins.length + 1),
+        element: marked.element,
+        ...(marked.text ? { text: marked.text } : {}),
+        ...(marked.snippet ? { snippet: marked.snippet } : {}),
+        version,
+      };
+      setDraft({ selection, thumb: null, pictures: null, key: Date.now() });
+      setDraftPage(undefined);
+      setFocusId(null);
+      setStarted(true);
+      onOpen(true);
     },
     [pins.length, version, onOpen],
   );
@@ -261,6 +331,11 @@ export function ViewerComments({
   const onHandle = useCallback((h: VideoHandle | null) => {
     video.current = h;
   }, []);
+  const onPageHandle = useCallback((h: PageHandle | null) => {
+    pageView.current = h;
+    if (h && revealWaiting.current) h.reveal(revealWaiting.current);
+    if (h) revealWaiting.current = null;
+  }, []);
 
   // ── The file with its pins ───────────────────────────────────────────────────────────────────────────────────
   const marks: StageMarks = {
@@ -294,7 +369,11 @@ export function ViewerComments({
       variant="ghost"
       icon="comment"
       aria-pressed={markOn}
-      title={t(markOn ? "files.comments.markOff" : "files.comments.markOn")}
+      title={
+        media === "page"
+          ? t(markOn ? "files.comments.markOffPage" : "files.comments.markOnPage")
+          : t(markOn ? "files.comments.markOff" : "files.comments.markOn")
+      }
       onClick={() => {
         storage.set(STORAGE_KEYS.fileMarking, markOn ? "0" : "1");
         setMarkOn(!markOn);
@@ -310,11 +389,24 @@ export function ViewerComments({
         {resolved}
       </>
     ) : null;
-  const hint = marking ? t(`files.comments.hint.${media}` as "files.comments.hint.image") : null;
+  // A picture's zoom bar says what a press does (and reads it to a screen reader); elsewhere Marcar's tip does.
+  const hint = marking && media === "image" ? t("files.comments.hint.image") : null;
   const fileUrl = api.artifacts.fileUrl(org.id, fileId, { version });
 
   let stage: ReactNode = null;
-  if (content && media === "image") {
+  if (media === "page") {
+    const draftElement = draft?.selection.element;
+    stage = (
+      <PageCommentStage
+        artifact={artifact}
+        marks={marks}
+        draft={draftElement ? { element: draftElement, n: Number(draft.selection.label) || pins.length + 1 } : null}
+        onMark={commentOnElement}
+        onHandle={onPageHandle}
+        bar={tools ? <StageBar tools={tools} flow /> : null}
+      />
+    );
+  } else if (content && media === "image") {
     stage = (
       <ImageCommentStage
         artifact={artifact}
@@ -329,7 +421,7 @@ export function ViewerComments({
       />
     );
   } else if (content && media === "video") {
-    const bar = Boolean(hint || tools);
+    const bar = Boolean(tools);
     stage = (
       <div className="file-view file-view--image mf-viewstage">
         <VideoStage
@@ -347,7 +439,7 @@ export function ViewerComments({
             )
           }
         />
-        {bar && <StageBar hint={hint} tools={tools} top />}
+        {bar && <StageBar tools={tools} top />}
       </div>
     );
   } else if (content) {
@@ -369,7 +461,6 @@ export function ViewerComments({
           }
         />
         <StageBar
-          hint={hint}
           tools={
             <>
               {tools}
@@ -432,8 +523,10 @@ export function ViewerComments({
             escInside
             headless
           />
-        ) : (
+        ) : started ? (
           <ChannelSkeleton thread panel />
+        ) : (
+          <NoComments media={media} fileAgent={fileAgent} onStart={start} />
         )}
       </aside>
     </>
@@ -515,12 +608,104 @@ function ImageCommentStage({
   );
 }
 
-/** The bar over a video's or a PDF's stage, the picture's own (ImageZoom's): what a press does, then its tools. */
-function StageBar({ hint, tools, top = false }: { hint: string | null; tools: ReactNode; top?: boolean }) {
+/** What a page's stage takes besides the page itself. */
+type PageStageParts = Omit<Parameters<typeof PageStage>[0], "html" | "title">;
+
+/** A page in the viewer with its comments: an agent's page as it is kept, an HTML file once its text is here. */
+function PageCommentStage({ artifact, ...parts }: { artifact: ArtifactDetail } & PageStageParts) {
+  const content = artifact.content;
+  if (content.kind === "html") return <PageStage html={content.html} title={artifact.title} {...parts} />;
+  if (content.kind !== "file") return null;
+  return <FilePageStage artifact={artifact} content={content} {...parts} />;
+}
+
+/**
+ * An HTML file's page: the server's copy of a small one, else the download; its own view (loading, failing, too big
+ * to show) until there is a page to draw.
+ */
+function FilePageStage({
+  artifact,
+  content,
+  ...parts
+}: { artifact: ArtifactDetail; content: FileContent } & PageStageParts) {
+  const canPreview = content.size <= MAX_PREVIEW_BYTES;
+  const { html } = usePageText(content, artifact.id, artifact.shownVersion, canPreview);
+  if (!canPreview || html === null) {
+    return (
+      <FileView content={content} artifactId={artifact.id} version={artifact.shownVersion} title={artifact.title} />
+    );
+  }
+  return <PageStage html={html} title={artifact.title} {...parts} />;
+}
+
+/** The faces an empty column shows: the file's agent first, then the others this person may call. */
+const NO_COMMENTS_FACES = 4;
+
+/**
+ * The comments' column before the file has any: the agents one can call here, by face and name, and the conversation's
+ * own field, in its place and look, until the first comment makes the conversation (ADR 0208).
+ */
+function NoComments({
+  media,
+  fileAgent,
+  onStart,
+}: {
+  media: FileMediaKind;
+  fileAgent: Agent | null;
+  onStart: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const askable = dir.agents.filter((a) => !a.former && mayAsk(org, a) && a.id !== fileAgent?.id);
+  const agents = [...(fileAgent ? [fileAgent] : []), ...askable].slice(0, NO_COMMENTS_FACES);
+  const others = (fileAgent ? 1 : 0) + askable.length;
+  // Three names at most: two and "another agent" when more could answer, so the line stays short in the column.
+  const named =
+    others > 3
+      ? [...agents.slice(0, 2).map((a) => a.name), t("files.comments.empty.another")]
+      : agents.map((a) => a.name);
+  return (
+    <div className="viewer-talk__none">
+      <div className="viewer-talk__none-body">
+        {agents.length > 0 && (
+          // The line below names them: the faces are its picture.
+          <span className="viewer-talk__faces" aria-hidden="true">
+            {agents.map((a) => (
+              <span key={a.id} className="viewer-talk__face">
+                <AgentAvatar agentId={a.id} name={a.name} size="lg" />
+                <span className="viewer-talk__face-name">{a.name}</span>
+              </span>
+            ))}
+          </span>
+        )}
+        <p className="viewer-talk__none-title">{t("files.comments.empty.title")}</p>
+        <p className="viewer-talk__none-text">
+          {agents.length > 0
+            ? t(`files.comments.empty.ask.${media}` as "files.comments.empty.ask.image", {
+                names: new Intl.ListFormat(i18n.language, { type: "disjunction" }).format(named),
+              })
+            : t("files.comments.empty.text")}
+        </p>
+      </div>
+      <div className="channel__composer viewer-talk__startbar">
+        <ComposerStart
+          placeholder={t(`files.comments.write.${media}` as "files.comments.write.image")}
+          onStart={onStart}
+        />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The bar over a video's or a PDF's stage, the picture's own (ImageZoom's): what a press does, then its tools. Under a
+ * page (`flow`) it stands below the frame, never over what the page draws.
+ */
+function StageBar({ tools, top = false, flow = false }: { tools: ReactNode; top?: boolean; flow?: boolean }) {
   const { t } = useTranslation();
   return (
-    <div className={cx("izoom__bar mf-bar", top && "mf-bar--top")}>
-      {hint && <p className="izoom__hint small muted">{hint}</p>}
+    <div className={cx("izoom__bar mf-bar", top && "mf-bar--top", flow && "mf-bar--flow")}>
       {tools && (
         <div className="izoom__tools ac-acts" role="toolbar" aria-label={t("files.zoom.toolbar")}>
           {tools}

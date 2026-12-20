@@ -676,6 +676,9 @@ export function urlCarries(url: string, value: string): boolean {
 }
 
 export const GET_BLOCKED = "The page tried to send the password in its address; I stopped it.";
-/** The guard against that couldn't be armed (Chrome didn't confirm it in time): nothing is typed without it. */
+/** The guard against that couldn't be armed (Chrome didn't confirm it): nothing is typed without it. */
 export const UNGUARDED =
   "The browser couldn't confirm it would stop the password leaving in an address, so it wasn't typed. Try again.";
+/** The runner's connection to that Chrome was gone and couldn't be made again: Chrome started again on its page. */
+export const BROWSER_RESTARTED =
+  "The browser had to be restarted before the password could be typed, so it wasn't typed. It is open again: read the page (open the sign-in again if it is not there), then type it.";

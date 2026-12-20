@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import type { Agent, DirectMessage } from "@agenteschat/client";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
 import { buildConversations } from "../../src/features/chats/logic";
-import { AGENT_NAMES, askTargets, chatMatches, createItems, suggestAgentName } from "../../src/features/new/logic";
+import {
+  AGENT_NAMES,
+  askTargets,
+  chatDirectory,
+  createItems,
+  recipientPage,
+  suggestAgentName,
+} from "../../src/features/new/logic";
 import { agent, at } from "./fixtures";
 
 const dm = (channelId: string, who: { type: "agent" | "person"; id: string }, minutesAgo: number | null) =>
@@ -53,17 +60,47 @@ describe("New: the search for a person or an agent", () => {
     { userId: "u3", name: "Bruno Reis" },
   ];
 
+  const find = chatDirectory([theo, quiet, ada], people, "me");
+
   test("no words: every agent that talks to you and every other person, each by name", () => {
-    const found = chatMatches("", [theo, quiet, ada], people, "me");
+    const found = find("");
     expect(found.agents.map((a) => a.id)).toEqual(["ada", "theo"]);
     expect(found.people.map((p) => p.userId)).toEqual(["u3", "u2"]);
   });
 
   test("agents match by name, role or handle; people by name, ignoring case and accents", () => {
-    expect(chatMatches("vendas", [theo, ada], people, "me").agents.map((a) => a.id)).toEqual(["theo"]);
-    expect(chatMatches("ADA-D", [theo, ada], people, "me").agents.map((a) => a.id)).toEqual(["ada"]);
-    expect(chatMatches("sóuza", [theo, ada], people, "me").people.map((p) => p.userId)).toEqual(["u2"]);
-    expect(chatMatches("lima", [theo, ada], people, "me").people).toEqual([]);
+    expect(find("vendas").agents.map((a) => a.id)).toEqual(["theo"]);
+    expect(find("ADA-D").agents.map((a) => a.id)).toEqual(["ada"]);
+    expect(find("sóuza").people.map((p) => p.userId)).toEqual(["u2"]);
+    expect(find("lima").people).toEqual([]);
+  });
+  test("a single directory survives clears and repeated matches without changing the source order", () => {
+    const same = { ...ada, id: "other" };
+    const source = [theo, same, quiet, ada];
+    const search = chatDirectory(source, people.values(), "me");
+    expect(search("  ADA  ").agents).toEqual([same, ada]);
+    expect(search("vendas").agents).toEqual([theo]);
+    expect(search(" ").agents).toEqual([same, ada, theo]);
+    expect(search("BIA").agents).toEqual([]);
+    expect(search("bruno").people).toEqual([people[2]]);
+    expect(search("Lima").people).toEqual([]);
+    expect(source).toEqual([theo, same, quiet, ada]);
+  });
+
+  test("only the visible batch is mounted, and a query can still reach the last person", () => {
+    const large = Array.from({ length: 1000 }, (_, i) => ({
+      userId: String(i),
+      name: `User ${String(i).padStart(3, "0")}`,
+    }));
+    const search = chatDirectory([], large, null);
+    const rows = search("").people;
+    const first = recipientPage(rows, 1);
+    expect(first.shown.length).toBe(16);
+    expect(first.remaining).toBe(984);
+    expect(recipientPage(rows, 2).shown.slice(0, 16)).toEqual(first.shown);
+    expect(recipientPage(rows, 63)).toEqual({ shown: rows, remaining: 0 });
+    expect(recipientPage(search("999").people, 1)).toEqual({ shown: [large[999]], remaining: 0 });
+    expect(recipientPage([], 1)).toEqual({ shown: [], remaining: 0 });
   });
 });
 

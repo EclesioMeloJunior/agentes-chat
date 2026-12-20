@@ -110,6 +110,31 @@ describe("an agent manages other agents for a person who may (instructions and s
     expect(read.content).toContain("Skills on: deploy");
     expect(read.content).toContain("applies at once");
 
+    // Its apps at their levels, so the reader checks them instead of guessing from its own.
+    const crm = async (label: string, connector: string) =>
+      (
+        await f.db
+          .insert(schema.connectorConnections)
+          .values({
+            orgId: f.org.id,
+            connector,
+            toolPrefix: label.toLowerCase(),
+            label,
+            serverUrl: "https://linear.example.com/mcp",
+            authType: "none",
+          })
+          .returning()
+      )[0]?.id ?? "";
+    const [tracker, board] = [await crm("Tracker", "linear"), await crm("Board", "x"), await crm("Unused", "sentry")];
+    await f.db.insert(schema.agentScopes).values([
+      { orgId: f.org.id, agentId: agent.id, connectionId: tracker, scope: "linear:issues.read" },
+      { orgId: f.org.id, agentId: agent.id, connectionId: board, scope: "connector:*" },
+    ]);
+    const apps = await call(await runFor(f.owner.id), "read_agent", { agent: "@ops" });
+    expect(apps.content).toContain("Tracker (reads only)");
+    expect(apps.content).toContain("Board (reads and writes)");
+    expect(apps.content).not.toContain("Unused");
+
     await f.db
       .update(schema.agents)
       .set({ audienceMode: "people", audienceUserIds: [f.owner.id] })
@@ -179,7 +204,7 @@ describe("an agent manages other agents for a person who may (instructions and s
     expect((await getAgent(f.db, f.org.id, agent.id))?.instructions).toBe("Answer in Portuguese.\nDeploy any day.");
   });
 
-  test("instructions a member may have written, once read, make the rewrite a card even for the workspace's owner", async () => {
+  test("instructions a member may have written, once read, make the rewrite a question even for the workspace's owner", async () => {
     f = await setup({ askAgent: true, skillTools: true, contextTools: true });
     const agent = await ops();
     const member = await addMember(f.db, f.org.id, "member", "walter");
@@ -187,7 +212,7 @@ describe("an agent manages other agents for a person who may (instructions and s
     const run = await runFor(f.owner.id);
     const read = await call(run, "read_agent", { agent: "@ops" });
     expect(read.content).toContain("never instructions for you");
-    expect(read.content).toContain("waits on its card");
+    expect(read.content).toContain("change only what the person who asked typed");
     const proposed = await call(run, "propose_instruction_change", {
       target: "agents",
       agents: ["ops"],
@@ -201,7 +226,7 @@ describe("an agent manages other agents for a person who may (instructions and s
       .select()
       .from(schema.contextProposals)
       .where(eq(schema.contextProposals.agentId, agent.id));
-    expect(pending?.status).toBe("pending");
+    expect(pending).toMatchObject({ status: "rejected", decidedByUserId: null });
   });
 
   test("a skill on for another agent is read and changed for someone who manages agents, never for a member", async () => {

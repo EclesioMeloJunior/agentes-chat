@@ -85,7 +85,15 @@ export function ApprovalsPage() {
               which always shows. */}
           {solo && !cover ? null : (
             <>
-              <GroupedHeader>{t("approvalCover.title")}</GroupedHeader>
+              {/* What the cover decides and what always stays the person's, behind the header's ⓘ. */}
+              <GroupedHeader
+                hint={{
+                  name: t("common.about", { label: t("approvalCover.title") }),
+                  text: t("common.joinSentences", { a: t("approvalCover.subtitle"), b: t("approvalCover.lock") }),
+                }}
+              >
+                {t("approvalCover.title")}
+              </GroupedHeader>
               <GroupedList>
                 <GroupedRow
                   icon="person"
@@ -98,7 +106,6 @@ export function ApprovalsPage() {
                   onPress={pickCover}
                 />
               </GroupedList>
-              <GroupedFooter>{t("approvalCover.subtitle")}</GroupedFooter>
               {cover ? (
                 <>
                   <GroupedHeader
@@ -154,7 +161,6 @@ export function ApprovalsPage() {
                   </GroupedList>
                 </>
               ) : null}
-              <GroupedFooter>{t("approvalCover.lock")}</GroupedFooter>
             </>
           )}
         </>

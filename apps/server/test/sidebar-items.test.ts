@@ -57,10 +57,12 @@ test("a stored tools' order is never trusted as is: unknown tools dropped, repea
 });
 
 test("a saved layout holding a removed tool and an unknown one reads as the tools this build knows", () => {
-  expect(sidebarItemsOf({ approvals: "always", from_a_newer_server: "more", wiki: "always" })).toEqual({
+  expect(
+    sidebarItemsOf({ approvals: "always", proposals: "always", from_a_newer_server: "more", wiki: "always" }),
+  ).toEqual({
     wiki: "always",
   });
-  expect(sidebarToolOrderOf(["approvals", "drive", "from_a_newer_server"])).toEqual([
+  expect(sidebarToolOrderOf(["approvals", "drive", "proposals", "from_a_newer_server"])).toEqual([
     "drive",
     ...SIDEBAR_ITEMS.filter((i) => i !== "drive"),
   ]);
@@ -104,22 +106,23 @@ test("the sidebar's tools: each person's own, per workspace, known tools and pla
   // Nothing moved yet: every tool on the app's default.
   expect(await items()).toEqual({});
 
-  const saved = await owner(sidebar, { method: "PUT", json: { items: { wiki: "always", proposals: "always" } } });
+  const saved = await owner(sidebar, { method: "PUT", json: { items: { wiki: "always", routines: "always" } } });
   expect(saved.status).toBe(200);
-  expect(await saved.json()).toEqual({ items: { wiki: "always", proposals: "always" } });
-  expect(await items()).toEqual({ wiki: "always", proposals: "always" });
+  expect(await saved.json()).toEqual({ items: { wiki: "always", routines: "always" } });
+  expect(await items()).toEqual({ wiki: "always", routines: "always" });
 
   // A tool or a place the app doesn't know, or "when there's something" for a tool with no count: refused, kept.
-  // Approvals is no longer a tool (ADR 0218: the inbox lists them).
+  // Approvals and agent improvements are now part of the inbox.
   for (const bad of [
     { settings: "always" },
     { approvals: "more" },
     { wiki: "hidden" },
     { wiki: "auto" },
-    { proposals: null },
+    { proposals: "always" },
+    { routines: null },
   ])
     expect((await owner(sidebar, { method: "PUT", json: { items: bad } })).status).toBe(400);
-  expect(await items()).toEqual({ wiki: "always", proposals: "always" });
+  expect(await items()).toEqual({ wiki: "always", routines: "always" });
   expect((await owner(sidebar, { method: "PUT", json: { items: { threads: "auto" } } })).status).toBe(200);
 
   // Someone else in the workspace keeps their own; so does the owner in another workspace.
@@ -171,8 +174,7 @@ test("one tool at a time: the server keeps the other choices, so a device that n
     { item: "approvals", place: "always" },
     { item: "wiki", place: "hidden" },
     { item: "wiki", place: "auto" },
-    // Agent improvements wait on nobody (ADR 0219): it has no count.
-    { item: "proposals", place: "auto" },
+    { item: "proposals", place: "always" },
     { item: "wiki" },
   ])
     expect((await move(bad)).status).toBe(400);
@@ -244,7 +246,6 @@ test("the tools' order: each person's own, per workspace, every tool once, besid
   const driveFirst = [
     "drive",
     "waiting",
-    "proposals",
     "threads",
     "issues",
     "wiki",
@@ -274,7 +275,11 @@ test("the tools' order: each person's own, per workspace, every tool once, besid
 
   // A tab left open across a deploy: a tool it never knew drops, one it lacks goes to the end, a repeat counts once.
   const forgotten = [...driveFirst.slice(1), "drive"];
-  for (const stale of [driveFirst.slice(1), ["settings", ...driveFirst.slice(1)], [...forgotten, "drive"]]) {
+  for (const stale of [
+    driveFirst.slice(1),
+    ["settings", "proposals", ...driveFirst.slice(1)],
+    [...forgotten, "drive"],
+  ]) {
     const res = await put({ order: stale });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ order: forgotten });

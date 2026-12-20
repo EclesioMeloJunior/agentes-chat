@@ -1,32 +1,22 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useRef } from "react";
 import { Platform, Pressable, Text as RNText, ScrollView, type ScrollViewInstance, View } from "react-native";
 import { Count } from "./Count";
+import { filterSurface } from "./field-surface";
+import { FILTER_CHIP as CHIP, revealFilter } from "./filter-layout";
 import { haptics } from "./haptics";
 import { Icon } from "./Icon";
 import type { IconName } from "./icons.data";
+import { InSectionSheet } from "./inSectionSheet";
+import { controlRadius } from "./radius";
 import { SCREEN_X, TOOL_H, TOUCH } from "./rhythm";
 import { rippleOf } from "./ripple";
 import { systemText } from "./Text";
 import { useTheme } from "./theme";
 import { CHROME_MAX_SCALE, weights } from "./type-scale";
 
-/** How much of the pill before stays in sight when the row follows the selected one. */
-const PEEK = 40;
-
 const ANDROID = Platform.OS === "android";
-
-/**
- * How far a pill's target reaches above and below it: iOS's 44, Material's 48 on Android (its filter chip is 32 tall,
- * FilterChipTokens, like the pill).
- */
-const SLOP = ((ANDROID ? 48 : TOUCH) - TOOL_H) / 2;
-
-/**
- * Android's chip (Material 3's filter chip, FilterChipTokens): 8 corners, a 1dp outline while off, 16 at its sides
- * (8 before the 18dp check of a chosen one), its words in LabelLarge (14/20, medium, 0.1 of tracking). The outline sits
- * inside the chip's 32 here, so the sides are counted from its outer edge.
- */
-const CHIP = { radius: 8, outline: 1, side: 16, checkSide: 8, check: 18, gap: 8 } as const;
+const CHIP_RADIUS = controlRadius(TOOL_H);
+const SLOP = (TOUCH - TOOL_H) / 2;
 const LABEL_LARGE = { ...systemText("subhead", weights.medium), letterSpacing: 0.1 };
 
 export interface FilterItem {
@@ -49,23 +39,49 @@ export interface FiltersProps {
 }
 
 /**
- * Horizontal pills over a list; the selected one is ink, and the row follows it when it changes from outside. On
+ * Horizontal filters over a list; the selected one is ink, and the row follows it when it changes from outside. On
  * Android they are Material's filter chips: outlined, the chosen one in the tonal fill with a check.
  */
 export function Filters({ items, value, onChange }: FiltersProps) {
-  const { colors } = useTheme();
+  const { colors, reducedMotion, fieldEdges } = useTheme();
+  const inSheet = useContext(InSectionSheet);
   const row = useRef<ScrollViewInstance>(null);
-  const lefts = useRef(new Map<string, number>());
-  useEffect(() => {
-    const left = lefts.current.get(value);
-    if (left !== undefined) row.current?.scrollTo({ x: Math.max(0, left - PEEK), animated: true });
-  }, [value]);
+  const boxes = useRef(new Map<string, { x: number; width: number }>());
+  const offset = useRef(0);
+  const viewport = useRef(0);
+  const reveal = useCallback(
+    (animated: boolean) => {
+      const box = boxes.current.get(value);
+      if (!box) return;
+      const x = revealFilter(box, offset.current, viewport.current, SCREEN_X);
+      if (x === null) return;
+      offset.current = x;
+      row.current?.scrollTo({ x, animated: animated && !reducedMotion });
+    },
+    [value, reducedMotion],
+  );
+  useEffect(() => reveal(true), [reveal]);
+  const measure = (key: string, box: { x: number; width: number }) => {
+    boxes.current.set(key, box);
+    if (key === value) reveal(false);
+  };
   return (
     <ScrollView
       ref={row}
       horizontal
+      onLayout={(e) => {
+        viewport.current = e.nativeEvent.layout.width;
+        reveal(false);
+      }}
+      onScrollEndDrag={(e) => {
+        offset.current = e.nativeEvent.contentOffset.x;
+      }}
+      onMomentumScrollEnd={(e) => {
+        offset.current = e.nativeEvent.contentOffset.x;
+      }}
       showsHorizontalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
+      // The horizontal list must pass the first tap on a filter through too (LargeTitleScreen).
+      keyboardShouldPersistTaps={inSheet ? "always" : "handled"}
       // A ScrollView grows and shrinks by default: in a screen's column beside another one, the chips took half the
       // height, and under a list that fills the rest (the tasks board) they were squeezed and cut at the bottom.
       // A touch never reaches past its scroll view, so the row takes in the pills' whole target above and below
@@ -83,8 +99,8 @@ export function Filters({ items, value, onChange }: FiltersProps) {
             <View
               key={item.key}
               hitSlop={{ top: SLOP, bottom: SLOP }}
-              onLayout={(e) => lefts.current.set(item.key, e.nativeEvent.layout.x)}
-              style={{ borderRadius: CHIP.radius, overflow: "hidden" }}
+              onLayout={(e) => measure(item.key, e.nativeEvent.layout)}
+              style={{ borderRadius: CHIP_RADIUS, overflow: "hidden" }}
             >
               <Pressable
                 onPress={pick}
@@ -94,13 +110,10 @@ export function Filters({ items, value, onChange }: FiltersProps) {
                 android_ripple={rippleOf(colors.ripple)}
                 style={{
                   minHeight: TOOL_H,
-                  paddingLeft: (on ? CHIP.checkSide : CHIP.side) - CHIP.outline,
-                  paddingRight: CHIP.side - CHIP.outline,
-                  borderRadius: CHIP.radius,
+                  paddingHorizontal: (on ? CHIP.checkSide : CHIP.side) - CHIP.outline,
+                  borderRadius: CHIP_RADIUS,
                   borderWidth: CHIP.outline,
-                  // Off: the separator's outline (Material's outline variant) on nothing; on: the tonal fill.
-                  borderColor: on ? "transparent" : colors.separator,
-                  backgroundColor: on ? colors.tonal : "transparent",
+                  ...filterSurface(colors, fieldEdges, "android", on),
                   flexDirection: "row",
                   alignItems: "center",
                   gap: CHIP.gap,
@@ -121,7 +134,7 @@ export function Filters({ items, value, onChange }: FiltersProps) {
         return (
           <Pressable
             key={item.key}
-            onLayout={(e) => lefts.current.set(item.key, e.nativeEvent.layout.x)}
+            onLayout={(e) => measure(item.key, e.nativeEvent.layout)}
             onPress={() => {
               if (!on) haptics.selection();
               pick();
@@ -135,10 +148,11 @@ export function Filters({ items, value, onChange }: FiltersProps) {
             <View
               style={{
                 minHeight: TOOL_H,
+                minWidth: TOUCH,
+                justifyContent: "center",
                 paddingHorizontal: 14,
-                borderRadius: 999,
-                // Off, the search field's fill: `sunken` is darker than the dark page, and the pill vanished.
-                backgroundColor: on ? colors.ink : colors.plate,
+                borderRadius: CHIP_RADIUS,
+                ...filterSurface(colors, fieldEdges, "ios", on),
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 6,

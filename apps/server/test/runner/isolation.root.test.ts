@@ -932,7 +932,14 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
   test.if(has(GRADLE))(
     "Gradle and the Kotlin daemon: two agents build at once, each with its own daemons",
     async () => {
-      const kotlin = /kotlinc-jvm (\d+\.\d+\.\d+)/.exec(runSync("kotlinc", ["-version"]).output)?.[1] ?? "2.2.21";
+      const kotlin =
+        process.env.AGENTES_TEST_KOTLIN ??
+        /kotlinc-jvm (\d+\.\d+\.\d+)/.exec(runSync("kotlinc", ["-version"]).output)?.[1] ??
+        "2.2.21";
+      // CI's guest hands over a read-only cache of the plugin and what it resolves (scripts/isolation-vm.sh): the builds
+      // run offline, never at Maven Central's mercy.
+      const ro = process.env.AGENTES_TEST_GRADLE_RO;
+      const gradle = ro ? `GRADLE_RO_DEP_CACHE=${ro} ${GRADLE} build --offline` : `${GRADLE} build`;
       const builds = [A, B].map((u) => {
         const dir = path.join(systemLauncher(u).home, "app");
         mkdirSync(path.join(dir, "src/main/kotlin"), { recursive: true });
@@ -943,7 +950,7 @@ describe.if(ROOT)("the agents' isolation on this computer, as root", () => {
         );
         writeFileSync(path.join(dir, "src/main/kotlin/Main.kt"), 'fun main() = println("hi")\n');
         must("chown", ["-R", `${u.uid}:${agentGid(u.user)}`, dir]);
-        const c = launch(u, ["/bin/sh", "-c", `cd ${dir} && ${GRADLE} build --console=plain 2>&1`]);
+        const c = launch(u, ["/bin/sh", "-c", `cd ${dir} && ${gradle} --console=plain 2>&1`]);
         return new Promise<{ code: number | null; out: string }>((resolve) => {
           const child = spawn(c.argv[0] as string, c.argv.slice(1), {
             cwd: "/",

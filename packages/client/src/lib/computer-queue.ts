@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import type { ComputerQueue, Message, QueuePurpose, QueueWaiting, QueueWorking } from "../api/types";
 import type { MessageReceipt, ReceiptPhase, ReceiptsState } from "../realtime/receipts";
 import { maintenanceLine, maintenanceOf } from "./computer-maintenance";
-import { durationText, joinNames, ordinalForm } from "./format";
+import { durationText, joinNames, ordinalText } from "./format";
 import { agentGrammar } from "./grammar";
 
 /**
@@ -17,10 +17,7 @@ export const etaMinutes = (iso: string, now: number) => Math.max(1, Math.round((
 export { durationText };
 
 /** "1st", "4º", "4." in the language's own ordinal form. */
-export function nthText(t: TFunction, locale: string, n: number) {
-  const form = ordinalForm(locale, n);
-  return t(`queue.nth.${form === "one" || form === "two" || form === "few" ? form : "other"}`, { n });
-}
+export const nthText = (t: TFunction, locale: string, n: number) => ordinalText(t, locale, "queue.nth", n);
 
 export type QueueRow<T> = T & {
   /** The viewer asked for it: highlighted. */
@@ -63,7 +60,7 @@ export const queueButtonText = (t: TFunction, queue: ComputerQueue | null | unde
   queue?.waiting.length ? t("queue.button", { count: queue.waiting.length }) : t("queue.buttonIdle");
 
 /** "In line · starts soon" whatever holds the line, or "Nobody in line". */
-export function queueStatusText(t: TFunction, view: QueueView, queue?: Pick<ComputerQueue, "moving" | "maintenance">) {
+export function queueStatusText(t: TFunction, view: QueueView, queue?: Pick<ComputerQueue, "maintenance">) {
   const away = maintenanceOf(queue);
   return away?.away ? maintenanceLine(t, away) : t(view.full ? "queue.waiting" : "queue.free");
 }

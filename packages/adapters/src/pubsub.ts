@@ -39,6 +39,9 @@ export function holdEvents<T extends PubSub | undefined>(target: T) {
 /** Topic of everything happening in one channel. */
 export const channelTopic = (channelId: string) => `channel:${channelId}`;
 
+/** What a call's hidden recording viewer hears besides the channel's call events (`stop`, and the media lanes' own). */
+export const recorderTopic = (callId: string) => `recorder:${callId}`;
+
 /** Server-side: every `user.typing`, also published on its channel's topic (an agent's quiet window, ADR 0112). */
 export const typingTopic = "typing";
 
@@ -47,6 +50,12 @@ export const orgTopic = (orgId: string) => `org:${orgId}`;
 
 /** Events for one person in one organization (approvals waiting for them, DMs). */
 export const userTopic = (orgId: string, userId: string) => `user:${orgId}:${userId}`;
+
+/**
+ * Events for one person in every organization they have open (a connector sign-in their desktop app may receive,
+ * ADR 0299): a window showing another workspace hears them too.
+ */
+export const personTopic = (userId: string) => `person:${userId}`;
 
 /** Server-side: each new message's channel, for the unread marks of its members' sockets. Never forwarded as is. */
 export const chatActivityTopic = "chat-activity";

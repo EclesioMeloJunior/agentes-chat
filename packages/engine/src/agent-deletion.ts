@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, like, ne, or, schema, sql } from "@agenteschat/db";
 import { deletedHandle, requireAgentManager } from "./agents";
 import { recordAudit } from "./audit";
+import { notifyBrowser, revokeAgentBrowsers } from "./browser/devices";
 import { invalidateOrg } from "./cache";
 import { stopOrgWork } from "./cancel";
 import { NotFoundError } from "./errors";
@@ -11,6 +12,7 @@ import { publishMachineAgentsChanged } from "./machines";
 import { concludeMission, type MissionDeps, OPEN_MISSION_STATUSES } from "./missions";
 import { resolveNotifications } from "./notifications";
 import { recordOperatorEvent } from "./operator-events";
+import { removeAgentPlugins } from "./plugins/installs";
 import { refuseRightHand } from "./right-hand";
 import { deleteAgentRoutines, type RoutineDeps } from "./routines";
 import { removeAgentSecrets } from "./secrets";
@@ -87,9 +89,16 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
   );
   // Before the tombstone: the runner finds a secret's file by the agent's handle.
   await removeAgentSecrets({ db, machines: deps.hub ? { hub: deps.hub } : null }, actorId, orgId, agentId);
+  // Its plugins leave its computer and their keys the Vault (ADR 0280 §9), also run as the agent by its handle.
+  await removeAgentPlugins(
+    { db, pubsub: deps.pubsub, machines: deps.hub ?? undefined, publicUrl: deps.publicUrl ?? "" },
+    actorId,
+    orgId,
+    agentId,
+  );
 
   const now = new Date();
-  const { released, dms } = await db.transaction(async (tx) => {
+  const { released, dms, browsers } = await db.transaction(async (tx) => {
     const released = await releaseAgentLogin(tx, orgId, agentId);
     // Only its name, role and look stay: every other setting goes back to its default.
     const [gone] = await tx
@@ -192,9 +201,11 @@ export async function eraseAgent(deps: AgentDeletionDeps, actorId: string, orgId
       details: { name: agent.name, handle: agent.handle },
     });
     await recordOperatorEvent(tx, { type: "agent.deleted", orgId, userId: actorId, data: { agentId } });
-    return { released, dms };
+    const browsers = await revokeAgentBrowsers(tx, orgId, agentId);
+    return { released, dms, browsers };
   });
   invalidateOrg(orgId);
+  await Promise.all(browsers.map((browser) => notifyBrowser(deps, browser)));
   // What it waited on people for (approvals, questions, handoffs, secrets) leaves their inboxes, as a closed source
   // does.
   const waiting = await db

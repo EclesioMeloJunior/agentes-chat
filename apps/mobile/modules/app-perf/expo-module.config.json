@@ -1,0 +1,11 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["AppPerfModule"],
+    "appDelegateSubscribers": ["AppPerfLifecycleSubscriber"]
+  },
+  "android": {
+    "modules": ["chat.agentes.appperf.AppPerfModule"],
+    "packages": ["chat.agentes.appperf.AppPerfPackage"]
+  }
+}

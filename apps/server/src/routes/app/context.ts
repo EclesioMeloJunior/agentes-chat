@@ -2,6 +2,7 @@ import type { Adapters } from "@agenteschat/adapters";
 import { type Config, connectorOAuthApps } from "@agenteschat/config";
 import type { Database } from "@agenteschat/db";
 import {
+  type ActionServices,
   type AiStatusDeps,
   baseUrlFor,
   type ConnectorTriggerDeps,
@@ -14,6 +15,8 @@ import {
   MisconfiguredError,
   OrgDeletingError,
   orgStanding,
+  phoneJoinsCalls,
+  type RoutineDeps,
   type RoutineHookConfig,
   type RoutineHookDeps,
   requireAgentDetails,
@@ -21,7 +24,7 @@ import {
 } from "@agenteschat/engine";
 import { OpenAPIHono, z } from "@hono/zod-openapi";
 import { createMiddleware } from "hono/factory";
-import { type Auth, type SessionUser, sessionUser, signInPageUrl } from "../../auth";
+import { type Auth, type SessionUser, sessionOf, sessionUser, signInPageUrl } from "../../auth";
 import { apiError, errorResponse, validationHook } from "../../http/errors";
 import { trustedLoopbackOrigin } from "../../http/native-hosts";
 import type { Logger } from "../../logger";
@@ -51,7 +54,7 @@ export const hookConfig = (config: Config): RoutineHookConfig => ({
 export const routineHookDeps = (deps: AppDeps): RoutineHookDeps => ({
   db: deps.db,
   hooks: hookConfig(deps.config),
-  keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+  keyWrappers: [deps.adapters.keyWrapper],
   rateLimiter: deps.adapters.rateLimiter,
   pubsub: deps.adapters.pubsub,
 });
@@ -61,13 +64,41 @@ export const routineConnectorDeps = (deps: AppDeps): ConnectorTriggerDeps => {
   const composio = composioConnectorsOf(deps.adapters.mail);
   return {
     db: deps.db,
-    keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+    keyWrappers: [deps.adapters.keyWrapper],
     oauthApps: connectorOAuthApps(deps.config),
     publicUrl: deps.config.PUBLIC_URL,
     http: deps.extras?.http,
     resolveHost: deps.extras?.resolveHost,
     connect: withComposio(deps.extras?.mcpConnect ?? connectOverHttp, composio),
     composio,
+  };
+};
+
+/** What a routine's changes need from the server, as its page's route passes them. */
+export const routineDepsOf = (deps: AppDeps): RoutineDeps => ({
+  db: deps.db,
+  pubsub: deps.adapters.pubsub,
+  context: deps.extras?.context,
+  mail: deps.adapters.mail,
+  hooks: hookConfig(deps.config),
+  connectors: routineConnectorDeps(deps),
+});
+
+/** What the right hand's catalog actions need from the server, as each screen's route passes it (`ActionServices`). */
+export const actionServices = (deps: AppDeps): ActionServices => {
+  const connectors = routineConnectorDeps(deps);
+  return {
+    hooks: routineHookDeps(deps),
+    routines: { context: deps.extras?.context, mail: deps.adapters.mail, hooks: hookConfig(deps.config), connectors },
+    connectors,
+    mail: {
+      keyWrappers: connectors.keyWrappers,
+      mail: deps.adapters.mail,
+      publicUrl: deps.config.PUBLIC_URL,
+      resolveHost: deps.extras?.resolveHost,
+    },
+    ...(deps.extras?.artifacts ? { artifacts: deps.extras.artifacts } : {}),
+    hub: deps.extras?.sandbox?.machines?.hub ?? null,
   };
 };
 
@@ -106,6 +137,37 @@ export function allowedOrigins(config: Config): Set<string> {
  */
 export const APP_CLIENT_HEADER = "x-agentes-client";
 export const MOBILE_CLIENT = "mobile";
+/** The phone app's version, on each of its requests (`appVersionOf`). */
+export const APP_VERSION_HEADER = "x-agentes-app-version";
+
+/** The phone app's version from its header, or null when absent or not shaped like one (`0.1.30`, `1.2.0-rc.1`). */
+export function appVersionOf(headers: Headers): string | null {
+  const version = headers.get(APP_VERSION_HEADER);
+  return version && /^[0-9A-Za-z.+-]{1,32}$/.test(version) ? version : null;
+}
+
+/** This request's app can join calls: anything but a phone app too old to (`phoneJoinsCalls`). */
+export const joinsCalls = (headers: Headers) =>
+  headers.get(APP_CLIENT_HEADER) !== MOBILE_CLIENT || phoneJoinsCalls(appVersionOf(headers));
+
+/**
+ * Each phone session's last request, by session token: whether its app joins calls. The app's socket sends no
+ * version, so a ring on it reads its session's here (`sessionJoinsCalls`).
+ * ponytail: per process and capped, so a session with no request here yet (another replica's, one since a restart,
+ * one past the cap) reads as one that joins; keep it on the session row if that ever matters.
+ */
+const phoneSessions = new Map<string, boolean>();
+const PHONE_SESSIONS_KEPT = 20_000;
+
+function notePhoneSession(token: string, headers: Headers) {
+  if (headers.get(APP_CLIENT_HEADER) !== MOBILE_CLIENT) return;
+  phoneSessions.delete(token);
+  phoneSessions.set(token, joinsCalls(headers));
+  if (phoneSessions.size > PHONE_SESSIONS_KEPT) phoneSessions.delete(phoneSessions.keys().next().value as string);
+}
+
+/** Whether the app behind this session joins calls, as its last request here said; any session not seen does. */
+export const sessionJoinsCalls = (token: string) => phoneSessions.get(token) ?? true;
 
 /**
  * CSRF rule for state-changing requests and WebSocket upgrades: with an
@@ -169,9 +231,10 @@ export function createAppRouter(deps: AppDeps) {
 export function requireSession(auth: Auth) {
   return createMiddleware<AppEnv>(async (c, next) => {
     if (c.get("user")) return next();
-    const user = await sessionUser(auth, c.req.raw.headers);
-    if (!user) return apiError(c, 401, "unauthorized", "Sign in to continue");
-    c.set("user", user);
+    const session = await sessionOf(auth, c.req.raw.headers);
+    if (!session) return apiError(c, 401, "unauthorized", "Sign in to continue");
+    notePhoneSession(session.session.token, c.req.raw.headers);
+    c.set("user", session.user as SessionUser);
     await next();
   });
 }

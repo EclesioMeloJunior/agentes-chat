@@ -185,3 +185,27 @@ blocks between lines of text is a later step.
   composer, and the selection's bar over that composer ("Sobre …") goes, since the quote says it.
 - Not yet: the sent message's quotes don't show their source line or open the original, a voice message doesn't carry
   `quotes`, the phone's live documents have no "Citar", and a passage of a file isn't checked against the file's words.
+
+## Addendum (2026-12-14): a message of one picture, video, PDF or page talks in its comments
+
+A message that carries one picture, video, PDF or page, and no other file, had two conversations under it: its own
+thread and the file's comments, each with its line, each a place an agent could answer. Its talk is now the file's
+comments alone.
+
+- **One line under it.** Both apps show the file's comments line and never the message's own thread line or "is
+  replying in the thread" (client `talkFileOf` in `lib/artifacts.ts`; web `ChannelPage.tsx`, phone `MessageRow.tsx`).
+- **"Responder" opens the comments.** On the web the viewer opens with them beside the file; on the phone the file's
+  conversation is pushed (`openFileTalkOf`), and the message's menu has no "Responder em thread" ("Abrir thread"
+  stays for an older thread under it). In a thread, "Responder" quotes as before.
+- **A first reply goes to the comments.** `postPersonMessage` posts a reply that would start a thread under such a
+  message in the file's conversation instead, made on first use (`talkFileOfRoot`), so an older app, the API or a link
+  to the thread lands there too, and the agents it wakes answer there. The sender's own copy leaves the thread it was
+  typed in when the server's copy comes back from another conversation (client `cacheSent`); in an app older than that
+  the message lands all the same, but its copy still reads "sending…" where it was typed.
+- **No thread opens under it.** An agent asked by such a message in a channel that replies in threads (ADR 0214)
+  answers in the channel (`repliesInThreadSql` with the message's `meta`, `isMediaFileSql`), since a thread under it
+  would be a second conversation whose line the apps no longer show.
+- **Older threads stay.** A thread that already has a reply goes on where it is: replies there stay there, the thread's
+  page opens by its link, the channel's Details → Threads lists it on the web, and the message's menu opens it on the
+  phone ("Abrir thread").
+- Messages with two or more files, or with a live file or any other kind, keep their thread.

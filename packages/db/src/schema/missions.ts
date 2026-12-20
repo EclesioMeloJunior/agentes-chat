@@ -100,6 +100,8 @@ export const missions = pgTable(
     goal: text().notNull(),
     /** What the agent found before proposing it (read only); empty when a person started it. */
     findings: jsonb().$type<MissionFinding[]>().notNull().default([]),
+    /** The main session's own note (`update_plan`'s `progress_note`): done, next, key facts; read in every mission run. */
+    progressNote: text(),
     status: missionStatusEnum().notNull().default("proposed"),
     /** The executor's main session (a UUID): planned the mission, hears people, splits work. */
     mainSessionId: text().notNull(),

@@ -1,34 +1,37 @@
 import type { ConnectorDef } from "@agenteschat/client";
-import { type AgentPresetColor, gradientOf, mixHex } from "@agenteschat/ui/agent/engine";
 import { Image } from "expo-image";
 import { useMemo, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { appHeaders, lastCookie } from "@/lib/auth";
 import { serverUrl } from "@/lib/server";
-import { Icon, type IconName, Text, useTheme } from "@/ui";
+import { Icon, type IconName } from "@/ui";
 import { useColors } from "../shared/hooks";
-import { brandOf, iconUri, monogram, ownMarkUri, serverIconUri } from "./logic";
+import { brandOf, iconUri, ownMarkUri, serverIconUri } from "./logic";
+
+const ANDROID = Platform.OS === "android";
 
 /**
  * A service's mark on a tile, as the web draws it: a one-color brand icon tinted in the brand's color (the ink for
  * near-black brands), else a mark in its own colors (the web's `/brands/` files, or the icon a server connected by
- * address gave as `image`, loaded with the session), else a monogram. `check`: a small check on the corner once it
- * is connected (no tags).
+ * address gave as `image`, loaded with the session), else a plug on a neutral tile, never initials (two letters read as a
+ * word beside the name). `check`: a small check on the corner once it
+ * is connected (no tags). On Android the tile's edge is 1 dp in the separator's tone, an outlined card's: a white tile
+ * on the light page showed no edge in a hairline of the faintest line.
  */
 export function ConnectorIcon({
   def,
-  label,
   size = 44,
   check = false,
   image,
   bare = false,
 }: {
   def: Pick<ConnectorDef, "iconUrl" | "brandColor"> | null;
+  /** The service's name, said beside the mark by the caller (the tile itself is hidden from screen readers). */
   label: string;
   size?: number;
   check?: boolean;
   image?: string | null;
-  /** The mark alone, no tile around it (a request card's name line): a monogram keeps its color tile. */
+  /** The mark alone, no tile around it (a request card's name line): the plug keeps its tile. */
   bare?: boolean;
 }) {
   const c = useColors();
@@ -40,17 +43,14 @@ export function ConnectorIcon({
     const at = uri ? null : serverIconUri(serverUrl(), image);
     return at ? { uri: at, headers: appHeaders(lastCookie()) } : null;
   }, [uri, mark, image]);
-  // A saved call keeps the icon its server had then, and a newer icon deletes that file: the monogram instead.
+  // A saved call keeps the icon its server had then, and a newer icon deletes that file: the plug instead.
   const [failed, setFailed] = useState<string | null>(null);
   const tint = (def ? brandOf(def.brandColor) : null) ?? c.ink;
   const radius = Math.round(size * 0.3);
-  const { scheme } = useTheme();
-  // No logo: the first letter on a color of its own, picked by the name (the same server, the same color everywhere).
-  const lettered = !uri && !(own && own.uri !== failed);
-  const [light, deep] = gradientOf(monogramColor(label));
-  const tile = lettered ? mixHex(c.raised, light, scheme === "dark" ? 0.28 : 0.4) : c.raised;
-  const letter = scheme === "dark" ? light : deep;
-  const loose = bare && !lettered;
+  // No logo: our plug on the sunken tile, as `IconTile` draws a built-in tool.
+  const plain = !uri && !(own && own.uri !== failed);
+  const tile = plain ? c.sunken : c.raised;
+  const loose = bare && !plain;
   // Bare, the logo fills its box (no tile's margin around it).
   const markScale = loose ? 1 : null;
   return (
@@ -62,7 +62,7 @@ export function ConnectorIcon({
           height: size,
           borderRadius: radius,
           backgroundColor: loose ? "transparent" : tile,
-          borderColor: lettered || loose ? "transparent" : c.line,
+          borderColor: loose ? "transparent" : ANDROID ? c.separator : c.line,
         },
       ]}
       accessible={false}
@@ -84,10 +84,7 @@ export function ConnectorIcon({
           style={{ width: Math.round(size * (markScale ?? 0.58)), height: Math.round(size * (markScale ?? 0.58)) }}
         />
       ) : (
-        // Its line as tall as its letters: the body's taller line, in a small tile, set them low.
-        <Text variant="body" style={[styles.mono, monogramSize(size), { color: letter }]}>
-          {monogram(label)}
-        </Text>
+        <Icon name="plug" size={Math.round(size * 0.58)} color={c.muted} />
       )}
       {check ? (
         <View style={[styles.check, { backgroundColor: c.ok, borderColor: c.bg }]}>
@@ -128,24 +125,9 @@ export function IconTile({ name, size = 20, bare = false }: { name: IconName; si
   );
 }
 
-/** A monogram's letters for a tile `size` wide, on a line just as tall, so they sit in the tile's middle. */
-const MONOGRAM_COLORS: AgentPresetColor[] = ["sky", "indigo", "violet", "rose", "amber", "green", "teal"];
-/** A lettered server's color, from its name: stable across screens and launches. */
-const monogramColor = (label: string): AgentPresetColor => {
-  let h = 0;
-  for (const ch of label) h = (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0;
-  return MONOGRAM_COLORS[h % MONOGRAM_COLORS.length] ?? "sky";
-};
-
-const monogramSize = (size: number) => {
-  const fontSize = Math.round(size * 0.36);
-  return { fontSize, lineHeight: Math.round(fontSize * 1.2) };
-};
-
 const styles = StyleSheet.create({
-  tile: { alignItems: "center", justifyContent: "center", borderWidth: StyleSheet.hairlineWidth },
+  tile: { alignItems: "center", justifyContent: "center", borderWidth: ANDROID ? 1 : StyleSheet.hairlineWidth },
   bare: { borderWidth: 0 },
-  mono: { fontWeight: "700", textAlign: "center", includeFontPadding: false },
   check: {
     position: "absolute",
     right: -4,

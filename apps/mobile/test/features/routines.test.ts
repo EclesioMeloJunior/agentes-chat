@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Routine, RoutineRun } from "@agenteschat/client";
+import type { Routine, RoutineRun, RoutineScript } from "@agenteschat/client";
 import {
   byAgent,
   cleanFilter,
@@ -31,8 +31,12 @@ import {
   routineTitle,
   ruleOf,
   runCaption,
+  runScriptIcon,
+  SCRIPT_ICON,
+  scriptChoices,
   targetChoice,
   targetIcon,
+  tickHours,
   toastParts,
   whenIcon,
   zoneOf,
@@ -109,8 +113,9 @@ describe("what a routine is", () => {
     expect(routineTitle({ name: chat, prompt: chat })).toBe("Primeira linha curta");
     const words = (n: number) => Array.from({ length: n }, () => "abcdefghi").join(" ");
     expect(routineTitle({ name: words(7), prompt: words(7) })).toBe(`${words(6)}…`);
-    // A name over 80 characters is cut too, whatever the prompt.
+    // Long names stay short on rows and are shown in full on the routine's own screen.
     expect(routineTitle({ name: words(9), prompt: "x" })).toBe(`${words(6)}…`);
+    expect(routineTitle({ name: words(9), prompt: "x" }, "details")).toBe(words(9));
   });
 
   test("every N minutes, kept as a cron", () => {
@@ -145,6 +150,70 @@ describe("what a routine is", () => {
     expect(whenIcon(routine({ id: "a", trigger: once(later(HOUR)), target: reminder }))).toBe("bell");
     expect(whenIcon(routine({ id: "a", trigger: once(later(HOUR)) }))).toBe("clock");
     expect(whenIcon(routine({ id: "a" }))).toBe("clock");
+  });
+});
+
+describe("its script (ADR 0317)", () => {
+  const script = (over: Partial<RoutineScript> = {}): RoutineScript => ({
+    id: "s1",
+    status: "active",
+    summary: "Lista os erros do Sentry das últimas 24 horas",
+    agreements: 3,
+    needed: 3,
+    finished: 12,
+    escalated: 1,
+    createdAt: "2026-10-01T12:00:00.000Z",
+    promotedAt: "2026-10-04T12:00:00.000Z",
+    lastRunAt: null,
+    retired: null,
+    ...over,
+  });
+
+  test("its code for who reads the routine; the way back for who changes it, by what the script is doing", () => {
+    /** A routine whose people turned habits on (off by default). */
+    const choices = (over: Partial<Routine> = {}) => scriptChoices(routine({ id: "a", scriptsAllowed: true, ...over }));
+    expect(choices()).toBeNull();
+    expect(choices({ script: script() })).toMatchObject({ read: true, back: "undo" });
+    // While it is tested beside the agent, the way back stops the test.
+    expect(choices({ script: script({ status: "shadow", promotedAt: null }) })).toMatchObject({
+      read: true,
+      back: "stopTest",
+    });
+    // Back with the agent already: nothing to send back.
+    const retired = script({
+      status: "retired",
+      retired: { reason: "failing", at: NOW.toISOString(), byUserId: null },
+    });
+    expect(choices({ script: retired })).toMatchObject({ read: false, back: null });
+    // Who only reads the routine never sends it back; who may not read its instructions never sees the code.
+    expect(choices({ canManage: false, script: script() })).toMatchObject({ read: true, back: null });
+    expect(choices({ canSeeDetails: false, script: script({ summary: null }) })).toMatchObject({
+      read: false,
+      back: "undo",
+    });
+  });
+
+  test("Pode virar hábito, off by default: the switch where a habit fits; off, no habit and nothing to send back", () => {
+    const fits = { id: "a", scriptsAllowed: false, scriptable: true } as const;
+    const none = { script: null, read: false, back: null };
+    expect(scriptChoices(routine(fits))).toEqual({ ...none, toggle: true, allowed: false });
+    expect(scriptChoices(routine({ ...fits, scriptsAllowed: true }))).toEqual({ ...none, toggle: true, allowed: true });
+    // Turned off with a habit: none shown, nothing to send back.
+    expect(scriptChoices(routine({ ...fits, script: script() }))).toEqual({ ...none, toggle: true, allowed: false });
+    // Who only reads it sees nothing of habits off; where none fits, neither does anyone.
+    expect(scriptChoices(routine({ ...fits, canManage: false }))).toBeNull();
+    expect(scriptChoices(routine({ ...fits, scriptable: false }))).toBeNull();
+  });
+
+  test("icons: tested, doing the runs, back with the agent; a run done without AI apart from the rest", () => {
+    expect(SCRIPT_ICON).toEqual({ shadow: "code", active: "bolt", retired: "undo" });
+    expect(runScriptIcon({ mode: "active", outcome: "report" })).toBe("bolt");
+    expect(runScriptIcon({ mode: "active", outcome: "silent" })).toBe("bolt");
+    expect(runScriptIcon({ mode: "active", outcome: "silent", choices: 1 })).toBe("code");
+    expect(runScriptIcon({ mode: "active", outcome: "report", choices: 2 })).toBe("code");
+    expect(runScriptIcon({ mode: "active", outcome: "escalate" })).toBe("code");
+    expect(runScriptIcon({ mode: "shadow", outcome: "report", verdict: "agreed" })).toBe("code");
+    expect(runScriptIcon({ mode: "recheck", outcome: "error" })).toBe("code");
   });
 });
 
@@ -209,6 +278,15 @@ describe("the row's lines", () => {
     expect(at(3 * HOUR)).toEqual({ kind: "hours", h: 3, m: 0 });
     expect(at(25 * HOUR)).toEqual({ kind: "at", iso: later(25 * HOUR) });
     expect(nextLine(routine({ id: "r" }), NOW)).toEqual({ kind: "none" });
+  });
+
+  test("the detail skips a date it already lists but keeps countdowns and other dates", () => {
+    const far = later(25 * HOUR);
+    const r = routine({ id: "r", nextRunAt: far });
+    expect(nextLine(r, NOW, [far.replace("Z", "+00:00")])).toEqual({ kind: "none" });
+    expect(nextLine(r, NOW, [later(26 * HOUR)])).toEqual({ kind: "at", iso: far });
+    expect(nextLine({ ...r, nextRunAt: later(HOUR) }, NOW, [later(HOUR)])).toMatchObject({ kind: "hours" });
+    expect(nextLine({ ...r, active: false }, NOW, [far])).toEqual({ kind: "paused" });
   });
 
   test("working, a one-off that ran or was cancelled, paused, an event's week", () => {
@@ -317,6 +395,29 @@ describe("the form", () => {
       at: "2026-11-02T12:00:00.000Z",
       timezone: SP,
     });
+  });
+
+  test("editing the habit permission keeps the exact instructions and schedule, with no change for readers", () => {
+    const r = routine({
+      id: "r",
+      name: "  Status  ",
+      prompt: "  Conte as novidades.  ",
+      scriptable: true,
+      scriptsAllowed: false,
+    });
+    const saved = JSON.stringify(toApiRule(ruleOf(r, SP, today)));
+    const original = draftOf(r, SP, today);
+    expect(original.scriptsAllowed).toBe(false);
+    expect(draftChanges(r, original, saved)).toEqual({});
+    const changed = { ...original, scriptsAllowed: true };
+    expect(draftChanges(r, changed, saved)).toEqual({ scriptsAllowed: true });
+    for (const other of [
+      { ...r, canManage: false },
+      { ...r, scriptable: false },
+    ]) {
+      expect(draftOf(other, SP, today).scriptsAllowed).toBeUndefined();
+      expect(draftChanges(other, changed, saved)).toEqual({});
+    }
   });
 
   test("editing sends only what changed", () => {
@@ -476,6 +577,29 @@ describe("the horizon", () => {
       expect(k.pos).toBeCloseTo(horizonPos(k.at, from, to), 10);
     }
     expect(horizonPos(NOW, from, to)).toBeCloseTo(4 / 24, 10);
+    // On a phone's track the labels need room: a 300-point track over a day steps every six hours, each label clear.
+    const every = tickHours(300, from, to, 56);
+    expect(every).toBe(6);
+    const wide = horizonTicks(from, to, NOW, every);
+    for (const [a, b] of wide.slice(1).map((k, i) => [wide[i], k] as const))
+      expect(((b?.pos ?? 0) - (a?.pos ?? 0)) * 300).toBeGreaterThanOrEqual(56);
+    for (const k of wide) expect(k.at.getHours() % 6).toBe(0);
+    expect(tickHours(1000, from, to, 56)).toBe(3);
+  });
+
+  test("full clock labels have room on compact phones at large text sizes", () => {
+    const from = new Date(NOW.getTime() - 4 * HOUR);
+    const to = new Date(NOW.getTime() + 20 * HOUR);
+    for (const width of [234, 280, 320, 600]) {
+      const ticks = horizonTicks(from, to, NOW, tickHours(width, from, to, 84), 84 / width);
+      expect(ticks.length).toBeGreaterThan(0);
+      let end = 0;
+      for (const tick of ticks) {
+        expect(tick.pos * width - 42).toBeGreaterThanOrEqual(end);
+        end = tick.pos * width + 42;
+        expect(end).toBeLessThanOrEqual(width);
+      }
+    }
   });
 
   test("a lane's tag: minutes within the hour, else the time; none while the agent works", () => {
@@ -540,8 +664,17 @@ describe("the rule in words (the web's sentence, on the phone)", () => {
       "A cada 6 horas, a partir das 06:00",
     );
     expect(ruleSentence(t, "pt-BR", defaultRule(SP, new Date(2026, 9, 28, 15)), now, false)).toBe(
-      "Toda semana, qua, às 09:00",
+      "Toda quarta às 09:00",
     );
+  });
+
+  test("its times in the reader's language's clock, as the web's", async () => {
+    const t = await translator("en");
+    expect(ruleSentence(t, "en", base, now, false)).toBe("Every Monday at 9:00\u00a0AM");
+    const monthly: RecurrenceRule = { ...base, freq: "monthly", byMonthDay: [1], times: ["08:00", "17:30"] };
+    expect(ruleSentence(t, "en", monthly, now, false)).toBe("Every month on day 1, at 8:00\u00a0AM and 5:30\u00a0PM");
+    const third: RecurrenceRule = { ...base, freq: "monthly", byWeekday: ["TU"], bySetPos: 3 };
+    expect(ruleSentence(t, "en", third, now, false)).toBe("Every month on the 3rd Tuesday, at 9:00\u00a0AM");
   });
 
   test("a proposed agent's routine: its rule in words, else the schedule as the agent wrote it", async () => {
@@ -595,6 +728,9 @@ describe("the rule in words (the web's sentence, on the phone)", () => {
 
 test("a run's Abrir na conversa keeps off the Ver mais right above it: no slop on top", () => {
   const screen = readFileSync(join(import.meta.dir, "../../src/features/routines/RoutineScreen.tsx"), "utf8");
+  // A paused routine's Resume stays on its screen; only Pause goes in the bar's menu.
+  expect(screen).toContain('key="resume"');
+  expect(screen).toContain("r.canManage && r.active && !hasFired(r)");
   const open = screen.slice(0, screen.indexOf(`t("routines.openInChat")`));
   expect(open.slice(open.lastIndexOf("<Pressable"))).toContain("hitSlop={{ bottom: 13, left: 13, right: 13 }}");
 });
@@ -616,8 +752,8 @@ test("Nova rotina's templates: one row pushes the search, by area, and picking o
   expect(picker).toContain('router.push("/option-pick")');
   expect(picker).toContain("group: o.group");
   expect(picker).not.toContain("<Sheet");
-  // An app not connected yet has its way there, as a mailbox does.
-  expect(picker).toContain('router.push("/connectors")');
+  // An app not connected yet has its way there, the app store, as a mailbox does.
+  expect(picker).toContain('router.push("/connectors/store")');
 });
 
 test('a routine\'s runs line shows its words whole: it wraps, never ends in a "…" that hides them', async () => {
@@ -678,6 +814,19 @@ describe("Rotinas on the phone, as the web reads them", () => {
     expect(card).toContain('t("routines.webhook.pasteSecret")');
     expect(card).toContain("{ paste: value.trim() }");
     expect(card).toContain("secureTextEntry");
+  });
+
+  test("phone parity: Vem de um sistema nosso, a switch only its creator turns on, with why for everyone else", async () => {
+    const card = read("WebhookCard.tsx");
+    expect(card).toContain('label={t("routines.webhook.trustedSwitch")}');
+    expect(card).toContain('text: t("routines.webhook.trustedSwitchHelp")');
+    expect(card).toContain("const trustable = canChangeHookTrust(r, meId);");
+    expect(card).toContain('{ status: t("routines.webhook.trustedCreatorOnly") }');
+    expect(card).toContain("disabled={save.isPending || !trustable}");
+    expect(card).toContain('patch: { trigger: { type: "webhook", trusted: !data.trusted } }');
+    const t = await translator("pt-BR");
+    expect(t("routines.webhook.trustedSwitch")).toBe("Vem de um sistema nosso");
+    expect(t("routines.webhook.trustedCreatorOnly")).toBe("Só quem criou a rotina pode ligar.");
   });
 
   test("a routine's screen: the system's menu in its bar, its actions as rows, its state in words", () => {

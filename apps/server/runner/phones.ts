@@ -94,7 +94,7 @@ export const LOOK_MS = 60_000;
 export const DRIVERLESS_EVERY_MS = 9_000;
 /** How often a known Wi-Fi phone that isn't connected is looked for on the network. */
 export const RECONNECT_MS = 15_000;
-/** The longest screen recording, whatever records it: about 45 MB at 2 Mbps, under the 50 MB file limit. */
+/** The longest screen recording, whatever records it: about 45 MB at 2 Mbps. */
 export const RECORD_MAX_SECONDS = 170;
 export const IPHONE_LOG_MS = 5000;
 /** A started emulator that hasn't exited within this long is starting: a missing system image or a bad AVD ends it sooner. */

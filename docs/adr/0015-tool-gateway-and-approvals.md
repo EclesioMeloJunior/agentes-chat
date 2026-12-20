@@ -1,6 +1,6 @@
 # 0015. Tool Gateway, scopes and approvals; runs as resumable tool loops
 
-- Status: Accepted. Amended 2026-10-30: approvals a call asks for by saying why (`whyAsks`). Addenda 2026-10-31: the step limit ends with Continuar; the cap becomes a backstop and runs that go in circles stop; approved ahead (`schedule_action`)
+- Status: Accepted. Amended 2026-10-30: approvals a call asks for by saying why (`whyAsks`). Addenda 2026-10-31: the step limit ends with Continuar; the cap becomes a backstop and runs that go in circles stop; approved ahead (`schedule_action`). Addendum 2026-12-11: a run still getting somewhere goes on by itself at the cap, twice
 - Date: 2026-10-14
 - Extends 0008.
 
@@ -82,6 +82,15 @@ Amended by ADR 0107. A tool of a service through Composio runs one explicit acti
 - **A person starts it over.** Reading a person's message to the agent, or resuming on what a person decided for it (an answer to its question, an approval, a secret), drops what was found, unless the run is already ending. Continuar starts a run with nothing found, and carries what the person asked (`Transcript.request`): the new run's trigger is its own stopped reply, so the stuck and follow-through judges read that request instead.
 - **Costs stay bounded.** The Model Gateway checks the budget before every call and the stretch limits (ADR 0089) are unchanged; a stuck check is a fraction of the model call it follows.
 
+## Addendum (2026-12-11): a run still getting somewhere goes on by itself at the cap
+
+A long task should finish without anyone pressing Continuar, yet a run that reached the backstop while still doing new work stopped there and waited for that press.
+
+- **Twice, each with a fresh count.** Where a model-brain run would be told to wrap up (two calls before its cap), it goes on instead when its last steps still bring something new (`progressing`): a full window of steps in `Transcript.stuck` since it started or a person last spoke, and one of the latest three (`STUCK.progress`) got back what no remembered step had, from a call that worked. A cycle, a poll the judge let go on and a string of failures don't. Its cap grows by `AGENT_MAX_TOOL_TURNS` (`Transcript.autoContinued`, read again at every claim), at most `AUTO_CONTINUES` (2) times per run; the third time it wraps up and ends with Continuar as before. Continuar starts a run with its own count and its own two.
+- **Quiet.** Nothing is posted: the run just goes on working. Each time is a `context` step (`autoContinued: { count, turns }`), so they can be counted.
+- **Never past what holds it.** Not where long work would pause (`longWorkPause` read as long work whatever this claim's size: the plan or the budget at its pause line, unless Continuar agora or a grant in the chat lets it go on), not while an approval, a question or a secret waits on a person (`pauseOpen`), never for a routine's run (it still fails at the cap), and never once found stuck twice (that ending comes first). A person's stop ends the run at the loop's top before any of this is read.
+- **Computer brains are unchanged.** Their count is of whole turns on the computer, they get no wrap-up note, and their own calls are not kept in `Transcript.stuck`, so nothing here tells their progress.
+
 ## Addendum (2026-10-31): approved ahead
 
 A routine's run has nobody behind it, so each write it makes to a connected app asks a person at that moment (ADR 0053 §2): a post someone scheduled for 10:00 sat at 10:00 waiting for an approval. Approving ahead keeps the rule that a person approves every sensitive action and moves when they do it: they approve the exact action when it is scheduled, for that time.
@@ -103,3 +112,7 @@ People approved the same harmless command again and again ("gh pr view", "gh iss
 ## Addendum (2026-11-07): "Aprovar sempre" for a custom server's own tool
 
 People approved the same image again and again through a server connected by address (Higgsfield's), because only Composio's executor and actions could be remembered. A custom server's own tool is one action, as a Composio action is: when it asks only because of its level (an admin set it to ask, or the suggestion did), the connector source offers "Aprovar sempre" on it (`rememberAs`, the server's own tool name, `generate_image`), for that agent and with any values. Never a sensitive one (deletes, sends, payments, a destructive hint), never Composio's workbench, bash or proxy, and never a name that always asks (`customAlwaysAsks`: what `alwaysAsks` says, with merge, deploy and rollback first among them; a leading run, execute, trigger, invoke or commit, since the verb comes first in a custom server's names; or a word that runs whatever its arguments say: exec, eval, bash, shell, script, command, code, request, http, curl). Undone in Ferramentas e acesso, on the agent's page.
+
+## Addendum (2026-12-15) · Reopening a tool result
+
+An `expand` of a completed tool call already includes the original tool, arguments and result. Its outcome fingerprint uses those bytes, ignoring the id used to reopen the call. A changed number in a CSV or a different query page counts as new evidence. Repeated identical evidence under fresh ids can now trigger the existing `nothing_new` check. Expanding messages and memories still counts each item's identity. The judge, warning and stop sequence stay the same.

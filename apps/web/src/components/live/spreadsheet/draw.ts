@@ -204,6 +204,9 @@ function fontMetrics(ctx: Ctx, font: string, px: number): { ascent: number; desc
   const known = metrics.get(regular);
   if (known) return known;
   ctx.font = regular;
+  // The bounding box is measured from the current baseline: the headers leave "middle" behind them, and a measure
+  // taken in the frame after a font loads would otherwise lift every cell's text by a few pixels.
+  ctx.textBaseline = "alphabetic";
   const m = ctx.measureText("Hg");
   const ascent = m.actualBoundingBoxAscent > 0 ? m.actualBoundingBoxAscent : px * 0.72;
   const descent = m.actualBoundingBoxDescent > 0 ? m.actualBoundingBoxDescent : px * 0.22;

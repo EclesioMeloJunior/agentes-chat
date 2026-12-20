@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { PERF_BENCH } from "@/lib/perf-bench";
 import { PreviewOrg } from "@/providers/org";
 import {
+  chatBarOptions,
   coverBarOptions,
   LandOn,
   useLargeTitleOptions,
@@ -35,6 +36,7 @@ function KitStack() {
     [colors, pushed, scrollUnder],
   );
   const grouped = useMemo(() => ({ ...page, contentStyle: { backgroundColor: colors.grouped } }), [page, colors]);
+  const chat = useMemo(() => ({ ...pushed, ...chatBarOptions }), [pushed]);
   // A page over a full-bleed cover, as the app's stack pushes You and an agent's page: the pushed bar, clear.
   const cover = useMemo(
     (): NativeStackNavigationOptions => ({
@@ -52,11 +54,12 @@ function KitStack() {
       <Stack screenOptions={page}>
         <Stack.Screen name="index" options={{ ...large, title: "Ajustes" }} />
         <Stack.Screen name="controls" options={grouped} />
-        <Stack.Screen name="chat" options={page} />
+        <Stack.Screen name="chat" options={chat} />
         <Stack.Screen name="dock" options={page} />
         <Stack.Screen name="widget" options={grouped} />
-        <Stack.Screen name="header" options={page} />
+        <Stack.Screen name="header" options={chat} />
         <Stack.Screen name="approval" options={page} />
+        <Stack.Screen name="thread" options={chat} />
         <Stack.Screen name="team-week" options={page} />
         <Stack.Screen name="rows" options={page} />
         <Stack.Screen name="me" options={cover} />

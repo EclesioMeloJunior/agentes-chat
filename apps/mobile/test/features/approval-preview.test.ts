@@ -11,12 +11,18 @@ import {
   PREVIEW_APPROVALS,
   statesIn,
 } from "../../src/features/preview/approval-states";
+import { previewRows } from "../../src/features/preview/message-rows";
+import {
+  PREVIEW_THREAD_ANSWER,
+  PREVIEW_THREAD_BACKGROUND,
+  PREVIEW_THREAD_QUESTION,
+} from "../../src/features/preview/thread-stand-in";
 import { translator } from "./fixtures";
 
 const app = (path: string) => readFileSync(join(import.meta.dir, "../../app", path), "utf8");
 
 describe("the approval card's preview (preview/kit/approval)", () => {
-  test("nine states in the order asked: three waiting, approved, refused, canceled, a long one, another's, several", () => {
+  test("a message for every state, from a single command to ongoing connector access", () => {
     expect(APPROVAL_STATES.map((s) => [s.name, s.approval.status])).toEqual([
       ["1-waiting-own-tool", "pending"],
       ["2-waiting-connector", "pending"],
@@ -27,6 +33,7 @@ describe("the approval card's preview (preview/kit/approval)", () => {
       ["7-long", "pending"],
       ["8-waiting-someone-else", "pending"],
       ["9-several", "pending"],
+      ["10-connector-access", "pending"],
     ]);
     // Each its own message, with no words: the card is the whole message, as an agent's request comes.
     for (const { approval, also } of APPROVAL_STATES) {
@@ -44,10 +51,11 @@ describe("the approval card's preview (preview/kit/approval)", () => {
         expect(later.createdAt > approval.createdAt).toBe(true);
       }
     }
-    expect(PREVIEW_APPROVALS).toHaveLength(11);
+    expect(PREVIEW_APPROVALS).toHaveLength(12);
     // Another agent's, decided by someone else: the reader can't decide it, and it says who does.
     const other = APPROVAL_STATES.find((s) => s.name === "8-waiting-someone-else")?.approval;
-    expect([other?.agentId, other?.canDecide, other?.approvers?.label]).toEqual([PREVIEW_AGENT_LONG, false, "Rui"]);
+    expect([other?.agentId, other?.canDecide]).toEqual([PREVIEW_AGENT_LONG, false]);
+    expect(other?.approvers?.label).toBe("Rui, João e Marina");
     expect(PREVIEW_AGENT_LONG_ROW.name.length).toBeGreaterThan(PREVIEW_AGENT_ROW.name.length * 5);
     // The decided ones were decided an hour after they were asked, as the screenshot's card.
     for (const { approval } of APPROVAL_STATES.filter((s) => s.approval.status !== "pending"))
@@ -58,7 +66,7 @@ describe("the approval card's preview (preview/kit/approval)", () => {
     const pt = await translator("pt-BR");
     const [own, connector, asked] = APPROVAL_STATES.map((s) => s.approval);
     expect(own?.connector ?? null).toBeNull();
-    expect(approvalTitle(pt, own ?? ({} as never))).toBe("Rodar código python");
+    expect(approvalTitle(pt, own ?? ({} as never))).toBe("Executar um comando");
     expect(connector?.connector).toBe("github");
     expect(approvalTitle(pt, connector ?? ({} as never))).toBe("Atualizar a descrição do PR #128");
     // `request_approval` (ADR 0126): the agent's summary is the server's title, its details what it will do.
@@ -72,15 +80,20 @@ describe("the approval card's preview (preview/kit/approval)", () => {
     expect(names("4-7")).toEqual(["4", "5", "6", "7"]);
     expect(names("8-9")).toEqual(["8", "9"]);
     expect(names("6")).toEqual(["6"]);
-    expect(names("5-12")).toEqual(["5", "6", "7", "8", "9"]);
-    for (const all of [undefined, "", "x", "12", "3-1"]) expect(names(all)).toHaveLength(9);
+    expect(names("5-12")).toEqual(["5", "6", "7", "8", "9", "10"]);
+    for (const all of [undefined, "", "x", "12", "3-1"]) expect(names(all)).toHaveLength(10);
   });
 
   test("drawn by the conversation's own rows, on a cache of its own, walking a step per card", () => {
     const screen = app("preview/kit/approval.tsx");
-    expect(screen).toContain(
-      "<MessageRow message={messageOf(s.approval)} grouped={false} meId={PREVIEW_ME} readOnly />",
+    const rows = previewRows(
+      statesIn("4-6").map((s) => messageOf(s.approval)),
+      "bubbles",
     );
+    expect(rows.map((row) => row.run)).toEqual(["start", "mid", "end"]);
+    const answers = previewRows([PREVIEW_THREAD_QUESTION, PREVIEW_THREAD_BACKGROUND, PREVIEW_THREAD_ANSWER], "bubbles");
+    expect(answers.map((row) => row.run)).toEqual(["solo", "start", "end"]);
+    expect(answers.at(-1)?.above?.id).toBe(PREVIEW_THREAD_BACKGROUND.id);
     expect(screen).toContain("const look = useConversationLook(false, undefined, PREVIEW_CHANNEL);");
     // Every request in its cache, those joining a card too, and both agents and the people they wait on.
     expect(screen).toContain("const approvals = PREVIEW_APPROVALS;");

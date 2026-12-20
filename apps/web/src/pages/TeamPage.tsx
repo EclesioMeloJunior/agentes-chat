@@ -13,7 +13,7 @@ import { makesAgents } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { Button, Card, EmptyState, Icon, PageHeader, Segmented } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { DeleteAgentDialog } from "@/components/DeleteAgentDialog";
@@ -26,6 +26,7 @@ import { TeamSectors } from "@/components/team/TeamSectors";
 import { TeamUsage } from "@/components/team/TeamUsage";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { usePageTitle } from "@/lib/page-title";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useToast } from "@/lib/toast";
 import "./team.css";
@@ -33,16 +34,17 @@ import { CreateAgentButton } from "@/components/new-agent/new-agent-context";
 
 const VIEWS = ["list", "chart", "map", "sectors", "usage"] as const;
 type TeamView = (typeof VIEWS)[number];
-const isView = (v: string | null): v is TeamView => VIEWS.includes(v as TeamView);
+const isView = (v: string | null | undefined): v is TeamView => VIEWS.includes(v as TeamView);
 
 /**
  * Equipe (ADR 0148): one page, five views of the same people, agents and setores. Lista, Organograma (who reports to
  * whom), Mapa (one column per channel, as the team works), Setores and Governança e uso. The view is remembered in
- * this browser.
+ * this browser; a link's `?view=` (an agent's, "Gerenciar setores") opens that one.
  */
-export function TeamPage() {
+export function TeamPage({ view: asked }: { view?: string } = {}) {
   const { t } = useTranslation();
   const { org } = useOrg();
+  usePageTitle([t("team.title")]);
   const team = useTeam(org.id);
   const sectors = useAgentGroups(org.id);
   const channels = useChannels(org.id);
@@ -51,9 +53,13 @@ export function TeamPage() {
   // Asked with the page, so every view says at once whether an agent can work.
   useAiStatus(org.id);
   const [view, setView] = useState<TeamView>(() => {
+    if (isView(asked)) return asked;
     const saved = storage.get(STORAGE_KEYS.teamView);
     return isView(saved) ? saved : "list";
   });
+  useEffect(() => {
+    if (isView(asked)) setView(asked);
+  }, [asked]);
   const pick = (v: TeamView) => {
     setView(v);
     storage.set(STORAGE_KEYS.teamView, v);
@@ -92,7 +98,7 @@ export function TeamPage() {
     </>
   );
   return (
-    <div className="page team">
+    <div className="page team ac-bulkbar-room">
       <PageHeader
         title={t("team.title")}
         count={
@@ -140,7 +146,7 @@ export function TeamPage() {
       {view === "list" && archived.length > 0 && (
         <Card className="team-archived">
           <div className="team-archived__head">
-            <Icon name="archive" size={16} />
+            <Icon name="archiveBox" size={16} />
             <h2>{t("team.archived")}</h2>
           </div>
           {archived.map((a) => (

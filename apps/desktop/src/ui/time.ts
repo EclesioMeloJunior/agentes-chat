@@ -1,4 +1,5 @@
 import { clockHour } from "@agenteschat/client/lib/format";
+import { formatDuration } from "@agenteschat/client/lib/work";
 import type { TFunction } from "i18next";
 
 /** "agora", "2 min", "3 h" since a time. */
@@ -34,6 +35,14 @@ export function elapsedClock(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
+/**
+ * How long, in the few characters beside the hardware notch: "40 s", "12 min", then whole hours ("2 h"). Hours with
+ * minutes ("1 Std. 15 Min.") would run under the notch.
+ */
+export function wingDuration(t: TFunction, ms: number): string {
+  return ms < 3_600_000 ? formatDuration(t, ms) : t("work.duration.hours", { count: Math.floor(ms / 3_600_000) });
+}
+
 /** The last part of a path, for showing a folder by its name. */
 export function baseName(path: string): string {
   const parts = path.replace(/\/+$/, "").split("/");
@@ -61,6 +70,20 @@ export function nightAt(): Date {
   const at = new Date();
   at.setHours(3, 0, 0, 0);
   return at;
+}
+
+/** The last night's backup time: today's 3:00 once it has passed, else yesterday's. */
+export function lastNightAt(): Date {
+  const at = nightAt();
+  if (at.getTime() > Date.now()) at.setDate(at.getDate() - 1);
+  return at;
+}
+
+/** "agentes-2026-10-14-030000.tar.gz": a backup's file name, as the server here names one made at `at` (local time). */
+export function backupFileName(at: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+  return `agentes-${day}-${two(at.getHours())}${two(at.getMinutes())}${two(at.getSeconds())}.tar.gz`;
 }
 
 /** "Ada, Bento e Lia" / "Ada, Bento and Lia". */

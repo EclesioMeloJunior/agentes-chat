@@ -1,7 +1,7 @@
 import { useAgentDetail } from "@agenteschat/client";
 import { startsDm } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { type AgentColor, Button, Icon, MenuItem, MoreMenu } from "@agenteschat/ui";
+import { type AgentColor, Button, Icon, MenuItem, MenuSeparator, MoreMenu } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,6 +14,7 @@ import { ownsOrManages } from "@/lib/agent-edit";
 import { useToast } from "@/lib/toast";
 import { useStreams } from "@/realtime/context";
 import { useAgentEdit } from "./context";
+import { HandleLine } from "./pieces";
 
 const LIVE = new Set(["running", "queued", "thinking", "waiting_approval"]);
 
@@ -66,6 +67,8 @@ export function AgentHero({
   const live = useLiveRun(agent.id);
   const busy = Boolean(live && live.status !== "waiting_approval");
   const name = draft.name.trim() || agent.name;
+  const role = draft.role.trim() || agent.role;
+  const handleLine = `@${draft.handle || agent.handle}${role ? ` · ${role}` : ""}`;
   const channelNames = (detail.data?.channels ?? []).filter((c) => saved.channels?.includes(c.id) ?? true);
   const home = channelNames[0];
   const g = agentGrammar(agent.name);
@@ -129,9 +132,13 @@ export function AgentHero({
                 {t("agentPage.copyHandle", { handle: agent.handle })}
               </MenuItem>
               {viewer === "admin" && (
-                <MenuItem icon="archive" danger onSelect={onArchive}>
-                  {t("agentPage.archive.action", g)}
-                </MenuItem>
+                <>
+                  {/* Archive stands apart from the everyday actions above it. */}
+                  <MenuSeparator />
+                  <MenuItem icon="archiveBox" danger onSelect={onArchive}>
+                    {t("agentPage.archive.action", g)}
+                  </MenuItem>
+                </>
               )}
             </MoreMenu>
             {onExpand && (
@@ -155,10 +162,7 @@ export function AgentHero({
           </span>
           <div className="agp-ident">
             <h1 className="agp-name">{name}</h1>
-            <span className="agp-handle">
-              @{draft.handle || agent.handle}
-              {(draft.role.trim() || agent.role) && ` · ${draft.role.trim() || agent.role}`}
-            </span>
+            <HandleLine>{handleLine}</HandleLine>
             <NoAiChip agentId={agent.id} />
             <UsageQueueChip agentId={agent.id} />
           </div>

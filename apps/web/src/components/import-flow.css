@@ -26,7 +26,7 @@
 /*
  * Never one card alone on the last row: a card is over a quarter of the row, so three columns at most, which
  * the nine cards (IMPORT_CARDS) fill. Where only two fit (under three 168px cards and their gaps), an odd last
- * card takes the whole row.
+ * card takes the whole row. 168px holds the longest name beside its mark.
  */
 .imp-sources {
   display: grid;
@@ -43,6 +43,12 @@
   padding: 12px;
   gap: 4px;
 }
+/* An app to import from: its mark and its name on one line (under the mark, a card was two loose lines). The wiki's
+   import keeps its stacked cards. */
+.imp-source--line {
+  align-items: center;
+  gap: var(--space-3);
+}
 .imp-mark {
   flex: none;
   width: 34px;
@@ -51,9 +57,12 @@
   place-items: center;
   margin-bottom: 4px;
   border-radius: 11px 11px 11px 4px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--ink2);
+}
+.imp-source--line .imp-mark {
+  margin-bottom: 0;
 }
 /* As the maker drew it: its own corners, never clipped to ours. */
 .imp-mark__img {
@@ -100,9 +109,9 @@
 }
 .imp-other__prompt.ac-input {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 12px;
   line-height: 1.5;
-  resize: vertical;
 }
 .imp-other__copy {
   display: flex;
@@ -277,16 +286,24 @@ html:not([data-pointer]) .imp-drop__area:focus-visible {
 /* Its state ends the words' line, or starts its own under them from the row's edge (`.ac-tailrow`). */
 .imp-row {
   --tail-gap: 10px;
+  /* The title's first line: the box (or mark), the lead and the arrow share its middle, the box on its capitals. */
+  --imp-line: 22px;
   display: flex;
   align-items: flex-start;
   gap: var(--tail-gap);
   padding: var(--row-py) 14px;
   border-top: 1px solid var(--line);
 }
-.imp-row > .ac-check,
-.imp-row__mark {
+/* A face's line is the face's height, so the face never reaches past the row's padding. */
+.imp-row:has(> .imp-row__lead > .ac-avatar) {
+  --imp-line: 24px;
+}
+/* The box and the mark: their middle on the capitals' middle, as an `.ac-iconline` lead's. The translate alone places
+   them: the kit's own top margin on a box would put it 2px under the capitals. */
+.imp-row > :is(.ac-check, .ac-radio, .imp-row__mark) {
   flex: none;
-  margin-top: 4px;
+  margin-top: 0;
+  translate: 0 calc(var(--imp-line) / 2 - var(--cap-mid) - 50%);
 }
 .imp-row__mark {
   width: 18px;
@@ -298,12 +315,17 @@ html:not([data-pointer]) .imp-drop__area:focus-visible {
 .imp-row__lead {
   flex: none;
   width: 28px;
-  min-height: 26px;
+  height: var(--imp-line);
   display: grid;
   place-items: center;
   color: var(--ink2);
 }
-/* No width of its own: the kit's ActionRow (`.ac-actrow__text`) sets it, and a page rule would outrank the kit. */
+/* No width of its own: the kit's ActionRow (`.ac-actrow__text`) sets it, and a page rule would outrank the kit. Only
+   its basis gives way to the box and the lead before it, so the words stay beside them on a phone instead of going
+   under them and leaving the box and the lead a line of their own. */
+.imp-row.ac-actrow > .ac-actrow__text {
+  flex-basis: min(24ch, 100% - 46px - 2 * var(--tail-gap));
+}
 .imp-row__text {
   display: flex;
   flex-direction: column;
@@ -316,14 +338,12 @@ label.imp-row__text {
 .imp-row__title {
   font-size: 14px;
   font-weight: 600;
+  line-height: var(--imp-line);
 }
+/* No line clamp: why a row stays behind runs to three lines on a phone, and cut short it loses its point. */
 .imp-row__line {
   color: var(--muted);
   font-size: 13px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 .imp-row__note {
   color: var(--ink2);
@@ -410,7 +430,7 @@ label.imp-row__text {
   display: grid;
   place-items: center;
   border-radius: 9px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   color: var(--ink2);
 }
 .imp-made__links {
@@ -438,7 +458,7 @@ label.imp-row__text {
   padding-left: 10px;
 }
 .imp-link:hover {
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
 }
 html:not([data-pointer]) .imp-link:focus-visible {
   outline: none;

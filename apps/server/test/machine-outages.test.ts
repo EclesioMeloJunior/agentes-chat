@@ -169,10 +169,12 @@ test("a computer's queue over HTTP: every member reads it, only the org's own co
     name: "MacBook Pro",
     moving: false,
     maintenance: null,
+    full: false,
     working: [],
     waiting: [
       {
         runId: run?.id,
+        since: expect.any(String),
         agentId,
         purpose: { kind: "person", userId: null },
         where: { channelId, threadId: null, agents: false },

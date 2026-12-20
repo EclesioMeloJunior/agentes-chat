@@ -422,6 +422,38 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
         log("machines.takeBackPlan", orgId, accountId, agentId);
         return { agentIds: agentId ? [agentId] : [] };
       },
+      // As the server: another active account of its owner's of that kind on that computer, else the API. A preview
+      // is a read: not logged.
+      releaseAccountAgents: async (orgId, accountId, agentIds, preview) => {
+        if (!preview) log("machines.releaseAccountAgents", orgId, accountId, [...agentIds]);
+        const account = ai.accounts.find((a) => a.id === accountId);
+        const next = ai.accounts.find(
+          (a) =>
+            a.id !== account?.id &&
+            a.machineId === account?.machineId &&
+            a.kind === account?.kind &&
+            a.ownerId === account?.ownerId &&
+            a.status === "active",
+        );
+        const results = agentIds.map((agentId) =>
+          account?.usedByIds?.includes(agentId)
+            ? {
+                agentId,
+                status: "moved" as const,
+                to: next
+                  ? { kind: "account" as const, accountId: next.id, name: next.label }
+                  : { kind: "api" as const },
+              }
+            : { agentId, status: "skipped" as const, reason: "not_on_account" as const },
+        );
+        if (!preview && account?.usedByIds) {
+          const ids = account.usedByIds;
+          const gone = new Set(agentIds.filter((id) => ids.includes(id)));
+          account.usedBy = account.usedBy.filter((_, i) => !gone.has(ids[i] ?? ""));
+          account.usedByIds = ids.filter((id) => !gone.has(id));
+        }
+        return { results };
+      },
       setAccountServes: async (orgId, accountId, serves) => {
         log("machines.setAccountServes", orgId, accountId, serves);
         return { serves, agentIds: [] };
@@ -439,6 +471,10 @@ export function createFakeMachines(ctx: MockContext, log: (method: string, ...ar
           },
           agentIds: [],
         };
+      },
+      setPlanCredits: async (orgId, target, on) => {
+        log("machines.setPlanCredits", orgId, target, on);
+        return { on };
       },
       setKeyFallback: async (orgId, on) => {
         log("machines.setKeyFallback", orgId, on);

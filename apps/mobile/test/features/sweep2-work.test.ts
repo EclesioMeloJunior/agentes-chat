@@ -92,7 +92,7 @@ describe("real steps, never content swapped in place", () => {
     const sheet = src("approvals/ApprovalSheet.tsx");
     expect(sheet).toContain('if (Platform.OS === "ios") promptRefusal(t, name, (why) => done("refuse", false, why));');
     expect(sheet).not.toContain('t("mobile.common.back")');
-    expect(sheet).toContain("onPress={startRefusing ? onClose : () => setRefusing(false)}");
+    expect(sheet).toContain("onPress={startRefusing ? onClose : () => onRefusing(false)}");
     expect(src("approvals/parts.tsx")).toContain("promptRefusal(t, name, send);");
   });
 

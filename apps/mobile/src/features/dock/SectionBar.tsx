@@ -58,12 +58,12 @@ const AGENT_GLYPH_PT = 24;
 /**
  * A tab root, and on the iPhone where the system has Liquid Glass (`useDocked`, compact width) the system's own bottom
  * toolbar at its foot (expo-router's `Stack.Toolbar`): a button for the places whose menu lists the sections (what
- * waits on you under Inbox's name), then the workspace's members (a team's: a personal workspace has its people in
- * Settings) and Connectors, each opening in a sheet over Chats, and the system's search field beside it
- * (`Stack.SearchBar` in the toolbar's slot). The search answers in the root's own list (`SearchSlot`): while it is on,
- * the root's content gives way to the search's (`SearchBody`) under the folded title, and leaving it gives the root
- * back. Elsewhere (a wide window, Android, iOS before 26) the system's tab bar holds the tabs and the
- * root is as it is. The toolbar comes after the root's screen: the list stays the screen's first view (the large title
+ * waits on you under Inbox's name), the app store right after Inbox, then the workspace's members (a team's: a
+ * personal workspace has its people in Settings), each opening in a sheet over Chats, and the system's search field
+ * beside it (`Stack.SearchBar` in the toolbar's slot). The search answers in the root's own list (`SearchSlot`): while
+ * it is on, the root's content gives way to the search's (`SearchBody`) under the folded title, and leaving it gives
+ * the root back. Elsewhere (a wide window, Android, iOS before 26) the system's tab bar holds the tabs and the root is
+ * as it is. The toolbar comes after the root's screen: the list stays the screen's first view (the large title
  * folds with it).
  */
 export function SectionRoot({ section, children }: { section: DockPlace; children: ReactNode }) {
@@ -216,16 +216,18 @@ function Docked({ section, children }: { section: DockPlace; children: ReactNode
               {t(DOCK_LABEL[to])}
             </Stack.Toolbar.MenuAction>
           ))}
-          <Stack.Toolbar.Menu inline>
-            {personal ? null : (
+          {/* The app store right after Inbox, as on the web's sidebar, with its icon: the kit's `apps` on iOS (ADR 0016
+              addendum of 2026-12-13). */}
+          <Stack.Toolbar.MenuAction icon="square.grid.2x2" onPress={() => open("store")}>
+            {t(SECTION_TITLE.store)}
+          </Stack.Toolbar.MenuAction>
+          {personal ? null : (
+            <Stack.Toolbar.Menu inline>
               <Stack.Toolbar.MenuAction icon="person.2" onPress={() => open("members")}>
                 {t(SECTION_TITLE.members)}
               </Stack.Toolbar.MenuAction>
-            )}
-            <Stack.Toolbar.MenuAction icon="powerplug" onPress={() => open("connectors")}>
-              {t("mobile.connectors.title")}
-            </Stack.Toolbar.MenuAction>
-          </Stack.Toolbar.Menu>
+            </Stack.Toolbar.Menu>
+          )}
         </Stack.Toolbar.Menu>
         <Stack.Toolbar.SearchBarSlot />
       </Stack.Toolbar>

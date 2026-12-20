@@ -23,14 +23,20 @@ test("what ships wraps a hold from its top, its lead and its button on the first
   // The lead's middle on the first line's capitals' middle, as an `.ac-iconline` lead's: the 22px line without lh.
   expect(last(shipped, ".hold-banner>:first-child", "translate")).toBe("0 calc(11px - var(--cap-mid) - 50%)");
   expect(css).toContain(
-    "@supports (top:1lh){.hold-banner>:first-child{translate:0 calc(.5lh - var(--cap-mid) - 50%)}}",
+    "@supports (top:1lh){.hold-banner>:first-child,.outage--wraps>:first-child{translate:0 calc(.5lh - var(--cap-mid) - 50%)}}",
   );
   // The button on the first line, as tall as one line to the row; on phones, on a row of its own.
   expect(last(shipped, ".hold-banner>.outage__acts", "align-self")).toBe("flex-start");
   expect(last(shipped, ".hold-banner>.outage__acts", "margin-block")).toBe("calc(11px - var(--control-h-sm) / 2)");
   expect(last(phone, ".hold-banner>.outage__acts", "margin-block")).toBe("0");
 
-  // The offline computer and setup notices keep their centred one-line strip, the × at the buttons' own gap.
+  // Who waits for an offline computer goes under its title when the line has no room for it, whole, never cut.
+  expect(last(shipped, ".outage__text", "flex-wrap")).toBe("wrap");
+  for (const part of [".outage__text", ".outage__text b", ".outage__text span"]) {
+    expect(last(shipped, part, "text-overflow")).toBeUndefined();
+    expect(last(shipped, part, "white-space")).toBeUndefined();
+  }
+  // The setup notice keeps its centred one-line strip, the × at the buttons' own gap.
   expect(last(shipped, ".outage", "align-items")).toBe("center");
   expect(last(shipped, ".outage", "min-height")).toBe("44px");
   // A button's plate stands `--action-clear` from the strip's top and bottom.
@@ -40,7 +46,8 @@ test("what ships wraps a hold from its top, its lead and its button on the first
   // On phones every notice reads from the top: the lead and the × on the title's line, whatever wraps under it.
   expect(last(phone, ".outage", "display")).toBe("grid");
   expect(last(phone, ".outage", "align-items")).toBe("start");
-  expect(last(phone, ".outage", "padding")).toBe("11px 12px");
+  // The lead, the main button and the ×'s strokes on the page's 16 side margin.
+  expect(last(phone, ".outage", "padding")).toBe("11px var(--space-4)");
   expect(declarations(phone, ".outage>:first-child").map(([, value]) => value)).toEqual([
     "0 calc(11px - var(--cap-mid) - 50%)",
     "0 calc(.5lh - var(--cap-mid) - 50%)",
@@ -62,9 +69,11 @@ test("what ships wraps a hold from its top, its lead and its button on the first
   expect(last(phone, ".outage>.outage__text:first-child", "grid-column")).toBe("1/-1");
   expect(last(phone, ".outage>.outage__text:first-child", "translate")).toBe("none");
   expect(last(shipped, ".hold-banner>.outage__text:first-child", "translate")).toBe("none");
-  // On a wider screen a hold with a plated button keeps the notice's room above and below it.
+  // On a wider screen a hold or an offline computer's notice with a plated button keeps the notice's room above and
+  // below it. With a ghost button alone the notice keeps the 44px strip.
   const wide = atRule(css, "@media (min-width: 641px)");
-  expect(last(wide, ".outage.hold-banner:has(>.outage__acts>.ac-btn:not(.ac-btn--ghost))", "padding-block")).toBe(
-    "calc(var(--action-clear) + var(--control-h-sm) / 2 - 11px)",
-  );
+  const plated = ".outage:is(.hold-banner,.outage--wraps):has(>.outage__acts>.ac-btn:not(.ac-btn--ghost))";
+  const room = "calc(var(--action-clear) + var(--control-h-sm) / 2 - 11px)";
+  expect(last(wide, plated, "padding-block")).toBe(room);
+  expect(last(wide, ".outage.outage--wraps", "padding-block")).toBeUndefined();
 });

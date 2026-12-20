@@ -3,7 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { act, cleanup } from "@testing-library/react";
+import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -60,20 +60,24 @@ describe("an approval the agent asked for again", () => {
     expect(old.classList.contains("rq__item--replaced")).toBe(true);
     // Its title and one quiet line; no time while the newer one waits, the card's one time being when it was asked
     // (ADR 0273, addendum of 2026-12-03).
-    expect(old.querySelector(".rq__result:not([data-tone]) .rq__result-line")?.textContent).toBe(
+    expect(old.querySelector(".rq__result:not([data-tone]) .rq__result-text")?.textContent).toBe(
       "Substituída pela versão abaixo",
     );
     // One line: no values, no message, no buttons.
     expect(old.querySelector(".rq-letter")).toBeNull();
     expect(old.querySelector("button")).toBeNull();
     const fresh = card.querySelector('.rq__item[data-status="pending"]') as HTMLElement;
-    const letter = fresh.querySelector(".rq-letter") as HTMLElement;
-    expect(letter.querySelector(".rq-letter__subject")?.textContent).toBe("Re: Feedback de Rita");
-    expect(letter.querySelector(".rq-letter__to")?.textContent).toBe("Para quem enviou a mensagem");
-    expect(letter.querySelector(".rq-letter__body")?.textContent).toBe(BODY);
     // The ids say nothing to a person: not on the card's line.
     expect(fresh.textContent).not.toContain("3f2a9c1e");
     expect(fresh.textContent).not.toContain("Email id");
+    // The message as it goes out, in what "Detalhes" opens.
+    expect(fresh.querySelector(".rq-mail")).toBeNull();
+    await act(async () => fireEvent.click(within(fresh).getByRole("button", { name: "Ver detalhes" })));
+    await settle(2);
+    const letter = fresh.querySelector(".rq-mail") as HTMLElement;
+    expect(letter.querySelector(".rq-mail__subject")?.textContent).toBe("Re: Feedback de Rita");
+    expect(letter.querySelector(".rq-mail__to")?.textContent).toBe("Para quem enviou a mensagem");
+    expect(letter.querySelector(".rq-mail__body")?.textContent).toBe(BODY);
     (globalThis as { geometrySnapshot?: () => void }).geometrySnapshot?.();
   });
 
@@ -98,6 +102,8 @@ describe("an approval the agent asked for again", () => {
     await settle(4);
     await act(async () => r.sockets.last().open());
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
+    await act(async () => fireEvent.click(within(card).getByRole("button", { name: "Ver detalhes" })));
+    await settle(2);
     const preview = card.querySelector(".rq-mail") as HTMLElement;
     expect(preview.querySelector(".rq-mail__to")?.textContent).toStartWith("Para maximiliano.");
     // The markup is not the message: its words are.

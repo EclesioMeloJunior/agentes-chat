@@ -6,7 +6,7 @@ import type {
   PermissionNeed,
   PhoneDevice,
 } from "@agenteschat/client";
-import { useAuthConfig, useMachinePause, useMachines } from "@agenteschat/client";
+import { codingApps, useAuthConfig, useMachinePause, useMachines } from "@agenteschat/client";
 import {
   deviceName,
   doctorShown,
@@ -64,6 +64,7 @@ import {
   MenuItem,
   MenuSeparator,
   MoreMenu,
+  Notice,
   ProviderLogo,
   Select,
   SettingRow,
@@ -92,7 +93,7 @@ import {
   type DeviceTarget,
   usePowerAction,
 } from "./DevicesSection";
-import { PhoneLive } from "./PhoneLive";
+import { PhoneLiveCard } from "./PhoneLive";
 import { DevicePortrait, Facts, StatusPill, useOwner } from "./parts";
 import { useDevices, useStopPhone, useUpdateComputer, useUpdatePhone } from "./queries";
 import { WhoCanUseRow } from "./WhoCanUse";
@@ -217,10 +218,19 @@ function StatusLine({
   const sentence = text ?? statusSentence(t, i18n.language, status, { host, hostOs, ios, maintenance, cli });
   const label = status.kind === "in_use" && status.label ? status.label : null;
   if (!sentence && !action) return null;
+  const look = statusLook(status);
+  const words = text ?? (sentence && codeAndBold(sentence, "cb", [host]));
+  // The pill beside the name carries the sign already.
+  if (look === "needs")
+    return (
+      <Notice tone="warn" action={action}>
+        {words}
+      </Notice>
+    );
   return (
-    <div className="dv-statusline" data-status={statusLook(status)} role="status">
+    <div className="dv-statusline" data-status={look} role="status">
       <span className={maintenance ? "dv-statusline__text ac-hintline" : "dv-statusline__text"}>
-        {text ?? (sentence && codeAndBold(sentence, "cb", [host]))}
+        {words}
         {label && <small> · {label}</small>}
         {maintenance && <MaintenanceHint maintenance={maintenance} />}
       </span>
@@ -301,6 +311,8 @@ const TOOL_MARK: Record<string, string> = {
   androidSdk: "android",
   adb: "android",
   xcode: "apple",
+  orca: "orca",
+  "orca-ide": "orca",
 };
 const TOOL_ORDER = ["java", "androidSdk", "adb", "git", "xcode", "node", "maestro", "scrcpy"];
 
@@ -321,7 +333,9 @@ function Toolchains({ tools }: { tools: Record<string, string> }) {
         const mark = TOOL_MARK[k];
         return (
           <Chip key={k} lead={mark ? <ProviderLogo id={mark} size="xs" /> : undefined}>
-            {say(`devices.tools.${TOOL_ORDER.includes(k) ? k : "other"}`, { version: shown, name: k }).trim()}
+            {mark === "orca"
+              ? codingApps.orca.label
+              : say(`devices.tools.${TOOL_ORDER.includes(k) ? k : "other"}`, { version: shown, name: k }).trim()}
           </Chip>
         );
       })}
@@ -405,10 +419,10 @@ function ComputerPage({ machineId }: { machineId: string }) {
   // This server's own computer stops being used here (and can be again), it isn't removed.
   const host = d.machineKind === "host";
   const removeWords = host ? t("machines.host.stop") : t("devices.remove");
-  // At a glance when it was last seen while offline; its system, size, toolchains, way out and folder are behind
-  // "Detalhes".
-  const facts =
-    d.status.kind === "offline" && d.lastSeenAt
+  // When it was last seen while offline is its state line's, but for one gone to another workspace, whose line says
+  // that instead; its system, size, toolchains, way out and folder are behind "Detalhes".
+  const seen =
+    status.kind === "offline" && status.elsewhere && d.lastSeenAt
       ? [{ label: t("devices.facts.lastSeen"), value: clockAt(i18n.language, d.lastSeenAt) }]
       : [];
   const processor = processorText(t, d);
@@ -496,8 +510,14 @@ function ComputerPage({ machineId }: { machineId: string }) {
             <CommandBlock command={RUNNER_DOCTOR_COMMAND} />
           </Disclosure>
         )}
-        {facts.length > 0 && <Facts facts={facts} />}
+        {seen.length > 0 && <Facts facts={seen} />}
         {status.kind === "paused" && !pausedFromApps && <span className="small muted">{t("machines.pausedHint")}</span>}
+        {/* Its agents wait for its own internet: never a detail. */}
+        {machine?.noInternet === "own" && (
+          <span role="status" className="setup-line small">
+            {t("machines.egress.own")}
+          </span>
+        )}
         <Disclosure summary={t("common.details")}>
           <Facts facts={more} />
           {machine && <MachineFactsExtra machine={machine} />}
@@ -635,6 +655,8 @@ function ComputerPage({ machineId }: { machineId: string }) {
               nested
               title={t("devices.shareInternetOnly")}
               hint={t("devices.shareInternetOnlyHint")}
+              // Online and carrying nothing: the agents have no internet, and this switch is the way out.
+              status={internet.only && internet.stalled ? t("machines.egress.lenderStalled") : undefined}
             >
               <Switch
                 id="dv-pc-internet-only-switch"
@@ -682,13 +704,6 @@ function ComputerPage({ machineId }: { machineId: string }) {
       )}
       {machine && <MachineAccessCards machine={machine} />}
       {machine && <AgentProxyCard machineId={machine.id} canChange={d.mayManage} />}
-      {d.mayManage && (
-        <div>
-          <Button size="sm" variant="danger" icon={host ? "block" : "trash"} onClick={() => setRemoving(target)}>
-            {removeWords}
-          </Button>
-        </div>
-      )}
       <DeviceRenameDialog target={renaming} onClose={() => setRenaming(null)} />
       <DeviceRemoveDialog
         target={removing}
@@ -826,7 +841,7 @@ function PhonePage({ phoneId }: { phoneId: string }) {
         <StatusLine status={p.status} host={host.name} hostOs={host.os} action={action} ios={iosOf(p)} />
         <Facts facts={facts} />
       </Card>
-      <PhoneLive key={p.id} phone={p} host={host.name} />
+      <PhoneLiveCard key={p.id} phone={p} host={host.name} />
       <Card aria-label={t("devices.sharing")}>
         <SettingRows>
           {p.audience ? (
@@ -860,13 +875,6 @@ function PhonePage({ phoneId }: { phoneId: string }) {
           )}
         </SettingRows>
       </Card>
-      {p.mayManage && (
-        <div>
-          <Button size="sm" variant="danger" icon="trash" onClick={() => setRemoving(target)}>
-            {forgetWords}
-          </Button>
-        </div>
-      )}
       <DeviceRenameDialog target={renaming} onClose={() => setRenaming(null)} />
       <DeviceRemoveDialog target={removing} onClose={() => setRemoving(null)} onRemoved={back} />
       <ConnectDialog start={connect} onClose={() => setConnect(null)} />

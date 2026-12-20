@@ -3,7 +3,7 @@
 # Debian 13 has its own kernel and a systemd built with BPF_FRAMEWORK, which the agents' bind policy needs; Ubuntu
 # 24.04 has its own kernel and a systemd without it, so the policy is left out there, and Chrome. The test runs
 # with the toolchain an Android build needs under that policy (Debian's JDK and adb, Gradle, and the
-# Kotlin compile daemon Gradle fetches), Xtigervnc as the agents' desktops run it, cron and at, and bpftool to
+# Kotlin Gradle plugin with its compile daemon), Xtigervnc as the agents' desktops run it, cron and at, and bpftool to
 # count the bind programs on a slice. The guest's second serial port is this job's log (its console, where a getty starts, goes to
 # a file), and the test's exit code comes back on it.
 # Usage: scripts/isolation-vm.sh <bundled test> <runner bundle> <image folder (kept between runs)> [debian13|ubuntu]
@@ -31,9 +31,15 @@ esac
 gradle_version=8.14.3
 gradle_url=https://services.gradle.org/distributions/gradle-$gradle_version-bin.zip
 gradle_sha256=bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531
+# The Kotlin Gradle plugin the test builds with, and everything it resolves, fetched here once into a read-only
+# dependency cache (GRADLE_RO_DEP_CACHE) kept with the image: the guest's builds run offline. Fetched in the guest at
+# every run, Maven Central refused it now and then and the test failed. Needs a JDK on this machine (the job's
+# setup-java).
+kotlin_version=2.2.21
 work=${RUNNER_TEMP:-/tmp}/isolation-vm
 image=$images/$distro.qcow2
 gradle=$images/gradle-$gradle_version-bin.zip
+gradle_ro=$images/gradle-ro-kotlin-$kotlin_version
 
 mkdir -p "$images"
 if ! echo "$image_sum  $image" | "$image_check" -c --quiet - > /dev/null 2>&1; then
@@ -46,6 +52,24 @@ if ! echo "$gradle_sha256  $gradle" | sha256sum -c --quiet - > /dev/null 2>&1; t
 fi
 rm -rf "$work"
 mkdir -p "$work/seed"
+if [ ! -d "$gradle_ro/modules-2" ]; then
+  warm=$work/warm
+  mkdir -p "$warm/app/src/main/kotlin"
+  unzip -q "$gradle" -d "$warm"
+  printf 'rootProject.name = "app"\n' > "$warm/app/settings.gradle.kts"
+  printf 'plugins { kotlin("jvm") version "%s" }\nrepositories { mavenCentral() }\n' "$kotlin_version" > "$warm/app/build.gradle.kts"
+  printf 'fun main() = println("hi")\n' > "$warm/app/src/main/kotlin/Main.kt"
+  for try in 1 2 3; do
+    GRADLE_USER_HOME=$warm/home "$warm/gradle-$gradle_version/bin/gradle" -p "$warm/app" build --no-daemon --console=plain -q && break
+    [ "$try" = 3 ] && exit 1
+    sleep 20
+  done
+  rm -rf "$gradle_ro"
+  mkdir -p "$gradle_ro"
+  cp -R "$warm/home/caches/modules-2" "$gradle_ro/"
+  # Gradle's own lock and cleanup files stay out of a read-only cache.
+  find "$gradle_ro" \( -name '*.lock' -o -name gc.properties \) -delete
+fi
 qemu-img create -q -f qcow2 -F qcow2 -b "$image" "$work/disk.qcow2" 12G
 
 # The NoCloud seed (volume cidata): cloud-init's files, and what the guest runs.
@@ -54,6 +78,8 @@ cp "$test_js" "$seed/isolation.root.test.js"
 cp "$runner" "$seed/agentes-runner.mjs"
 cp "$(command -v bun)" "$seed/bun"
 cp "$gradle" "$seed/gradle.zip"
+tar -C "$gradle_ro" -cf "$seed/gradle-ro.tar" modules-2
+printf '%s\n' "$kotlin_version" > "$seed/kotlin"
 printf '%s\n' "$distro" > "$seed/distro"
 printf 'instance-id: isolation\nlocal-hostname: isolation\n' > "$seed/meta-data"
 cat > "$seed/user-data" << 'EOF'
@@ -80,21 +106,36 @@ distro=$(cat /mnt/seed/distro)
 # A first boot's own package runs may hold the lock for a while.
 apt="apt-get -qq -o DPkg::Lock::Timeout=300"
 $apt update
+# A mirror can list a package version it no longer serves for a while (a 404 on a security update): read the lists
+# again and try once more, then take the security pocket from the main archive, which carries it too.
+install() {
+  $apt install -y "$@" > /dev/null && return
+  sleep 30
+  $apt update
+  $apt install -y "$@" > /dev/null && return
+  sed -i 's|http://security.ubuntu.com/ubuntu|http://archive.ubuntu.com/ubuntu|g' \
+    /etc/apt/sources.list /etc/apt/sources.list.d/*.sources 2> /dev/null || true
+  $apt update
+  $apt install -y "$@" > /dev/null
+}
 if [ "$distro" = debian13 ]; then
   systemctl --version | grep -q '+BPF_FRAMEWORK' || { echo "This systemd has no BPF_FRAMEWORK"; exit 1; }
   # bpftool counts the bind programs on a slice.
-  $apt install -y --no-install-recommends bpftool > /dev/null
+  install --no-install-recommends bpftool
 else
   # Chrome as people install it, for the test that runs it as an agent.
   curl -fsSL --retry 3 -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-  $apt install -y /tmp/chrome.deb > /dev/null
+  install /tmp/chrome.deb
   google-chrome --version
 fi
-$apt install -y --no-install-recommends nftables default-jdk-headless adb unzip cron at \
-  tigervnc-standalone-server xauth x11-xkb-utils xkb-data > /dev/null
+install --no-install-recommends nftables default-jdk-headless adb unzip cron at \
+  tigervnc-standalone-server xauth x11-xkb-utils xkb-data
 # Gradle where the agents' users run it, as GitHub's image has it.
 unzip -q /mnt/seed/gradle.zip -d /opt
 ln -sf /opt/gradle-*/bin/gradle /usr/bin/gradle
+mkdir -p /opt/gradle-ro
+tar -xf /mnt/seed/gradle-ro.tar -C /opt/gradle-ro
+chmod -R a+rX /opt/gradle-ro
 java -version 2>&1 | head -1
 gradle --version | grep -E '^(Gradle|Kotlin)'
 adb version | head -1
@@ -102,7 +143,8 @@ mkdir -p /root/isolation
 cp /mnt/seed/bun /mnt/seed/isolation.root.test.js /root/isolation/
 chmod 755 /root/isolation/bun
 cd /root/isolation
-AGENTES_ROOT_TESTS=1 AGENTES_TEST_RUNNER=/mnt/seed/agentes-runner.mjs ./bun test ./isolation.root.test.js
+AGENTES_ROOT_TESTS=1 AGENTES_TEST_RUNNER=/mnt/seed/agentes-runner.mjs AGENTES_TEST_GRADLE_RO=/opt/gradle-ro \
+  AGENTES_TEST_KOTLIN=$(cat /mnt/seed/kotlin) ./bun test ./isolation.root.test.js
 EOF
 genisoimage -quiet -output "$work/seed.iso" -volid cidata -rational-rock "$seed"
 

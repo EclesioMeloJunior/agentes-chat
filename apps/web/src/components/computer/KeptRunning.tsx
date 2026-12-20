@@ -1,6 +1,6 @@
 import { type Hold, useAgentHolds, useStopHold } from "@agenteschat/client";
 import { holdLine } from "@agenteschat/client/lib/holds";
-import { Button, Icon, Menu, MenuHeading, MenuItem, MenuNote, MenuSeparator, MoreMenu } from "@agenteschat/ui";
+import { Button, Menu, MenuHeading, MenuItem, MenuNote, MenuSeparator, MoreMenu, SettingRow } from "@agenteschat/ui";
 import { Fragment } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -40,39 +40,40 @@ function HoldMenu({ hold, onStop }: { hold: Hold; onStop: () => void }) {
   const label = t("agentComputer.kept.actions", { what: hold.what });
   return (
     <MoreMenu label={label}>
-      <MenuItem icon="stop" danger onSelect={onStop}>
+      <MenuItem icon="stop" onSelect={onStop}>
         {t("agentComputer.kept.stop")}
       </MenuItem>
     </MoreMenu>
   );
 }
 
-/** A row of the agent's fact sheet, under its computer's: one line per hold. */
+/** A row of the agent's How it works, under its computer's: one line per hold, under the row's title. */
 export function KeptRunningRow({ agentId }: { agentId: string }) {
   const { t } = useTranslation();
   const kept = useKept(agentId);
   if (kept.holds.length === 0) return null;
   return (
-    <section className="agp-frow agp-cell--ro cmp-kept" aria-label={t("agentComputer.kept.title")}>
-      <span className="agp-cell__key">
-        <Icon name="play" size={16} />
-      </span>
-      <small className="agp-frow__label">{t("agentComputer.kept.title")}</small>
-      <ul className="agp-frow__value cmp-kept__list">
-        {kept.holds.map((hold) => {
-          const line = kept.lineOf(hold);
-          return (
-            <li key={hold.id} className="cmp-kept__item">
-              <span className="cmp-kept__t">
-                <b>{line.what}</b>
-                <span>{line.meta}</span>
-              </span>
-              {kept.canStop && <HoldMenu hold={hold} onStop={() => kept.stopOne(hold)} />}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <SettingRow
+      id="agent-kept-running"
+      nested
+      title={t("agentComputer.kept.title")}
+      under={
+        <ul className="cmp-kept__list" aria-label={t("agentComputer.kept.title")}>
+          {kept.holds.map((hold) => {
+            const line = kept.lineOf(hold);
+            return (
+              <li key={hold.id} className="cmp-kept__item">
+                <span className="cmp-kept__t">
+                  <b>{line.what}</b>
+                  <span>{line.meta}</span>
+                </span>
+                {kept.canStop && <HoldMenu hold={hold} onStop={() => kept.stopOne(hold)} />}
+              </li>
+            );
+          })}
+        </ul>
+      }
+    />
   );
 }
 
@@ -105,7 +106,7 @@ export function KeptRunningButton({ agentId }: { agentId: string }) {
               </span>
             </MenuNote>
             {kept.canStop && (
-              <MenuItem icon="stop" danger onSelect={() => kept.stopOne(hold)}>
+              <MenuItem icon="stop" onSelect={() => kept.stopOne(hold)}>
                 {t("agentComputer.kept.stopOf", { what: hold.what })}
               </MenuItem>
             )}

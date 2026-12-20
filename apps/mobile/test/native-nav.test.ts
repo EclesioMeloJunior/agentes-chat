@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import "./app-state";
 import { warmTargetOf } from "../src/features/links/warm-target";
+import { fullSwipeSide, swipeArmed } from "../src/ui/swipe";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "..", path), "utf8");
 
@@ -109,9 +110,21 @@ describe("the system's conventions, kept in the kit", () => {
   test("a full swipe is felt the first time the finger crosses its line, not again when it lets go", () => {
     const swipe = src("src/ui/SwipeRow.tsx");
     expect(swipe).toContain("() => drag.value * toward,");
-    expect(swipe).toMatch(
-      /if \(pulled >= FULL && !armed\.value\) \{\s*armed\.value = true;\s*scheduleOnRN\(haptics\.light\);\s*\} else if \(pulled <= 0\) armed\.value = false;/,
-    );
+    let side = 0;
+    const ticks: number[] = [];
+    for (const distance of [30, 200, 220, 198, 122, 92]) {
+      const next = fullSwipeSide(side, 1, distance, 92);
+      if (next !== side && next) ticks.push(next);
+      side = next;
+    }
+    expect(ticks).toEqual([1]);
+    expect(side).toBe(1);
+    expect(fullSwipeSide(side, 1, 85, 92)).toBe(0);
+    // One side's reaction never arms or clears the opposite side.
+    expect(fullSwipeSide(1, -1, -240, 92)).toBe(1);
+    expect(fullSwipeSide(0, -1, -240, 92)).toBe(0);
+    expect(fullSwipeSide(0, -1, 210, 92)).toBe(-1);
+    expect(fullSwipeSide(-1, -1, -30, 92)).toBe(0);
     expect(swipe).toContain("if (full && side.length === 1) run(side[0], true);");
     expect(swipe).toContain("if (!felt) haptics.light();");
   });
@@ -119,9 +132,14 @@ describe("the system's conventions, kept in the kit", () => {
   test("on Android a swipe ticks once as it crosses the line that acts: the system's segment tick, never a plain tap", () => {
     const swipe = src("src/ui/SwipeRow.tsx");
     const behind = swipe.slice(swipe.indexOf("function Behind("), swipe.indexOf("/** The action's color under"));
-    expect(behind).toMatch(
-      /if \(pulled >= ACT_AT && !armed\.value\) \{\s*armed\.value = true;\s*scheduleOnRN\(haptics\.selection\);\s*\} else if \(pulled < ACT_AT\) armed\.value = false;/,
-    );
+    let armed = false;
+    const ticks: number[] = [];
+    for (const distance of [30, 55, 56, 54, 60, 48, 56, 40, 58, 0]) {
+      const next = swipeArmed(distance, 56, armed);
+      if (next && !armed) ticks.push(distance);
+      armed = next;
+    }
+    expect(ticks).toEqual([56, 58]);
     // A plain tap plays nothing on Android, so the line would pass unfelt.
     expect(behind).not.toContain("haptics.light");
   });

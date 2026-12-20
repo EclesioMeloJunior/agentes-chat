@@ -15,15 +15,13 @@ const outsideCode = (text: string) => text.replace(/&#?\w+;/g, "").replace(/`[^`
 const CODE_BLOCK = /\.blocks\.\d+\.code$/;
 
 /** Keys allowed a mark, each with its reason. */
-export const MARKS_ALLOWED: Readonly<Record<string, string>> = {
-  "members.column.group": "owner-approved Discord-style group header",
-};
+export const MARKS_ALLOWED: Readonly<Record<string, string>> = {};
 
-/** A string tree's leaves that break the rule, as "key: text", for one readable failure. */
-export const unplainLeaves = (tree: unknown) =>
+/** A string tree's leaves that break the rule (or hold one of `marks`), as "key: text", for one readable failure. */
+export const unplainLeaves = (tree: unknown, marks: RegExp = MARKS) =>
   leaves(tree)
     .filter((leaf): leaf is [string, string] => typeof leaf[1] === "string")
-    .filter(([key, text]) => !CODE_BLOCK.test(key) && !(key in MARKS_ALLOWED) && MARKS.test(outsideCode(text)))
+    .filter(([key, text]) => !CODE_BLOCK.test(key) && !(key in MARKS_ALLOWED) && marks.test(outsideCode(text)))
     .map(([key, text]) => `${key}: ${text}`);
 
 /**

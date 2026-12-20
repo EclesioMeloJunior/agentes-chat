@@ -1,0 +1,350 @@
+/*
+ * A code session's overview (ADR 0215 §4): the side panel as one stack of sections, one under another, each with a
+ * header that folds it. No card, tint, radius or bar on a section: one hairline between two. Nothing here sets
+ * `container-type`, `contain`, `isolation` or a transform on what holds a screen: the computer's full screen is
+ * `position: fixed` (`.code-sstage.is-full`, code.css) and has to reach the window, over every header.
+ */
+/* Beside the conversation, never under 300 wide. Both classes: `.code-pane` (code.css) makes it a column with no least
+   width, and this wins whichever sheet the page links first. */
+.code-pane.code-ov {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 300px;
+}
+/*
+ * The top row, at the height of the conversation's own (`.code-head`), with its hairline at its foot: a bottom border
+ * as there, not an inset shadow, which would ring the pane's rounded top corners.
+ */
+.code-ov__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 56px;
+  padding: 0 var(--space-2) 0 var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+.code-ov__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* "+" and "⋯": icon buttons side by side stand 8 apart, as the kit's do. */
+.code-ov__acts {
+  flex: none;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+/* It scrolls only when the open sections' least heights don't fit (the kit draws its scrollbar). */
+.code-ov__stack {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* ── a section ── */
+.code-sec {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+/* The hairline between two, on the lower one's top edge, over its header: it scrolls away with its section, so a
+   header held at the top never doubles the top row's own. */
+.code-sec + .code-sec::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: calc(var(--z-lifted) + 1);
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+/* Open, it takes its share of the height, never less than its header and its body's least (CodeSection sets both). */
+.code-sec[data-expanded] {
+  flex: var(--code-sec-grow, 1) 1 0;
+  min-height: var(--code-sec-min, 177px);
+}
+/* Where a dragged section would land: a line of ink with round ends on the edge it would take. */
+.code-sec.is-drop::after,
+.code-ov__stack[data-drop-end] > .code-sec:last-child::after {
+  content: "";
+  position: absolute;
+  inset-inline: var(--space-2);
+  z-index: calc(var(--z-lifted) + 1);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
+  pointer-events: none;
+}
+.code-sec.is-drop::after {
+  top: -1px;
+}
+.code-ov__stack[data-drop-end] > .code-sec:last-child::after {
+  bottom: 0;
+}
+.code-sec.is-dragging > .code-sec__head {
+  opacity: 0.6;
+}
+
+/* The header stays on top while its body scrolls by, over anything the body draws (a screen, its sky). It reads as the
+   sidebar's parts and the conversation's details column (side-column.css): its words on the panel's 16 margin, the ⋯
+   glyph ending on it. */
+.code-sec__head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-lifted);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 var(--space-4);
+  background: var(--pane);
+}
+/* The toggle (the kit's small ghost button) is the row: its title, its line and the chevron right after them, quiet
+   (13, gray, the title 600) until pointed at, which brightens the words and the chevron, never a plate. Held down it
+   keeps its place: the press may start a drag. */
+.code-sec__toggle {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: var(--space-1);
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.code-sec__head > .code-sec__toggle:is(:hover, :active) {
+  background: none;
+  color: var(--ink);
+}
+.code-sec__toggle:active {
+  transform: none;
+}
+/* An open screen's live line takes the room the toggle leaves (where the panel shows it, see below). */
+.code-sec__head:has(> .code-sec__sub) > .code-sec__toggle {
+  flex: 0 1 auto;
+}
+/* Down while the section is open, sideways while it is folded. */
+.code-sec__chev {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--faint);
+}
+.code-sec__toggle:hover > .code-sec__chev {
+  color: var(--ink);
+}
+.code-sec__toggle[aria-expanded="false"] > .code-sec__chev {
+  rotate: -90deg;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .code-sec__chev {
+    transition:
+      rotate var(--dur-fast) ease,
+      color var(--dur-fast);
+  }
+}
+/* Where the section drags: a grip in the margin before the title, shown under the pointer and the keys' focus, as the
+   sidebar's parts show theirs (layout.css `.sidebar__grip`). */
+.code-sec__grip {
+  position: absolute;
+  top: 50%;
+  left: calc(1px - var(--space-4));
+  display: grid;
+  place-items: center;
+  width: 14px;
+  translate: 0 -50%;
+  color: var(--faint);
+  cursor: grab;
+  touch-action: none;
+  opacity: 0;
+}
+.code-sec__grip:hover {
+  color: var(--ink);
+}
+@media (hover: hover) {
+  .code-sec__toggle:hover > .code-sec__grip {
+    opacity: 1;
+  }
+}
+html:not([data-pointer]) .code-sec__toggle:focus-visible > .code-sec__grip {
+  opacity: 1;
+}
+.code-sec.is-dragging .code-sec__grip {
+  opacity: 1;
+  cursor: grabbing;
+}
+/* The title fills what its line leaves; beside its line, it keeps at most a little more than half the row. */
+.code-sec__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-align: start;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.code-sec__title:has(+ .code-sec__sum) {
+  max-width: 55%;
+}
+/* A folded section's line: what it holds at a glance, as the details column's counts (fainter than the title, its size).
+   A state word is text in its color, never a pill. */
+.code-sec__sum {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-weight: 400;
+  text-align: start;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.code-sec__sum > [data-tone="ok"] {
+  color: var(--ok);
+}
+.code-sec__sum > [data-tone="warn"] {
+  color: var(--warn);
+}
+.code-sec__sum > [data-tone="bad"] {
+  color: var(--danger);
+}
+.code-sec__sum > [data-tone="faint"] {
+  color: var(--faint);
+}
+/* An open screen's live line, on one line cut at its end: a face in it never breaks it. */
+.code-sec__sub {
+  flex: 1 1 0;
+  min-width: 0;
+  display: block;
+  overflow: hidden;
+  padding: 0 var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.code-sec__sub * {
+  white-space: nowrap;
+}
+.code-sec__sub :where(div, p) {
+  display: inline;
+}
+/* In a narrow panel the live line would read cut: it leaves the eye (a screen reader still has it), the title stays. */
+.code-ov[data-narrow] .code-sec__sub {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.code-ov[data-narrow] .code-sec__head > .code-sec__toggle {
+  flex: 1 1 auto;
+}
+/* The section's own buttons (a screen's take control and full screen), then its ⋯. */
+.code-sec__acts {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.code-sec__acts:empty {
+  display: none;
+}
+/* Narrower still, a screen's buttons keep only their icons, as the computer dialog's do on a phone (computer.css): its
+   title stays whole, and their words stay for a screen reader. */
+.code-ov[data-compact] .code-sec__acts > .ac-btn:has(> .ac-icon) {
+  width: var(--control-h-sm);
+  padding: 0;
+}
+.code-ov[data-compact] .code-sec__acts > .ac-btn :is(.ac-btn__label, .cmp-act-label) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* Its glyph ends on the margin, as the details column's close button's. */
+.code-sec__more {
+  flex: none;
+  margin-inline-end: calc((var(--space-4) - var(--control-h-sm)) / 2);
+}
+
+/* The body: what the section shows, folded away with it (the Terminal's only hidden, its shell running). */
+/* On the panel's ground, as its header is: what it holds (a cover's words and button) stands inside it, not on the
+   panel's edge when the overview scrolls it out of view. */
+.code-sec__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--pane);
+}
+.code-sec__body[hidden] {
+  display: none;
+}
+/* The line between two open sections shares their height: the kit's edge, its 12 px target centred on the hairline,
+   over the headers. */
+.code-sec__resize {
+  inset-inline: 0;
+  top: 0;
+  z-index: calc(var(--z-lifted) + 1);
+  translate: 0 -50%;
+}
+
+/* Changes: the agents' sky rises from the section's foot with the session's agent on it, where there is room. Only
+   this body measures itself: it holds no screen. */
+.code-sec__body--changes {
+  container: code-changes / size;
+}
+@container code-changes (height < 360px) {
+  .code-sec__body--changes > .code-hz,
+  .code-sec__body--changes > .code-hz__row {
+    display: none;
+  }
+  /* No sky to dissolve into: the change's end comes up from a short fade, with room under it to scroll clear. */
+  .code-sec__body--changes .code-dscroll {
+    padding-bottom: var(--space-6);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - var(--space-6)), transparent), var(--scroll-strip);
+  }
+}
+/* Under the branch: where the worktree started, when that wasn't the remote's newest; from the head's own edge. */
+.code-vcs__started {
+  flex: none;
+  margin: 0;
+  padding: 0 var(--space-3) var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+
+/* Where the window stacks the columns (code.css; the overview says so, `data-stacked`), the overview goes under the
+   conversation: an open screen takes most of the window, any other open section less, and nothing drags. */
+.code-ov[data-stacked] .code-sec[data-expanded] {
+  flex: none;
+  height: 40vh;
+}
+.code-ov[data-stacked] .code-sec[data-expanded]:is([data-kind="computer"], [data-kind="phone"]) {
+  height: 60vh;
+}
+.code-ov[data-stacked] .code-sec__resize {
+  display: none;
+}

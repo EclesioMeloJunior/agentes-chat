@@ -1,19 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { light as lightTokens } from "@agenteschat/tokens";
+import { contrastRatio } from "@agenteschat/tokens/accent";
 import { nextRoutine, sortWaiting, upcomingDay, waitingCardOf } from "../../src/features/activity/logic";
 import type { WorkItem } from "../../src/features/agents/logic";
-import type { ConversationRow } from "../../src/features/chats/logic";
-import {
-  agentRowState,
-  confirmFinished,
-  endedWork,
-  type FinishedItem,
-  finishedFromInbox,
-  finishedKey,
-  greetingLine,
-  keepFinished,
-  latestFinished,
-} from "../../src/features/chats/now";
+import { indexAgentRows } from "../../src/features/chats/now";
 import { chatHref, notificationHref } from "../../src/features/links/logic";
 import { appColors, appShadows } from "../../src/ui/palette";
 import { countStyle, weights } from "../../src/ui/type-scale";
@@ -36,152 +26,47 @@ const work = (key: string, agentId: string, over: Partial<WorkItem> = {}): WorkI
   ...over,
 });
 
-const dm = (channelId: string, agentId: string, over: Partial<Extract<ConversationRow, { kind: "dm" }>> = {}) =>
-  ({
-    kind: "dm",
-    key: `d:${channelId}`,
-    channelId,
-    with: { type: "agent", id: agentId, name: agentId },
-    last: { author: { type: "agent", id: agentId }, text: "Pronto, abri o PR #128." },
-    at: at(5),
-    unread: 2,
-    working: false,
-    ...over,
-  }) as ConversationRow;
-
 describe("an agent's row says what matters", () => {
   test("waiting on you wins over working; it carries the exact request", () => {
-    const state = agentRowState(
-      "theo",
-      "d1",
+    const state = indexAgentRows(
       [work("r:1", "theo")],
       [{ agentId: "theo", kind: "approval", title: "Fazer merge do PR #128 em main" }],
-    );
+    )("theo", "d1");
     expect(state).toEqual({ kind: "waiting", wait: "approval", title: "Fazer merge do PR #128 em main" });
   });
 
   test("working: the item in this conversation first, else the agent's first", () => {
     const here = work("r:2", "nina", { channelId: "d2" });
     const elsewhere = work("r:3", "nina", { channelId: "c9" });
-    expect(agentRowState("nina", "d2", [elsewhere, here], [])).toEqual({ kind: "working", work: here });
-    expect(agentRowState("nina", "d7", [elsewhere, here], [])).toEqual({ kind: "working", work: elsewhere });
+    const state = indexAgentRows(
+      [elsewhere, here, work("r:4", "nina", { channelId: "d2" }), work("r:5", "nina", { channelId: "c9" })],
+      [],
+    );
+    expect(state("nina", "d2")).toEqual({ kind: "working", work: here });
+    expect(state("nina", "d7")).toEqual({ kind: "working", work: elsewhere });
+    expect(state("nina", "c9")).toBe(state("nina", "d7"));
+    expect(state("nina", "d2")).toBe(state("nina", "d2"));
+  });
+
+  test("agents sharing a channel keep their own priority and the first request wins", () => {
+    const active = work("r:2", "nina", { channelId: "c1" });
+    const state = indexAgentRows(
+      [work("r:1", "theo", { channelId: "c1" }), active],
+      [
+        { agentId: null, kind: "question", title: "Unassigned" },
+        { agentId: "theo", kind: "question", title: "Ready?" },
+        { agentId: "theo", kind: "approval", title: "Send" },
+      ],
+    );
+    expect(state("theo", "c1")).toEqual({ kind: "waiting", wait: "question", title: "Ready?" });
+    expect(state("nina", "c1")).toEqual({ kind: "working", work: active });
+    expect(state("iris", "c1")).toBeNull();
   });
 
   test("nothing to say: null (the last message shows)", () => {
     expect(
-      agentRowState("iris", "d3", [work("r:1", "theo")], [{ agentId: "theo", kind: "question", title: "?" }]),
+      indexAgentRows([work("r:1", "theo")], [{ agentId: "theo", kind: "question", title: "?" }])("iris", "d3"),
     ).toBe(null);
-  });
-});
-
-describe("what finished", () => {
-  test("ended work: items in progress before and not now", () => {
-    const a = work("r:1", "theo");
-    const b = work("r:2", "nina");
-    expect(endedWork([a, b], [b]).map((w) => w.key)).toEqual(["r:1"]);
-    expect(endedWork([], [a])).toEqual([]);
-  });
-
-  test("finished only when the agent answered there after it started, and it is still unread", () => {
-    const ended = work("r:1", "theo", { since: at(30) });
-    const found = confirmFinished([ended], [dm("d1", "theo")]);
-    expect(found).toEqual([
-      {
-        key: "r:1",
-        agentId: "theo",
-        kind: "run",
-        what: "Corrige o login com Google",
-        at: at(5),
-        href: "/chat/d1",
-      },
-    ]);
-    // A failed or stopped run leaves no answer: the last word is someone else's, or older than the work.
-    expect(confirmFinished([ended], [dm("d1", "theo", { last: { author: null, text: "e aí?" } })])).toEqual([]);
-    expect(confirmFinished([ended], [dm("d1", "theo", { at: at(60) })])).toEqual([]);
-    // Already read: no news.
-    expect(confirmFinished([ended], [dm("d1", "theo", { unread: 0 })])).toEqual([]);
-    // It said its computer is away: it waits for it, it didn't finish.
-    const away = { author: { type: "agent" as const, id: "theo" }, text: "x", meta: { bodyCode: "brain_unavailable" } };
-    expect(confirmFinished([ended], [dm("d1", "theo", { last: away })])).toEqual([]);
-  });
-
-  test("a run in a thread is confirmed by the thread's row and opens the thread", () => {
-    const ended = work("r:4", "theo", { channelId: "c1", threadId: "t1" });
-    const row = {
-      kind: "thread",
-      key: "t:t1",
-      channelId: "c1",
-      threadId: "t1",
-      title: "Login",
-      channelName: "produto",
-      channelKind: "channel",
-      dmWith: null,
-      closed: false,
-      working: false,
-      needsYou: false,
-      face: { type: "agent", id: "theo" },
-      last: { author: { type: "agent", id: "theo" }, text: "Feito." },
-      at: at(2),
-      unread: 0,
-      mission: null,
-    } as ConversationRow;
-    expect(confirmFinished([ended], [row]).map((f) => f.href)).toEqual(["/chat/c1?thread=t1"]);
-  });
-
-  test("missions and routines finished come from the unread inbox, by an agent", () => {
-    const items = [
-      notification({
-        id: "n1",
-        kind: "mission_finished",
-        actors: [{ type: "agent", id: "dev" }],
-        source: { missionId: "m1", label: "Lançar a página de preços" },
-      }),
-      notification({
-        id: "n2",
-        kind: "routine_finished",
-        actors: [{ type: "agent", id: "iris" }],
-        source: { routineId: "x1", label: "Saúde dos servidores" },
-        readAt: at(1),
-      }),
-      notification({ id: "n3", kind: "mention" }),
-    ];
-    expect(finishedFromInbox(items)).toEqual([
-      {
-        key: "n:n1",
-        agentId: "dev",
-        kind: "mission",
-        what: "Lançar a página de preços",
-        at: at(20),
-        href: "/mission/m1",
-      },
-    ]);
-  });
-
-  test("the newest fresh one that wasn't tapped", () => {
-    const f = (key: string, minutesAgo: number): FinishedItem => ({
-      key,
-      agentId: "theo",
-      kind: "run",
-      what: null,
-      at: at(minutesAgo),
-      href: null,
-    });
-    const now = NOW.getTime();
-    const list = [f("a", 10), f("b", 2), f("c", 500)];
-    expect(latestFinished(list, new Set(), now)?.key).toBe("b");
-    expect(latestFinished(list, new Set(["b"]), now)?.key).toBe("a");
-    expect(latestFinished([f("c", 500)], new Set(), now)).toBe(null);
-    expect(keepFinished([f("a", 10)], [f("b", 2), f("a", 10)]).map((x) => x.key)).toEqual(["b", "a"]);
-  });
-
-  test("the greeting's line and the finished phrase", () => {
-    const f: FinishedItem = { key: "a", agentId: "theo", kind: "run", what: "Login", at: at(1), href: null };
-    expect(greetingLine(f, 2)).toEqual({ kind: "finished", finished: f, working: 2 });
-    expect(greetingLine(null, 2)).toEqual({ kind: "working", working: 2 });
-    expect(greetingLine(null, 0)).toEqual({ kind: "idle" });
-    expect(finishedKey(f)).toBe("mobile.homeNow.finished.run");
-    expect(finishedKey({ kind: "mission", what: "X" })).toBe("mobile.homeNow.finished.mission");
-    expect(finishedKey({ kind: "routine", what: null })).toBe("mobile.homeNow.finished.plain");
   });
 });
 
@@ -265,7 +150,9 @@ describe("the native look", () => {
     expect(c.raised).toBe("#ffffff");
     expect(c.grouped).toBe("#f2f2f7");
     expect(c.muted).toBe("#48484d");
-    expect(c.amber).toBe("#b26a00");
+    // Small words in amber keep 4.5:1 on the white page and on the grouped gray.
+    expect(contrastRatio(c.amber, c.bg)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(c.amber, c.grouped)).toBeGreaterThanOrEqual(4.5);
     // What it doesn't change stays the tokens' (the agent blue, danger).
     expect(c.agent).toBe(lightTokens.agent);
     expect(c.danger).toBe(lightTokens.danger);

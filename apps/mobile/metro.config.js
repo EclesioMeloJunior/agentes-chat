@@ -42,18 +42,53 @@ const SINGLETONS = [
 ];
 const fromApp = path.join(projectRoot, "package.json");
 
-config.resolver.resolveRequest = (context, moduleName, platform) => {
+// Picture builds of the preview app only (.github/workflows/phone.yml): three modules and the pictures stub become the
+// made-up workspace's stand-ins in ./pictures. With the flag off nothing resolves there, so no other build holds any of
+// it; a store build that sets the flag is refused here, before anything is bundled, and so is any EAS build (a preview
+// build there goes to testers; EAS sets EAS_BUILD in its cloud and in `eas build --local`).
+const PICTURES = process.env.EXPO_PUBLIC_PICTURES === "1";
+if (PICTURES && ((process.env.APP_VARIANT ?? "production") !== "preview" || process.env.EAS_BUILD)) {
+  throw new Error("EXPO_PUBLIC_PICTURES=1 is for picture builds of the preview app (APP_VARIANT=preview), never EAS's");
+}
+const picturesDir = path.join(projectRoot, "pictures");
+const SWAPS = new Map(
+  [
+    ["src/lib/api.ts", "swap/api.ts"],
+    ["src/lib/auth.ts", "swap/auth.ts"],
+    ["src/lib/socket.ts", "swap/socket.ts"],
+    ["src/lib/pictures.ts", "host.tsx"],
+  ].map(([from, to]) => [path.join(projectRoot, from), path.join(picturesDir, to)]),
+);
+
+const resolveBase = (context, moduleName, platform) => {
   // lib0's react-native build of its randomness imports a package it doesn't depend on, and the phone has no
   // global `crypto`: Yjs gets `getRandomValues` from expo-crypto instead (ADR 0196 §2).
   if (moduleName === "lib0/webcrypto") {
     return { type: "sourceFile", filePath: path.join(projectRoot, "src/lib/webcrypto.ts") };
   }
+  // The web app's camera backgrounds, named by its package.json `imports` (which Metro doesn't read): reached only when
+  // the picture builds bundle the web's fakes, and never run on the phone.
+  if (moduleName === "#segmenter" || moduleName === "#segmenter-runtime") return { type: "empty" };
+  // A Vite asset address (`?url`: the web's strong noise suppression files), reached the same way and never run here.
+  if (moduleName.endsWith("?url")) return { type: "empty" };
   const singleton = SINGLETONS.some((name) => moduleName === name || moduleName.startsWith(`${name}/`));
   if (singleton && context.originModulePath !== fromApp) {
     return context.resolveRequest({ ...context, originModulePath: fromApp }, moduleName, platform);
   }
   return context.resolveRequest(context, moduleName, platform);
 };
+
+// The resolved file is matched, not the name it was asked by, so `@/lib/api`, `./api` and `../lib/api` all swap; the
+// stand-ins themselves still reach the real modules.
+config.resolver.resolveRequest = PICTURES
+  ? (context, moduleName, platform) => {
+      const found = resolveBase(context, moduleName, platform);
+      const swap = found.type === "sourceFile" ? SWAPS.get(found.filePath) : undefined;
+      return swap && !context.originModulePath.startsWith(picturesDir + path.sep)
+        ? { type: "sourceFile", filePath: swap }
+        : found;
+    }
+  : resolveBase;
 
 /**
  * Inline requires: an import is required where it is first used instead of when its importer loads, so a launch runs

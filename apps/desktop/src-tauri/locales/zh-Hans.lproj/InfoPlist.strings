@@ -1,4 +1,5 @@
-"NSMicrophoneUsageDescription" = "agentes.chat 使用麦克风录制语音消息。";
+"NSMicrophoneUsageDescription" = "agentes.chat 使用麦克风进行通话和录制语音消息。";
+"NSCameraUsageDescription" = "agentes.chat 会在你于通话中打开摄像头时使用摄像头。";
 "NSDesktopFolderUsageDescription" = "让在这台 Mac 上工作的智能体可以打开“桌面”上的文件。";
 "NSDocumentsFolderUsageDescription" = "让在这台 Mac 上工作的智能体可以打开“文稿”文件夹中的文件。";
 "NSDownloadsFolderUsageDescription" = "让在这台 Mac 上工作的智能体可以打开“下载”文件夹中的文件。";

@@ -144,3 +144,25 @@ A person's conversation still showed what one agent said to another: a consulted
 - **Answers already did.** An answer's `consult_reply` notice was already the pair row or nothing (addendum of 2026-10-29 §3; one kept as a card draws the pair row too, `consultationOfNotice`). Only an old notice without its refs still reads as a notice line.
 - **Unchanged.** Requests, files, artifacts, media and action cards a consulted run posts for the person keep their row and their "helping" line (addendum of 2026-11-25), and an agent's @mention of another agent in the conversation still wakes it there (ADR 0089).
 
+
+## Addendum (2026-12-07): on the phone, the talk is a card
+
+The phone's talk row ("[face] Theo ⇄ [face] Atlas", centred, no words of the talk) and its working line ("Atlas
+ajudando o [face] Theo… · 12,1 s Ver") read as debris between the messages: a face inside the words, two names fighting
+for one line, nothing about what was asked.
+
+- **A card on the agents' column** (`AgentTalkCard` in `apps/mobile/src/features/chat/`, in place of `AgentTalkLine`,
+  wherever that drew: a reply's questions, folded rows, an answer far from its reply, another agent's request in a DM,
+  a hand-off under the reply that handed it): "[face] Theo › [face] Atlas", the one at work in its aura, the names
+  wrapping between one another and never inside one; the question in the asker's words, quiet, two lines at most;
+  under it, only while it says something, its state in its colour ("Respondendo", amber "Esperando sua aprovação", red
+  "Não terminou": `talkCardFoot`, `talkCardWorkFoot` in `packages/client/src/lib/talk-line.ts`, words of their own,
+  `chat.talkCard.state`). No clock, no answer and no "Ver conversa": once it came back the card is the two names and
+  the question, and the reply under it says the rest. In bubbles it is a bubble of the agents' side (its fill and
+  corners); in the other looks the message card with a hairline. The whole card opens the two agents' conversation,
+  as the line did.
+- **The working line in two lines** while one agent's question or hand-off is out (`consultLines` in
+  `packages/client/src/lib/activity.ts`, ADR 0095): whoever does the work now and its time on top ("Atlas · 12 s"), its
+  step whole under it ("Respondendo ao Theo", amber "Espera sua aprovação", "Escrevendo, o Atlas respondeu"), its face
+  a little larger, no face inside the words.
+- **The web keeps its line** for now: the change answers how the phone read, where the row has the whole width alone.

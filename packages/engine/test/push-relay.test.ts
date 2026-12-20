@@ -127,7 +127,7 @@ describe("relay sending", () => {
     expect(row?.sent).toBe(3);
   });
 
-  test("an iPhone's message keeps its app, its environment and its buttons, and nothing else", async () => {
+  test("an iPhone's message keeps its app, its environment, its buttons and how it rings and groups, nothing else", async () => {
     const { instance } = await registered();
     const sender = createFakePushSender();
     const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
@@ -138,14 +138,61 @@ describe("relay sending", () => {
     const plain = { ...iphone(2), apns: { sandbox: false, extra: "x" } } as unknown as PushMessage;
     // An Android message's `apns` and `category` are dropped: Firebase gets neither.
     const android = msg(3, { apns: { topic: "chat.agentes.app" }, category: "device.join" });
-    const results = await relaySend(deps, instance, [full, plain, iphone(4), android]);
-    expect(results.map((r) => r.ok)).toEqual([true, true, true, true]);
+    // How it presents and groups on the iPhone (ADR 0071, addendum of 2026-12-07); Android takes none of it.
+    const grouped = iphone(5, { quiet: true, thread: "c:channel-1", collapseId: "reply:channel-1" });
+    const androidGrouped = msg(6, { quiet: true, thread: "c:channel-1", collapseId: "n6" });
+    const results = await relaySend(deps, instance, [full, plain, iphone(4), android, grouped, androidGrouped]);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true, true, true, true]);
     expect(sender.sent).toEqual([
       iphone(1, { apns: { topic: "chat.agentes.app.preview", sandbox: true }, category: "device.join" }),
       iphone(2, { apns: {} }),
       iphone(4),
       msg(3),
+      grouped,
+      msg(6),
     ]);
+  });
+
+  test("a call that rings stays one on Android; an iPhone's ring is its category, not the flag", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const results = await relaySend(deps, instance, [msg(1, { ring: true }), iphone(2, { ring: true }), msg(3)]);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true]);
+    expect(sender.sent).toEqual([msg(1, { ring: true }), iphone(2), msg(3)]);
+    await expect(
+      relaySend(deps, instance, [msg(4, { ring: "yes" } as unknown as Partial<PushMessage>)]),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+  });
+
+  test("who a push is from goes on to both phones; one that doesn't check out or doesn't fit is dropped, never the push", async () => {
+    const { instance } = await registered();
+    const sender = createFakePushSender();
+    const deps = { db, sender, rateLimiter: createMemoryRateLimiter() };
+    const from = { id: "agent-1", kind: "agent" as const, name: "Dev", line: "Pediu sua aprovação" };
+    const person = { id: "user-1", kind: "person" as const, name: "Ana", photo: "https://photos.example.com/ana.png" };
+    const odd = { ...from, kind: "bot", extra: "x" } as unknown as PushMessage["from"];
+    const local = { ...person, photo: "http://photos.example.com/ana.png" };
+    // A message 20 bytes short of the whole: too little left for who it is from.
+    const body = "é".repeat(PUSH_RELAY_LIMITS.body);
+    const used = Buffer.byteLength(`Acme${body}`) + Buffer.byteLength(JSON.stringify({ ...msg(5).data, pad: "" }));
+    const data = { ...msg(5).data, pad: "x".repeat(PUSH_RELAY_LIMITS.totalBytes - used - 20) };
+    const full = msg(5, { body, data, from });
+    const results = await relaySend(deps, instance, [
+      msg(1, { from }),
+      iphone(2, { from: person }),
+      msg(3, { from: odd }),
+      iphone(4, { from: local }),
+      full,
+    ]);
+    expect(results.map((r) => r.ok)).toEqual([true, true, true, true, true]);
+    const sent = new Map(sender.sent.map((m) => [m.to, m]));
+    expect(sent.get(token(1))?.from).toEqual(from);
+    expect(sent.get(iphoneToken(2))?.from).toEqual(person);
+    expect(sent.get(token(3))).toEqual(msg(3));
+    expect(sent.get(iphoneToken(4))).toEqual(iphone(4));
+    expect(sent.get(token(5))).not.toHaveProperty("from");
+    expect(sent.get(token(5))?.data).toEqual(data);
   });
 
   test("a platform the relay sends nothing to comes back skipped", async () => {
@@ -173,6 +220,9 @@ describe("relay sending", () => {
       iphone(1, { apns: "chat.agentes.app" as never }),
       iphone(1, { category: "has spaces" }),
       iphone(1, { category: "x".repeat(65) }),
+      iphone(1, { quiet: "yes" as never }),
+      iphone(1, { thread: "has spaces" }),
+      iphone(1, { collapseId: "x".repeat(65) }),
       msg(1, { platform: "web" as never }),
       msg(1, { title: "x".repeat(PUSH_RELAY_LIMITS.title + 1) }),
       msg(1, { body: "x".repeat(PUSH_RELAY_LIMITS.body + 1) }),

@@ -10,15 +10,19 @@ import {
   dotTone,
   Icon,
   type IconName,
+  PHONE_QUERY,
   PixelSky,
   ProviderLogo,
   Radio,
   RadioGroup,
+  teamGround,
   teamSky,
+  useMatchMedia,
 } from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { Trail } from "@/components/arrival/TeamScene";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { agentCoverOptions, facePool } from "@/components/Sky";
 import { reachOf } from "@/lib/look";
@@ -39,17 +43,6 @@ export interface ShellFace {
   name: string;
   look: AgentAppearance | undefined;
   asleep?: boolean;
-}
-
-/** The pixels between the team and a mark on the sky: still, walking while it waits, lit once done. */
-function Trail({ from, state }: { from: number; state: "walk" | "done" }) {
-  return (
-    <span className="team-scene__trail" data-state={state}>
-      {[4, 3, 2, 1, 0].map((n) => (
-        <i key={n} style={{ "--n": from + n } as CSSProperties} />
-      ))}
-    </span>
-  );
 }
 
 /**
@@ -78,11 +71,16 @@ export function World({
   children: ReactNode;
 }) {
   // As the agent page's cover: light tones only, a pool of light behind the lead's face, the faint passing agents clear
-  // of it and of the column.
+  // of it, of the column and of the header's logo and controls.
   const col = useRef<HTMLDivElement>(null);
+  const top = useRef<HTMLElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const cover = useMemo(() => {
-    const clear = () => [col.current?.querySelector(".onbw__agent[data-lead]") ?? null, col.current];
+    const clear = () => [
+      col.current?.querySelector(".onbw__agent[data-lead]") ?? null,
+      col.current,
+      ...(top.current?.children ?? []),
+    ];
     return agentCoverOptions("sky", { clear, pool: facePool(host, clear, 0.5) });
   }, []);
   const speaker = sayBy ?? cast[0]?.id;
@@ -91,7 +89,7 @@ export function World({
       <div className="onbw__cover" ref={host} aria-hidden="true">
         <PixelSky options={cover} />
       </div>
-      <header className="onbw__top">
+      <header className="onbw__top" ref={top}>
         <span className="onbw__top-start">{start}</span>
         {end}
       </header>
@@ -147,10 +145,11 @@ export function World({
 
 /**
  * The box: an optional header of its own (`cover`), the step's count or another line over the title (`eyebrow`), the
- * title (focused when the step changes, so it is read out), the lead, the answer, then the footer: `note` (else the
- * way back, `onBack`, labelled `backLabel` or "Back") and the step's buttons (`acts`). A step that draws its own
- * buttons passes neither: no footer. The box is never taller than the window: only the answer scrolls, inside it,
- * while the header, the title and the footer stay in view.
+ * title (focused when the step changes, so it is read out), the lead, the answer, then the footer: `note` (else a way
+ * out in words, `wayOut`, else the way back, `onBack`, labelled `backLabel` or "Back") and the step's buttons (`acts`).
+ * On a phone `wayOut` goes under the buttons instead, as a sheet's second choice. A step that draws its own buttons
+ * passes neither: no footer. The box is never taller than the window: only the answer scrolls, inside it, while the
+ * header, the title and the footer stay in view.
  */
 export function Box({
   cover,
@@ -159,6 +158,7 @@ export function Box({
   lead,
   children,
   note,
+  wayOut,
   onBack,
   backLabel,
   busy = false,
@@ -171,6 +171,8 @@ export function Box({
   lead?: ReactNode;
   children?: ReactNode;
   note?: ReactNode;
+  /** A quiet action in words ("Not now", the photo's download): the footer's start, under the buttons on a phone. */
+  wayOut?: ReactNode;
   onBack?: (() => void) | null;
   backLabel?: string;
   /** Something is saving: the way back waits. */
@@ -180,6 +182,7 @@ export function Box({
   label?: string;
 }) {
   const { t } = useTranslation();
+  const phone = useMatchMedia(PHONE_QUERY);
   // The kit's ghost button: beside the step's main one they are a pair, the way back a square on a phone.
   const back = onBack ? (
     <Button
@@ -193,8 +196,8 @@ export function Box({
       <span className="onbx__back-label">{backLabel ?? t("onboarding.back")}</span>
     </Button>
   ) : null;
-  // The footer only when it holds something: a note, the way back or the buttons.
-  const footNote = note ?? back ?? (acts ? "" : undefined);
+  // The footer only when it holds something: a note, a way out, the way back or the buttons.
+  const footNote = note ?? (phone ? undefined : wayOut) ?? back ?? (acts || wayOut ? "" : undefined);
   return (
     <section
       className="onbx"
@@ -212,7 +215,10 @@ export function Box({
       </header>
       {/* Only the answer scrolls, inside the box: the header and the footer stay. */}
       {children && <DialogBody className="onbx__body">{children}</DialogBody>}
-      <DialogFooter note={footNote}>{acts}</DialogFooter>
+      <DialogFooter className="onbx__foot" note={footNote}>
+        {acts}
+        {phone && wayOut}
+      </DialogFooter>
     </section>
   );
 }
@@ -291,6 +297,7 @@ export function Pass({
                   appearance={a.look}
                   size="lg"
                   framed={false}
+                  ground={teamGround(day)}
                   state={awake ? "idle" : "sleeping"}
                   expression={awake ? "happy" : undefined}
                 />
@@ -362,7 +369,7 @@ export function Meet({ who }: { who: ShellFace }) {
   }, [look]);
   const tone = dotTone(look?.color ?? "indigo");
   return (
-    <div className="onb-meet" aria-hidden="true" style={{ "--tone": tone } as CSSProperties}>
+    <div className="onb-meet" aria-hidden="true" style={{ "--tone": tone, ...reachOf(look) } as CSSProperties}>
       <div className="onb-meet__grid">
         {faces.map((f) =>
           f.look ? (
@@ -523,7 +530,9 @@ export function AppWall({ faces }: { faces: readonly ShellFace[] }) {
     };
     const marks = [...all].sort((a, b) => rank(a.id) - rank(b.id)).slice(0, WALL_ROWS * WALL_ROW);
     let face = 0;
-    return Array.from({ length: WALL_ROWS }, (_, r) => {
+    // A catalog with few marks fills fewer rows: a row with none would be its faces alone, under a full one.
+    const filled = Math.max(1, Math.ceil(marks.length / WALL_ROW));
+    return Array.from({ length: Math.min(WALL_ROWS, filled) }, (_, r) => {
       const tiles: WallTile[] = marks
         .slice(r * WALL_ROW, (r + 1) * WALL_ROW)
         .map((def) => ({ kind: "mark", id: def.id, def }));
@@ -536,7 +545,7 @@ export function AppWall({ faces }: { faces: readonly ShellFace[] }) {
     });
   }, [catalog.data, faces]);
   return (
-    <div className="onb-wall" aria-hidden="true">
+    <div className="onb-wall" aria-hidden="true" style={{ "--rows": rows.length } as CSSProperties}>
       <div className="onb-wall__rows">
         {rows.map((row) => (
           <div key={row.id} className="onb-wall__row">
@@ -546,7 +555,7 @@ export function AppWall({ faces }: { faces: readonly ShellFace[] }) {
                   <ConnectorIcon def={tile.def} label={tile.def.label} size="lg" />
                 </span>
               ) : (
-                <span key={tile.id} className="onb-wall__tile onb-wall__tile--agent">
+                <span key={tile.id} className="onb-wall__tile onb-wall__tile--agent" style={reachOf(tile.who.look)}>
                   <AgentAvatar
                     name={tile.who.name}
                     appearance={tile.who.look}

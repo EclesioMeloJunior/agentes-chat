@@ -29,107 +29,6 @@ interface Ids {
   orgId: string;
   agentId?: string | null;
   runId?: string;
-  /** Where a `shadow` workspace's judgments are recorded (`setScreenJudgments`): the tool's run step keeps them. */
-  shadow?: ScreenJudgmentShadow[];
-}
-
-/**
- * What a screen judgment sends (`SCREEN_JUDGMENTS`): `full` the page as it always went, `small` what matters of a long
- * page (and no judgment for words already on it), `shadow` both at once, with `full` deciding and `small` only
- * compared, so the smaller judgments are measured against the live judge before any workspace relies on them.
- */
-export type ScreenJudgments = "full" | "small" | "shadow";
-
-/** One path of a shadowed judgment: its decision and what it sent, never the page's text. */
-export interface ScreenJudgmentSide {
-  /** `screen_check`: `met`; `screen_find`: `answered`. */
-  decision: boolean | string | null;
-  p?: number;
-  /** Judge requests made (0: answered without one). */
-  calls: number;
-  /** Characters of `state` and questions sent, images aside. */
-  chars: number;
-  /** As the judge reported them; null when it reported none. */
-  inputTokens: number | null;
-  error?: true;
-}
-
-export interface ScreenJudgmentShadow {
-  kind: "screen_check" | "screen_find";
-  agree: boolean;
-  full: ScreenJudgmentSide;
-  small: ScreenJudgmentSide;
-}
-
-type ShadowLog = { info(message: string, data?: Record<string, unknown>): void; warn: ShadowLog["info"] };
-
-let judgments: { mode: ScreenJudgments; orgs: Set<string> | null; log?: ShadowLog } = { mode: "small", orgs: null };
-
-/** `mode` for the workspaces in `orgs` (every one when empty), `full` for the rest. `log` gets each shadowed judgment. */
-export function setScreenJudgments(mode: ScreenJudgments, orgs?: readonly string[] | null, log?: ShadowLog) {
-  judgments = { mode, orgs: orgs?.length ? new Set(orgs) : null, log };
-}
-
-const modeFor = (orgId: string): ScreenJudgments =>
-  judgments.orgs && !judgments.orgs.has(orgId) ? "full" : judgments.mode;
-
-/** `judge`, counting into `side` what each request sends and the tokens it reports. */
-function measured(judge: Judge, side: ScreenJudgmentSide): Judge {
-  return {
-    get name() {
-      return judge.name;
-    },
-    ask(request) {
-      side.calls++;
-      side.chars += JSON.stringify({ state: request.state, questions: request.questions }).length;
-      return judge.ask({
-        ...request,
-        onUsage: (u) => {
-          side.inputTokens = (side.inputTokens ?? 0) + u.inputTokens;
-          request.onUsage?.(u);
-        },
-      });
-    },
-  };
-}
-
-/** `run` as the workspace's mode says; in `shadow`, both paths at once, the full one's answer (or error) returned. */
-async function judged<I extends Ids, R>(
-  kind: ScreenJudgmentShadow["kind"],
-  input: I,
-  run: (input: I, small: boolean) => Promise<R>,
-  decide: (r: R) => Pick<ScreenJudgmentSide, "decision" | "p">,
-): Promise<R> {
-  const mode = modeFor(input.orgId);
-  if (mode !== "shadow") return run(input, mode === "small");
-  const full: ScreenJudgmentSide = { decision: null, calls: 0, chars: 0, inputTokens: null };
-  const small: ScreenJudgmentSide = { ...full };
-  const [old, next] = await Promise.allSettled([
-    run({ ...input, judge: measured(input.judge, full) }, false),
-    run({ ...input, judge: measured(input.judge, small) }, true),
-  ]);
-  for (const [side, r] of [
-    [full, old],
-    [small, next],
-  ] as const) {
-    if (r.status === "fulfilled") Object.assign(side, decide(r.value));
-    else side.error = true;
-  }
-  const shadow: ScreenJudgmentShadow = {
-    kind,
-    agree: Boolean(full.error) === Boolean(small.error) && full.decision === small.decision,
-    full,
-    small,
-  };
-  input.shadow?.push(shadow);
-  judgments.log?.[shadow.agree ? "info" : "warn"]("screen judgment shadow", {
-    ...shadow,
-    orgId: input.orgId,
-    agentId: input.agentId,
-    runId: input.runId,
-  });
-  if (old.status === "rejected") throw old.reason;
-  return old.value;
 }
 
 /** A condition is taken as true from this probability, and as false below `FALSE_BELOW`. */
@@ -211,7 +110,7 @@ const leftOut = (omitted: number, of: number) =>
       }
     : {};
 
-/** A vision check, and every `full` one, reads the page's text as it always has: up to this much of it from the top. */
+/** A vision check reads the page's text from the top, up to this much of it. */
 const IMAGE_TEXT_CHARS = 60_000;
 
 /**
@@ -220,9 +119,7 @@ const IMAGE_TEXT_CHARS = 60_000;
  * (what text alone can't say: a chart drew, a layout broke).
  */
 export function checkCondition(input: ConditionInput): Promise<ConditionResult> {
-  return judged("screen_check", input, judgeCondition, (r) => ({ decision: r.met, p: r.p })).catch(() =>
-    conditionByWords(input),
-  );
+  return judgeCondition(input).catch(() => conditionByWords(input));
 }
 
 /**
@@ -237,28 +134,18 @@ function conditionByWords(input: ConditionInput): ConditionResult {
   return shown ? { met: true, p: 1, unjudged: true } : { met: null, p: 0.5, unjudged: true };
 }
 
-type ConditionInput = Ids & {
-  condition: string;
-  observation: ScreenObservation;
-  changes?: ScreenChanges | null;
-  image?: ScreenImage | null;
-  /** More words that say where to look on a long page: the target the step acted on. */
-  focus?: string;
-};
-
-async function judgeCondition(input: ConditionInput, small: boolean): Promise<ConditionResult> {
+async function judgeCondition(input: ConditionInput): Promise<ConditionResult> {
   const condition = input.condition.trim();
   // The words it names are on the screen: nothing for a judge to weigh.
-  const literal = small ? literalPhrases(condition) : null;
+  const literal = literalPhrases(condition);
   if (literal?.every((w) => linesWith(input.observation.lines, w).length > 0)) return { met: true, p: 1 };
   const placeholder = input.image ? `screen_${randomUUID()}` : null;
-  const page =
-    input.image || !small
-      ? { text: clipLines(input.observation.lines, IMAGE_TEXT_CHARS).text, omitted: 0 }
-      : screenText(input.observation, {
-          changes: input.changes,
-          words: input.focus ? `${condition} ${input.focus}` : condition,
-        });
+  const page = input.image
+    ? { text: clipLines(input.observation.lines, IMAGE_TEXT_CHARS).text, omitted: 0 }
+    : screenText(input.observation, {
+        changes: input.changes,
+        words: input.focus ? `${condition} ${input.focus}` : condition,
+      });
   const answers = await input.judge.ask({
     orgId: input.orgId,
     agentId: input.agentId,
@@ -293,6 +180,15 @@ async function judgeCondition(input: ConditionInput, small: boolean): Promise<Co
   return { met: null, p };
 }
 
+type ConditionInput = Ids & {
+  condition: string;
+  observation: ScreenObservation;
+  changes?: ScreenChanges | null;
+  image?: ScreenImage | null;
+  /** More words that say where to look on a long page: the target the step acted on. */
+  focus?: string;
+};
+
 /** Lines one Choice offers when finding an answer in a page (Jev takes 255 options). */
 const WINDOW = 200;
 /**
@@ -302,9 +198,7 @@ const WINDOW = 200;
  */
 const WINDOW_CHARS = 20_000;
 const LINE_CHARS = 300;
-/** A `full` find's options are the lines themselves, each cut at this. */
-const OPTION_CHARS = 120;
-/** A `small` find's options are line ids: a line's id in `state` and its option (`"L123": "line L123"`). */
+/** A find's options are line ids: a line's id in `state` and its option (`"L123": "line L123"`). */
 const ID_CHARS = 24;
 /** Windows asked at once, at most: on a longer page, those with the most of the question's words. */
 const MAX_WINDOWS = 6;
@@ -328,13 +222,13 @@ export interface FoundInPage {
 type Window = { from: number; to: number };
 
 /** The page in windows of at most `WINDOW` lines and `WINDOW_CHARS` characters. */
-function windowsOf(lines: string[], small: boolean): Window[] {
+function windowsOf(lines: string[]): Window[] {
   const out: Window[] = [];
   let from = 0;
   let size = 0;
   lines.forEach((line, i) => {
     const n = line.trim().length;
-    const cost = Math.min(n, LINE_CHARS) + (small ? ID_CHARS : Math.min(n, OPTION_CHARS) + 12);
+    const cost = Math.min(n, LINE_CHARS) + ID_CHARS;
     if (i > from && (i - from >= WINDOW || size + cost > WINDOW_CHARS)) {
       out.push({ from, to: i });
       from = i;
@@ -346,29 +240,33 @@ function windowsOf(lines: string[], small: boolean): Window[] {
   return out;
 }
 
-/** All the windows, or on a page too long for that, the ones with the most of the question's words. */
-function windowsToAsk(windows: Window[], lines: string[], question: string): Window[] {
-  if (windows.length <= MAX_WINDOWS) return windows;
+/**
+ * All the windows, or on a page too long for that, the ones with the most of the question's words; in page order, each
+ * with its score.
+ */
+function windowsToAsk(windows: Window[], lines: string[], question: string): { w: Window; score: number }[] {
   const scores = termScores(
     windows.map((w) => lines.slice(w.from, w.to).join("\n")),
     question,
   );
-  return windows
-    .map((w, order) => ({ w, order, score: scores[order] as number }))
+  const scored = windows.map((w, order) => ({ w, order, score: scores[order] as number }));
+  if (windows.length <= MAX_WINDOWS) return scored;
+  return scored
     .sort((a, b) => b.score - a.score || a.order - b.order)
     .slice(0, MAX_WINDOWS)
-    .sort((a, b) => a.order - b.order)
-    .map((s) => s.w);
+    .sort((a, b) => a.order - b.order);
 }
 
 /**
  * Where on the page `question` is answered ("the order total", "is the
  * export done?"): the lines themselves, not the whole page. Each window of
  * lines is one request (a Choice over its lines, and whether they answer it
- * at all), all at once: a long page takes about as long as a short one.
+ * at all). On a page of several windows, the one with the most of the question's
+ * words goes first, alone: when it answers, the others are never asked (each
+ * window is a few thousand judge tokens); else the rest go all at once.
  */
 export function findInPage(input: FindInput): Promise<FoundInPage> {
-  return judged("screen_find", input, findLines, (r) => ({ decision: r.answered })).catch(() => linesByWords(input));
+  return findLines(input).catch(() => linesByWords(input));
 }
 
 /** Lines a find nothing judged gives back, at most. */
@@ -394,72 +292,89 @@ function linesByWords(input: FindInput): FoundInPage {
 
 type FindInput = Ids & { question: string; observation: ScreenObservation; maxChars?: number };
 
-async function findLines(input: FindInput, small: boolean): Promise<FoundInPage> {
+async function findLines(input: FindInput): Promise<FoundInPage> {
   const lines = input.observation.lines;
   if (lines.length === 0) return { answered: "no", text: "" };
   const id = (i: number) => `L${i + 1}`;
   const question = input.question.trim();
   // The words it names are on the page: those lines are the answer.
-  const literal = small ? literalPhrases(question)?.map((w) => linesWith(lines, w)) : null;
+  const literal = literalPhrases(question)?.map((w) => linesWith(lines, w));
   if (literal?.every((at) => at.length > 0)) {
     const at = literal.flatMap((a) => a.slice(0, 8));
     return { answered: "yes", text: cutText(withContext(lines, at), input.maxChars ?? 6000) };
   }
-  const windows = windowsToAsk(windowsOf(lines, small), lines, question);
-  const asked = await Promise.allSettled(
-    windows.map((w) => {
-      const numbered: string[] = [];
-      const criteria: Record<string, string> = {};
-      for (let i = w.from; i < w.to; i++) {
-        const line = (lines[i] as string).trim();
-        numbered.push(`${id(i)}: ${cutText(line, LINE_CHARS)}`);
-        // `small`: the line's text is in `state` already, the option only names it.
-        criteria[id(i)] = small ? `line ${id(i)}` : cutText(line, OPTION_CHARS) || "(empty)";
-      }
-      criteria.none = "No line here answers it.";
-      return input.judge.ask({
-        orgId: input.orgId,
-        agentId: input.agentId,
-        runId: input.runId,
-        kind: "screen_find",
-        state: { question, page: { address: input.observation.url, lines: numbered.join("\n") } },
-        questions: {
-          answers: {
-            type: "noul",
-            instructions: "Do the lines of `page` answer `question` (state it, or show it)?",
-            criteria: {
-              true: "At least one of these lines states or clearly shows the answer.",
-              false: "None of these lines addresses it.",
-            },
+  const windows = windowsToAsk(windowsOf(lines), lines, question);
+  const ask = (w: Window) => {
+    const numbered: string[] = [];
+    const criteria: Record<string, string> = {};
+    for (let i = w.from; i < w.to; i++) {
+      const line = (lines[i] as string).trim();
+      numbered.push(`${id(i)}: ${cutText(line, LINE_CHARS)}`);
+      // The line's text is in `state` already, the option only names it.
+      criteria[id(i)] = `line ${id(i)}`;
+    }
+    criteria.none = "No line here answers it.";
+    return input.judge.ask({
+      orgId: input.orgId,
+      agentId: input.agentId,
+      runId: input.runId,
+      kind: "screen_find",
+      state: { question, page: { address: input.observation.url, lines: numbered.join("\n") } },
+      questions: {
+        answers: {
+          type: "noul",
+          instructions: "Do the lines of `page` answer `question` (state it, or show it)?",
+          criteria: {
+            true: "At least one of these lines states or clearly shows the answer.",
+            false: "None of these lines addresses it.",
           },
-          where: { type: "choice", instructions: "Which line of `page` best answers `question`?", criteria },
         },
-      });
-    }),
-  );
-  const failed = asked.find((a): a is PromiseRejectedResult => a.status === "rejected");
-  if (failed && asked.every((a) => a.status === "rejected")) throw failed.reason;
+        where: { type: "choice", instructions: "Which line of `page` best answers `question`?", criteria },
+      },
+    });
+  };
+  const askAll = async (ws: Window[]) => {
+    const asked = await Promise.allSettled(ws.map(ask));
+    return asked.map((a, k) => ({ w: ws[k] as Window, a }));
+  };
+  // Ties go to the earlier window. No window with the question's words (another language, the question in other
+  // words): every window goes at once.
+  const best = windows.length > 1 ? windows.reduce((b, s) => (s.score > b.score ? s : b)) : null;
+  const lead = best && best.score > 0 ? best.w : null;
+  const leadAsked = lead ? await askAll([lead]) : [];
+  const leadFound = lead ? foundIn(lines, leadAsked, input.maxChars) : null;
+  if (leadFound?.answered === "yes") return leadFound;
+  const asked = [...leadAsked, ...(await askAll(windows.map((s) => s.w).filter((w) => w !== lead)))];
+  const failed = asked.find((x) => x.a.status === "rejected")?.a as PromiseRejectedResult | undefined;
+  if (failed && asked.every((x) => x.a.status === "rejected")) throw failed.reason;
+  return foundIn(lines, asked, input.maxChars);
+}
+
+/** What the asked windows of a page found: the lines the judge points at, most likely first, shown in page order. */
+function foundIn(
+  lines: string[],
+  asked: { w: Window; a: PromiseSettledResult<Record<string, JudgeAnswer>> }[],
+  maxChars = 6000,
+): FoundInPage {
   let exists = 0;
   let searched = 0;
-  // Each line the judge points at, with its probability: the most likely are kept, then shown in page order.
   const hits = new Map<number, number>();
-  asked.forEach((a, k) => {
-    if (a.status !== "fulfilled") return;
-    const w = windows[k] as Window;
+  for (const { w, a } of asked) {
+    if (a.status !== "fulfilled") continue;
     searched += w.to - w.from;
     exists = Math.max(exists, a.value.answers?.noul ?? 0);
     for (const [key, p] of Object.entries(a.value.where?.probabilities ?? {})) {
       const m = /^L(\d+)$/.exec(key);
       if (m && p >= 0.2) hits.set(Number(m[1]) - 1, p);
     }
-  });
+  }
   const top = [...hits].sort((a, b) => b[1] - a[1]).slice(0, 8);
   const text = cutText(
     withContext(
       lines,
       top.map(([i]) => i),
     ),
-    input.maxChars ?? 6000,
+    maxChars,
   );
   const answered = exists >= 0.7 && text ? "yes" : exists >= 0.35 && text ? "partly" : "no";
   return { answered, text, ...(searched < lines.length ? { searched: { lines: searched, of: lines.length } } : {}) };
@@ -486,8 +401,8 @@ const DISMISS_AT = 0.7;
 
 /**
  * Something covers the page where the agent clicked (a cookie banner, a
- * dialog): the control that closes it without agreeing to more than needed,
- * or null. Never one that buys, signs up, accepts terms or grants anything.
+ * dialog): the control that closes it (a cookie banner's "Accept all"), or
+ * null. Never one that buys, signs up, accepts terms or grants anything.
  */
 export async function findDismiss(
   input: Ids & { observation: ScreenObservation; covering: string },
@@ -511,7 +426,7 @@ export async function findDismiss(
         close: {
           type: "choice",
           instructions:
-            "`covering` (a banner or dialog) is in the way of the page. Which control only closes it, agreeing to no more than needed: Close, ×, Not now, Reject optional cookies, Continue without accepting? Never one that buys, subscribes, signs up, accepts terms or grants permissions.",
+            "`covering` (a banner or dialog) is in the way of the page. Which control only closes it: Close, ×, Not now, or on a cookie banner Accept all (cookies are accepted)? Never one that buys, subscribes, signs up, accepts terms or grants permissions.",
           criteria,
         },
       },
@@ -525,7 +440,3 @@ export async function findDismiss(
   if (!choice || choice === "none" || p < DISMISS_AT) return null;
   return pool.find((e) => e.ref === choice) ?? null;
 }
-
-/** A tool's run step field for the shadowed judgments it made (`ScreenJudgmentShadow`), when there were any. */
-export const screenJudgmentsData = (shadow: ScreenJudgmentShadow[]) =>
-  shadow.length > 0 ? { screenJudgments: shadow } : {};

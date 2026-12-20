@@ -41,6 +41,7 @@ import {
   rootlessContainers,
   rootlessDocker,
   SUBIDS,
+  SWEEP,
   stopAccountScopes,
   stopContainers,
   systemLauncher,
@@ -323,8 +324,9 @@ test("the launcher: the agent's slice, its own temporary folders, its user, abso
     LOGNAME: "ag-a1b2c3d4",
     SHELL: "/bin/bash",
     // The shared folder's bin/ (ADR 0115) is named, never on the PATH: every agent can write there. Its own
-    // ~/.local/bin is, last: only it writes there, and its subagents find what it installed by name.
-    PATH: "/usr/local/bin:/usr/bin:/bin:/home/ag-a1b2c3d4/.local/bin",
+    // ~/.local/bin is: only it writes there, and its subagents find what it installed by name. Then its plugins'
+    // launchers ahead of their programs, so `gplay` and `heygen` run by name (heygen through its launcher).
+    PATH: "/usr/local/bin:/usr/bin:/bin:/home/ag-a1b2c3d4/.local/bin:/home/ag-a1b2c3d4/.local/share/agentes-plugins/run:/home/ag-a1b2c3d4/.local/share/agentes-plugins/bin",
     AGENTES_SHARED_BIN: "/home/ag-a1b2c3d4/shared/bin",
     LANG: "C.UTF-8",
     ANDROID_ADB_SERVER_PORT: "31627",
@@ -473,6 +475,8 @@ test.if(process.platform !== "win32")(
     // The containers service keeps them: its kept cgroup2 is bound back from there after its network hook.
     const service = containersCommand({ id: ANA.id, user: "ag-a1b2c3d4", uid: 21003 }, true, undefined, false);
     expect(service.join("\n")).not.toContain(HIDE_TMP_SOURCES[1] ?? "");
+    // Its PATH is the one it had before plugins ran by name: a new command would restart every agent's containers.
+    expect(service).toContain("PATH=/usr/local/bin:/usr/bin:/bin:/home/ag-a1b2c3d4/.local/bin");
   },
 );
 
@@ -1400,6 +1404,25 @@ test("removing a sign-in: its processes, store and user go, its uid stays taken"
   expect(accounts.ensure(LIA_LOGIN).uid).toBe(uid + 1);
 });
 
+test.if(process.platform !== "win32")(
+  "the start's sweep asks the sign-ins' CLIs to end and kills only what is still there after the grace",
+  () => {
+    // `pgrep` answers "still there" for its first `alive` asks; `sleep` is instant.
+    const sweep = (alive: number) => {
+      const stubs = `n=0; pkill() { echo "pkill $*"; }; pgrep() { n=$((n + 1)); [ "$n" -le ${alive} ]; }; sleep() { :; }`;
+      const r = Bun.spawnSync(["/bin/sh", "-c", `${stubs}\n${SWEEP}`, "sh", "30001", "30002"]);
+      return r.stdout.toString().trim().split("\n");
+    };
+    expect(sweep(3)).toEqual(["pkill -TERM -U 30001", "pkill -TERM -U 30002"]);
+    expect(sweep(1000)).toEqual([
+      "pkill -TERM -U 30001",
+      "pkill -TERM -U 30002",
+      "pkill -KILL -U 30001",
+      "pkill -KILL -U 30002",
+    ]);
+  },
+);
+
 test("the runner's start ends what its sign-ins' users left running; scopes stop only where there are sign-ins", () => {
   const { os, accounts } = accountSetup();
   accounts.sweep();
@@ -1411,8 +1434,7 @@ test("the runner's start ends what its sign-ins' users left running; scopes stop
   accounts.sweep();
   accounts.stopScopes(21000);
   expect(os.calls).toEqual([
-    `pkill -KILL -U ${a.uid}`,
-    `pkill -KILL -U ${b.uid}`,
+    `/bin/sh -c ${SWEEP} sh ${a.uid} ${b.uid}`,
     "systemctl stop --no-block agentes-account-21000-*.scope",
   ]);
   const calls: string[] = [];
@@ -1636,6 +1658,21 @@ test.if(process.platform !== "win32")(
     expect(await accountSelfCheck(selfCheck({}, { setpriv: { code: 1, output: "" } }).check)).toContain("reached");
     const dead = selfCheck({ launcher: () => ({ prefix: ["/usr/bin/false"], env: {}, home: "/" }) });
     expect(await accountSelfCheck(dead.check)).toContain("didn't start");
+  },
+);
+
+test.if(process.platform !== "win32")(
+  "the self-check starts a CLI that didn't start once more before it counts (a cold start after a wake)",
+  async () => {
+    let starts = 0;
+    const { check } = selfCheck();
+    const real = check.launcher as NonNullable<SelfCheck["launcher"]>;
+    check.launcher = (account, agent, cwd) =>
+      agent?.networkLauncher || ++starts > 1
+        ? real(account, agent, cwd)
+        : { prefix: ["/usr/bin/false"], env: {}, home: "/" };
+    expect(await accountSelfCheck(check)).toBeNull();
+    expect(starts).toBe(2);
   },
 );
 

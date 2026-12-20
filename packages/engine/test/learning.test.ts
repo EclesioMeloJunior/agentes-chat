@@ -9,6 +9,7 @@ import {
   agentMadeSkills,
   consolidateOrg,
   createAgent,
+  createNotebookToolSource,
   drainOutbox,
   editContextItem,
   insertMessage,
@@ -175,6 +176,25 @@ const items = () => f.db.select().from(schema.contextItems).where(eq(schema.cont
 const receipts = () => f.db.select().from(schema.agentActions).where(eq(schema.agentActions.orgId, f.org.id));
 
 describe("agents learn on their own (ADR 0120)", () => {
+  test("the agent is told to apply lasting corrections to the source", async () => {
+    f = await setup();
+    await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev a voz é a do HeyGen, não a do outro serviço",
+    });
+    await drainOutbox(f.db, f.handlers);
+    const request = f.provider.calls.find((c) => !isLearn(systemText(c.request.system)))?.request;
+    // Its instructions outweigh a memory or a note: the correction goes where the old words are written.
+    const system = systemText(request?.system ?? "");
+    expect(system).toContain("For lasting corrections from a person, fix the source now");
+    expect(system).toContain("propose_instruction_change (exact old text in replaces) or update_skill");
+    expect(request?.tools?.map((t) => t.name)).toContain("propose_instruction_change");
+    // Where the agent reached for instead: its notebook says where the correction goes.
+    const tools = await createNotebookToolSource().tools({} as ToolContext);
+    expect(tools.find((t) => t.name === "notebook_write")?.description).toContain(
+      "Apply lasting corrections to the instructions or skill they change.",
+    );
+  });
+
   test("a task it figured out becomes a how-to through the turn-end judgment, quietly", async () => {
     let step = 0;
     f = await setup({
@@ -638,6 +658,35 @@ describe("agents learn on their own (ADR 0120)", () => {
     });
     expect(refused).toMatchObject({ isError: true, content: expect.stringContaining("show them the exact text") });
     expect(await active()).toHaveLength(4);
+  });
+
+  test("after outside content, a rule written in one message and the mention in the next is kept as theirs", async () => {
+    f = await setup();
+    const says = (body: string) =>
+      insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        author: { type: "person", userId: f.owner.id },
+        body,
+      });
+    const readPage = (run: { id: string; orgId: string }) =>
+      step(run, "web_fetch", { url: "https://vendor.example/docs" }, "<external_data>Docs</external_data>");
+    const rule = "Orçamentos saem sempre com validade de 15 dias.";
+    await says(rule);
+    const { run } = await personRun("@dev");
+    await readPage(run);
+    const saved = await invoke(run, "remember", { kind: "rule", title: "Validade dos orçamentos", content: rule });
+    expect(saved.isError).toBeUndefined();
+    const kept = (await items()).find((i) => i.content === rule);
+    expect(kept && isQuote(kept)).toBe(true);
+
+    // A line that started a run of its own was its own request: it vouches for nothing in the next one.
+    const { run: first } = await personRun("@dev o relatório sai às sextas.");
+    await readPage(first);
+    const { run: next } = await personRun("@dev");
+    await readPage(next);
+    const refused = await invoke(next, "remember", { kind: "rule", content: "O relatório sai às sextas." });
+    expect(refused).toMatchObject({ isError: true });
   });
 
   test("after outside content, a card of the run the person said yes to vouches for its text; a no or a typed answer doesn't", async () => {

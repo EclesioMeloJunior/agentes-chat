@@ -1,3 +1,4 @@
+import { AGENT_STATUS_ICONS, type AgentStatusIcon } from "@agenteschat/ui/presence/status-icons";
 import type { TFunction } from "i18next";
 import type {
   AgentPresence,
@@ -7,7 +8,6 @@ import type {
   AiStatus,
   Availability,
   MemberPresence,
-  MemberStatus,
 } from "../api/types";
 import { clockHour } from "./format";
 import { workStatusText } from "./long-work";
@@ -41,7 +41,8 @@ export const UNTIL_CHOICES: readonly UntilChoice[] = ["never", "m30", "h1", "h2"
 /** The suggestions under the field: a line, its emoji, when it clears and how you appear. */
 export const STATUS_SUGGESTIONS = [
   { key: "meeting", emoji: "📅", until: "h1", availability: "busy" },
-  { key: "lunch", emoji: "🍽️", until: "m30", availability: "away" },
+  // A sandwich, not the plate: a white plate disappears on a light chip.
+  { key: "lunch", emoji: "🥪", until: "m30", availability: "away" },
   { key: "focus", emoji: "🎧", until: "h2", availability: "busy" },
   { key: "sick", emoji: "🤒", until: "today", availability: "away" },
   { key: "vacation", emoji: "🏖️", until: "week", availability: "out" },
@@ -101,79 +102,89 @@ export function statusEndNote(t: TFunction, language: string, until: string | nu
   return own ? t("presence.untilChanged") : null;
 }
 
-/** A person's line as one string: "📅 Em reunião". */
-export const memberStatusText = (s: MemberStatus) => (s.emoji ? `${s.emoji} ${s.text}` : s.text);
+/**
+ * Our icons for an agent's line (ADR 0084, addendum of 2026-12-13): the list, shared with the server, is
+ * `@agenteschat/ui/presence/status-icons`; a line never leads with an emoji.
+ */
+export { AGENT_STATUS_ICONS, type AgentStatusIcon };
 
-/** The emoji of a line the server picked; a limit (the plan or the budget) draws `LIMIT_ICON` instead. */
-export const AGENT_KIND_EMOJI: Record<Exclude<AgentStatusKind, LimitKind>, string> = {
-  task: "🧩",
-  routine: "🔁",
-  mission: "🚀",
-  channel: "💬",
-  browsing: "🌐",
-  coding: "💻",
-  files: "📁",
-  wiki: "📝",
-  planning: "🗂️",
-  data: "📊",
-  mail: "✉️",
-  connector: "🔌",
-  computer: "🖥️",
-  waiting_approval: "⏳",
-  waiting_answer: "⏳",
-  waiting_computer: "⏳",
-  queued_computer: "⏳",
-  provider_down: "⚠️",
-  work: "🛠️",
+const ICONS: ReadonlySet<string> = new Set(AGENT_STATUS_ICONS);
+/** A name off the list (an older server's emoji, a newer server's icon) reads as none. */
+export const agentStatusIconOf = (name: string | null | undefined): AgentStatusIcon | null =>
+  name && ICONS.has(name) ? (name as AgentStatusIcon) : null;
+
+/** The icon of a line the server picked; a limit (the plan or the budget) draws `LIMIT_ICON`. */
+export const AGENT_KIND_ICON: Record<Exclude<AgentStatusKind, LimitKind>, AgentStatusIcon> = {
+  task: "issue",
+  routine: "replay",
+  mission: "flag",
+  channel: "comment",
+  browsing: "globe",
+  coding: "code",
+  files: "drive",
+  wiki: "book",
+  planning: "checks",
+  data: "chart",
+  mail: "mail",
+  connector: "plug",
+  computer: "computerLinux",
+  waiting_approval: "clock",
+  waiting_answer: "clock",
+  waiting_computer: "clock",
+  queued_computer: "clock",
+  provider_down: "info",
+  work: "bolt",
 };
 
 type LimitKind = "out_of_plan" | "out_of_budget" | "waiting_plan" | "waiting_budget";
 const isLimit = (kind: AgentStatusKind): kind is LimitKind =>
   kind === "out_of_plan" || kind === "out_of_budget" || kind === "waiting_plan" || kind === "waiting_budget";
 
-/** In both apps' icon sets. An emoji there would read as the agent's own words. */
-export const LIMIT_ICON = "pause";
+/** A limit's icon: the agent sleeps until it is back. */
+export const LIMIT_ICON = "pause" satisfies AgentStatusIcon;
 
-/** What leads a line the server picked: its own emoji, else the limit's icon, else the kind's emoji. */
-const markOf = (line: AgentStatusLine, kind: AgentStatusKind): { emoji: string | null; icon?: typeof LIMIT_ICON } =>
-  line.emoji
-    ? { emoji: line.emoji }
-    : isLimit(kind)
-      ? { emoji: null, icon: LIMIT_ICON }
-      : { emoji: AGENT_KIND_EMOJI[kind] };
+/** What leads a line the server picked: the icon the agent picked, else the limit's, else the kind's. */
+const iconOf = (line: AgentStatusLine, kind: AgentStatusKind): AgentStatusIcon =>
+  agentStatusIconOf(line.icon) ?? (isLimit(kind) ? LIMIT_ICON : AGENT_KIND_ICON[kind]);
+
+/** An agent's line as the apps draw it: our icon (never an emoji), then its words. */
+export interface AgentLineShown {
+  /** Null only for out of office in one short line: the face's badge already says it. */
+  icon: AgentStatusIcon | null;
+  text: string;
+}
 
 /** Out of office (§12): its plan or its budget hit the limit, so it sleeps until it is back. */
 export const isOutOfOffice = (line: Pick<AgentStatusLine, "kind"> | null | undefined) =>
   line?.kind === "out_of_plan" || line?.kind === "out_of_budget";
 
 /**
- * An agent's line in words (its own, or the server's kind worded in the app's language), with its emoji or, for a
- * limit, our icon. Out of office (§12) says when it is back ("Sem limite do plano · volta às 15:00"), in `locale`.
+ * An agent's line in words (its own, or the server's kind worded in the app's language), with our icon. Out of office (§12) says when it is back ("Sem limite do plano · volta às 15:00"), in `locale`.
  */
 export function agentStatusText(
   t: TFunction,
   line: AgentStatusLine,
   locale?: string,
   now = new Date(),
-): { emoji: string | null; icon?: typeof LIMIT_ICON; text: string } | null {
-  if (line.text) return { emoji: line.emoji ?? AGENT_KIND_EMOJI.task, text: line.text };
+): AgentLineShown | null {
+  if (line.text) return { icon: agentStatusIconOf(line.icon) ?? AGENT_KIND_ICON.task, text: line.text };
   if (!line.kind) return null;
-  if (line.kind === "work") return { emoji: line.emoji ?? AGENT_KIND_EMOJI.work, text: workStatusText(t, line) };
+  if (line.kind === "work") return { icon: iconOf(line, "work"), text: workStatusText(t, line) };
   if (isOutOfOffice(line)) {
     const what = t(`presence.agent.${line.kind}`);
     const back = line.until ? t("presence.agent.backAt", { when: usageWhen(t, locale, line.until, now) }) : null;
     // How many conversations wait for it (ADR 0118): the same count its queue shows.
     const waiting = line.count ? usageWaitingText(t, line.count) : null;
-    return { ...markOf(line, line.kind), text: [what, back, waiting].filter(Boolean).join(" · ") };
+    return { icon: iconOf(line, line.kind), text: [what, back, waiting].filter(Boolean).join(" · ") };
   }
   return {
-    ...markOf(line, line.kind),
+    icon: iconOf(line, line.kind),
     text: t(`presence.agent.${line.kind}`, { subject: line.subject ?? "" }),
   };
 }
 
 /**
- * The members column's line: one short line. Out of office is "Sem limite · volta às 01:00" with no emoji (the face's
+ * The members column's line: one short line. Out of office is "Sem limite · volta às 01:00" with no icon (the face's
  * badge already says it), the waiting count left to the profile card and the queue; any other line as
  * `agentStatusText`.
  */
@@ -182,11 +193,11 @@ export function agentStatusShort(
   line: AgentStatusLine,
   locale?: string,
   now = new Date(),
-): { emoji: string | null; text: string } | null {
+): AgentLineShown | null {
   if (line.text || (line.kind !== "out_of_plan" && line.kind !== "out_of_budget"))
     return agentStatusText(t, line, locale, now);
   const back = line.until ? t("presence.agent.backAt", { when: usageWhen(t, locale, line.until, now) }) : null;
-  return { emoji: null, text: [t(`presence.agent.${line.kind}Short`), back].filter(Boolean).join(" · ") };
+  return { icon: null, text: [t(`presence.agent.${line.kind}Short`), back].filter(Boolean).join(" · ") };
 }
 
 /** What of an agent's `…/agent-status` row its face reads. */
@@ -196,33 +207,41 @@ type FaceStatus = Pick<AgentStatus, "presence" | "working" | "work">;
  * An agent's face as the apps draw it (ADR 0084, addendum of 2026-11-13), first match: held by the server's operators
  * (offline), out of office, no AI to think with (offline, §3), waiting on you (its work for this person, `work`), at
  * work, else idle when the server says `away`, else free. At work it has an AI whatever this person reads of it, which for the right hand is their own, and
- * before the list says it: `working` is a run of its this app hears.
+ * before the list says it: `working` is a run of its this app hears. In a call (`inCall`) it is there, talking with the
+ * server's voice: never out, idle or off for want of this person's AI.
  */
-export function agentPresenceShown(status: FaceStatus | undefined, hasAi: boolean, working = false): AgentFace {
+export function agentPresenceShown(
+  status: FaceStatus | undefined,
+  hasAi: boolean,
+  working = false,
+  inCall = false,
+): AgentFace {
   const presence = status?.presence ?? "away";
   if (presence === "offline") return "offline";
-  if (presence === "out" && !working) return "out";
+  if (presence === "out" && !working && !inCall) return "out";
   // The server's `busy` is also long work that waits and a run in line: it stands for work only from an older server,
   // which sends no `working`.
   const atWork = working || (status?.working ?? presence === "busy");
-  if (!hasAi && !atWork) return "offline";
+  if (!hasAi && !atWork && !inCall) return "offline";
   if (status?.work?.state === "you") return "waiting";
-  return atWork ? "working" : status?.presence === "away" ? "away" : "online";
+  return atWork ? "working" : status?.presence === "away" && !inCall ? "away" : "online";
 }
 
 /**
  * An agent's face and whether it has no AI, from the shared lists: the one rule every row that draws the face and
- * every list that groups by it follow. `ai` is its state in `…/ai-status`; `working`, a run of its this app hears. A
- * run keeps it at work, so off no list, unless the operators hold it: the hold stops that run at its next call.
+ * every list that groups by it follow. `ai` is its state in `…/ai-status`; `working`, a run of its this app hears;
+ * `inCall`, in a live call now (the calls' presence list). A run keeps it at work, so off no list, unless the operators
+ * hold it: the hold stops that run at its next call.
  */
 export function agentFaceOf(
   status: FaceStatus | undefined,
   ai: AiStatus["agents"][number]["state"] | null | undefined,
   working = false,
+  inCall = false,
 ): { presence: AgentFace; noAi: boolean } {
   // At work it has an AI, whatever the AIs' list reads for this person (the right hand's is each person's own).
-  const noAi = ai === "no_ai" && !working && status?.working !== true;
-  return { presence: agentPresenceShown(status, !noAi, working), noAi };
+  const noAi = ai === "no_ai" && !working && !inCall && status?.working !== true;
+  return { presence: agentPresenceShown(status, !noAi, working, inCall), noAi };
 }
 
 /** Off for now: out of office, held, or with no AI. A members list puts it under Offline with the people there. */

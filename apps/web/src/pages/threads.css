@@ -54,11 +54,6 @@
     transition: none;
   }
 }
-/* A place's long name wraps from its start, as its rows' titles do. */
-.threads-group__head .ac-grouphead__title > button {
-  text-align: start;
-  overflow-wrap: anywhere;
-}
 .threads-group__head [aria-expanded="false"] .threads-group__chev {
   transform: rotate(-90deg);
 }
@@ -89,6 +84,18 @@
 .thread-row.is-open {
   --stack-ring: color-mix(in srgb, var(--sunken) 80%, var(--raised));
   background: var(--stack-ring);
+}
+/* Dark's sunken is darker than the card, where a hovered or open row read as a hole: a step of ink there, as the
+   kit's plates take (opaque, since it rings the faces too). */
+[data-theme="dark"] .thread-row:hover {
+  --stack-ring: color-mix(in srgb, var(--ink) 4.5%, var(--raised));
+}
+[data-theme="dark"] .thread-row.is-open {
+  --stack-ring: color-mix(in srgb, var(--ink) 8%, var(--raised));
+}
+/* A picked row keeps its own ground over those, as in light. */
+[data-theme="dark"] .thread-row.is-picked {
+  --stack-ring: color-mix(in srgb, var(--ink) 4%, var(--raised));
 }
 .thread-row.is-picked {
   --stack-ring: color-mix(in srgb, var(--ink) 4%, var(--raised));
@@ -227,7 +234,7 @@ html:not([data-pointer]) .thread-row__name:focus-visible {
   cursor: pointer;
 }
 .thread-row__resolved:hover {
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   color: var(--ink);
 }
 html:not([data-pointer]) .thread-row__resolved:focus-visible {
@@ -264,6 +271,9 @@ html:not([data-pointer]) .thread-row__resolved:focus-visible {
 }
 .thread-row.is-open .thread-row__actions {
   background: color-mix(in srgb, var(--sunken) 80%, var(--raised));
+}
+[data-theme="dark"] .thread-row .thread-row__actions {
+  background: var(--stack-ring);
 }
 .thread-row:hover .thread-row__actions,
 .thread-row:focus-within .thread-row__actions,

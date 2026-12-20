@@ -3,7 +3,7 @@
 - Status: Accepted (built)
 - Date: 2026-11-02
 - Extends: ADR 0008 (runs), 0015 (tool gateway: `tool_call` steps), 0032 ("Calm waits": the computer's line), 0053 (routines' background runs), 0084 (agent status), 0121 (long work)
-- Code: engine `packages/engine/src/task-manager.ts` (`taskManager`, `agentActivity`, `taskSteps`), `run-stopped.ts` (`tellAgentStopped`, `setStopReason`, `stoppedText`), `cancel.ts` (`cancelRun` takes `reason` and `tell`), `notices.ts` (`run_stopped`), `notification-producers.ts`; server `routes/app/management.ts` (`GET …/task-manager`, `GET …/task-manager/{id}/steps`, `POST …/runs/{id}/stop-reason`, `reason` on `POST …/runs/{id}/cancel`); client `lib/task-manager.ts`, `lib/notices.ts` (`stoppedNoticeOf`), `api/queries.ts` (`useTaskManager`, `useStopTasks`, `useStopReason`); web and phone screens and the chat's strip
+- Code: engine `packages/engine/src/task-manager.ts` (`taskManager`, `agentActivity`, `taskSteps`), `run-stopped.ts` (`tellAgentStopped`, `stoppedText`), `cancel.ts` (`cancelRun` takes `reason` and `tell`), `notices.ts` (`run_stopped`), `notification-producers.ts`; server `routes/app/management.ts` (`GET …/task-manager`, `GET …/task-manager/{id}/steps`, `reason` on `POST …/runs/{id}/cancel`); client `lib/task-manager.ts`, `lib/notices.ts` (`stoppedNoticeOf`), `api/queries.ts` (`useTaskManager`, `useStopTasks`); web and phone screens and the chat's strip
 
 ## Context
 
@@ -44,7 +44,7 @@ There is no per-task CPU: computers report only their own load, sampled every fe
 
 Two stops tell nothing: "stop and send" (the message sent with it says what to do, `stopMessageId` or `tell: false` in `steering.ts`) and an agent stopping its own background work on a person's word (`work-tools.ts`).
 
-The reason can come with the stop (the "stop all" confirmation) or after it: `setStopReason` (`POST …/runs/{id}/stop-reason`) lets whoever stopped it add one, once; the notice's text changes and the agent reads it on its next turn.
+The reason comes with the stop (the stop confirmation's optional field, or the right hand's stop tool); amended 2026-12-11: adding one after the stop ("Add a reason" on the stop line and the task panel, `POST …/runs/{id}/stop-reason`) was removed, a second way to say what the stop already asks for, on every stop line. A reason given with the stop still shows on the line.
 
 ### 4. The computer's line
 

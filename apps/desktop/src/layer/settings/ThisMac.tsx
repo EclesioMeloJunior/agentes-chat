@@ -18,6 +18,7 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
   Icon,
   type IconName,
   Input,
@@ -29,18 +30,19 @@ import {
   SettingRow,
   Switch,
 } from "@agenteschat/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useStore } from "../../app";
 import { androidStepsUrl, deviceServer, isSignedOut, siteApi, thisComputer } from "../../control/devices";
-import { serverPlace } from "../../control/local-server";
+import { type LocalServerStatus, serverPlace } from "../../control/local-server";
 import { type PairTarget, pairWithSession, targetKey } from "../../control/pair";
 import { homeServer, serverName } from "../../control/server";
 import { type Home, orgName } from "../../control/store";
+import { visibleInterval } from "../../control/visible-interval";
 import { agentOf, useLocalServer, usePending, useWifiIphones } from "../../hooks";
 import type { Host } from "../../host/types";
 import { AgentFace, OrgTile } from "../../ui/bits";
-import { hintFor } from "../../ui/settings";
+import { hintFor, SettingsSummary } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
 import { InternetRow } from "../../windows/InternetRow";
 
@@ -90,14 +92,13 @@ function useDevices(homes: readonly Home[]) {
   }, [host, key]);
   useEffect(() => {
     void load();
-    const timer = setInterval(() => {
-      if (!document.hidden) void load();
-    }, POLL_MS);
-    return () => clearInterval(timer);
+    return visibleInterval(load, POLL_MS);
   }, [load]);
-  // The runner saw a phone come, go or change state: its server heard it at the same moment.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `phones` is the trigger itself
+  // The runner saw a phone come, go or change state: its server heard it at the same moment (skip initial mount duplicate).
+  const prevPhones = useRef(phones);
   useEffect(() => {
+    if (prevPhones.current === phones) return;
+    prevPhones.current = phones;
     const timer = setTimeout(() => void load(), 800);
     return () => clearTimeout(timer);
   }, [phones, load]);
@@ -110,7 +111,7 @@ const AUDIENCE_ICON: Record<DeviceAudience["mode"], IconName> = {
   people: "audiencePeople",
 };
 
-/** How a workspace's link with this computer reads when it isn't simply connected: words in its colour (no pill). */
+/** Show a connection state only when the workspace is not online. */
 function connectionWords(t: (key: string) => string, home: Home): { text: string; tone: "muted" | "warn" } | null {
   const s = home.status;
   if (!home.running || !s) return { text: t("desktop.status.starting"), tone: "muted" };
@@ -129,12 +130,23 @@ function connectionWords(t: (key: string) => string, home: Home): { text: string
   }
 }
 
+/** Stable targets for search, including identically named workspaces on different servers. */
+export const workspaceAccessId = (workspace: Home | PairTarget) =>
+  "homeId" in workspace ? `mac-agents-${workspace.homeId}` : `mac-allow-${encodeURIComponent(targetKey(workspace))}`;
+
+/** Show the same server in the list and its search results, including the local server's friendly name. */
+export function workspacePlace(t: (key: string) => string, local: LocalServerStatus, server: string | null) {
+  const where = serverPlace(local, server);
+  if (where === "here") return t("desktop.prefs.thisMac.placeHere");
+  if (where === "cloud") return t("desktop.prefs.thisMac.placeCloud");
+  return server ? serverName(server) : "";
+}
+
 /**
- * The Overview's "Who uses this computer": one row per workspace the person is signed in to. A paired one pauses and
+ * Workspace access in the Overview. Paired workspaces come first. Each one pauses and
  * resumes with its switch, and its ⋯ opens it, says who can use this computer there (a dialog) and disconnects it; one
  * this computer doesn't work for yet shows Allow, which pairs it after the system's dialog (filled on the first one
- * when `primary`: nothing above needs the person). Add a workspace closes the card. Who can use it is the server's, as
- * the web sets it.
+ * when `primary`). Show offers right away for a new computer, otherwise behind their own disclosure.
  */
 export function WhoUses({
   homes,
@@ -192,24 +204,41 @@ export function WhoUses({
       setBusy(false);
     }
   };
-  const place = (server: string | null) => {
-    const where = serverPlace(local, server);
-    if (where === "here") return t("desktop.prefs.thisMac.placeHere");
-    if (where === "cloud") return t("desktop.prefs.thisMac.placeCloud");
-    return server ? serverName(server) : "";
-  };
-  const hint = (org: string) => hintFor(t, org, t("desktop.prefs.thisMac.letAgentsDesc"));
-
   const whoHome = homes.find((h) => h.homeId === who);
   const whoTarget = whoHome ? targets[homes.indexOf(whoHome)] : undefined;
   const whoComputer = whoHome ? thisComputer(answers[whoHome.homeId]?.list, whoHome) : null;
+
+  const available = offers.map((o, i) => {
+    const key = targetKey(o);
+    return (
+      <SettingRow
+        key={key}
+        fit
+        lead={<OrgTile logo={o.logo} size="md" />}
+        title={o.name}
+        status={workspacePlace(t, local, o.server)}
+      >
+        <Button
+          id={workspaceAccessId(o)}
+          size="sm"
+          aria-label={`${t("desktop.pair.allow")} ${o.name}`}
+          variant={primary && i === 0 ? "primary" : "default"}
+          loading={pending === key}
+          disabled={pending !== null && pending !== key}
+          onClick={() => void pair(o)}
+        >
+          {t("desktop.pair.allow")}
+        </Button>
+      </SettingRow>
+    );
+  });
 
   return (
     <>
       <Section>
         {homes.map((h, i) => {
           const org = orgName(h);
-          const id = `mac-agents-${h.homeId}`;
+          const id = workspaceAccessId(h);
           const agents = h.status?.agents ?? [];
           const server = homeServer(h);
           const orgId = h.status?.org?.id;
@@ -218,25 +247,15 @@ export function WhoUses({
           return (
             <SettingRow
               key={h.homeId}
-              lead={<OrgTile logo={h.logo} size="lg" />}
+              lead={<OrgTile logo={h.logo} size="md" />}
               htmlFor={id}
               title={org}
-              hint={hint(org)}
               status={
                 <>
-                  {agents.length > 0 && (
-                    <span className="dk-avs">
-                      {agents.slice(0, 5).map((a) => (
-                        <AgentFace key={a.id} agent={a} size="xs" />
-                      ))}
-                    </span>
-                  )}
                   <span>
                     {[
-                      place(server),
-                      agents.length
-                        ? t("desktop.prefs.general.agents", { count: agents.length })
-                        : t("desktop.prefs.general.noAgents"),
+                      workspacePlace(t, local, server),
+                      agents.length || state ? null : t("desktop.prefs.general.noAgents"),
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -247,6 +266,15 @@ export function WhoUses({
                       </span>
                     )}
                   </span>
+                  {/* After the words: a face's hat reaches up past its tile, into the title's line, not its tile. */}
+                  {/* How many can use it, on the faces' hover. */}
+                  {agents.length > 0 && (
+                    <span className="dk-avs" title={t("desktop.prefs.general.agents", { count: agents.length })}>
+                      {agents.slice(0, 5).map((a) => (
+                        <AgentFace key={a.id} agent={a} size="xs" />
+                      ))}
+                    </span>
+                  )}
                 </>
               }
             >
@@ -280,36 +308,22 @@ export function WhoUses({
             </SettingRow>
           );
         })}
-        {offers.map((o, i) => {
-          const key = targetKey(o);
-          return (
-            <SettingRow
-              key={key}
-              lead={<OrgTile logo={o.logo} size="lg" />}
-              title={o.name}
-              hint={hint(o.name)}
-              status={[place(o.server), t("desktop.pair.notUsing")].filter(Boolean).join(" · ")}
+        {offers.length > 0 &&
+          (homes.length ? (
+            <Disclosure
+              summary={
+                <SettingsSummary
+                  icon="lock"
+                  label={t("desktop.settings.overview.withoutAccess")}
+                  count={offers.length}
+                />
+              }
             >
-              <Button
-                size="sm"
-                variant={primary && i === 0 ? "primary" : "default"}
-                loading={pending === key}
-                disabled={pending !== null && pending !== key}
-                onClick={() => void pair(o)}
-              >
-                {t("desktop.pair.allow")}
-              </Button>
-            </SettingRow>
-          );
-        })}
-        <SettingRow
-          title={t("desktop.prefs.thisMac.otherWorkspace")}
-          hint={hintFor(t, t("desktop.prefs.thisMac.otherWorkspace"), t("desktop.prefs.thisMac.otherWorkspaceDesc"))}
-        >
-          <Button size="sm" onClick={() => void host.showLayer({ screen: "firstRun", mode: "add" }).catch(() => {})}>
-            {t("desktop.prefs.thisMac.addWorkspace")}
-          </Button>
-        </SettingRow>
+              {available}
+            </Disclosure>
+          ) : (
+            available
+          ))}
       </Section>
 
       {whoHome && whoTarget?.server && whoTarget.orgId && (
@@ -861,7 +875,7 @@ function PhoneRow({
       }
       status={
         <>
-          {/* Its state in words first, in the waiting colour when it needs someone (never a pill). */}
+          {/* Its state in words first. */}
           <span className="dk-sx__state" data-tone={look === "needs" ? "warn" : undefined}>
             {lead ?? (icon && <Icon name={icon} size={14} />)}
             {statusPill(t, s)}

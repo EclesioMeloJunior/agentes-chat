@@ -1,4 +1,4 @@
-import { WORK_AURA, workAuraColors, workAuraStops, workAuraWidth } from "@agenteschat/ui/agent/aura";
+import { WORK_AURA, workAuraColors, workAuraStops } from "@agenteschat/ui/agent/aura";
 import {
   Canvas,
   createPicture,
@@ -19,6 +19,7 @@ import {
   useSharedValue,
 } from "react-native-reanimated";
 import { useReducedMotion, useTheme } from "@/ui/theme";
+import { auraLayout } from "./aura-layout";
 import { useLivePaused, workStill } from "./live";
 
 /**
@@ -129,7 +130,8 @@ function useAuraClock(moving: boolean): SharedValue<number> {
 export function AuraFace({
   color,
   size,
-  side = size,
+  side: tileSide = size,
+  body,
   round = false,
   on = true,
   children,
@@ -137,6 +139,8 @@ export function AuraFace({
   color: string;
   size: number;
   side?: number | undefined;
+  /** For a transparent portrait, trace the body underneath its accessories. */
+  body?: { x: number; y: number; inner: number };
   round?: boolean | undefined;
   on?: boolean | undefined;
   children: ReactNode;
@@ -146,9 +150,7 @@ export function AuraFace({
   const dark = useTheme().scheme === "dark";
   const [phase] = useState(() => Math.random() * WORK_AURA.lap);
   const clock = useAuraClock(on && !reduced && !paused);
-  const width = workAuraWidth(side);
-  // A point past the line on each side for its smoothed edge.
-  const box = Math.ceil(side + width * 2) + 2;
+  const { side, width, box, left, top } = auraLayout(size, tileSide, body);
   const aura = useMemo((): Aura => {
     const tones = workAuraColors(color, dark);
     const stops = workAuraStops(tones);
@@ -193,10 +195,7 @@ export function AuraFace({
       importantForAccessibility={on ? "no-hide-descendants" : "auto"}
     >
       {on ? (
-        <Canvas
-          pointerEvents="none"
-          style={[styles.aura, { width: box, height: box, left: (size - box) / 2, top: (size - box) / 2 }]}
-        >
+        <Canvas pointerEvents="none" style={[styles.aura, { width: box, height: box, left, top }]}>
           <Picture picture={picture} />
         </Canvas>
       ) : null}

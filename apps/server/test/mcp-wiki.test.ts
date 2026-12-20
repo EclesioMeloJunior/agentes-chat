@@ -270,6 +270,93 @@ describe("the person's access, and the connection's", () => {
     expect(data(await callTool(t, owner, "read_wiki_page", { page: "margens" }))).toMatchObject({ can_edit: true });
   });
 
+  test("a folder's access: who sees and edits, people, roles and agents, set and read back as the dialog does", async () => {
+    const { b, orgId, agentId } = await setup();
+    const bia = await joinByInvitation(t, b, orgId, "bia@example.com");
+    const { roles } = (await (await b(`/api/app/organizations/${orgId}/roles`)).json()) as {
+      roles: { id: string; permissions: string[] }[];
+    };
+    const adminRole = roles.find((r) => r.permissions.includes("administrator"))?.id ?? "";
+    const token = await personalToken(b, orgId, "manage");
+    await callTool(t, token, "create_wiki_page", { title: "Escala", folder: "Operações", body: "Plantão." });
+    const access = {
+      everyone: true,
+      agent_ids: null,
+      editors: { roleIds: [adminRole], userIds: [] },
+      agent_editor_ids: [agentId],
+    };
+    const set = await callTool(t, token, "knowledge", {
+      action: "wiki_folder_audience",
+      fields: { folder: "Operações", ...access },
+    });
+    expect(data(set)).toMatchObject({ folder: "Operações", pages: 1 });
+    const [rule] = await t.db
+      .select()
+      .from(schema.wikiFolderAudiences)
+      .where(eq(schema.wikiFolderAudiences.folder, "Operações"));
+    expect(rule).toMatchObject({ restricted: false, agentsLimited: false, agentEditorsLimited: true });
+    expect(rule?.agentEditorIds).toEqual([agentId]);
+    const [audit] = await t.db
+      .select()
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.orgId, orgId), eq(schema.auditLog.action, "wiki.folder_restricted")));
+    expect(audit?.details).toMatchObject({ agentEditorIds: [agentId] });
+
+    const listed = data(await callTool(t, token, "list_wiki_pages", { folder: "Operações" }));
+    expect(listed.folder_access).toEqual({
+      own: { folder: "Operações", role_ids: null, user_ids: null, ...access },
+      above: null,
+    });
+    const page = data(await callTool(t, token, "read_wiki_page", { page: "escala" }));
+    expect(page.access).toMatchObject({ ...access, follows_folder: "Operações" });
+
+    // Who sees is always said; then omitted lists are everyone again: the folder opens, and its page with it.
+    const unsaid = await callTool(t, token, "knowledge", {
+      action: "wiki_folder_audience",
+      fields: { folder: "Operações" },
+    });
+    expect(text(unsaid)).toBe("wiki_folder_audience needs everyone, or role_ids or user_ids.");
+    await callTool(t, token, "knowledge", {
+      action: "wiki_folder_audience",
+      fields: { folder: "Operações", everyone: true },
+    });
+    const opened = data(await callTool(t, token, "list_wiki_pages", { folder: "Operações" }));
+    expect(opened.folder_access).toEqual({ own: null, above: null });
+    expect(data(await callTool(t, token, "read_wiki_page", { page: "escala" })).access).toMatchObject({
+      everyone: true,
+      editors: null,
+      agent_editor_ids: null,
+      follows_folder: null,
+    });
+
+    // A page's own: the agents that edit it, the rest kept as it was.
+    await callTool(t, token, "knowledge", {
+      action: "wiki_audience",
+      fields: { slug: "escala", everyone: true, agent_editor_ids: [agentId] },
+    });
+    expect(data(await callTool(t, token, "read_wiki_page", { page: "escala" })).access).toMatchObject({
+      everyone: true,
+      agent_ids: null,
+      editors: null,
+      agent_editor_ids: [agentId],
+    });
+
+    // Choosing who sees takes managing roles, in the app and here.
+    const hers = await personalToken(bia, orgId, "manage", "Bia's sync");
+    const peek = data(await callTool(t, hers, "list_wiki_pages", { folder: "Operações" }));
+    expect(slugs({ structuredContent: peek } as Result)).toEqual(["escala"]);
+    expect(peek.folder_access).toBeUndefined();
+    const tries = await callTool(t, hers, "knowledge", {
+      action: "wiki_folder_audience",
+      fields: { folder: "Operações", everyone: true, agent_editor_ids: [] },
+    });
+    expect(tries.isError).toBe(true);
+    expect(text(tries)).toBe("Only people who edit the wiki and manage roles choose who sees a page");
+    expect(
+      await t.db.select().from(schema.wikiFolderAudiences).where(eq(schema.wikiFolderAudiences.orgId, orgId)),
+    ).toHaveLength(0);
+  });
+
   test("who edits: a member off the editors' list reads and can't change; without edit_wiki no app writes", async () => {
     const { b, orgId } = await setup();
     const bia = await joinByInvitation(t, b, orgId, "bia@example.com");

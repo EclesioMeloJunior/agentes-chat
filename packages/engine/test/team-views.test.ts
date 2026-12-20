@@ -5,7 +5,6 @@ import {
   createAgentGroup,
   createChannel,
   createRole,
-  decideProposal,
   getTeam,
   listProposals,
   proposeChannelMove,
@@ -84,7 +83,7 @@ describe("Equipe's data (ADR 0148)", () => {
     });
   });
 
-  test("the map's drag is the right hand's settings card in my DM with it: nothing moves until it is applied", async () => {
+  test("the map's drag moves it at once, as me, its card in my DM with it saying so", async () => {
     f = await setup({ rightHand: true });
     const deps = { db: f.db, pubsub: f.pubsub };
     const sales = await createChannel(f.db, f.owner.id, f.org.id, { name: "vendas" });
@@ -108,9 +107,7 @@ describe("Equipe's data (ADR 0148)", () => {
       ["channel_add", sales.id, true],
       ["channel_remove", f.general.id, null],
     ]);
-    // Nothing changed yet.
-    expect(await seats(f, f.agent.id)).toEqual([f.general.id]);
-    await decideProposal(f.db, f.owner.id, f.org.id, row?.id ?? "", "accept", { pubsub: f.pubsub });
+    expect(row).toMatchObject({ status: "accepted", decidedByUserId: f.owner.id, undoable: true });
     expect(await seats(f, f.agent.id)).toEqual([sales.id]);
   });
 

@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "../testing/dom";
 
 setupDom();
 
 import { act, cleanup, render } from "@testing-library/react";
 import { useRef } from "react";
-import { glideHeight, List, MorphRoom, useMorph } from "../src";
+import { glideHeight, List, MorphRoom, scrollMotion, useMorph } from "../src";
 
 afterEach(() => cleanup());
 
@@ -250,4 +250,17 @@ describe("motion", () => {
       Object.assign(proto, { animate, getBoundingClientRect });
     }
   });
+});
+
+test("a scroll is smooth, and at once under reduced motion", () => {
+  for (const reduced of [false, true]) {
+    const media = spyOn(window, "matchMedia").mockImplementation(
+      (query: string) => ({ matches: reduced && query.includes("reduce") }) as unknown as MediaQueryList,
+    );
+    try {
+      expect(scrollMotion()).toBe(reduced ? "auto" : "smooth");
+    } finally {
+      media.mockRestore();
+    }
+  }
 });

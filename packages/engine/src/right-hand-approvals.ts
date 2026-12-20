@@ -272,6 +272,8 @@ async function inReach(
     if (card.state !== "pending" || Date.parse(card.expiresAt) <= Date.now()) return null;
     // No apps, mailboxes or routine (a standing rule), and only open channels: apps are a person's to give.
     if (draft.access.length > 0 || (draft.mail?.length ?? 0) > 0 || draft.routine) return null;
+    // Its decider sees none of its other settings (budget, AI account, approvals…): only who talks to it is in reach.
+    if (draft.approvals || draft.settings?.some((l) => l.field !== "audience")) return null;
     if (!(await allOpen(db, orgId, draft.channelIds))) return null;
     const membership = await getMembership(db, forUserId, orgId);
     if (!can(membership, "create_agents")) return null;
@@ -406,7 +408,9 @@ export function decisionPrompt(input: DecisionInput): { system: string; user: st
 
 /** The model's answer, read strictly: anything but a clean approve is a pass. */
 export function readDecision(text: string): { decision: "approve" | "pass"; reason: string } {
-  const json = /\{[\s\S]*\}/.exec(text)?.[0];
+  const open = text.indexOf("{");
+  const close = text.lastIndexOf("}");
+  const json = open >= 0 && close > open ? text.slice(open, close + 1) : undefined;
   try {
     const parsed = json ? (JSON.parse(json) as { decision?: unknown; reason?: unknown }) : {};
     const reason = typeof parsed.reason === "string" ? parsed.reason.trim().slice(0, RIGHT_HAND_CAPS.reasonChars) : "";

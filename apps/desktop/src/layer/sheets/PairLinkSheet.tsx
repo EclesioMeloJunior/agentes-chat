@@ -104,7 +104,6 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
   const { t } = useTranslation();
   const host = useHost();
   const store = useStore();
-  const snap = useSnapshot();
   const [state, setState] = useState<LinkState>({ kind: "checking" });
   const [asked, setAsked] = useState(0);
   const [tools, setTools] = useState<Partial<PairTools>>({});
@@ -193,7 +192,8 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
       {t("desktop.common.retry")}
     </Button>
   );
-  const step = prepareNext ? t("desktop.sheets.step", { at: 1, total: 2 }) : t("desktop.sheets.stepOnly");
+  // Where this setup is only when there is a next step: the picture already says it is this computer.
+  const step = prepareNext ? t("desktop.sheets.step", { at: 1, total: 2 }) : undefined;
 
   if (state.kind === "checking")
     return (
@@ -243,15 +243,8 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
     );
 
   const { info } = state;
-  const computer = info.computer ?? snap.homes.find((h) => h.status?.machine)?.status?.machine?.name;
-  // Who made the link, where from, and this computer: a label and its value, one line each.
-  const facts = (
-    <div className="dk-sh__rows dk-sh__facts">
-      <PrefRow title={t("desktop.pair.askedBy")} end={info.by} />
-      <PrefRow title={t("desktop.pair.from")} end={from} />
-      {computer && <PrefRow title={t("desktop.prefs.general.thisMac")} end={computer} />}
-    </div>
-  );
+  // Who made the link and where from, as one line: the picture already says it is this computer.
+  const facts = <p className="dk-help dk-sh__facts">{`${info.by} · ${from}`}</p>;
   const title = t("desktop.pair.linkTitle", { org: info.org });
   const art = <ConnectArt org={info.org} kind={host.platform} />;
   if (state.kind === "waiting")
@@ -270,9 +263,7 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
           title={t("desktop.pair.deniedTitle", { by: info.by })}
           lead={t("desktop.pair.deniedLead")}
           acts={close(true)}
-        >
-          {facts}
-        </Sheet>
+        />
       );
     if (state.code === "network" || state.code === "internal")
       return (
@@ -312,7 +303,6 @@ export function PairLinkSheet({ server, code, onClose }: { server: string; code:
       art={art}
       title={title}
       lead={t("desktop.pair.linkBody")}
-      help={t("desktop.pair.foldersLater")}
       acts={
         <>
           {notNow}

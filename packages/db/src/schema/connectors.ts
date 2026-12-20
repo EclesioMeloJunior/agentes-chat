@@ -155,11 +155,20 @@ export const oauthStates = pgTable(
     composioAccountId: text(),
     /** The connection it makes is its person's own (`user_id`), not the team's. */
     personal: boolean().notNull().default(false),
+    /** Optional restriction on the first grants of a new personal MCP account, carried across sign-in. */
+    initialAgentIds: uuid().array(),
     /**
      * Where the provider sends the person back, when not `PUBLIC_URL`'s callback: the server's own loopback callback
      * for an MCP sign-in started at its loopback origin (RFC 8252, ADR 0265 §5). The code is traded with the same one.
      */
     redirectUri: text(),
+    /**
+     * An MCP sign-in's authorization server (RFC 9207): a return whose `iss` names another is refused before the code
+     * goes anywhere, whatever that server's metadata says (in a mix-up, the attacker's server doesn't say).
+     */
+    issuer: text(),
+    /** Its metadata says it always sends `iss` (RFC 9207 §3): a return without one is refused too. */
+    issuerRequired: boolean().notNull().default(false),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     usedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
@@ -171,7 +180,9 @@ export const oauthStates = pgTable(
  * OAuth clients agentes.chat registered with an MCP server's authorization
  * server (Dynamic Client Registration, RFC 7591), one per org and issuer, or
  * one an admin pasted (`provided_by_person`) for a server that takes only
- * clients it approved. A client secret is sealed like other secrets.
+ * clients it approved. A client secret is sealed like other secrets. Beside
+ * that one, retired clients (`retired_at`) serve only the accounts that
+ * still renew with them.
  */
 export const oauthClients = pgTable(
   "oauth_clients",
@@ -201,19 +212,26 @@ export const oauthClients = pgTable(
     providedByPerson: boolean().notNull().default(false),
     /**
      * The return addresses it was registered with. Null: `PUBLIC_URL`'s callback alone (registered before the
-     * loopback one existed, or an admin's own client). A native server registers its loopback callback too
-     * (ADR 0265 §5), so a sign-in started there comes back there.
+     * loopback one existed, or an admin's own client), as `PUBLIC_URL` was then. A native server registers its
+     * loopback callback too (ADR 0265 §5), so a sign-in started there comes back there.
      */
     redirectUris: text().array(),
+    /**
+     * When a client registered for this server's address now took its place: this one lists none of it (its
+     * `PUBLIC_URL` changed while accounts signed in with it). It stays for the accounts that renew with it (their
+     * refresh tokens are its own) and never starts a sign-in again (ADR 0297 addendum of 2026-12-16).
+     */
+    retiredAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("oauth_clients_org_issuer").on(t.orgId, t.issuer)],
+  (t) => [uniqueIndex("oauth_clients_org_issuer").on(t.orgId, t.issuer).where(sql`${t.retiredAt} is null`)],
 );
 
 /**
- * Tools of a custom MCP server and how an admin classified each one:
- * `read`, `write`, or `approval` (write that always asks a person). Null =
- * not classified yet: never shown to agents.
+ * Tools of a custom MCP server and the level agents get each at: `read`,
+ * `write`, `approval` (write that always asks a person) or `off`. A tool comes
+ * in with one (ADR 0016 addendum of 2026-12-09); null only on a row stored
+ * before that and not listed since: never shown to agents.
  */
 export const customTools = pgTable(
   "custom_tools",
@@ -228,7 +246,7 @@ export const customTools = pgTable(
     readOnlyHint: boolean(),
     /** The server's `destructiveHint` annotation, when it sends one. */
     destructiveHint: boolean(),
-    /** What we suggest before an admin decides: `read`, `write` or `approval`. */
+    /** What the classifier says: `read`, `write` or `approval`. */
     suggestedAccess: text(),
     access: text(),
     /** Shown to people (approval cards, permissions), in pt-BR. */
@@ -247,7 +265,7 @@ export const customTools = pgTable(
     suggestionReason: text(),
     /** Deletes, sends, pays, publishes…: may only ask for approval or be off. */
     sensitive: boolean().notNull().default(false),
-    /** A person confirmed the level of an ambiguous tool (until then it waits in "needs your decision"). */
+    /** A person set the level of an ambiguous tool (until then the apps mark it new). */
     confirmedAt: timestamp({ withTimezone: true }),
   },
   (t) => [unique().on(t.connectionId, t.name), index().on(t.orgId)],
@@ -255,9 +273,7 @@ export const customTools = pgTable(
 
 /**
  * An MCP tool's description and input schema as last listed (ADR 0117): a listing that differs is a change, which
- * applies itself, moves the pin and goes to the audit log. `pending_*` and `changed_at` are no longer written: a
- * row that still has them is settled by its connection's next listing. Composio's tools and the ones we serve are
- * never pinned.
+ * applies itself, moves the pin and goes to the audit log. Composio's tools and the ones we serve are never pinned.
  */
 export const connectorToolPins = pgTable(
   "connector_tool_pins",
@@ -273,10 +289,6 @@ export const connectorToolPins = pgTable(
     description: text().notNull().default(""),
     inputSchema: jsonb().$type<Record<string, unknown>>().notNull(),
     pinnedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-    pendingFingerprint: text(),
-    pendingDescription: text(),
-    pendingSchema: jsonb().$type<Record<string, unknown>>(),
-    changedAt: timestamp({ withTimezone: true }),
   },
   (t) => [unique().on(t.orgId, t.connectionId, t.toolName), index().on(t.connectionId)],
 );

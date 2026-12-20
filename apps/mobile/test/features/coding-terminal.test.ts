@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { terminalEndParams } from "@agenteschat/client";
 import {
   phoneTerminalKeep,
+  TERMINAL_END_WORDS,
   terminalCall,
   terminalEvent,
   terminalOpensAgain,
@@ -10,6 +12,7 @@ import {
   terminalPageUrl,
 } from "../../src/features/coding/terminal-page";
 import { mainLayout } from "../main-stack";
+import { translator } from "./fixtures";
 
 const SERVER = "https://app.example.test";
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
@@ -46,6 +49,35 @@ describe("a code session's terminal on the phone (ADR 0215)", () => {
     for (const s of ["screening", "forbidden", "outdated"] as const) expect(terminalOpensAgain(s)).toBe(false);
     for (const s of ["ended", "dropped", "moved", "offline", "busy", "failed"] as const)
       expect(terminalOpensAgain(s)).toBe(true);
+  });
+
+  test("a terminal refused at one of the computer's caps: its own words with the cap, and it opens again", async () => {
+    const en = await translator("en");
+    const pt = await translator("pt-BR");
+    const caps = ["sessionFull", "ownFull", "machineFull"] as const;
+    for (const s of caps) {
+      // The page's word for it is heard, and opening again is offered: a terminal closed elsewhere frees a place.
+      expect(
+        terminalEvent(SERVER, { url: `${SERVER}/terminal.html`, data: JSON.stringify({ type: "state", state: s }) }),
+      ).toEqual({ type: "state", state: s });
+      expect(terminalOpensAgain(s)).toBe(true);
+      expect(TERMINAL_END_WORDS[s]).toBe(`codeTerminal.${s}`);
+      // Every word has its cap filled in, in both languages.
+      for (const t of [en, pt])
+        expect(t(TERMINAL_END_WORDS[s], terminalEndParams(s))).not.toMatch(/\{\{|codeTerminal\./);
+    }
+    const words = (s: (typeof caps)[number]) => en(TERMINAL_END_WORDS[s], terminalEndParams(s));
+    expect(words("sessionFull")).toBe("This session already has 3 terminals open. Close one to open another.");
+    expect(words("ownFull")).toBe(
+      "This agent already has 3 terminals open in its own folder. Close one to open another.",
+    );
+    expect(words("machineFull")).toBe(
+      "This computer already has 10 terminals open across all its agents and sessions. Close one to open another.",
+    );
+    // The screen says them with their values.
+    expect(src("features/coding/TerminalScreen.tsx")).toContain(
+      "t(TERMINAL_END_WORDS[state], terminalEndParams(state))",
+    );
   });
 
   test("a call carries its values as JSON, and opening sets the session's cookie first", () => {

@@ -20,8 +20,6 @@ import {
   Alert,
   Avatar,
   Button,
-  Card,
-  CardHeader,
   Chip,
   Dialog,
   DialogBody,
@@ -55,8 +53,8 @@ import { MenuEntries } from "@/components/DesktopMenus";
 import { usePersonMenu } from "@/components/entity-menus";
 import { useFilterCopy } from "@/components/filters";
 import { useCopied } from "@/components/invite/copied";
-import { LocalOnlyInvites } from "@/components/invite/InviteLinkPanel";
 import { State, Who, whenWords } from "@/components/invite/InviteRows";
+import { LocalOnlyInvites } from "@/components/invite/LocalOnlyInvites";
 import { LoadingList } from "@/components/Loading";
 import { CreateAgentLink } from "@/components/new-agent/new-agent-context";
 import { useOrg } from "@/components/org-context";
@@ -274,11 +272,7 @@ export function MembersPage({ embedded = false }: { embedded?: boolean } = {}) {
                           </MenuSub>
                         )}
                         {linksPassword && (
-                          <MenuItem
-                            icon="key"
-                            description={t("members.passwordLink.hint")}
-                            onSelect={() => setPasswordLinkFor({ userId: m.userId, name: m.name })}
-                          >
+                          <MenuItem icon="key" onSelect={() => setPasswordLinkFor({ userId: m.userId, name: m.name })}>
                             {t("members.passwordLink.item")}
                           </MenuItem>
                         )}
@@ -497,34 +491,23 @@ function Suggestions() {
   const [open, setOpen] = useState(false);
   const [n, setN] = useState(0);
   const inviters = invitersOf(people, orgRoles);
-  const names = namesText(t, inviters, 2);
   const waiting = mine.data ?? [];
+  // Where Invite people stands for someone who invites: the page's header. Its dialog says whoever invites approves;
+  // their names come in the toast once it is sent.
   return (
     <>
-      <Card aria-labelledby="suggest-title">
-        <CardHeader
-          id="suggest-title"
-          icon="person"
-          title={t("members.suggest.title", { org: org.name })}
-          subtitle={
-            inviters.length
-              ? t("members.suggest.lead", { count: inviters.length, names })
-              : t("members.suggest.leadNoNames")
-          }
-        />
-        <div className="ac-acts">
-          <Button
-            variant="primary"
-            icon="plus"
-            onClick={() => {
-              setN((x) => x + 1);
-              setOpen(true);
-            }}
-          >
-            {t("members.suggest.button")}
-          </Button>
-        </div>
-      </Card>
+      <SettingsHeadActions>
+        <Button
+          variant="primary"
+          icon="plus"
+          onClick={() => {
+            setN((x) => x + 1);
+            setOpen(true);
+          }}
+        >
+          {t("members.suggest.button")}
+        </Button>
+      </SettingsHeadActions>
       {waiting.length > 0 && (
         <section aria-labelledby="sec-mine" className="section section--tight">
           <GroupHeading id="sec-mine" title={t("members.suggest.mine")} />

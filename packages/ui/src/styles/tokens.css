@@ -1,4 +1,4 @@
-/* Copied from docs/design/design-system/tokens.css (a test keeps them in sync). Do not edit here. */
+/* The one source of the tokens: `@agenteschat/tokens` is generated from it (`bun run tokens` in packages/tokens). */
 /* agentes — design system 2026-10 (spec: docs/design/refresh-2026-10.md) */
 :root,
 [data-theme="light"] {
@@ -18,6 +18,9 @@
   --line: rgba(23, 23, 22, 0.07);
   --line2: rgba(23, 23, 22, 0.12);
   --line-strong: #82827d;
+  --field-line: rgba(23, 23, 22, 0.13);
+  --field-highlight: transparent;
+  --field-shade: transparent;
   --ink: #151514;
   --ink2: #2a2a28;
   --muted: #5c5c58;
@@ -42,6 +45,12 @@
   /* Chosen: held down into the page like a pressed key (--chosen-shadow below). */
   --chosen-bg: var(--sunken);
   --chosen-press: inset 0 2px 5px rgba(0, 0, 0, 0.16), inset 0 1px 1.5px rgba(0, 0, 0, 0.12);
+  /* Someone else's bubble: the gray a step off the page, and the material of every card in a message. */
+  --msg-bubble: var(--sunken);
+  /* What a request in a bubble holds (its second button, its options) stands on a key: white over the bubble's gray,
+     lifted a step off it (ADR 0273, addendum of 2026-12-14, second round). */
+  --msg-key: #ffffff;
+  --msg-key-lift: 0 1px 2px rgba(23, 23, 22, 0.08), 0 0 0 1px rgba(23, 23, 22, 0.04);
 }
 [data-theme="dark"] {
   --bg: #0f0f0e;
@@ -55,13 +64,19 @@
   --side-chosen: color-mix(in srgb, var(--ink) 14%, var(--side));
   --glass: rgba(30, 30, 28, 0.86);
   --glass-solid: #1e1e1c;
-  --line: rgba(255, 255, 255, 0.1);
-  --line2: rgba(255, 255, 255, 0.15);
-  --line-strong: #71716c;
+  /* Hairlines about 1.5:1 on every surface, separators 2:1, strong edges and the focus ring 3:1 even on a chosen row
+     or a hover plate. Both grays for words keep 4.5:1 on a hover plate inside a dialog. */
+  --line: rgba(255, 255, 255, 0.14);
+  --line2: rgba(255, 255, 255, 0.22);
+  --line-strong: #7a7a74;
+  /* Fields catch the light along the top, with a narrow shade under the face. */
+  --field-line: rgba(255, 255, 255, 0.07);
+  --field-highlight: rgba(255, 255, 255, 0.035);
+  --field-shade: rgba(0, 0, 0, 0.32);
   --ink: #efefec;
   --ink2: #d6d6d2;
-  --muted: #a3a39e;
-  --faint: #8f8f89;
+  --muted: #aaaaa5;
+  --faint: #999993;
   --agent: #5aa8ff;
   --agent2: #8cc3ff;
   --agent-soft: #11253f;
@@ -79,10 +94,14 @@
   --e3: 0 28px 64px -16px rgba(0, 0, 0, 0.8), 0 0 0 1px var(--line2);
   --top: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   --scrim: rgba(0, 0, 0, 0.5);
-  /* A black press shows only on a face it can darken: dark's chosen face sits lighter than a card, as light as the
-     faint words on it allow (4.5:1), under light's shadow made deeper. */
+  /* A black press shows only on a face it can darken: dark's chosen face sits lighter than a card, the faint words on
+     it still 4.5:1, under light's shadow made deeper. */
   --chosen-bg: #282827;
   --chosen-press: inset 0 2px 5px rgba(0, 0, 0, 0.9), inset 0 1px 1.5px rgba(0, 0, 0, 0.7);
+  --msg-bubble: var(--raised-2);
+  /* A key here is a lighter plate on the bubble: no shadow reads on it. */
+  --msg-key: rgba(255, 255, 255, 0.1);
+  --msg-key-lift: none;
 }
 :root,
 [data-theme] {
@@ -115,18 +134,27 @@
   --drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* What moves or resizes while it stays on screen (a card's height, the page gliding under a notice). */
   --move: cubic-bezier(0.65, 0, 0.35, 1);
+  /* A place opening out of what stands for it (a menu that grows out of its trigger): a spring settling, no jump at the
+     start, most of the way early, a long soft landing, so the eye follows its edge. */
+  --unfold: cubic-bezier(0.3, 0.1, 0.1, 1);
   /* Durations: fast for presses, menus and exits, base for dialogs, toasts and arrivals, panel for a panel's slide,
-     morph for a card or row changing size in place. */
+     morph for a card or row changing size in place, unfold for a place opening out of its trigger (its lift included). */
   --dur-fast: 140ms;
   --dur-base: 180ms;
   --dur-panel: 240ms;
   --dur-morph: 260ms;
+  --dur-unfold: 280ms;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
+  /* In-between steps for the web only (a hairline's room, a compact gap): the phone's scale takes the numbered steps
+     alone (the generator leaves these out). */
+  --space-half: 2px;
+  --space-1h: 6px;
+  --space-2h: 10px;
   /* A form's rhythm: fields sit `--form-gap` apart, and a label and help `--field-gap` from their control. */
   --form-gap: var(--space-4);
   --field-gap: var(--space-1);
@@ -137,21 +165,46 @@
   /* A row whose own box is its hover plate (an option row, a section's head): its words this far in from the plate's
      edge, so the plate never runs past the row. */
   --plate-px: var(--space-3);
-  /* Dialogs: one inset for every edge, and one width per kind (a confirm, a form or list, a wide editor). */
+  /* Dialogs: one inset for every edge, and one width per kind (a confirm, a form or list, a wide editor, a store of
+     many things beside its sections). */
   --dialog-pad: var(--space-6);
   --dialog-sm: 440px;
   --dialog-md: 600px;
   --dialog-lg: 960px;
+  --dialog-xl: 1200px;
   /* Every card under a message (a receipt, the tools, an approval, a file, a voice message): one width. */
   --msg-card-w: 640px;
+  /*
+   * A request's width, narrower than a card of content since it holds a decision (ADR 0273, addendum of 2026-12-14,
+   * second round): a white card's in the looks without bubbles, its buttons at their words' width; the agent's bubble's
+   * in Bolhas, its buttons halves of it.
+   */
+  --msg-ask-w: 440px;
+  --msg-ask-bubble-w: 340px;
+  /* A message's bubble: its corners, and the corner a run's rows share (squared off toward the next row). */
+  --bubble-r: var(--radius-xl);
+  --bubble-r-joined: var(--radius-sm);
+  /*
+   * Every card in a message (`.ac-msgcard`): the bubble's corners, the one toward the speaker cut as a run's joined
+   * corner, so the card reads as the turn going on. The bubbles' own material (ADR 0259, addendum of 2026-12-14):
+   * someone else's bubble's gray with no line, what it holds on wells of the page's color, so a turn reads as one
+   * stack of the same frames.
+   */
+  --msg-card-r: var(--bubble-r);
+  --msg-card-cut: var(--bubble-r-joined);
+  --msg-card-face: var(--msg-bubble);
+  --msg-card-edge: none;
+  /* What a card holds (a detail, an option, a field, a second button) stands on this: the page's color on the gray. */
+  --msg-card-well: var(--bg);
+  --msg-card-pad: var(--space-3) var(--space-4);
   /* The least a button with a plate stands from the edges of its row or card. */
-  --action-clear: 8px;
+  --action-clear: var(--space-2);
   /* Between an icon and the words it leads (a button's, a pill's, a card's): measured from the glyph's box. */
   --icon-gap: var(--space-2);
   /* The same in a compact control (32px: toolbars, in-row actions), a step closer. */
-  --icon-gap-sm: 6px;
+  --icon-gap-sm: var(--space-1h);
   /* And in a full screen's main action (48px). */
-  --icon-gap-lg: 10px;
+  --icon-gap-lg: var(--space-2h);
   --radius-xs: 4px;
   --radius-sm: 6px;
   --radius-item: 10px;
@@ -175,12 +228,12 @@
   --control-h-sm: 32px;
   --control-h-md: 40px;
   --control-h-lg: 48px;
-  --control-r-sm: 10px;
-  --control-r-md: 12px;
-  --control-r-lg: 14px;
-  --control-px-sm: 12px;
+  --control-r-sm: var(--radius-item);
+  --control-r-md: var(--radius-btn);
+  --control-r-lg: var(--radius-lg);
+  --control-px-sm: var(--space-3);
   --control-px-md: 14px;
-  --control-px-lg: 16px;
+  --control-px-lg: var(--space-4);
   --control-fs-sm: 13px;
   --control-fs-md: 14px;
   --control-fs-lg: 15px;
@@ -219,6 +272,22 @@
   --on-dark-faint: rgba(255, 255, 255, 0.45);
   --on-dark-plate: rgba(255, 255, 255, 0.16);
   --on-dark-plate-strong: rgba(255, 255, 255, 0.26);
+  /* A muted mark on a call tile's dark label. */
+  --on-dark-danger: #ff9a90;
+  /* A call tile's labels over a face, a sky or a camera: dark glass, the same in both themes. */
+  --call-label: rgba(11, 13, 17, 0.62);
+  /* Leave the call: filled red with white words (5.3:1), the same in both themes. */
+  --call-end: #c62f25;
+  --call-end-hover: #a8261d;
+  /* The window's close button under the pointer, where the app draws the window's buttons (Windows): the call's red,
+     as Windows fills its own close button red, its mark white (`--on-dark`); held down, the red's darker step. */
+  --window-close: var(--call-end);
+  --window-close-press: var(--call-end-hover);
+  /* The pixel sky is the agents' world, the same blue in both themes: ink, glass and lines on it are the deep sky's. */
+  --sky-ink: #04203f;
+  --sky-ink2: rgba(4, 32, 63, 0.78);
+  --sky-glass: rgba(241, 248, 255, 0.74);
+  --sky-line: rgba(4, 32, 63, 0.12);
   --text-xs: 12px;
   --text-sm: 13px;
   --text-md: 14.5px;

@@ -45,3 +45,8 @@ A customer asked whether a team manager could approve everything for them. A rol
 - Skipped until someone asks: several covers in order, per-agent routing, an admin's view of a member's cover on the member's page (an admin may already end it through the API).
 - Residual risk, stated: a run the person started can still read attacker text mid-run and propose. The worst outcome is an agent with no apps, in open channels, on at most the person's cap, that they archive with one tap; settings stay on the same AI account and within the cap.
 - Skipped from the design until asked: the same requester's identical card passed once a day goes straight to the person (the day's caps bound repeats), admins' view of a member's right-hand setting, the e-mail digest.
+
+## Amendment (2026-12-07)
+
+An agent's own settings are still the person's to decide, but their words are the decision (ADR 0092, amendment of
+2026-12-07). Only an agent raising its own budget, owner or audience has those words checked every time.

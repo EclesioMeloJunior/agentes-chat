@@ -40,6 +40,7 @@ import {
   codeVerdict,
   codeWait,
   codeWaitMs,
+  lockCodeOrBusy,
   newCode,
 } from "./email-codes";
 import { ConflictError, ForbiddenError, NotFoundError, TooManyError, ValidationError } from "./errors";
@@ -242,18 +243,24 @@ async function openLink(db: Executor, token: string, now: Date) {
   return found;
 }
 
-/** One of the link's new requests for the hour (`REQUESTS_PER_LINK`), in memory like every rate limit here. */
+const linkRequestKey = (linkId: string) => `join-request:link:${linkId}`;
+/**
+ * One of the link's new requests for the hour (`REQUESTS_PER_LINK`). Never inside a transaction: the Postgres limiter
+ * takes a pooled connection of its own, and taking it while a transaction holds one can deadlock a full pool.
+ */
 async function spendLinkRequest(deps: Deps, linkId: string) {
-  const spent = await deps.rateLimiter?.consume(`join-request:link:${linkId}`, REQUESTS_PER_LINK);
-  if (spent && !spent.allowed) throw linkBusy();
+  const spent = await deps.rateLimiter?.consume(linkRequestKey(linkId), REQUESTS_PER_LINK);
+  return !spent || spent.allowed;
 }
 
 const codeHash = (orgId: string, email: string, code: string) => sha256(`${orgId}:${email}:${code}`);
 const codeRow = (orgId: string, email: string) => and(eq(codes.orgId, orgId), eq(codes.email, email));
 
-// ponytail: one lock for every code sent or checked on the server, so each count holds; per-mailbox locks if
-// codes ever queue behind it.
-const lockCodes = (tx: Executor) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('join-codes'))`);
+/** The mailbox a workspace's code limits count: every address that reaches the same inbox counts as one. */
+const mailboxKey = (email: string) => sha256(mailboxOf(email));
+/** A workspace's codes for one mailbox are sent and checked one at a time, so its counts hold. */
+const lockCodes = (tx: Executor, orgId: string, mailbox: string) =>
+  lockCodeOrBusy(tx, `join-codes:${orgId}:${mailbox}`);
 
 /** The counts a workspace's code limits read for a mailbox, from the events of the last day. */
 async function codeCounts(tx: Executor, orgId: string, mailbox: string, now: Date) {
@@ -307,19 +314,28 @@ export async function sendJoinCode(deps: Deps, publicUrl: string, input: JoinCod
   const found = await openLink(deps.db, input.token, now);
   const orgId = found.link.orgId;
   const { email, locale } = await codeAddress(deps.db, input);
-  const mailbox = sha256(mailboxOf(email));
-  return deps.db.transaction(async (tx) => {
-    await lockCodes(tx);
+  const mailbox = mailboxKey(email);
+  // Spent before the transaction and given back when it refuses: the Postgres limiter takes a pooled connection of
+  // its own, and taking it while the transaction holds one can deadlock a full pool.
+  const senderKey = input.from && deps.rateLimiter ? `join-code:from:${input.from}:${mailbox}` : null;
+  const giveBack = async () => {
+    if (senderKey) await deps.rateLimiter?.release(senderKey);
+  };
+  if (senderKey) {
+    const spent = await deps.rateLimiter?.consume(senderKey, CODES_PER_SENDER);
+    if (spent && !spent.allowed) {
+      await giveBack();
+      throw codeLimit("join");
+    }
+  }
+  const sent = deps.db.transaction(async (tx) => {
+    await lockCodes(tx, orgId, mailbox);
     const [row] = await tx.select({ sentAt: codes.sentAt }).from(codes).where(codeRow(orgId, email));
     const wait = codeWaitMs(row?.sentAt, now);
     if (wait > 0) throw codeWait("join", wait);
     const n = await codeCounts(tx, orgId, mailbox, now);
     if (n.hour >= CODE_LIMITS.hour || n.day >= CODE_LIMITS.day || n.wrong >= CODE_LIMITS.wrongDay)
       throw codeLimit("join");
-    if (input.from) {
-      const spent = await deps.rateLimiter?.consume(`join-code:from:${input.from}:${mailbox}`, CODES_PER_SENDER);
-      if (spent && !spent.allowed) throw codeLimit("join");
-    }
     const code = newCode();
     const waiting = {
       codeHash: codeHash(orgId, email, code),
@@ -350,6 +366,10 @@ export async function sendJoinCode(deps: Deps, publicUrl: string, input: JoinCod
     });
     return { email, resendIn: CODE_RESEND_SECONDS };
   });
+  return sent.catch(async (error: unknown) => {
+    await giveBack();
+    throw error;
+  });
 }
 
 /**
@@ -368,7 +388,7 @@ async function tryCode(
   const hash = codeHash(orgId, email, code);
   const [row] = await tx.select().from(codes).where(codeRow(orgId, email));
   if (row?.verifiedHash === hash) return row.verifiedUntil && row.verifiedUntil > now ? "verified" : "expired";
-  const mailbox = sha256(mailboxOf(email));
+  const mailbox = mailboxKey(email);
   if ((await codeCounts(tx, orgId, mailbox, now)).wrong >= CODE_LIMITS.wrongDay) return "tries";
   const wrong = () => tx.insert(codeEvents).values({ orgId, mailbox, kind: "wrong", at: now });
   const verdict = codeVerdict(row && { hash: row.codeHash, tries: row.tries, expiresAt: row.expiresAt }, hash, now);
@@ -392,7 +412,7 @@ export async function checkJoinCode(deps: Deps, input: JoinCodeInput & { code: s
   const orgId = found.link.orgId;
   const { email } = await codeAddress(deps.db, input);
   const result = await deps.db.transaction(async (tx) => {
-    await lockCodes(tx);
+    await lockCodes(tx, orgId, mailboxKey(email));
     const tried = await tryCode(tx, orgId, email, input.code, now);
     if (tried === "right") {
       await tx
@@ -501,7 +521,7 @@ export async function askToJoin(
     if (!input.code) throw new ValidationError("Verify the email with a code first.", "join.code_needed");
     const code = input.code;
     const tried = await db.transaction(async (tx) => {
-      await lockCodes(tx);
+      await lockCodes(tx, orgId, mailboxKey(email));
       return tryCode(tx, orgId, email, code, now);
     });
     if (tried !== "right" && tried !== "verified") throw codeRefusal("join", tried);
@@ -511,7 +531,7 @@ export async function askToJoin(
     return { status: "pending" as const, email, created: filed.created, requestId: filed.id };
   }
   if ((await waitingCount(db, orgId, now, asks)) >= MAX_PENDING_JOIN_REQUESTS) throw fullError();
-  await spendLinkRequest(deps, found.link.id);
+  if (!(await spendLinkRequest(deps, found.link.id))) throw linkBusy();
   await enqueue(db, { orgId, kind: FILE_JOIN_REQUEST_JOB, payload: { ...ask, publicUrl } });
   return { status: "pending" as const, email, created: true };
 }
@@ -629,7 +649,13 @@ async function file(
     ...(keep.claimHash !== undefined ? { claimHash: keep.claimHash } : {}),
   };
   let tookOver: string | null = null;
-  const filed = await db.transaction(async (tx) => {
+  // A proven ask spends the link's hour only when it files a new request, known only under the lock: spent here,
+  // given back below when it filed none.
+  const linkOpen = proven ? await spendLinkRequest(deps, ask.linkId) : true;
+  const giveBack = async () => {
+    if (proven) await deps.rateLimiter?.release(linkRequestKey(ask.linkId));
+  };
+  const filing = db.transaction(async (tx) => {
     await lockRequests(tx, orgId);
     const link = await findInviteLink(tx, { id: ask.linkId });
     if (!link || !inviteLinkOpen(link, now)) {
@@ -692,7 +718,7 @@ async function file(
       return null;
     }
     // An unproven ask counted when it asked: its answer can't wait for the job, nor depend on the address.
-    if (proven) await spendLinkRequest(deps, ask.linkId);
+    if (!linkOpen) throw linkBusy();
     const values = {
       linkId: ask.linkId,
       userId: ask.userId,
@@ -727,7 +753,14 @@ async function file(
     await emailAdmins(tx, publicUrl, row, link.orgName, admins, now);
     return { orgName: link.orgName, id: row.id };
   });
-  if (!filed) return { created: false, id: tookOver };
+  const filed = await filing.catch(async (error: unknown) => {
+    await giveBack();
+    throw error;
+  });
+  if (!filed) {
+    await giveBack();
+    return { created: false, id: tookOver };
+  }
   await noticeAdmins(deps, orgId, admins, filed.orgName, ask.name, now);
   return { created: true, id: filed.id };
 }
@@ -793,7 +826,6 @@ export async function listWaitingJoinRequests(db: Database, actorId: string, org
       note: requests.note,
       linkId: requests.linkId,
       verified: sql<boolean>`${requests.verifiedAt} is not null or coalesce(${users.id} = ${requests.userId} and ${users.emailVerified}, false)`,
-      confirmed: sql<boolean>`coalesce(${users.emailVerified} and ${accountInUse} and (${requests.verifiedAt} is not null or ${users.id} = ${requests.userId}), false)`,
       suggestedBy: sql<string | null>`(select s.name from ${users} s where s.id = ${requests.suggestedByUserId})`,
       outsideOf: requests.outsideOf,
       createdAt: requests.createdAt,
@@ -816,7 +848,6 @@ export async function listWaitingJoinRequests(db: Database, actorId: string, org
     return {
       ...r,
       verified: Boolean(r.verified),
-      confirmed: Boolean(r.confirmed),
       suggestedBy: r.suggestedBy ?? null,
       link: found
         ? {
@@ -1271,7 +1302,6 @@ export async function createInviteLink(
     .values({
       id,
       orgId,
-      role: "member",
       tokenHash: sha256(token),
       createdByUserId: actorId,
       expiresAt: new Date(now.getTime() + INVITE_LINK_TTL_DAYS * DAY_MS),

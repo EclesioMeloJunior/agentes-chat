@@ -9,6 +9,7 @@ import {
   type ChoiceQuestion,
   createConversationArtifact,
   getArtifact,
+  getArtifactsBatch,
   updateArtifact,
 } from "./artifacts";
 import { runAuthorityById, UUID } from "./authority";
@@ -293,6 +294,7 @@ async function replyAsPerson(
   text: string,
   meta: Record<string, unknown>,
   clientId?: string | null,
+  quiet?: boolean,
 ): Promise<MessageView> {
   if (!a.channelId) throw new NotFoundError("Not in a conversation");
   const [where] = await deps.db
@@ -302,7 +304,7 @@ async function replyAsPerson(
     .where(and(eq(channels.id, a.channelId), eq(channels.orgId, orgId)));
   // Other agents may be in the channel: the answer goes to the one that asked.
   const body = where?.handle && where.kind !== "dm" ? `@${where.handle} ${text}` : text;
-  return postPersonMessage(deps, userId, orgId, a.channelId, { body, threadId: a.threadId, clientId, meta });
+  return postPersonMessage(deps, userId, orgId, a.channelId, { body, threadId: a.threadId, clientId, meta, quiet });
 }
 
 /**
@@ -409,7 +411,13 @@ export async function answerChoices(
   userId: string,
   orgId: string,
   artifactId: string,
-  input: { picks: number[]; others?: (string | null)[] | null; clientId?: string | null },
+  input: {
+    picks: number[];
+    others?: (string | null)[] | null;
+    clientId?: string | null;
+    /** Where the person answered from (`meta.via`): a tap on the outside chat surface keeps its reply there. */
+    via?: Record<string, unknown>;
+  },
 ): Promise<{ choices: ChoicesView; message: MessageView }> {
   const a = await getArtifact(deps, { type: "person", userId }, orgId, artifactId);
   if (a.kind !== "choices" || a.content.kind !== "choices" || !a.channelId)
@@ -427,6 +435,9 @@ export async function answerChoices(
   if (picks.length !== questions.length || !picks.every(fits))
     throw new ValidationError("Pick an option or write an answer for each question");
   const wrote = others.some((o) => o !== null);
+  // On a card the agent already went on with, its own recommendation picked asks for nothing to redo: no new run.
+  const confirms =
+    a.content.goOn === true && !wrote && questions.every((q, i) => q.options[picks[i] as number]?.recommended);
   await deps.db.delete(choiceAnswers).where(unposted(artifactId));
   const [claimed] = await deps.db
     .insert(choiceAnswers)
@@ -447,8 +458,10 @@ export async function answerChoices(
         answers: choiceReplyAnswers(questions, picks, others),
         ...(wrote ? { others } : {}),
       },
+      ...(input.via ? { via: input.via } : {}),
     },
     input.clientId,
+    confirms,
   ).catch(async (error: unknown) => {
     // Not sent: the card stays open for another try.
     await deps.db.delete(choiceAnswers).where(eq(choiceAnswers.artifactId, artifactId));
@@ -589,7 +602,7 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
   const askChoices: ToolDefinition = {
     name: ASK_CHOICES_TOOL,
     description:
-      'Ask the person to pick between a few clear options, as a one-click card (options lettered A, B, C…), instead of writing "you have two options: 1… 2…" in your reply. Use it for a short decision between options you can name: which way to go, which fix, now or later. Several related decisions can go in one card (questions, up to 5), each taking a written answer too: never add an "Other" option. Never for an open question, a secret (request_secret) or an approval of a sensitive action (that action asks by itself). Their pick or written answer reaches you as their next message. To stop mid-work for an answer, use ask_user instead. After calling, write at most one short line around it and end your turn: don\'t repeat the options in your text.',
+      'Ask the person to pick between a few clear options, as a one-click card (options numbered 1, 2, 3…), instead of writing "you have two options: 1… 2…" in your reply. Use it for a short decision between options you can name: which way to go, which fix, now or later. Several related decisions can go in one card (questions, up to 5), each taking a written answer too: never add an "Other" option. Never for an open question, a secret (request_secret) or an approval of a sensitive action (that action asks by itself). Their pick or written answer reaches you as their next message. To stop mid-work for an answer, use ask_user instead. After calling, write at most one short line around it and end your turn (go_on: go on instead): don\'t repeat the options in your text.',
     scope: "",
     inputSchema: {
       type: "object",
@@ -612,6 +625,7 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
                   properties: {
                     label: { type: "string", minLength: 1, maxLength: 120 },
                     description: { type: "string", maxLength: 200, description: "One short line, when it helps" },
+                    recommended: { type: "boolean", description: "Your pick, one per question at most" },
                   },
                   required: ["label"],
                   additionalProperties: false,
@@ -622,6 +636,10 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
             additionalProperties: false,
           },
         },
+        go_on: {
+          type: "boolean",
+          description: "Build the recommended now; another pick redoes it",
+        },
       },
       required: ["title", "questions"],
       additionalProperties: false,
@@ -631,11 +649,20 @@ export function createBlockToolSource(deps: ArtifactDeps): ToolSource {
       try {
         const a = await createConversationArtifact(deps, actorOf(ctx), ctx.orgId, {
           title: str(input.title).trim(),
-          content: { kind: "choices", questions: (input.questions as ChoiceQuestion[]) ?? [] },
+          content: {
+            kind: "choices",
+            questions: (input.questions as ChoiceQuestion[]) ?? [],
+            ...(input.go_on === true ? { goOn: true } : {}),
+          },
         });
+        const goOn = a.content.kind === "choices" && a.content.goOn;
         return {
-          content: "The card is in your reply. Their pick reaches you as their next message: end your turn now.",
-          data: { artifact: { id: a.id, version: a.version, title: a.title } },
+          content: goOn
+            ? "The card is in your reply, your recommendation marked as what you went with. Go on with it now, in this turn, and say in one line that another pick redoes it. A different pick reaches you as their next message: redo the work from there."
+            : "The card is in your reply. Their pick reaches you as their next message: end your turn now.",
+          data: {
+            artifact: { id: a.id, version: a.version, title: a.title, ...(goOn ? {} : { waitsForChoice: true }) },
+          },
         };
       } catch (error) {
         return failed(error);
@@ -745,21 +772,26 @@ export async function messageCards(
   const refs = [...shown.values()];
   const cards = refs.filter((r) => CARD_KINDS.includes(kinds.get(r.id) as (typeof CARD_KINDS)[number]));
   const files = refs.filter((r) => kinds.get(r.id) === "file").slice(0, MAX_PAGE_FILES);
-  const [approvalViews] = await Promise.all([
+  const batchRefs = [...cards.slice(0, MAX_PAGE_CARDS), ...files];
+  const [approvalViews, loadedArtifacts] = await Promise.all([
     approvalsRead,
-    ...[...cards.slice(0, MAX_PAGE_CARDS), ...files].map(async ({ id, version }) => {
-      try {
-        const a = await getArtifact(deps, { type: "person", userId }, orgId, id, version);
-        if (a.kind === "poll") out.polls.push(await getPoll(deps, userId, orgId, id));
-        if (a.kind === "choices") out.choices.push(await getChoices(deps, userId, orgId, id));
-        if (a.kind === "block") out.blocks.push(await getBlockState(deps, userId, orgId, id, a.shownVersion));
-        out.artifacts.push(a);
-      } catch (err) {
-        // Not readable by this person, or gone: its card loads on its own and says so.
-        if (!(err instanceof NotFoundError || err instanceof ForbiddenError)) throw err;
-      }
-    }),
+    getArtifactsBatch(deps, userId, orgId, batchRefs),
   ]);
+  out.artifacts = loadedArtifacts;
   out.approvals = approvalViews;
+  const interactive = loadedArtifacts.filter((a) => a.kind === "poll" || a.kind === "choices" || a.kind === "block");
+  if (interactive.length > 0) {
+    await Promise.all(
+      interactive.map(async (a) => {
+        try {
+          if (a.kind === "poll") out.polls.push(await getPoll(deps, userId, orgId, a.id));
+          else if (a.kind === "choices") out.choices.push(await getChoices(deps, userId, orgId, a.id));
+          else if (a.kind === "block") out.blocks.push(await getBlockState(deps, userId, orgId, a.id, a.shownVersion));
+        } catch (err) {
+          if (!(err instanceof NotFoundError || err instanceof ForbiddenError)) throw err;
+        }
+      }),
+    );
+  }
   return out;
 }

@@ -66,6 +66,25 @@ export const Limits = z
       description:
         "What vendors that bill this server per call (X) may charge for it in a UTC calendar month, in US$, as estimated from their price lists. A call that could take it past is refused (`connector.capped`), with nothing done. Null (or left out): no limit.",
     }),
+    biggerComputer: z
+      .object({
+        cpus: z.number().int().min(1).max(1024),
+        memoryGb: z.number().int().min(1).max(65_536),
+      })
+      .nullable()
+      .default(null)
+      .openapi({
+        description:
+          "Not a limit: the computer another plan gives. While agents wait for room on its computer, the web app offers it to whoever pays (`payerUserId`) and tells other owners and admins to ask them; never on the phone. Null (or left out): nothing offered.",
+      }),
+    biggerDisk: z
+      .object({ gb: z.number().int().min(1).max(1_048_576) })
+      .nullable()
+      .default(null)
+      .openapi({
+        description:
+          "Not a limit: the computer's disk another plan gives, in GB. Once its disk is almost full, the web app offers it to whoever pays (`payerUserId`) and tells other owners and admins to ask them, and the email to them says it; never on the phone. Null (or left out): nothing offered.",
+      }),
   })
   .openapi("OperatorLimits", { description: "Null: no limit. A self-hosted server never sets any." });
 
@@ -131,11 +150,23 @@ export function registerOperatorLimits(api: OpenAPIHono, { db, pubsub, hub }: Op
       summary: "Put a billing hold on a workspace, change its code, or lift it",
       description:
         "A billing hold is a hold with one of these codes as its reason and the notice `shown`: the workspace reads it in its own words, and owners and admins get the way to fix it. It never replaces nor lifts a hold set through PUT /standing or a suspension (`applied: false`); one of those replaces it, so set it again once that is lifted. Its owners and admins are notified when the state changes.",
-      request: { params: OrgParams, body: body(z.object({ hold: BillingHold.nullable() })) },
+      request: {
+        params: OrgParams,
+        body: body(
+          z.object({
+            hold: BillingHold.nullable(),
+            payer: z.string().min(1).max(200).nullish().openapi({
+              description:
+                "The account that paid, when lifting the first plan's hold: product analytics' `plan_started` goes under them when they are a member, else under the workspace's first owner (ADR 0274).",
+            }),
+          }),
+        ),
+      },
       responses: { 200: json(BillingHoldResult), ...errors },
     }),
     async (c) => {
-      const done = await setBillingHold({ db, pubsub, hub }, c.req.valid("param").orgId, c.req.valid("json").hold);
+      const { hold, payer } = c.req.valid("json");
+      const done = await setBillingHold({ db, pubsub, hub }, c.req.valid("param").orgId, hold, { payer });
       if (!done) return apiError(c, 404, "not_found", "No workspace with this id");
       return c.json({ applied: done.applied, standing: standingJson(done.standing) }, 200);
     },

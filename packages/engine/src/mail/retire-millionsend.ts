@@ -11,7 +11,7 @@ const { mailAccounts, mailWatches, agentScopes } = schema;
 const MILLIONSEND_INBOXES_API = "https://api.millionsend.com";
 
 /**
- * One-time cleanup at boot for MillionSend inboxes connected as mailboxes, a path withdrawn (ADR 0102): each one's
+ * One-time cleanup at boot for MillionSend inboxes connected as mailboxes, a path withdrawn on 2026-11-02: each one's
  * webhook is deleted at MillionSend with its own sealed key, and the mailbox is disconnected the way
  * `revokeMailAccount` does it. The sealed key is wiped once the webhook is gone; a delete that failed keeps it, so
  * the next boot (or that workspace's purge, which runs it for the workspace first) tries again. Remove once every

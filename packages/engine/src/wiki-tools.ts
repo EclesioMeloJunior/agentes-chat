@@ -1,21 +1,26 @@
 import { type ActionRecord, actWithUndo } from "./agent-actions";
 import { getAgentCached } from "./agents";
 import { agentRoom } from "./artifacts";
+import { runAuthorityById } from "./authority";
+import { NotFoundError } from "./errors";
 import { cutText } from "./format";
 import { can, getMembership } from "./organizations";
 import { chosenAudience, personBehindCall, routineCreatorOfCall, visibleToField, wikiActorOfCall } from "./requester";
 import { isRightHand } from "./right-hand";
 import { audienceOfConversation } from "./task-access";
+import { REFUSALS } from "./tools/run-policy";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import {
   appendToWikiPage,
   createWikiPage,
   getWikiPage,
   recordWikiReads,
-  searchWikiForRun,
+  searchWiki,
   updateWikiPage,
   type WikiActor,
   type WikiDeps,
+  wikiHiddenHere,
+  wikiIndex,
   wikiPageHeld,
 } from "./wiki";
 import { RESTRICTED_HERE, sendHeldToDm } from "./wiki-dm";
@@ -32,6 +37,14 @@ const failed = (error: unknown): ToolOutput => ({
   content: `Failed: ${error instanceof Error ? error.message : String(error)}`,
   isError: true,
 });
+
+/** In place of "Page not found" when only this conversation's audience keeps the page from the run. */
+export const WIKI_PAGE_HIDDEN_HERE =
+  "This wiki page exists, but it is hidden in this conversation: its audience is narrower than the people here. Don't say it doesn't exist or guess what it says. It can be read or edited from a conversation whose members are all in its audience, such as a DM with one of its owners.";
+
+/** Added to the index when pages of the folder exist that this conversation's audience keeps from the run. */
+export const WIKI_FOLDER_HIDDEN_HERE =
+  "Some wiki pages here are hidden in this conversation: their audience is narrower than the people here. Don't say they don't exist. They can be read or edited from a conversation whose members are all in their audience, such as a DM with one of their owners.";
 
 /** Shown when an agent tries to write with nobody who could have asked. */
 export const WIKI_WRITE_REFUSAL =
@@ -76,7 +89,7 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
   const wiki = (ctx: ToolContext): WikiDeps => ({ ...deps, db: ctx.db });
   const pageRef = { type: "string", minLength: 1, maxLength: 200, description: "Page title or slug" };
 
-  async function writer(ctx: ToolContext): Promise<WikiActor | null> {
+  async function writer(ctx: ToolContext): Promise<Extract<WikiActor, { type: "agent" }> | null> {
     // A routine's instructions are its creator's request, in a room no person reads: a run its report woke sits in a
     // conversation, whose private text is no routine's to publish. An agent's own message is nobody's.
     const inRoom = await agentRoom(ctx.db, ctx.orgId, ctx.channelId);
@@ -89,11 +102,42 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
     return { type: "agent", agentId: ctx.agentId, requestedByUserId: userId, channelId: ctx.channelId };
   }
 
+  const pageFailed = async (error: unknown, ctx: ToolContext, ref: string): Promise<ToolOutput> =>
+    error instanceof NotFoundError && (await wikiHiddenHere(ctx.db, await wikiActorOfCall(ctx), ctx.orgId, { ref }))
+      ? { content: WIKI_PAGE_HIDDEN_HERE, isError: true }
+      : failed(error);
+
   const tools: ToolDefinition[] = [
     {
-      name: "search_wiki",
+      name: "list_wiki_pages",
       description:
-        "Search the organization's wiki (the team's documented knowledge: processes, decisions, guides). Returns pages with their [[link]] to cite.",
+        "Browse the wiki index by folder and title, without a search term. Use each slug with read_wiki_page.",
+      scope: "wiki:read",
+      inputSchema: {
+        type: "object",
+        properties: {
+          folder: { type: "string", maxLength: 200, description: "Folder path including its subfolders." },
+          offset: { type: "integer", minimum: 0, maximum: 2_147_483_647 },
+        },
+        additionalProperties: false,
+      },
+      async execute(input, ctx) {
+        try {
+          const actor = await wikiActorOfCall(ctx);
+          const offset = typeof input.offset === "number" ? input.offset : 0;
+          const index = await wikiIndex(ctx.db, actor, ctx.orgId, { folder: str(input.folder), offset });
+          const hidden =
+            offset === 0 && (await wikiHiddenHere(ctx.db, actor, ctx.orgId, { folder: str(input.folder) }));
+          if (!hidden) return { content: index || "No wiki pages here." };
+          return { content: [index, WIKI_FOLDER_HIDDEN_HERE].filter(Boolean).join("\n\n") };
+        } catch (error) {
+          return failed(error);
+        }
+      },
+    },
+    {
+      name: "search_wiki",
+      description: "Search the team's wiki (processes, decisions, guides). Cite pages by their [[link]].",
       scope: "wiki:read",
       inputSchema: {
         type: "object",
@@ -104,19 +148,15 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
       async execute(input, ctx) {
         try {
           const actor = await wikiActorOfCall(ctx);
-          const { pages, held } = await searchWikiForRun(wiki(ctx), actor, ctx.orgId, str(input.query), 8);
-          const note =
-            held && (await sendHeldToDm({ db: ctx.db, pubsub: deps.pubsub }, heldRun(ctx))) ? RESTRICTED_HERE : "";
-          if (pages.length === 0) return { content: note || "No wiki pages match." };
+          // A page this conversation may not read is simply not a match; only naming or opening it goes by DM.
+          const pages = await searchWiki(wiki(ctx), actor, ctx.orgId, str(input.query), 8);
+          if (pages.length === 0) return { content: "No wiki pages match." };
           return {
-            content: [
-              note,
-              ...pages.map(
+            content: pages
+              .map(
                 (p) =>
                   `- [[${p.title}]] (${p.folder ? `${p.folder}/` : ""}${p.slug}, v${p.version}): ${cutText(p.body.replace(/\s+/g, " "), 200)}`,
-              ),
-            ]
-              .filter(Boolean)
+              )
               .join("\n"),
           };
         } catch (error) {
@@ -126,11 +166,19 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
     },
     {
       name: "read_wiki_page",
-      description: "Read a wiki page in full (by title or slug), with its version and what links to it.",
+      description: "Read a wiki page, its version and backlinks.",
       scope: "wiki:read",
       inputSchema: {
         type: "object",
-        properties: { page: pageRef },
+        properties: {
+          page: pageRef,
+          offset: {
+            type: "integer",
+            minimum: 0,
+            maximum: 200_000,
+            description: "Resume at the returned character offset.",
+          },
+        },
         required: ["page"],
         additionalProperties: false,
       },
@@ -153,18 +201,22 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
             kind: "opened",
           });
           const backlinks = p.backlinks.filter((b) => b.kind === "page").map((b) => `[[${b.title}]]`);
+          const offset = typeof input.offset === "number" ? input.offset : 0;
+          const part = cutText(p.body.slice(offset), 40_000);
+          const next = offset + part.length;
           return {
             content: [
               `# ${p.title} (slug ${p.slug}, version ${p.version}${p.folder ? `, folder ${p.folder}` : ""}${p.locked ? ", locked" : ""}${p.canEdit ? "" : ", read-only for you"})`,
               p.tags.length ? `Tags: ${p.tags.join(", ")}` : "",
-              cutText(p.body, 40_000),
+              part,
+              next < p.body.length ? `Continues: read_wiki_page with offset ${next}.` : "",
               backlinks.length ? `Linked from: ${backlinks.join(", ")}` : "",
             ]
               .filter(Boolean)
               .join("\n\n"),
           };
         } catch (error) {
-          return failed(error);
+          return pageFailed(error, ctx, str(input.page));
         }
       },
     },
@@ -243,6 +295,14 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
         try {
           const mode = str(input.mode);
           const page = str(input.page);
+          // A DM copy that only answers changes only a page hidden where they asked: anything else is the run there's.
+          const authority = ctx.runId ? await runAuthorityById(ctx.db, ctx.orgId, ctx.runId) : null;
+          const answerOnly = authority?.kind === "person" ? authority.answerOnly : undefined;
+          if (
+            answerOnly &&
+            !(await wikiPageHeld(ctx.db, { ...actor, channelId: answerOnly.channelId }, ctx.orgId, page))
+          )
+            return { content: REFUSALS.answerOnly, isError: true };
           if (mode === "replace" && typeof input.base_version !== "number") {
             return { content: "Read the page first and pass its version as base_version.", isError: true };
           }
@@ -275,7 +335,7 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
             data: { wikiPageId: p.id, slug: p.slug, version: p.version },
           };
         } catch (error) {
-          return failed(error);
+          return pageFailed(error, ctx, str(input.page));
         }
       },
     },
@@ -316,7 +376,7 @@ export function createWikiToolSource(deps: Omit<WikiDeps, "db">): ToolSource {
             data: { wikiPageId: p.id },
           };
         } catch (error) {
-          return failed(error);
+          return pageFailed(error, ctx, str(input.page));
         }
       },
     },

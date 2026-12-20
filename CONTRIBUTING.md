@@ -27,7 +27,7 @@ per organization in the app (**Settings → API keys**), not in `.env`.
 
 Give development a database of its own, never a production one. To run the production image
 instead, build it and start it with the compose file ([SELF_HOSTING.md](SELF_HOSTING.md), "From
-source"). The phone app builds on EAS ([apps/mobile/README.md](apps/mobile/README.md)) and the
+source"). The phone app builds in the Android and iOS workflows ([apps/mobile/README.md](apps/mobile/README.md)) and the
 desktop app (macOS, Windows and Linux) in the Desktop workflow (`.github/workflows/desktop.yml`).
 
 ## Checks
@@ -79,6 +79,15 @@ app, a package or the Docker files also boots the image with `docker-compose.yml
 - **User-facing text** goes through `packages/i18n` (`en.ts` and `pt-BR.ts`); the phone app keeps
   its own keys in `apps/mobile/src/i18n`.
 - **Decisions** that shape the code are recorded in [docs/adr](docs/adr).
+
+## Changing the UI
+
+The product has its own design system: screens are built from its kit, never from generic components. The rules live
+beside the code, each naming the check that enforces it: [AGENTS.md](AGENTS.md), then
+[packages/ui](packages/ui/AGENTS.md) (the kit and its tokens), [apps/web](apps/web/AGENTS.md) (screens, the counters
+that may only go down, the layout checks), [apps/mobile](apps/mobile/AGENTS.md) and
+[apps/desktop](apps/desktop/AGENTS.md). `bun scripts/ui-check.ts <files>` prints what a web change adds against them.
+A pull request that changes a screen fills in the template's UI section: the screens and the phone or web twin.
 
 ## Pull requests
 

@@ -12,13 +12,12 @@
  * loads, what happened when the person has something to do), one line, at most two buttons and a link.
  */
 
+import { clockHour } from "@agenteschat/client/lib/format";
 import { checkServer, isTailnet, serverHost } from "@agenteschat/client/lib/server";
 import { drawAgent, idlePose } from "@agenteschat/ui/agent/engine";
-import { startSky } from "@agenteschat/ui/sky/engine";
-import { SKY_TONES } from "@agenteschat/ui/sky/math";
+import { bootSky, startSky } from "@agenteschat/ui/sky/engine";
 import { invoke } from "@tauri-apps/api/core";
 import "@fontsource-variable/source-sans-3/index.css";
-import "../fonts.css";
 import "./cover.css";
 import {
   coverHere,
@@ -32,14 +31,14 @@ import {
 import { platformOf } from "../control/platform";
 import { type ServerWorkspaces, serverName, type VersionProblem, versionProblem } from "../control/server";
 import { SITE_URL } from "../control/version";
-import { desktopStrings, systemLocale } from "../i18n";
-import { mountReportPanel } from "../report/panel";
-import { type CoverParts, coverReport, knownServers, type ReportFacts } from "../report/report";
+import { loadDesktopStrings, systemLocale } from "../i18n/strings";
+import type { CoverParts, ReportFacts } from "../report/report";
 import { TAILSCALE_MARK } from "../ui/tailscale-mark";
 import { elapsedClock, fillIn } from "../ui/time";
 import { type NetworkFix, networkFix, networkWords, privateTitle } from "./network";
 import "./private.css";
-import { answeredAs, stuckAction } from "./stuck";
+import { answeredAs, type CoverState, stuckAction } from "./stuck";
+import { mountTitleBar } from "./title-bar";
 
 // In a plain browser while designing (`bun run dev`, cover.html): answers in place of the app (src/dev/fake-cover.ts).
 if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) await import("../dev/fake-cover");
@@ -47,7 +46,7 @@ if (import.meta.env.DEV && !("__TAURI_INTERNALS__" in window)) await import("../
 /** How long the cover waits before it asks whether the site can be reached, and how often after. */
 const CHECK_MS = 3000;
 
-const strings = desktopStrings(systemLocale());
+const strings = await loadDesktopStrings(systemLocale());
 const words = strings.cover;
 const platform = platformOf(navigator.userAgent);
 const device = strings.device[platform];
@@ -63,8 +62,12 @@ const tile = document.querySelector<HTMLElement>(".cover__tile");
 /** The wordmark, as cover.html first paints it: the title while nothing needs the person. */
 const wordmark = heading?.querySelector(".cover__word")?.cloneNode(true) ?? null;
 document.documentElement.lang = systemLocale();
+// Windows: the window has no title bar of the system's, and the cover draws it (ADR 0306).
+if (platform === "windows" && root) mountTitleBar(root, { ...strings.windowButtons, close: strings.common.close });
 
 let shownAt = performance.now();
+// An old health check must never reopen the cover after it faded or the next page started loading.
+let opening = new AbortController();
 /** The site couldn't be reached: the sky calms down and the agent closes its eyes. */
 let unreachable = false;
 /** The server here wasn't up: once it answers, the page loads again. */
@@ -94,31 +97,32 @@ function sayAside(text: string, ms = 2500) {
   tick();
 }
 
-if (sky) {
-  // The same sky as the site's BootSplash (apps/web Sky.tsx), so the hand-over doesn't show.
-  startSky(sky, () => ({
-    pixel: 4,
-    palette: SKY_TONES,
-    sprites: { area: 700, max: 40 },
-    rise: 2.2,
-    light: 0.12,
-    base: (u, v, t) => {
-      const fill = Math.min(1, (performance.now() - shownAt) / 1800) * (unreachable ? 0.55 : 1);
-      return -0.3 + 1.15 * fill * (0.35 + 0.65 * v) + 0.05 * Math.sin(u * 6 + t);
-    },
-  }));
-}
+/** The stack, the link last, and its parts the sky's agents pass behind, with the window's buttons on Windows. */
+const stack = document.querySelector<HTMLElement>(".cover__in");
+const parts = [
+  document.querySelector(".cover__pic"),
+  heading,
+  line,
+  time,
+  acts,
+  moreAct,
+  document.querySelector(".cover__winbtns"),
+];
 
-if (agent) {
+function startAgent(agent: HTMLCanvasElement) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const size = 72;
   agent.width = agent.height = Math.round(size * dpr);
   const ctx = agent.getContext("2d");
+  if (!ctx) return;
   const seed = Math.random() * 9;
   // With reduced motion the agent is drawn still (the sky does the same, packages/ui sky engine).
   const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Cap at ~24 fps (matching packages/ui/src/agent/live.ts) so the cover never competes at 120 Hz during cold boot.
+  let lastDraw = -Infinity;
   const frame = (now: number) => {
-    if (ctx) {
+    if (still || now - lastDraw >= 42) {
+      lastDraw = now;
       const s = agent.width;
       const inner = s * 0.84;
       ctx.clearRect(0, 0, s, s);
@@ -131,13 +135,48 @@ if (agent) {
         pose: unreachable ? { ...pose, blink: false, expression: "closed" } : pose,
       });
     }
-    if (!still) requestAnimationFrame(frame);
+    if (!still) raf = requestAnimationFrame(frame);
   };
-  requestAnimationFrame(frame);
+  let raf = requestAnimationFrame(frame);
+  return () => cancelAnimationFrame(raf);
+}
+
+// Rust keeps this page alive between openings. Leave the last frame in place for the fade.
+let stop: (() => void) | undefined;
+function syncActivity() {
+  if (document.hidden || opening.signal.aborted) {
+    stop?.();
+    stop = undefined;
+    return;
+  }
+  if (stop) return;
+  // The site's loading sky (bootSky), deep down to the stack's last line and light only under it: its white words read
+  // at 4.5:1 or more however far the sky has filled, the pointer's light over them included.
+  const stopSky =
+    sky &&
+    startSky(sky, () => ({
+      ...bootSky(performance.now() - shownAt, unreachable),
+      under: () => stack,
+      behind: () => parts,
+    }));
+  const stopAgent = agent && startAgent(agent);
+  const checks = setInterval(() => void check(), CHECK_MS);
+  const clock = setInterval(tick, 1000);
+  stop = () => {
+    stopSky?.();
+    stopAgent?.();
+    clearInterval(checks);
+    clearInterval(clock);
+  };
 }
 
 function say(text: string) {
   if (line) line.textContent = text;
+}
+
+/** What the cover shows now, on its root: for what reads the page from outside (the catalog's pictures). */
+function showing(state: CoverState | NonNullable<ReturnType<typeof coverHere>>) {
+  root?.setAttribute("data-showing", state);
 }
 
 /** The stack's title: what happened, when the person has something to do; the wordmark otherwise. */
@@ -180,7 +219,7 @@ function buttons(list: Act[], main?: Act, link?: Act) {
 
 /**
  * The wait's time from 10 s, and once it takes longer than expected (30 s starting, 2 minutes updating), that line
- * with Copy details.
+ * with Copy details. Another server is a way out the whole time.
  */
 function tick() {
   const word = aside && performance.now() < aside.until ? aside.text : null;
@@ -196,31 +235,38 @@ function tick() {
   const clock = stepClock(ms, waitSince.state === "migrating" ? UPDATE_SLOW_MS : STEP_SLOW_MS);
   if (time)
     time.textContent = clock.slow ? `${strings.here.slow} · ${elapsedClock(ms)}` : clock.time ? elapsedClock(ms) : "";
-  if (clock.slow) buttons([[words.copy, copyDiagnostics]], undefined, overHere ? report : undefined);
-  else buttons([]);
+  if (clock.slow) buttons([[words.copy, copyDiagnostics], another], undefined, overHere ? report : undefined);
+  else buttons([], undefined, another);
 }
 
 /** Shown again (cover.rs `show`): the sky fills again, nothing is said yet. */
 function shown() {
+  opening.abort();
+  opening = new AbortController();
   shownAt = performance.now();
   unreachable = false;
+  hereWaiting = false;
   waitSince = null;
   stuckSteps = 0;
   itself = null;
   tooOld = null;
+  showing("loading");
   title(null);
   say("");
   tick();
   buttons([]);
   hidePrivate();
   root?.removeAttribute("data-fading");
+  syncActivity();
   void checkVersion();
   void check();
 }
 
 /** On its way out (cover.rs `hide`): it fades, the site shows through. */
 function fade() {
+  opening.abort();
   root?.setAttribute("data-fading", "");
+  syncActivity();
 }
 
 const w = window as { __coverShown?: () => void; __coverFade?: () => void };
@@ -235,10 +281,10 @@ const currentServer = () =>
   );
 
 /** Whether the server answers at all (any answer: the cover can't read it, only that it came). */
-async function reachable(server: string): Promise<boolean> {
+async function reachable(server: string, signal: AbortSignal): Promise<boolean> {
   if (!navigator.onLine) return false;
   try {
-    await fetch(`${server}/api/health`, { mode: "no-cors", cache: "no-store" });
+    await fetch(`${server}/api/health`, { mode: "no-cors", cache: "no-store", signal });
     return true;
   } catch {
     return false;
@@ -280,30 +326,22 @@ function sendReport() {
     host.remove();
   };
   void Promise.all([
-    invoke<CoverParts>("problem_report_parts"),
+    import("../report/panel"),
+    import("../report/report"),
+    invoke<CoverParts>("problem_report_parts").catch(() => null),
     // An app whose Rust is older than its page answers nothing: the report goes without this computer.
     invoke<ReportFacts>("problem_report_facts").catch(() => null),
     localStatus(),
     currentServer(),
-  ]).then(
-    ([parts, about, status, server]) => {
-      const known = knownServers([server, status?.url, status?.publicUrl]);
-      unmount = mountReportPanel(host, {
-        words: strings.report,
-        lead: strings.report.coverLead,
-        report: coverReport(parts, about, known, systemLocale()),
-        onClose: close,
-      });
-    },
-    () => {
-      unmount = mountReportPanel(host, {
-        words: strings.report,
-        lead: strings.report.coverLead,
-        report: null,
-        onClose: close,
-      });
-    },
-  );
+  ]).then(([{ mountReportPanel }, { coverReport, knownServers }, parts, about, status, server]) => {
+    if (!host.isConnected) return;
+    const known = knownServers([server, status?.url, status?.publicUrl]);
+    unmount = mountReportPanel(host, {
+      words: strings.report,
+      report: parts ? coverReport(parts, about, known, systemLocale()) : null,
+      onClose: close,
+    });
+  });
 }
 const report: Act = [strings.report.button, sendReport];
 
@@ -320,6 +358,7 @@ function showHere(state: NonNullable<ReturnType<typeof coverHere>>, status: Loca
   const start = () => void invoke("local_server_start").catch(() => {});
   const fill = (text: string) => fillIn(text, { device });
   hidePrivate();
+  showing(state);
   if (state === "starting" || state === "migrating") {
     if (waitSince?.state !== state) waitSince = { state, at: performance.now() };
     title(null);
@@ -347,7 +386,8 @@ function showHere(state: NonNullable<ReturnType<typeof coverHere>>, status: Loca
   } else {
     title(fill(words.failing));
     say("");
-    buttons([[words.copy, copyDiagnostics]], [words.retry, start], report);
+    // Its details go with the report (which copies them too): Try again, and the report as the link.
+    buttons([], [words.retry, start], report);
   }
 }
 
@@ -387,12 +427,14 @@ function drawMark(tile: Element) {
 const note = (text: string) => sayAside(text, 5000);
 
 /** Over a workspace on a private network: its name, what is off here, and what turns it on, in the same stack. */
-async function showPrivate(server: string, fix: NetworkFix) {
+async function showPrivate(server: string, fix: NetworkFix, signal: AbortSignal) {
   if (!root) return;
   const list = await invoke<ServerWorkspaces[]>("workspaces_get").catch(() => null);
+  if (signal.aborted) return;
   const named = privateTitle(list?.find((w) => w.server === server)?.orgs);
   const { line: lineKey, button: turnOnKey } = networkWords(fix);
   if (tile) drawMark(tile);
+  showing("private");
   title(named.key === "privateTitle" ? fillIn(words.privateTitle, { org: named.org ?? "" }) : words.privateTitleAny);
   say(fillIn(words[lineKey], { device }));
   buttons([[words.useOther, otherWorkspace]], turnOnKey ? [words[turnOnKey], () => turnOn(fix)] : undefined);
@@ -419,21 +461,23 @@ const another: Act = [words.otherServer, otherWorkspace];
 
 /**
  * Each time a server of the list opens, whether this app still speaks its app API (`GET /api/instance`, as when it was
- * added): if not, the first run's words over its page, which Rust keeps covered (`cover_hold`) until Show it
- * anyway or another server.
+ * added): if not, its name and why over its page, as the popover says it, which Rust keeps covered (`cover_hold`)
+ * until Show it anyway or another server.
  */
 async function checkVersion() {
+  // A version mismatch may hold this cover even after the site painted, but never a later opening.
+  const checked = opening;
   const server = await currentServer();
+  if (opening !== checked) return;
   const problem = versionProblem(await checkServer(server).catch(() => null));
-  if (!problem || server !== (await currentServer())) return;
+  if (!problem || server !== (await currentServer()) || opening !== checked) return;
   tooOld = problem;
+  showing("tooOld");
   void invoke("cover_hold").catch(() => {});
-  const host = serverName(server);
-  const connect = strings.connect;
-  title(fillIn(problem === "app-too-old" ? connect.appTooOld : connect.serverTooOld, { host }));
-  say("");
+  title(serverName(server));
+  say(problem === "app-too-old" ? strings.tray.appTooOldLine : strings.tray.serverTooOldLine);
   const updates: Act = [
-    connect.checkUpdates,
+    strings.connect.checkUpdates,
     () =>
       void invoke("layer_show", { route: { screen: "settings", section: "overview", focus: "updates" } }).catch(
         () => {},
@@ -445,10 +489,13 @@ async function checkVersion() {
 
 async function check() {
   if (tooOld) return;
-  if (document.visibilityState !== "visible" || root?.hasAttribute("data-fading")) return;
+  const { signal } = opening;
+  if (document.visibilityState !== "visible" || signal.aborted) return;
   const waited = performance.now() - shownAt;
   const server = await currentServer();
+  if (signal.aborted) return;
   const here = await localStatus();
+  if (signal.aborted) return;
   overHere = !!here && isHereServer(here, server);
   if (here && overHere) {
     const state = coverHere(here, server);
@@ -456,27 +503,31 @@ async function check() {
       hereWaiting = true;
       unreachable = state === "stopped" || state === "failing";
       const other = state === "stopped" ? await otherServer(here) : null;
+      if (signal.aborted) return;
       showHere(state, here, other);
       return;
     }
     if (hereWaiting) {
       // Up now: the page loads again; the cover stays until it painted.
-      hereWaiting = false;
       shown();
       void invoke("cover_retry").catch(() => {});
       return;
     }
   }
   if (waited < CHECK_MS) return;
-  if (!(await reachable(server))) {
+  const online = await reachable(server, signal);
+  if (signal.aborted) return;
+  if (!online) {
     unreachable = true;
     // A workspace on a private network while the network is off here: what turns it on (ADR 0265).
     const fix = navigator.onLine && isTailnet(server) ? await readNetwork() : null;
+    if (signal.aborted) return;
     if (fix) {
-      await showPrivate(server, fix);
+      await showPrivate(server, fix, signal);
       return;
     }
     hidePrivate();
+    showing(navigator.onLine ? "unreachable" : "offline");
     title(null);
     say(unreachableText(server));
     buttons([another]);
@@ -491,7 +542,9 @@ async function check() {
   }
   if (itself === null) {
     itself = "asking";
-    itself = await askItself(server);
+    const answer = await askItself(server, signal);
+    if (signal.aborted) return;
+    itself = answer;
   }
   if (itself === "app") stuck(waited);
 }
@@ -502,22 +555,23 @@ async function check() {
  * that address. Something else at that address (another program, an error page) is said with a way out, never loaded
  * again and again.
  */
-async function askItself(server: string): Promise<"app" | "other" | null> {
+async function askItself(server: string, signal: AbortSignal): Promise<"app" | "other" | null> {
   const answer = answeredAs(server, await checkServer(server).catch(() => null));
-  if (server !== (await currentServer())) return null;
+  if (server !== (await currentServer()) || signal.aborted) return null;
   if (answer.as === "moved") {
     const moved = await invoke("cover_moved", { to: answer.to }).then(
       () => true,
       () => false,
     );
-    if (!moved) return "app";
+    if (!moved || signal.aborted) return "app";
     // A new showing at the new address: asked again there.
     shown();
     return null;
   }
   if (answer.as === "app") return "app";
+  showing("notApp");
   title(fillIn(words.notAppTitle, { host: serverHost(server) }));
-  say(words.notAppLine);
+  say("");
   buttons(
     [another],
     [
@@ -542,6 +596,7 @@ function stuck(waited: number) {
     void invoke("cover_retry", { fresh: next.action === "fresh", why }).catch(() => {});
     return;
   }
+  showing("stuck");
   title(null);
   say(words.stuck);
   buttons(
@@ -560,11 +615,11 @@ function stuck(waited: number) {
 /** "15:32": the hour and minute in the person's own way. */
 function clockTime(ms: number): string {
   try {
-    return new Date(ms).toLocaleTimeString(systemLocale(), { hour: "2-digit", minute: "2-digit" });
+    return new Date(ms).toLocaleTimeString(systemLocale(), { hour: clockHour(systemLocale()), minute: "2-digit" });
   } catch {
     return new Date(ms).toLocaleTimeString();
   }
 }
 
-setInterval(() => void check(), CHECK_MS);
-setInterval(tick, 1000);
+document.addEventListener("visibilitychange", syncActivity);
+syncActivity();

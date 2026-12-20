@@ -80,6 +80,10 @@ export const organizations = pgTable("organizations", {
   limitPlatformNanoUsd: bigint({ mode: "number" }),
   /** What vendors that bill this server per call (X) may charge for the workspace in a UTC month (ADR 0079). */
   limitConnectorNanoUsd: bigint({ mode: "number" }),
+  /** A bigger computer another plan gives, offered while agents wait for room on this one (ADR 0079); null: none. */
+  limitBiggerComputer: jsonb().$type<{ cpus: number; memoryGb: number }>(),
+  /** A bigger disk another plan gives, offered once its computer's disk is almost full (ADR 0079); null: none. */
+  limitBiggerDisk: jsonb().$type<{ gb: number }>(),
   /** When a limit last changed; null: never set. */
   limitsUpdatedAt: timestamp({ withTimezone: true }),
   /** The month (`YYYY-MM`) and highest share (50, 100) of the platform's AI already told (`platform_ai.threshold`). */
@@ -179,8 +183,8 @@ export const organizationMembers = pgTable(
      */
     chatPrefs: jsonb().$type<Record<string, unknown>>().notNull().default({}),
     /**
-     * The dashboard Início shows instead of the person's own home board (ADR 0135 §18); null = their own. No foreign
-     * key: read against the boards they see, so one deleted or no longer shown to them falls back to their own.
+     * The person's choice for Início (ADR 0135 §24), including their own home board. Null or a board they no longer
+     * see follows the workspace default, which in turn falls back to their own home.
      */
     homeDashboardId: uuid(),
     /**
@@ -304,8 +308,8 @@ export const organizationInvitations = pgTable(
  * An invite link (ADR 0068, 0184): whoever opens it can only ask to join (`organization_join_requests`), until it
  * expires or is turned off. A workspace has many; the `plain` one is the workspace's link.
  * Its token is an HMAC of its id (`inviteLinkToken`), so it can be shown again; only the token's hash is stored. Links
- * made before that carry a random token and can't be shown again. `uses` counts the people approved through it;
- * `role` is unused (the role is picked at approval). "Não expira" is a far-future `expires_at`
+ * made before that carry a random token and can't be shown again. `uses` counts the people approved through it
+ * (the role is picked at approval). "Não expira" is a far-future `expires_at`
  * (`INVITE_LINK_NEVER`), so every `expires_at > now` check holds.
  */
 export const organizationInviteLinks = pgTable(
@@ -315,7 +319,6 @@ export const organizationInviteLinks = pgTable(
     orgId: uuid()
       .notNull()
       .references(() => organizations.id, { onDelete: "cascade" }),
-    role: memberRoleEnum().notNull().default("member"),
     tokenHash: text().notNull().unique(),
     createdByUserId: text().references(() => users.id, { onDelete: "set null" }),
     expiresAt: timestamp({ withTimezone: true }).notNull(),

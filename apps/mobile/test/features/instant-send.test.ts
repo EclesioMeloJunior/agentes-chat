@@ -10,9 +10,9 @@ describe("a message I send reads as sent at once", () => {
     expect(row).toContain("muted={workOver}");
   });
 
-  test("its time is there from the start, under my rows or behind the pull in bubbles, so nothing moves when the server's copy lands", () => {
-    // In bubbles a pull to the left shows it (`SwipeTime`), a send in flight's too: never inside the bubble.
-    expect(row).toMatch(/const swipeTime =\s+bubbled && m\.local !== "failed" \? \(\s+<SwipeTime>/);
+  test("its time is there from the start, under my rows or in my bubble, so nothing moves when the server's copy lands", () => {
+    // In a bubble with words it stands after them, a send in flight's too; a pull to the left shows it otherwise.
+    expect(row).toMatch(/const swipeTime =\s+bubbled && m\.local !== "failed" && !stamped \? \(\s+<SwipeTime>/);
     expect(row).toContain('{m.local !== "failed" && (run === "end" || run === "solo") && !bubbled ? (');
   });
 

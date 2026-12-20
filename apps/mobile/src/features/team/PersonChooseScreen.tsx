@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GroupedFooter, GroupedList, GroupedRow, SearchField, useTheme } from "@/ui";
+import { GroupedFooter, GroupedList, GroupedRow, rowFace, SearchField, useTheme } from "@/ui";
 import { Face } from "../shared/Face";
 import { goBack, PushedHeader, tapHaptic } from "../shared/parts";
 import { choosePerson, usePersonChoose } from "./person-choose";
@@ -65,7 +65,7 @@ export function PersonChooseScreen() {
             {shown.map((p) => (
               <GroupedRow
                 key={p.userId}
-                leading={<Face who={{ type: "person", id: p.userId }} size={36} live={false} />}
+                leading={<Face who={{ type: "person", id: p.userId }} size={rowFace(36)} live={false} />}
                 label={p.name}
                 {...(p.sub ? { sub: p.sub } : {})}
                 checked={p.userId === pick.picked}

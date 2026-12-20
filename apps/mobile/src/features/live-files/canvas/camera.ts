@@ -145,12 +145,6 @@ export const lerpCam = (a: Cam, b: Cam, t: number, frame: Frame): Cam => {
   return centerOnRaw({ x: ca.x + (cb.x - ca.x) * t, y: ca.y + (cb.y - ca.y) * t }, frame, s);
 };
 
-/** Whether two cameras show nearly the same. */
-export const sameCam = (a: Cam, b: Cam) => {
-  "worklet";
-  return Math.abs(a.x - b.x) * a.s < 0.5 && Math.abs(a.y - b.y) * a.s < 0.5 && Math.abs(a.s - b.s) < 1e-4;
-};
-
 // ── The dotted plane ──────────────────────────────────────────────────────────────────────────────────────────────
 
 /** World units between two dots. */

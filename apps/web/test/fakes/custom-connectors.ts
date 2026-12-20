@@ -16,9 +16,9 @@
  * The mock never talks to the URL: it pretends the server offers a ticket
  * tool set, needs an API key unless the URL contains "oauth", sends its own
  * instructions when the URL contains "rules" (the worst ones with "worst"),
- * and gains one new tool on the first refresh. Tools come classified as the backend does
- * (annotations, the verb; `close_ticket` is ambiguous: the judge suggests
- * "write" and it waits for a decision; `delete_customer` is sensitive).
+ * and gains one new tool on the first refresh. Tools come in working at a level, as the backend's do (ADR 0016
+ * addendum of 2026-12-09): the classifier's (annotations, the verb), but approval when sensitive (`delete_customer`)
+ * or a guess (`close_ticket`: the judge suggests "write", so it comes in asking for approval, marked "Nova").
  */
 import {
   type ApiClient,
@@ -88,19 +88,22 @@ const CLASS: Record<string, [ToolAccess, NonNullable<CustomTool["suggestionSourc
 };
 
 const tool = ([name, description, readOnly]: [string, string, boolean | null], now: Date): CustomTool => {
-  const [level, source, reason, sensitive] = CLASS[name] ?? ["approval", "judge_failed", "unknown", false];
+  const [suggested, source, reason, sensitive] = CLASS[name] ?? ["approval", "judge_failed", "unknown", false];
+  const guessed = source === "judge" || source === "judge_failed";
+  // What the backend's `arrivalAccess` gives it.
+  const level: ToolAccess = sensitive || guessed ? "approval" : suggested;
   const { subject, ...nameParts } = partsOf(name);
   return {
     name,
     description,
     readOnlyHint: readOnly,
-    suggestedAccess: level,
-    access: null,
+    suggestedAccess: suggested,
+    access: level,
     level,
     suggestionSource: source,
     suggestionReason: reason,
     sensitive,
-    pending: source === "judge" || source === "judge_failed",
+    pending: guessed,
     off: false,
     nameParts,
     subject,
@@ -113,7 +116,7 @@ export function createMockCustomConnectors(
   ctx: MockContext,
   log: (method: string, ...args: unknown[]) => void = () => {},
   /** An account connected (the backend gives it to every agent). */
-  onConnected: (orgId: string, serverId: string) => Promise<void> = async () => {},
+  onConnected: (orgId: string, serverId: string, initialAgentIds?: string[]) => Promise<void> = async () => {},
   /** Who is asking: lists hold the team's servers and theirs, and everyone's with `others`, as the backend's do. */
   meId: () => string | null = () => null,
 ): ApiClient["customConnectors"] & {
@@ -189,7 +192,7 @@ export function createMockCustomConnectors(
         ...(input.personal ? { ownerUserId: meId() } : {}),
       };
       list(orgId).push(server);
-      await onConnected(orgId, server.id);
+      await onConnected(orgId, server.id, input.initialAgentIds);
       // A real OAuth flow leaves for the provider; the mock connects at once.
       return { status: "connected", server: clone(server), outcome: "connected" };
     },

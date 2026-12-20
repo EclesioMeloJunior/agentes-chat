@@ -68,7 +68,8 @@ describe("a device's state, as its chip and the words after it", async () => {
       "with Ana's iMac",
     );
     expect(statusView(t, { kind: "busy", running: 1, max: 1 }, when).label).toBe("Busy 1/1");
-    const moving = statusView(t, { kind: "moving", since: AT }, when);
+    const move = { kind: "moving", since: AT, eta: null, detail: null, away: true };
+    const moving = statusView(t, { kind: "moving", since: AT, maintenance: move }, when);
     expect([moving.label, moving.line]).toEqual(["Moving servers", "Moving to a new server… back in a few minutes"]);
     const dropped = statusView(t, { kind: "offline", lastSeenAt: AT, cause: "dropped" }, when);
     expect(dropped.label).toBe("Offline");
@@ -290,10 +291,11 @@ describe("notices, waits and facts", async () => {
   });
 
   test("connecting another computer: through its app, or one line; the app's Allow named as the app names it", () => {
-    expect(["app", "server", "computer", "phone", undefined].map(connectKindOf)).toEqual([
+    expect(["app", "server", "computer", "browser", "phone", undefined].map(connectKindOf)).toEqual([
       "app",
       "server",
       "computer",
+      "browser",
       null,
       null,
     ]);
@@ -311,6 +313,19 @@ test("a folder an agent waits for on my computer: its card says No from here, ne
   expect(card).toContain('label={t("devices.notice.no")}');
   expect(card).toContain("refuse.mutate(");
   expect(card).not.toMatch(/allow/i);
+});
+
+test("an agent asks for my phone in a code session: the phone reads the shared words (ADR 0215 §18)", async () => {
+  const en = await translator("en");
+  const pt = await translator("pt-BR");
+  expect(en("devices.notice.onceSession")).toBe("Allow for this session");
+  expect(en("devices.notice.sessionLine")).toBe(
+    "It's for a code session: everyone in it, now or later, sees its screen while the session is open.",
+  );
+  for (const key of ["devices.notice.onceSession", "devices.notice.sessionLine"]) {
+    expect(pt(key)).not.toBe(key);
+    expect(pt(key)).not.toBe(en(key));
+  }
 });
 
 test("a simulator's screen: Start or Shut down from the shared choice, its toast, the computer's refusal in words", () => {

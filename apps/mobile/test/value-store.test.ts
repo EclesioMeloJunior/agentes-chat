@@ -139,4 +139,27 @@ describe("the phone's remembered values", () => {
     inMemory.writeCached("snapshot", "{}");
     expect(inMemory.readCached("snapshot")).toBe("{}");
   });
+
+  test("repeated sync reads hit the in-memory mirror without crossing the fast store again, and writes keep it fresh", async () => {
+    const fast = fakeFast();
+    let reads = 0;
+    const origGet = fast.getString;
+    fast.getString = (k) => {
+      reads++;
+      return origGet(k);
+    };
+    const values = make(fast, fakeSecure());
+    values.writeValueSync("theme", "dark");
+    expect(values.readValueSync("theme")).toBe("dark");
+    expect(values.readValueSync("theme")).toBe("dark");
+    expect(reads).toBe(0);
+    await values.writeValue("theme", null);
+    expect(values.readValueSync("theme")).toBeNull();
+    expect(reads).toBe(0);
+    // A key not yet cached reads the fast store once, then serves from memory.
+    fast.data.set("app.sounds", "on");
+    expect(values.readValueSync("sounds")).toBe("on");
+    expect(values.readValueSync("sounds")).toBe("on");
+    expect(reads).toBe(1);
+  });
 });

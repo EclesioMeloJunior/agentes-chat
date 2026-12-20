@@ -53,7 +53,8 @@ export function mailboxOf(address: string) {
     : `${local}@${domain}`;
 }
 
-const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:]+\.[^\s@<>()",;:]+$/;
+// Each domain label excludes the dot, so a match has one way to split and the test stays linear on any input.
+const EMAIL = /^[^\s@<>()",;:]+@[^\s@<>()",;:.]+(?:\.[^\s@<>()",;:.]+)+$/;
 const DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
 export const isEmailAddress = (s: string) => EMAIL.test(s);

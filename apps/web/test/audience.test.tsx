@@ -74,11 +74,12 @@ describe("Quem pode falar com a Ada", () => {
     expect(results.textContent).not.toContain("everyone");
     const text = results.textContent ?? "";
     expect(text.indexOf("Cargos")).toBeLessThan(text.indexOf("Pessoas"));
-    // Each section's heading is the kit's picker heading: the roles' description under its label, apart.
+    // Each section's heading is the kit's picker heading: what a role grants is behind its label's ⓘ.
     expect([...results.querySelectorAll(".ac-picker-head")].map((h) => h.textContent)).toEqual([
       "CargosQuem tem o cargo pode falar, inclusive quem entrar nele depois.",
       "Pessoas",
     ]);
+    expect(within(results).getByRole("button", { name: "Sobre Cargos" })).toBeTruthy();
     expect(
       within(results)
         .getByLabelText(/Suporte/)

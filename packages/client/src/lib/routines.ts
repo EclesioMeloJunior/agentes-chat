@@ -1,5 +1,41 @@
+import type { TFunction } from "i18next";
 import type { AgentMailbox, Routine, RoutineHookOutcome, ScopeGrant } from "../api/types";
 import { clockHour, dateFormat } from "./format";
+
+/** A row keeps a short title. In Details, show the chosen name in full, unless it repeats the instructions. */
+export function routineTitle(
+  r: Pick<Routine, "name" | "prompt"> & Partial<Pick<Routine, "widget">>,
+  view: "row" | "details" = "row",
+): string {
+  if (r.widget?.title) return r.widget.title;
+  const name = r.name.trim();
+  const full = view === "details" && r.prompt !== null;
+  if (name !== (r.prompt ?? "").trim() && (full || name.length <= 80)) return name;
+  const first = (name.split("\n")[0] ?? name).trim();
+  if (first.length <= 60) return first;
+  const cut = first.slice(0, 60);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40)).trimEnd()}…`;
+}
+
+/** Both editors put one-off reminders under the schedule, and only offer connected mail sources. */
+export type RoutineTriggerKind = Exclude<Routine["trigger"]["type"], "once">;
+
+export function routineTriggerOptions(t: TFunction, mail: boolean, millionSend: boolean) {
+  const kinds: RoutineTriggerKind[] = ["schedule", "event"];
+  if (mail) kinds.push("email");
+  if (millionSend) kinds.push("connector");
+  kinds.push("webhook");
+  return kinds.map((value) => ({
+    value,
+    label:
+      value === "webhook"
+        ? t("routines.webhook.when")
+        : value === "connector"
+          ? t("mail.routine.whenMillionSend")
+          : t(`routines.form.start.${value}`),
+    description: t(`routines.form.example.${value}`),
+  }));
+}
 
 /** A plain reminder the agent posted (`meta.reminder`): shown as the agent's message with a "Reminder" label. */
 export const isReminderMessage = (meta: Record<string, unknown> | undefined) => meta?.reminder === true;
@@ -74,6 +110,16 @@ export const routineHookUrl = (r: Pick<Routine, "trigger">) => (r.trigger.type =
 export const isRefusedHookCall = (outcome: RoutineHookOutcome) =>
   outcome === "bad_signature" || outcome === "too_large" || outcome === "rate_limited";
 
+/** The line a webhook routine's page shows about what its calls' runs reach: the creator's, when trusted, else nobody's. */
+export const hookAccessKey = (r: Pick<Routine, "trigger">) =>
+  r.trigger.type === "webhook" && r.trigger.trusted
+    ? ("routines.webhook.trusted" as const)
+    : ("routines.webhook.nobody" as const);
+
+/** Only its creator turns a webhook's trust on (the server's `requireTrustSetter`); whoever manages it turns it off. */
+export const canChangeHookTrust = (r: Pick<Routine, "trigger" | "createdByUserId">, meId: string | null) =>
+  (r.trigger.type === "webhook" && r.trigger.trusted) || (meId !== null && r.createdByUserId === meId);
+
 /**
  * A call to try a routine's address from a terminal. With `secret` (the signing secret, or a placeholder for it),
  * the body is signed the way a sending service signs it: its HMAC-SHA256 in `X-Agentes-Signature`.
@@ -96,25 +142,6 @@ export function hookCurl(url: string, secret: string | null, methods: readonly s
   if (secret === null) return send([], `'${body}'`);
   return [`SECRET='${secret}'`, `BODY='${body}'`, sign('"$BODY"'), send([`${signature} \\`], '"$BODY"')].join("\n");
 }
-
-/** Zones people pick most often, around the world; the select also keeps whatever zone a routine already has. */
-export const COMMON_TIMEZONES = [
-  "UTC",
-  "America/Los_Angeles",
-  "America/New_York",
-  "America/Sao_Paulo",
-  "Europe/London",
-  "Europe/Paris",
-  "Europe/Berlin",
-  "Europe/Istanbul",
-  "Europe/Moscow",
-  "Asia/Kolkata",
-  "Asia/Jakarta",
-  "Asia/Shanghai",
-  "Asia/Tokyo",
-  "Asia/Seoul",
-  "Australia/Sydney",
-];
 
 /** English names (the Portuguese ones below are the default), one for every zone named there. */
 const NAMES_EN: Record<keyof typeof NAMES, string> = {
@@ -200,6 +227,10 @@ const NAMES = {
   "Pacific/Auckland": "Auckland",
 } satisfies Record<string, string>;
 
+/** The zone a routine runs in ("" for one started by an event, an email or a webhook call). */
+export const zoneOf = (r: Routine | undefined) =>
+  r && (r.trigger.type === "schedule" || r.trigger.type === "once") ? r.trigger.timezone || "UTC" : "";
+
 /** The browser's zone, if it has one. */
 export function browserTimezone(): string | null {
   try {
@@ -230,18 +261,45 @@ export const timezoneName = (timeZone: string, locale?: string) =>
     : (namesFor(locale)[timeZone] ?? platformZoneName(timeZone, locale) ?? timeZone);
 
 /**
+ * " (horário de Brasília)" after a routine's words in `zone` when it isn't `here`, the device's zone. Next runs are
+ * drawn in the device's zone, so unnamed words in any other zone (the profile's included) read as a different time.
+ * The name never breaks across lines.
+ */
+export const routineZoneNote = (zone: string, locale?: string, here = browserTimezone() || "UTC") =>
+  zone && zone !== here ? ` (${timezoneName(zone, locale).replaceAll(" ", "\u00a0")})` : "";
+
+/**
  * The platform's name for a zone in `locale` ("Horário do Nepal"). Never a bare offset ("GMT-03:00", what an engine
  * without zone names gives a city's zone), except for a zone that is only an offset ("Etc/GMT+3").
  */
 export function platformZoneName(timeZone: string, locale?: string): string | undefined {
   try {
-    const name = dateFormat(locale, { timeZone, timeZoneName: "longGeneric" })
-      .formatToParts(new Date())
-      .find((p) => p.type === "timeZoneName")?.value;
+    const name = zoneNameOf(timeZone, locale);
     return name && (timeZone.startsWith("Etc/") || !/^(GMT|UTC)/.test(name)) ? name : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** A date's ends, before and after its zone's name: spaces and commas (the Arabic one too). */
+const ZONE_EDGE = /^[\s,\u060c]+|[\s,\u060c]+$/gu;
+
+/**
+ * The zone's name, read from the whole date less the date ("10/12/2026, Horário de Brasília"): Hermes on iOS cuts
+ * `formatToParts` at every space and gave "Horário". Its part where the date doesn't come first or last.
+ */
+function zoneNameOf(timeZone: string, locale?: string): string | undefined {
+  const at = new Date();
+  const named = dateFormat(locale, { timeZone, timeZoneName: "longGeneric" });
+  const full = named.format(at);
+  const date = dateFormat(locale, { timeZone }).format(at);
+  const rest = full.startsWith(date)
+    ? full.slice(date.length)
+    : full.endsWith(date)
+      ? full.slice(0, -date.length)
+      : null;
+  if (rest !== null) return rest.replace(ZONE_EDGE, "") || undefined;
+  return named.formatToParts(at).find((p) => p.type === "timeZoneName")?.value;
 }
 
 /** A one-off's moment in its own zone: { weekday: "qui", date: "16/10", time: "09:00", zone: "horário de Brasília" }. */

@@ -1,7 +1,15 @@
 import type { AccessTool, Agent } from "@agenteschat/client";
-import { keys, useAgents, useCatalog, useConnections, useCustomServers } from "@agenteschat/client";
+import {
+  keys,
+  refreshConnectionUsers,
+  useAgents,
+  useCatalog,
+  useConnections,
+  useCustomServers,
+} from "@agenteschat/client";
 import {
   type AccessResource,
+  areaLevelText,
   asksAt,
   type Level,
   type LevelState,
@@ -32,14 +40,16 @@ import {
   type IconName,
   InfoHint,
   Segmented,
+  useScrollSides,
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { AppStoreLink } from "@/components/app-store-context";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { LoadingList } from "@/components/Loading";
 import { CreateAgentButton } from "@/components/new-agent/new-agent-context";
@@ -132,11 +142,7 @@ export function levelText(t: TFunction, r: AccessResource, level: LevelState, g:
   if (level === "none") return null;
   if (level === "custom") return t("access.customText");
   if (r.kind === "builtin") {
-    const text = (t as unknown as TT)(`access.areaText.${r.area}.${level}`, {
-      name: g.name,
-      context: g.context ?? "",
-      defaultValue: "",
-    });
+    const text = areaLevelText(t, r.area ?? "", level, g);
     if (text) return text;
   }
   const names = toolsAt(r, level)
@@ -156,9 +162,10 @@ export function useSetLevels() {
   return useMutation({
     mutationFn: ({ agentId, changes }: { agentId: string; changes: Record<string, Level> }) =>
       saveLevels(api, org.id, agentId, changes),
-    onSuccess: (saved, { agentId }) => {
+    onSuccess: (saved, { agentId, changes }) => {
       qc.setQueryData(keys.agentAccess(org.id, agentId), saved);
       void qc.invalidateQueries({ queryKey: keys.scopes(org.id, agentId) });
+      if (Object.keys(changes).some((key) => key.startsWith("connector:"))) refreshConnectionUsers(qc, org.id);
     },
   });
 }
@@ -363,9 +370,11 @@ export function AccessMatrixSection() {
         title={t("access.matrixTitle")}
         hint={{
           name: t("common.about", { label: t("access.matrixTitle") }),
+          // How a cell changes, behind the ⓘ rather than a legend line under the table: each cell names its level,
+          // and a lock on one says it asks (its tooltip too).
           text: (
             <>
-              {t("access.matrixHint")}{" "}
+              {t("common.joinSentences", { a: t("access.matrixHow"), b: t("access.matrixHint") })}{" "}
               <Link
                 className="ac-link"
                 to="/org/$orgId/settings/$section"
@@ -405,7 +414,7 @@ export function AccessMatrixSection() {
       )}
       {first && columns.length === 0 && <NoConnectors look={look} />}
       {table && (
-        <div className="level-matrix">
+        <LevelMatrix>
           <table>
             <thead>
               <tr>
@@ -478,23 +487,22 @@ export function AccessMatrixSection() {
               })}
             </tbody>
           </table>
-        </div>
-      )}
-      {table && (
-        <div className="level-legend small muted">
-          <span>{t("access.matrixHow")}</span>
-          {(["none", "read", "write"] as const).map((l) => (
-            <span key={l} className="level-pill level-pill--static" data-level={l}>
-              {levelLabel(l)}
-            </span>
-          ))}
-          <span className="level-legend__asks">
-            <Icon name="lock" />
-            {t("access.asksLegend")}
-          </span>
-        </div>
+        </LevelMatrix>
       )}
     </Card>
+  );
+}
+
+/** The matrix's box: the agents' column stays put while the levels scroll sideways, the side with more fading. */
+function LevelMatrix({ children }: { children: ReactNode }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const more = useScrollSides(scroller);
+  return (
+    <div className="level-matrix" data-more={more}>
+      <div ref={scroller} className="md__table-scroll">
+        {children}
+      </div>
+    </div>
   );
 }
 
@@ -511,9 +519,7 @@ export function NoConnectors({ look }: { look: AgentAppearance | true }) {
       actions={
         admin && (
           <Button asChild variant="primary" icon="plus">
-            <Link to="/org/$orgId/settings/$section" params={{ orgId: org.id, section: "connectors" }}>
-              {t("connectors.add")}
-            </Link>
+            <AppStoreLink>{t("connectors.add")}</AppStoreLink>
           </Button>
         )
       }

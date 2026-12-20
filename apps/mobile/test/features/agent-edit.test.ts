@@ -2,12 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentsByAnyHandle } from "@agenteschat/client/lib/directory";
-import type { ImportCard } from "@agenteschat/client/lib/import/flow";
 import {
+  cardLevelFor,
   handleAfterRename,
   handleProblemText,
   presetChannels,
-  presetLevels,
   ROLE_DEFAULTS,
   ROLE_IDS,
   takenHandles,
@@ -23,12 +22,13 @@ import {
   shuffleLook,
 } from "../../src/features/agents/edit";
 import {
-  firstBlockedStep,
-  IMPORT_MARKS,
-  importMarkCards,
-  NEW_AGENT_PHONE_STEPS,
-  roleLine,
-  stepBlocked,
+  cardHandle,
+  cardReady,
+  howShown,
+  INSTRUCTIONS_LIMIT,
+  nameIdeas,
+  roleOf,
+  starterOf,
 } from "../../src/features/agents/new-agent";
 import { AGENT_ACCESSORIES, AGENT_COLORS, AGENT_EYES, agentLook } from "../../src/features/shared/logic";
 import { translator } from "./fixtures";
@@ -155,11 +155,16 @@ describe("editing an agent", () => {
     expect(readOnly).not.toContain("{agent.instructions ||");
   });
 
-  test("Editar hints the role the way Criar agente does, not with a one-word example", () => {
+  test("Editar hints the role with the role help, not with a one-word example", () => {
     const src = (f: string) => readFileSync(join(import.meta.dir, "..", "..", "src", "features", "agents", f), "utf8");
-    for (const screen of ["AgentEditScreen.tsx", "NewAgentScreen.tsx"]) {
-      expect(src(screen).match(/<RoleInput[\s\S]*?\/>/)?.[0]).toContain('placeholder={t("agent.roleHelp")}');
-    }
+    expect(src("AgentEditScreen.tsx").match(/<RoleInput[\s\S]*?\/>/)?.[0]).toContain(
+      'placeholder={t("agent.roleHelp")}',
+    );
+    // The new agent's card asks it too, its starting point's to begin with, hinted with a role's example (ADR 0164,
+    // addendum of 2026-12-13).
+    expect(src("NewAgentScreen.tsx").match(/<RoleInput[\s\S]*?\/>/)?.[0]).toContain(
+      'placeholder={t("newAgentCard.rolePlaceholder")}',
+    );
   });
 });
 
@@ -221,29 +226,62 @@ describe("renaming an agent on the phone", () => {
 describe("creating an agent on the phone", () => {
   const taken = new Set(["ada", "walt"]);
 
-  test("the steps that fit a thumb, in the web's order", () => {
-    expect([...NEW_AGENT_PHONE_STEPS]).toEqual(["role", "identity", "instructions", "review"]);
+  test("its @ comes from the name, the next free one when that is taken; a proposal keeps the @ it named", () => {
+    expect(cardHandle("Lu", taken)).toEqual({ handle: "lu", isTaken: false });
+    expect(cardHandle("Ada", taken)).toEqual({ handle: "ada-2", isTaken: true });
+    expect(cardHandle("  ", taken)).toEqual({ handle: "", isTaken: false });
+    expect(cardHandle("Lia", taken, { name: "Lia", handle: "lia-bot" })).toEqual({ handle: "lia-bot", isTaken: false });
+    // Renamed on the card, the proposal's @ goes and the new name's comes.
+    expect(cardHandle("Lina", taken, { name: "Lia", handle: "lia-bot" }).handle).toBe("lina");
   });
 
-  test("a role first, then a name and a free @", () => {
-    const draft = { role: null, name: "", handle: "", taken };
-    expect(firstBlockedStep(draft)).toBe(0);
-    expect(stepBlocked("identity", { ...draft, role: "dev", name: "Ada", handle: "ada" })).toBe(true);
-    expect(stepBlocked("identity", { ...draft, role: "dev", name: "Ada", handle: "ada-2" })).toBe(false);
-    expect(stepBlocked("identity", { ...draft, role: "dev", name: "Ada", handle: "-x" })).toBe(true);
-    expect(firstBlockedStep({ role: "custom", name: "Lu", handle: "lu", taken })).toBe(-1);
+  test("Create waits for a name and, from scratch, for what it will do; instructions past the limit hold it", () => {
+    const card = { pick: "clara" as const, name: "Clara", handle: "clara", what: "", instructions: "" };
+    expect(cardReady(card)).toBe(true);
+    expect(cardReady({ ...card, name: " ", handle: "" })).toBe(false);
+    expect(cardReady({ ...card, pick: "zero" })).toBe(false);
+    expect(cardReady({ ...card, pick: "zero", what: "Cuida da minha agenda" })).toBe(true);
+    expect(cardReady({ ...card, instructions: "x".repeat(INSTRUCTIONS_LIMIT.max + 1) })).toBe(false);
   });
 
-  test("a role brings its apps' levels and the channels the workspace has", () => {
-    const items = [
-      { id: "c1", def: { id: "github" } },
-      { id: "c2", def: { id: "stripe" } },
-      { id: "c3", def: null },
-    ];
-    // An app the role doesn't list is open, as for every agent there.
-    expect(presetLevels("dev", items)).toEqual({ c1: "write", c2: "write", c3: "none" });
-    expect(presetLevels("finance", items)).toEqual({ c1: "write", c2: "read", c3: "none" });
-    expect(presetLevels("custom", items)).toEqual({ c1: "write", c2: "write", c3: "none" });
+  test("how it works: a button on the card's step until asked for, the field on a proposal and while past the limit", () => {
+    const card = { part: "card" as const, asked: false, instructions: "Confere a agenda toda manhã." };
+    // What it does, in the bubble, says the job: the instructions wait behind their button (ADR 0164).
+    expect(howShown(card)).toBe(false);
+    expect(howShown({ ...card, asked: true })).toBe(true);
+    // A proposal's one card shows all of it.
+    expect(howShown({ ...card, part: "all" })).toBe(true);
+    // Words past the limit hold Create back: in sight, so the field says why.
+    expect(howShown({ ...card, instructions: "x".repeat(INSTRUCTIONS_LIMIT.max + 1) })).toBe(true);
+  });
+
+  test("a starting point is a personal starter, a team's role, from scratch or a proposal", () => {
+    expect(roleOf("dev")).toBe("dev");
+    expect(roleOf("clara")).toBeNull();
+    expect(roleOf("zero")).toBeNull();
+    expect(roleOf("proposal")).toBeNull();
+    expect(starterOf("clara")?.name).toBe("Clara");
+    expect(starterOf("dev")).toBeNull();
+  });
+
+  test("name ideas fit what it will do, never a name already taken here", async () => {
+    const t = await translator("pt-BR");
+    const words = (key: string) => t(key);
+    expect(nameIdeas(words, "Cuida da minha agenda", new Set())).toEqual(["Lia", "Hora", "Teca"]);
+    expect(nameIdeas(words, "Cuida da minha agenda", new Set(["lia"]))).toEqual(["Hora", "Teca", "Dora"]);
+    // Nothing that matches a theme: the usual pool, turned by a roll.
+    expect(nameIdeas(words, "", new Set())).toEqual(["Sol", "Lia", "Teo"]);
+    expect(nameIdeas(words, "", new Set(), 1)).toEqual(["Bia", "Nino", "Iara"]);
+  });
+
+  test("an app comes onto the card at its level: write for a person's own agent, a team's at its role's", () => {
+    // A role's own level, read for an app it doesn't list.
+    expect(cardLevelFor(false, "dev", "github")).toBe("write");
+    expect(cardLevelFor(false, "dev", "stripe")).toBe("read");
+    expect(cardLevelFor(false, "finance", "stripe")).toBe("read");
+    expect(cardLevelFor(false, null, "github")).toBe("read");
+    // One person's agents start with everything (ADR 0159 §3a).
+    expect(cardLevelFor(true, "dev", "stripe")).toBe("write");
     const channels = [
       { id: "1", name: "Engenharia" },
       { id: "2", name: "geral" },
@@ -252,60 +290,33 @@ describe("creating an agent on the phone", () => {
     expect(presetChannels("assistant", channels)).toEqual(["2"]);
   });
 
-  test("the import row's tile: the first source apps with a logo, three at most, in the import's order", async () => {
-    expect(importMarkCards((c): c is ImportCard => true)).toEqual(["grok-bot", "chatgpt-dots", "openbotrun"]);
-    expect(IMPORT_MARKS).toBe(3);
-    // One without a logo of its own gives its place to the next; none at all leaves the tile empty.
-    expect(importMarkCards((c): c is ImportCard => c !== "grok-bot")).toEqual([
-      "chatgpt-dots",
-      "openbotrun",
-      "openmausbot",
-    ]);
-    expect(importMarkCards((c): c is ImportCard => c.length === 0)).toEqual([]);
-    // The row sits right under "Do zero" with the web card's words, and the channels say what marking one does.
-    const screen = await Bun.file(
-      new URL("../../src/features/agents/NewAgentScreen.tsx", import.meta.url).pathname,
-    ).text();
-    expect(screen).toContain('label={t("newAgent.importCard")}');
-    expect(screen).toContain('sub={t("newAgent.importCardLine")}');
-    expect(screen.indexOf("<ImportMarks />")).toBeLessThan(screen.indexOf("newAgent.roleGroups.personal"));
-    expect(screen).toContain('<GroupedHeader>{t("newAgent.channelsJoin")}</GroupedHeader>');
-  });
-
-  test("a preset's line: what it does, then who it starts as, the agent's name kept as written", () => {
-    expect(roleLine("Programa, revisa PRs e investiga bugs.", "Começa como Ada", "Ada", "pt-BR")).toBe(
-      "Programa, revisa PRs e investiga bugs · começa como Ada",
-    );
-    // German nouns keep their capital; a line that starts with the name keeps it, and a full stop goes like a period.
-    expect(roleLine("Programmiert, prüft PRs und untersucht Bugs.", "Startet als Ada", "Ada", "de")).toBe(
-      "Programmiert, prüft PRs und untersucht Bugs · Startet als Ada",
-    );
-    expect(roleLine("コードを書き、PRをレビューし、バグを調査します。", "Adaとして開始", "Ada", "ja")).toBe(
-      "コードを書き、PRをレビューし、バグを調査します · Adaとして開始",
-    );
-  });
-
-  test("Create agent on the grouped gray: the step in the bar, presets as checked rows, a level picked from a list", async () => {
+  test("Criar agente is a list and a card: rows that open it, its bubble and look, a level picked from a list", async () => {
     // The screens are components the tests can't render: what they wire in, as text.
     const read = (f: string) => Bun.file(new URL(`../../src/features/agents/${f}`, import.meta.url).pathname).text();
     const [screen, look] = await Promise.all([read("NewAgentScreen.tsx"), read("LookPicker.tsx")]);
-    // Where the step stands is the bar's line under its title ("2 of 4"), never a progress bar of its own.
+    // The bar says "Criar agente" alone, never a step count; no row to bring agents from another app.
+    expect(screen).toContain('<PushedHeader title={t("newAgent.title")} solid={false} grouped />');
     expect(screen).not.toContain("newAgent.stepOf");
-    expect(screen).toContain('return at ? t("mobile.choices.step", at) : undefined;');
-    expect(screen).toContain('<PushedHeader title={t("newAgent.title")} subtitle={subtitle} solid={false} grouped />');
-    expect(screen).not.toContain("function StepBar");
-    // A role is a row with the check, never a ringed card; with none chosen yet there is no bar to press.
-    expect(screen).toContain("checked={role === id}");
-    expect(screen).not.toContain("RoleCard");
-    expect(screen).toMatch(/bar=\{\s*change \|\| role !== null \?/);
-    // A proposal's levels come from the app's picker of the three, never cycled by taps.
+    expect(screen).not.toContain("mobile.choices.step");
+    expect(screen).not.toContain("newAgent.importCard");
+    // A row opens its card, filled in by it: a chevron, never a check.
+    expect(screen).toContain("pickNewAgent(pick, pickWords(t, pick));");
+    expect(screen).not.toContain("checked={");
+    // The card: the agent in its sky under a clear bar, its bubble, three name ideas as tags.
+    expect(screen).toMatch(/<PushedHeader[^>]*\bplate\b/s);
+    expect(screen).toContain("<Chip label={idea} />");
+    expect(screen).toContain("hitSlop={IDEA_SLOP}");
+    // Levels come from the app's picker of the three, never cycled by taps; "Nenhum" takes an app off the card.
     expect(screen).not.toContain("nextLevel");
     expect(screen).toContain("const chooseLevel = (title: string, current: string, choose: (level: Level) => void) =>");
-    expect(screen).toContain("chooseLevel(app, level, (l) => setProposedLevel(i.id, l))");
-    // The look in the list: swatches checked inside, the eyes and the accessory each on a pushed screen of checked
-    // rows (ADR 0135: screens, never sheets).
-    expect(screen).toContain("<LookList look={look} onChange={(value) => editNewAgent({ look: value })} />");
-    expect(look).toContain("checked={o.key === value}");
+    expect(screen).toContain('chooseLevel(app, level, (l) => setApp(i.id, l === "none" && !proposed ? null : l))');
+    // The look in the list: swatches checked inside, the eyes and the accessory each on a pushed screen (ADR 0135:
+    // screens, never sheets) of one large choice at a time, from the one it wears, never a list of checked rows.
+    expect(screen).toContain("<LookList look={look} onChange={(value: FullLook) => changeCard({ look: value })} />");
+    expect(look).toContain("<PictureCarousel");
+    expect(look).toContain("all.findIndex((o) => o.key === value)");
+    expect(look).toContain('label={shown.key === value ? t("look.inUse") : t("look.use")}');
+    expect(look).not.toContain("checked={o.key === value}");
     expect(look).toContain('router.push("/agent-look");');
     expect(look).not.toContain("<Sheet");
   });

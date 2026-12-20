@@ -19,6 +19,7 @@ import {
   type ThreadFollowEvent,
   type ThreadInfo,
 } from "@agenteschat/client";
+import { hearRelay } from "@agenteschat/client/lib/relay";
 import { playSound, soundForEvent } from "@agenteschat/client/lib/sounds";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -40,6 +41,8 @@ export function useUserEvents() {
   useEffect(() => {
     if (!connection) return;
     const offUser = connection.onUserEvent((event) => {
+      // Who answered a sign-in through the computer, for the screen that hands it to one (ADR 0299).
+      hearRelay(event);
       if ((event.type === "approval.created" || event.type === "approval.decided") && "approval" in event) {
         cacheApproval(qc, orgId, event.approval as Approval);
         void qc.invalidateQueries({ queryKey: keys.approvals(orgId) });

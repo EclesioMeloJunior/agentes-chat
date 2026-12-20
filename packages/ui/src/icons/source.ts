@@ -24,15 +24,58 @@ export const sourceIcons = {
     ["circle", { cx: "8.8", cy: "8.8", r: "5.3" }],
     ["path", { d: "m12.8 12.8 4.2 4.2" }],
   ],
+  /** docs/design/icons/camera-desligada.svg */
+  cameraOff: [
+    ["rect", { x: "2.5", y: "5.5", width: "10.5", height: "9", rx: "2.5" }],
+    ["path", { d: "m13 9 4.5-2.5v7L13 11zM3 3l14 14" }],
+  ],
+  /** docs/design/icons/camera.svg */
+  camera: [
+    ["rect", { x: "2.5", y: "5.5", width: "10.5", height: "9", rx: "2.5" }],
+    ["path", { d: "m13 9 4.5-2.5v7L13 11z" }],
+  ],
   /** docs/design/icons/canal.svg */
   channel: [["path", { d: "M8.2 3 6.6 17M13.4 3l-1.6 14M3.5 7.5h13M3 12.5h13" }]],
+  /** docs/design/icons/compartilhar-tela.svg */
+  screenShare: [
+    ["rect", { x: "2.5", y: "3.5", width: "15", height: "10.5", rx: "2" }],
+    ["path", { d: "M10 11V6.5M7.8 8.5 10 6.3l2.2 2.2M7 17h6" }],
+  ],
   /** docs/design/icons/enviar.svg */
   send: [["path", { d: "M10 16.5v-13M5 8.5l5-5 5 5" }]],
+  /** docs/design/icons/legendas.svg */
+  captions: [
+    ["rect", { x: "2.5", y: "4.5", width: "15", height: "11", rx: "2.5" }],
+    ["path", { d: "M5.5 10h4M11.5 10h3M5.5 12.8h2.5M10 12.8h4.5" }],
+  ],
+  /** docs/design/icons/ligar.svg */
+  call: [
+    [
+      "path",
+      {
+        d: "M5.5 3.5h2l1.3 3.2-1.6 1.2a8 8 0 0 0 4.9 4.9l1.2-1.6 3.2 1.3v2a1.5 1.5 0 0 1-1.6 1.5A12.5 12.5 0 0 1 4 5.1a1.5 1.5 0 0 1 1.5-1.6z",
+      },
+    ],
+  ],
   /** docs/design/icons/mensagem.svg */
   message: [["path", { d: "M6.5 4h7.5a3 3 0 0 1 3 3v4a3 3 0 0 1-3 3H3V7.5A3.5 3.5 0 0 1 6.5 4z" }]],
+  /** docs/design/icons/microfone-desligado.svg */
+  micOff: [
+    ["rect", { x: "7.5", y: "3", width: "5", height: "9", rx: "2.5" }],
+    ["path", { d: "M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.5M3.5 3.5l13 13" }],
+  ],
+  /** docs/design/icons/microfone.svg */
+  mic: [
+    ["rect", { x: "7.5", y: "3", width: "5", height: "9", rx: "2.5" }],
+    ["path", { d: "M4.8 9.8a5.2 5.2 0 0 0 10.4 0M10 15v2.5" }],
+  ],
   /** docs/design/icons/pessoa.svg */
   person: [
     ["circle", { cx: "10", cy: "7", r: "3.2" }],
     ["path", { d: "M4.2 17c.7-3 3-4.6 5.8-4.6s5.1 1.6 5.8 4.6" }],
   ],
+  /** docs/design/icons/sair-da-chamada.svg */
+  leave: [["path", { d: "M2.8 11.6c4.2-4 10.2-4 14.4 0l-1.4 2.6-3-.8-.4-2.2a8 8 0 0 0-4.8 0l-.4 2.2-3 .8z" }]],
+  /** docs/design/icons/volume.svg */
+  volume: [["path", { d: "M3 7.5v5h3.2l4.8 4v-13l-4.8 4zM13.2 7.4a3.8 3.8 0 0 1 0 5.2M15.2 5a7 7 0 0 1 0 10" }]],
 } satisfies Record<string, IconShape[]>;

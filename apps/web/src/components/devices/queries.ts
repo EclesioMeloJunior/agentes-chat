@@ -3,6 +3,7 @@ import type {
   ComputerDeviceInput,
   DeviceAudience,
   DevicesList,
+  PersonalBrowser,
   PhoneDevice,
   PhoneDeviceInput,
 } from "@agenteschat/client";
@@ -17,14 +18,14 @@ import { useEffect, useState } from "react";
  * `machines`, which every computer event refreshes); `pollMs` also asks on a timer, while a dialog waits for a
  * phone or a computer to show up.
  */
-export const useDevices = (orgId: string, pollMs: number | false = false, enabled = true) => {
+export const useDevices = (orgId: string, pollMs: number | false | "browsers" = false, enabled = true) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.devices(orgId),
     queryFn: () => api.devices.list(orgId),
     enabled,
     retry: false,
-    refetchInterval: pollMs,
+    refetchInterval: pollMs === "browsers" ? (q) => (q.state.data?.browsers?.length ? 25_000 : false) : pollMs,
     meta: { quiet: true },
   });
 };
@@ -71,6 +72,21 @@ const phoneEdit = (orgId: string, id: string, change: (p: PhoneDevice) => PhoneD
         : c,
     ),
   }));
+
+export function usePairBrowser(orgId: string) {
+  const api = useApi();
+  return useMutation({ mutationFn: () => api.devices.pairBrowser(orgId), gcTime: 0, meta: { silent: true } });
+}
+export function useUpdateBrowser(orgId: string) {
+  const api = useApi();
+  return useDevicesMutation(orgId, ({ id, ...patch }: Pick<PersonalBrowser, "id" | "name" | "agentIds">) =>
+    api.devices.updateBrowser(orgId, id, patch),
+  );
+}
+export function useRemoveBrowser(orgId: string) {
+  const api = useApi();
+  return useDevicesMutation(orgId, (id: string) => api.devices.removeBrowser(orgId, id));
+}
 
 export function useUpdateComputer(orgId: string) {
   const api = useApi();

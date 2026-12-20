@@ -91,9 +91,6 @@ export function reportError(error: unknown): string | undefined {
   return id;
 }
 
-/** The server's release the reports go under (`2026.11.28.3`), once it said where they go; null before or without. */
-export const reportRelease = () => release;
-
 /**
  * What the error screen says this app is: the desktop app's version, then the server's release and this page's build
  * ("1.4.0 · 2026.11.28.3 (20261128.2221)"). Empty in a dev server with no reports.

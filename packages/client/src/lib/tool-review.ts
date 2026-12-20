@@ -25,12 +25,12 @@ export interface ReviewTool {
   description: string;
   subject: string;
   level: ToolDecision;
-  /** Our suggestion (what "OK" and "Aceitar as sugestões" keep). */
+  /** What the classifier said. */
   suggested: ToolAccess;
-  /** Why (pending tools): `toolReview.reason.*`. */
+  /** Why the classifier said it: `toolReview.reason.*` (a "Nova" tool's hover). */
   reason: string | null;
   sensitive: boolean;
-  /** Waits in "Precisam da sua decisão". */
+  /** Its level was a guess and no one picked one: "Nova" until someone does (ADR 0016 addendum of 2026-12-09). */
   pending: boolean;
   /** The label people had (approval cards); saved back as is. */
   savedLabel: string;
@@ -116,7 +116,7 @@ const VERBS = new Set([
   "trigger",
 ]);
 
-const words = (name: string) =>
+export const nameWords = (name: string) =>
   name
     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
     .toLowerCase()
@@ -136,7 +136,7 @@ const singular = (w: string) =>
  * a name that always leads with its verb (Composio's slugs), so `publish_post` publishes a post, not posts a publish.
  */
 export function partsOf(name: string, prefix: string | null = null, verbFirst = false) {
-  let w = words(name);
+  let w = nameWords(name);
   if (prefix && w[0] === prefix && w.length > 1) w = w.slice(1);
   const last = w.length - 1;
   const v =
@@ -151,6 +151,9 @@ export function partsOf(name: string, prefix: string | null = null, verbFirst = 
   const rest = v >= 0 ? w.filter((_, i) => i !== v) : w;
   return { verb, words: rest, subject: rest[0] ? singular(rest[0]) : "other" };
 }
+
+/** The first verb a name holds, wherever it is: `trello_delete_list` deletes, though `partsOf` reads its last word. */
+export const firstVerb = (name: string) => nameWords(name).find((w) => VERBS.has(w)) ?? null;
 
 /** Verbs whose object reads in the plural ("Listar campanhas"). */
 const MANY = new Set(["list", "search", "add", "assign", "export", "sync"]);
@@ -270,7 +273,7 @@ export function matchTool(tool: { label: string; name: string }, query: string):
   return { ok: false, tech: false };
 }
 
-/** The `PUT …/tools` body: each tool's level; pending ones the person didn't decide stay pending. */
+/** The `PUT …/tools` body: each tool's level; "Nova" ones the person didn't set stay "Nova". */
 export function reviewDecisions(tools: ReviewTool[], levels: Record<string, ToolDecision>, decided: Set<string>) {
   return tools.map((x) => ({
     name: x.name,

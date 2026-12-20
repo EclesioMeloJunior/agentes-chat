@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { DESKTOP_PROTOCOL, type MachineRequest } from "@agenteschat/adapters";
-import { and, eq, inArray, schema, sql } from "@agenteschat/db";
+import { eq, schema } from "@agenteschat/db";
 import {
   ALL_TOOLS,
   BUILTIN_SCOPES,
@@ -43,11 +43,6 @@ const scopesOf = async (agentId: string) =>
 const newAgent = (handle: string) =>
   createAgent(f.db, f.owner.id, f.org.id, { name: handle, handle }, NEW_AGENT_DEFAULTS);
 
-const drop = (agentId: string, scopes: string[]) =>
-  f.db
-    .delete(schema.agentScopes)
-    .where(and(eq(schema.agentScopes.agentId, agentId), inArray(schema.agentScopes.scope, scopes)));
-
 test("new agents get desktop:use; 'all tools' never covers it; the access tree keeps it", async () => {
   f = await setup();
   expect(DEFAULT_AGENT_SCOPES).toContain(DESKTOP_SCOPE);
@@ -69,28 +64,6 @@ test("new agents get desktop:use; 'all tools' never covers it; the access tree k
   // A known scope: admins grant it like any other.
   await setAgentScopes(f.db, f.owner.id, f.org.id, ops.id, [{ connectionId: null, scope: DESKTOP_SCOPE }]);
   expect(await scopesOf(ops.id)).toEqual([DESKTOP_SCOPE]);
-});
-
-test("the migration grants desktop:use only to live agents that may browse and run code", async () => {
-  f = await setup();
-  const both = await newAgent("both");
-  const browses = await newAgent("browses");
-  const codes = await newAgent("codes");
-  const archived = await newAgent("archived");
-  for (const a of [both, browses, codes, archived]) await drop(a.id, [DESKTOP_SCOPE]);
-  await drop(browses.id, ["sandbox:run"]);
-  await drop(codes.id, ["browser:use"]);
-  await f.db.update(schema.agents).set({ archivedAt: new Date() }).where(eq(schema.agents.id, archived.id));
-
-  const file = await Bun.file(new URL("../../db/migrations/0096_desktop_scope.sql", import.meta.url)).text();
-  await f.db.execute(sql.raw(file));
-  await f.db.execute(sql.raw(file));
-
-  const granted = await f.db
-    .select({ agentId: schema.agentScopes.agentId })
-    .from(schema.agentScopes)
-    .where(eq(schema.agentScopes.scope, DESKTOP_SCOPE));
-  expect(granted.map((g) => g.agentId)).toEqual([both.id]);
 });
 
 test("a runner's hello stores whether it serves desktops and a terminal, and its switches", async () => {

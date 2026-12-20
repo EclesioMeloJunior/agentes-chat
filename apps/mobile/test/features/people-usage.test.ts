@@ -4,11 +4,33 @@ import { join } from "node:path";
 import { waitingCardOf } from "@agenteschat/client/lib/notifications";
 import { personAmount, usageLimitLine } from "@agenteschat/client/lib/person-usage";
 import { notificationHref } from "../../src/features/links/logic";
-import { peopleMonthLine } from "../../src/features/usage/logic";
+import { hasPeopleUsage, peopleMonthLine } from "../../src/features/usage/logic";
 import { notification, translator } from "./fixtures";
 
 // The words as keys with their values, so the line's pieces show without the strings loaded.
 const t = ((key: string, o?: Record<string, unknown>) => `${key}${o ? JSON.stringify(o) : ""}`) as never;
+
+test("the first request prompt never replaces a person's spend, usage, limit or live work", () => {
+  const idle = { runs: 0, monthUsd: 0, limitUsd: null, now: null };
+  expect(hasPeopleUsage([])).toBe(false);
+  expect(hasPeopleUsage([idle, idle])).toBe(false);
+  expect(hasPeopleUsage([idle, { ...idle, runs: 1 }])).toBe(true);
+  expect(hasPeopleUsage([{ ...idle, monthUsd: 0.001 }])).toBe(true);
+  expect(hasPeopleUsage([{ ...idle, limitUsd: 0 }])).toBe(true);
+  expect(
+    hasPeopleUsage([
+      {
+        ...idle,
+        now: {
+          agentId: "ada",
+          place: { kind: "hidden" },
+          title: null,
+          startedAt: "2026-11-14T23:43:00Z",
+        },
+      },
+    ]),
+  ).toBe(true);
+});
 
 describe("a person's limit in Atividade (ADR 0141)", () => {
   const request = notification({

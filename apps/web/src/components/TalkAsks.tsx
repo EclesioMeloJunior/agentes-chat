@@ -61,7 +61,7 @@ function TalkRow({ line, message }: { line: TalkLine; message: Message }) {
           ? t("talkAsk.sent", { name, person: dir.memberById.get(line.ask.sentTo[0] ?? "")?.name ?? name })
           : t("talkAsk.sentTeam", { name });
   return (
-    <div className="ag-rc" role="status">
+    <div className="ag-rc ac-msgcard" role="status">
       <span className="ag-rc__ic" aria-hidden="true">
         <Icon name={line.kind === "sent" ? "check" : "lock"} size={16} />
       </span>
@@ -124,7 +124,7 @@ function DecideRow({ line, agent }: { line: TalkLine & { kind: "decide" }; agent
   const { run, always, busy, dialog } = useTalkDecision(agent, line.ask);
   const person = dir.memberById.get(line.ask.requesterUserId)?.name ?? t("channel.unknownPerson");
   return (
-    <div className="ag-rc">
+    <div className="ag-rc ac-msgcard">
       <span className="ag-rc__ic" aria-hidden="true">
         <Icon name="lock" size={16} />
       </span>

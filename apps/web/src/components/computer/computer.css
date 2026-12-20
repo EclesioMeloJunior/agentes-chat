@@ -1,23 +1,5 @@
 /* ---------- the agent's computer: one entry on its page, one dialog everywhere ---------- */
 
-/* The entry: one row, the size of the browser's row it replaced. A card of its own where it stands alone; on the
-   agent's page it is one of the page's rows (`.agp-ficha__card .agp-frow` in layout.css, a layer under this sheet). */
-.cmp-entry {
-  position: relative;
-}
-.cmp-entry:where(:not(.agp-ficha__card .cmp-entry)) {
-  overflow: hidden;
-  border-radius: var(--radius-section) var(--radius-section) var(--radius-section) var(--radius-cut);
-  /* The root card's face, like the sections under it. */
-  background: linear-gradient(180deg, var(--card-face-top), var(--surface-raised) 64px);
-  box-shadow: var(--card-shadow);
-}
-.cmp-entry[data-tone="warn"]:where(:not(.agp-ficha__card .cmp-entry)) {
-  background: var(--raised);
-  box-shadow:
-    inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent),
-    var(--e1);
-}
 /*
  * The title and the line under it, together, centred on the computer's icon: not an `.ac-faceline`, whose first line
  * rises to the picture's top.
@@ -29,9 +11,6 @@
   gap: 8px 12px;
   padding: 12px 14px;
 }
-.cmp-entry__row > .ac-btn {
-  align-self: center;
-}
 .cmp-entry__t {
   flex: 1 1 200px;
   min-width: 0;
@@ -42,15 +21,16 @@
   font-size: 14px;
   font-weight: 600;
 }
+/* The computer's line under its row's title (How it works), its icon (a pause, a clock) on the first line's capitals. */
 .cmp-entry__line {
   display: flex;
   align-items: flex-start;
   gap: 6px;
   min-width: 0;
 }
-.cmp-entry__line:where(:not(.agp-ficha__card .agp-frow__value .cmp-entry__line)) {
-  color: var(--muted);
-  font-size: 12.5px;
+/* A request that waits for this person: the line in the warning's ink, beside its Ajudar. */
+.cmp-entry__line[data-tone="warn"] {
+  color: var(--warn);
 }
 /* Its status wraps whole, as every value beside it does ("Não usa tela neste momento"). */
 .cmp-entry__line > span:last-child {
@@ -150,140 +130,319 @@
 .cmp-body:has(> .dsk.is-control) > .cmp-steps-row {
   display: none;
 }
-.ac-dialog.cmp-dialog.is-full {
-  inset: 0;
-  transform: none;
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  border-radius: 0;
-}
-/*
- * Full screen on the agent's screen: its screen alone, as large as the display allows, on its own ground. The page
- * stays the full-screen element (useFullScreen); only the layout changes. The body's boxes step aside, so the screen
- * and what floats over it share one grid: the screen spans it; the head (a bar), a banner, the request being helped
- * with and the line under the screen float at the top, centred, in that order. The hand-back bar has the last row, so
- * the screen ends over it and its foot stays in sight. The stage and the screen restate their size container, which
- * the phone's sheet turns off.
- */
 /* The take-control head: its icon centred on the title and the line under it together. */
 .cmp-dialog .ac-dialog__lead:has(+ .ac-actline > .ac-dialog__titles) {
   align-self: center;
   translate: none;
 }
-.ac-dialog.cmp-dialog.is-screen-only {
-  display: grid;
-  grid-template: auto auto auto auto 1fr auto / minmax(0, 1fr);
-  background: var(--screen-bg);
-  box-shadow: none;
-}
-.cmp-dialog.is-screen-only > .cmp-body,
-.cmp-dialog.is-screen-only .cmp-body > .dsk {
-  display: contents;
-}
-.cmp-dialog.is-screen-only > .ac-sky-strip,
-.cmp-dialog.is-screen-only .cmp-steps-row {
-  display: none;
-}
-/* Isolated: a cover over the screen (z-index 5) stays under the bar. */
-.cmp-dialog.is-screen-only .dsk-stage {
-  grid-area: 1 / 1 / 6 / -1;
-  container-type: size;
-  isolation: isolate;
-  border-radius: 0;
-}
-.cmp-dialog.is-screen-only .dsk-stage > .brw-dim {
-  border-radius: 0;
-}
-.cmp-dialog.is-screen-only .dsk-screen {
-  width: min(100cqw, 100cqh * 1280 / 900);
-  border-radius: 0;
-  box-shadow: none;
-}
-.cmp-dialog.is-screen-only > .ac-dialog__head,
-.cmp-dialog.is-screen-only .cmp-banner,
-.cmp-dialog.is-screen-only .cmp-asked,
-.cmp-dialog.is-screen-only .dsk-line {
-  z-index: 1;
-  grid-column: 1;
-  align-self: start;
-  justify-self: center;
-  box-sizing: border-box;
-  /* Clear of a phone's notch, which a page that covers the whole display reaches. */
-  width: min(760px, 100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
-  margin-top: 8px;
-  transition:
-    opacity 0.2s,
-    translate 0.2s;
-}
-.cmp-dialog.is-screen-only > .ac-dialog__head {
-  grid-row: 1;
-  margin-top: calc(12px + env(safe-area-inset-top, 0px));
-  padding: 8px 12px;
-  border-radius: 16px;
-  background: var(--surface-raised);
-  box-shadow: var(--e3), var(--top);
-}
-.cmp-dialog.is-screen-only .ac-dialog__titles > * {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.cmp-dialog.is-screen-only .cmp-banner {
-  grid-row: 2;
-  box-shadow: var(--e3);
-}
-.cmp-dialog.is-screen-only .cmp-asked,
-.cmp-dialog.is-screen-only .dsk-line {
-  padding: 6px 12px;
-  border-radius: 12px;
-  background: var(--surface-raised);
-  box-shadow: var(--e2);
-}
-.cmp-dialog.is-screen-only .cmp-asked {
-  grid-row: 3;
-}
-.cmp-dialog.is-screen-only .dsk-line {
-  grid-row: 4;
-}
-.cmp-dialog.is-screen-only .brw-ac__back {
-  grid-area: 6 / 1;
-  padding: 8px calc(12px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px))
-    calc(12px + env(safe-area-inset-left, 0px));
-  background: var(--surface-raised);
-}
-/* Hidden after a while (useBar); what floats under the head also while the head alone came back. */
-.cmp-dialog.is-bar-hidden > .ac-dialog__head,
-.cmp-dialog.is-line-hidden :is(.cmp-asked, .dsk-line) {
-  opacity: 0;
-  translate: 0 var(--bar-slide, -8px);
-  pointer-events: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .cmp-dialog.is-screen-only {
-    --bar-slide: 0px;
-  }
+/* The face in the head is its own box, so the full screen's movement can carry it to the dock (morph.ts). */
+.cmp-face {
+  display: flex;
+  flex: none;
 }
 /*
- * What waits for the person (a banner, the computer's copy) keeps them, and so does focus a key put in the bar: a
- * click leaves the browser's focus on the button it pressed.
+ * Full screen fills the app's window, never the display (ADR 0058 §19): under the desktop app's title bar
+ * (`--window-top`), on the screen's own ground, no window round it. The head steps aside for the dock, in a band of
+ * its own under the stage (`ComputerDock`): the screen ends over it, so nothing covers the screen's foot, where the
+ * agent's desktop keeps its own dock. The stage takes the rest, the screen as much of it as its shape allows.
  */
-.cmp-dialog:has(.cmp-banner, .dsk-got, .ac-dialog__head :focus-visible) :is(.ac-dialog__head, .cmp-asked, .dsk-line) {
-  opacity: 1;
-  translate: none;
-  pointer-events: auto;
+.ac-dialog.cmp-dialog.is-full {
+  inset: var(--window-top) 0 0;
+  transform: none;
+  width: auto;
+  height: auto;
+  max-height: none;
+  border-radius: 0;
+  background: var(--screen-bg);
+  box-shadow: none;
+  /* Its own movement brings it (morph.ts), never the dialogs' entrance. */
+  animation: none;
 }
-/* What the clipboard just did shows its line for a moment, without the bar over the computer's own top. */
-.cmp-dialog:has(.dsk-said) .dsk-line {
-  opacity: 1;
-  translate: none;
+.cmp-dialog.is-full > .ac-dialog__head,
+.cmp-dialog.is-full > .cmp-strip {
+  display: none;
 }
-/* An action that failed brings the bar back for as long as the head says so. */
-.cmp-dialog:has(.cmp-said) > .ac-dialog__head {
-  opacity: 1;
-  translate: none;
-  pointer-events: auto;
+/*
+ * Clear of a phone's notch: the window's top is the display's there. Under the screen, the 4 its ring and its focus ring
+ * reach, which the dock's band takes off its own room over the dock.
+ */
+.cmp-dialog.is-full > .cmp-body {
+  padding: calc(var(--space-4) + env(safe-area-inset-top, 0px)) var(--space-4) var(--space-1);
 }
+/* What the window says under the screen, on the screen's ground: light words, a link a light one. */
+.cmp-dialog.is-full :is(.cmp-steps-row, .cmp-asked, .dsk-line) {
+  --ink2: var(--on-dark-soft);
+  --muted: var(--on-dark-soft);
+  --faint: var(--on-dark-faint);
+  color: var(--on-dark);
+}
+/*
+ * The agent's page is a browser's window on that ground: the request over it as its title, the address bar on its
+ * top as its toolbar, both as wide as the page is drawn (`--brw-page-w`, measured by the card), and the three one
+ * block, rounded on its outside only. The page keeps the middle of its stage, and the two over it come down with it
+ * (`--brw-page-top`): a page narrower than the screen's shape (a phone's, upright) stands in the middle, not on top.
+ */
+.cmp-dialog.is-full > .cmp-body > .brw-ac.is-surface {
+  /* The window's corners round the bar's controls (`--control-r-sm`) at its padding's distance. */
+  --brw-window-r: calc(var(--control-r-sm) + var(--space-2));
+  gap: 0;
+}
+.cmp-dialog.is-full > .cmp-body > .brw-ac.is-surface .brw-ac__stage {
+  place-items: center;
+}
+.cmp-dialog.is-full .brw-ac.is-surface > :is(.cmp-asked, .brw-go) {
+  box-sizing: border-box;
+  width: var(--brw-page-w, 100%);
+  max-width: 100%;
+  margin-inline: auto;
+  transform: translateY(var(--brw-page-top, 0px));
+}
+.cmp-dialog.is-full .brw-ac.is-surface > .cmp-asked {
+  justify-content: center;
+  margin-bottom: var(--space-3);
+  color: var(--on-dark-soft);
+  text-align: center;
+}
+/* One row, a phone's too: the address gives way before Paste goes under it. */
+.cmp-dialog.is-full .brw-ac.is-surface > .brw-go {
+  flex-wrap: nowrap;
+  padding: var(--space-2);
+  border-radius: var(--brw-window-r) var(--brw-window-r) 0 0;
+  background: var(--raised);
+}
+.cmp-dialog.is-full .brw-ac.is-surface > .brw-go .brw-go__field {
+  flex-basis: 0;
+}
+.cmp-dialog.is-full .brw-ac.is-surface > .brw-go + .brw-ac__body .brw-ac__page {
+  border-radius: 0 0 var(--brw-window-r) var(--brw-window-r);
+}
+
+/* ---------- the full screen's dock (dock.tsx) ---------- */
+
+/*
+ * Its band: the dock in its middle, 12 under the screen (8 here, past the 4 the body keeps for the screen's rings) and
+ * 16 over the window's foot past the home bar.
+ */
+.cmp-dock-band {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  padding: var(--space-2) var(--space-4) calc(var(--space-4) + env(safe-area-inset-bottom, 0px));
+}
+/*
+ * An island as the notice island is: dark glass in the band's middle, as wide as what it holds. One row of the ruler's
+ * small controls (32) and 8 round them, its corners theirs plus that 8. Everything stands on the row's middle: the
+ * face, the buttons and one line of words, all of one size, so the name and every button's words share one baseline.
+ * The row never breaks: past the room the window gives it, the hand-back's note (in control) gives way first, down to
+ * its least, then the name, cut at its end (whole in its tip). The glass's ring keeps its edge on the screen's dark
+ * room.
+ */
+.cmp-dock-band > .cmp-dock {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: calc(var(--control-h-sm) + 2 * var(--space-2));
+  padding: var(--space-2);
+  border-radius: calc(var(--control-r-sm) + var(--space-2));
+  /* Its words in its own look's ink: the app's is still the light look's where the app is light. */
+  color: var(--ink);
+}
+/* Who it is: the face, then the name and who else holds the computer, apart from the controls after them. */
+.cmp-dock__who {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-inline-end: var(--space-2);
+}
+.cmp-dock__face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+}
+/* One line of one size: a button's line (the kit's), so its words and these stand on the same pixel. */
+.cmp-dock__t {
+  display: flex;
+  align-items: center;
+  column-gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--control-fs-sm);
+  line-height: normal;
+  white-space: nowrap;
+}
+.cmp-dock__name {
+  min-width: 0;
+}
+/* The dock holds one line of words, never two or three (a product decision): a name past its room ends cut. */
+.cmp-dock__name > b {
+  display: block;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.cmp-dock__t :is(.cmp-sub, .cmp-said) {
+  flex: none;
+  color: var(--muted);
+}
+.cmp-dock__t .cmp-said {
+  color: var(--ink);
+}
+/* Nobody holding the computer, the name stands alone: no room kept for a line, as the window's head keeps. */
+.cmp-dock__t .cmp-sub:empty {
+  display: none;
+}
+.cmp-dock__foot:empty {
+  display: none;
+}
+/*
+ * In control the hand-back bar's buttons take the middle, the note's field before them while it is open: one row, the
+ * note the first to give way, its share of the shrinking a hundred times the name's, so the name is cut only once the
+ * note is down to its least.
+ */
+.cmp-dock__foot {
+  flex: 0 100 auto;
+}
+.cmp-dock__foot > .brw-ac__back {
+  padding: 0;
+  border-top: 0;
+}
+.cmp-dock__foot :is(.brw-ac__row, .brw-ac__ways) {
+  flex-wrap: nowrap;
+}
+/* Over the card's own rule for its note (`.brw-ac__back .brw-ac__note`), whichever sheet comes first. */
+.cmp-dock__foot > .brw-ac__back .brw-ac__note {
+  flex: 0 100 auto;
+  width: 320px;
+  min-width: 160px;
+}
+/* A note held back for looking like a code: said over the dock, which keeps its one row. */
+.cmp-dock__foot .brw-ac__warn {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + var(--space-2));
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  margin-inline: auto;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+  box-shadow: var(--e2);
+}
+/* What to do (a message to the agent, what it keeps running, take control), then the ways out at the dock's end. */
+:is(.cmp-dock__acts, .cmp-dock__out) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+.cmp-dock__acts:not(:has(button)) {
+  display: none;
+}
+.cmp-dock__out {
+  margin-inline-start: auto;
+}
+/*
+ * A narrow window (a phone's, a tablet's upright): who it is and the ways out on the first row, its one line on the
+ * face's middle; what to do under them, as wide as the dock: the buttons filling their row, or the hand-back's, which
+ * fill each line they take so the main one never stands alone at a line's start, and the screen's own beside them (on
+ * a row of their own on a phone).
+ */
+@media (max-width: 760px) {
+  .cmp-dock-band > .cmp-dock {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "who out";
+  }
+  .cmp-dock-band > .cmp-dock:has(> .cmp-dock__foot:not(:empty)) {
+    grid-template-areas:
+      "who out"
+      "line line";
+  }
+  .cmp-dock-band > .cmp-dock:has(> .cmp-dock__acts button) {
+    grid-template-areas:
+      "who out"
+      "acts acts";
+  }
+  .cmp-dock-band > .cmp-dock:has(> .cmp-dock__foot:not(:empty)):has(> .cmp-dock__acts button) {
+    grid-template-areas:
+      "who out"
+      "line acts";
+  }
+  .cmp-dock__who {
+    grid-area: who;
+    margin-inline-end: 0;
+  }
+  .cmp-dock__foot {
+    grid-area: line;
+    min-width: 0;
+  }
+  .cmp-dock__foot :is(.brw-ac__row, .brw-ac__ways) {
+    flex-wrap: wrap;
+  }
+  .cmp-dock__foot .brw-ac__ways {
+    flex: 1 1 100%;
+  }
+  .cmp-dock__foot .brw-ac__ways > * {
+    flex: 1 1 auto;
+  }
+  .cmp-dock__foot > .brw-ac__back .brw-ac__note {
+    flex: 1 1 100%;
+    width: auto;
+    min-width: 0;
+  }
+  /* Past the room of one row (what the agent keeps running there too, on a phone) the next button goes under. */
+  .cmp-dock__acts {
+    flex-wrap: wrap;
+    row-gap: var(--space-2);
+    grid-area: acts;
+  }
+  .cmp-dock__acts > *,
+  .cmp-dock__acts > .cmp-acts > * {
+    flex: 1 1 auto;
+  }
+  .cmp-dock__out {
+    grid-area: out;
+    margin-inline-start: 0;
+  }
+}
+@media (max-width: 640px) {
+  .cmp-dock-band > .cmp-dock:has(> .cmp-dock__foot:not(:empty)):has(> .cmp-dock__acts button) {
+    grid-template-areas:
+      "who out"
+      "line line"
+      "acts acts";
+  }
+}
+
+/*
+ * A message to the agent (dock.tsx `MessageButton`): a card on the dock, as wide as it is (the box it is placed by), dark
+ * as it is, with the room of a popover that holds controls (8), so its corner is the composer's, the button's corner
+ * plus that room. The field over the whole card, as tall as two lines and growing with its text, then Enviar on the
+ * room in its corner.
+ */
+.cmp-say[role="dialog"] {
+  --menu-pad: var(--space-2);
+  width: var(--radix-popover-trigger-width);
+}
+.cmp-say__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+.cmp-say__acts {
+  display: flex;
+  justify-content: flex-end;
+}
+
 /*
  * A bar over the sky strip: as much room over the face, the name and its line as under them, and the controls on the
  * middle of that block, whole 32 squares 8 apart (the kit's head), however the line under the name wraps.
@@ -302,11 +461,14 @@
  * Take control's icon keeps the pill's padding by its ink and sits on its words' capitals' middle (the kit's
  * `--lead-air`, `--lead-rise`): the person leaves 3.4 of its 20 units before it and its ink's middle is 0.4 under its
  * box's. Raised, it shows its ring and shadow about 1.5 px past its box (the kit's `--e1`), where a glyph beside it
- * shows nothing past its ink: the row's gaps keep that much more room on its sides, so they read even.
+ * shows nothing past its ink: the head's gaps keep that much more room on its sides, so they read even. In the dock
+ * the buttons beside it are raised as it is, so it keeps their edges, on the row's own on a phone.
  */
 .cmp-acts > .cmp-take {
   --lead-air: calc(var(--control-icon-sm) * 3.4 / 20);
   --lead-rise: calc(var(--control-icon-sm) * 0.4 / 20 + var(--cap-mid));
+}
+.cmp-acts:not(.cmp-dock *) > .cmp-take {
   margin-inline: 1.5px;
 }
 .cmp-sub:empty::before {
@@ -326,7 +488,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 20px;
+  /* Named so a foot that spans it from side to side (the Code page's sections) reaches through the same 20 px. */
+  --cmp-pad: 20px;
+  padding: var(--cmp-pad);
   overflow-y: auto;
 }
 /*
@@ -530,6 +694,12 @@
   color: var(--muted);
   font-size: 13px;
 }
+/* The automatic verification's line takes the steps' place: one line, no card padding. */
+.cmp-steps > .brw-captcha {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+}
 .cmp-steps li {
   flex: 0 4 auto;
   min-width: 0;
@@ -632,10 +802,10 @@
     flex: none;
     container-type: normal;
   }
-  .cmp-dialog:not(.is-screen-only) .cmp-body > .cmp-banner {
+  .cmp-dialog .cmp-body > .cmp-banner {
     order: 1;
   }
-  .cmp-dialog:not(.is-screen-only) .dsk > .dsk-stage {
+  .cmp-dialog .dsk > .dsk-stage {
     order: -1;
   }
   .cmp-body .dsk-screen,
@@ -669,15 +839,15 @@
    * The sheet's body measures its room. Over the block and under it, the same room that gives: the block rises where it
    * wouldn't fit, never past the top. Neither adds a gap of its own.
    */
-  .cmp-dialog:not(.is-screen-only) > .cmp-body {
+  .cmp-dialog > .cmp-body {
     container-type: size;
   }
-  .cmp-dialog:not(.is-screen-only) > .cmp-body:has(> :is(.dsk, .cmp-stage))::before {
+  .cmp-dialog > .cmp-body:has(> :is(.dsk, .cmp-stage))::before {
     content: "";
     flex: 1 1 0;
     margin-bottom: -8px;
   }
-  .cmp-dialog:not(.is-screen-only) > .cmp-body:has(> :is(.dsk, .cmp-stage))::after {
+  .cmp-dialog > .cmp-body:has(> :is(.dsk, .cmp-stage))::after {
     content: "";
     order: 1;
     flex: 1 1 0;
@@ -689,20 +859,20 @@
    * and a banner goes under it, so what the agent does never moves the screen, unless it wouldn't fit under it, the
    * block then rising as much as that needs.
    */
-  .cmp-dialog:not(.is-screen-only) > .cmp-body:has(.dsk-line):not(:has(> .dsk.is-control))::before {
+  .cmp-dialog > .cmp-body:has(.dsk-line):not(:has(> .dsk.is-control))::before {
     max-height: calc((100cqh - 100cqw * 900 / 1280 - 8px - var(--cmp-line) + 4px) / 2);
   }
-  .cmp-dialog:not(.is-screen-only) > .cmp-body:has(.dsk-line):not(:has(> .dsk.is-control))::after {
+  .cmp-dialog > .cmp-body:has(.dsk-line):not(:has(> .dsk.is-control))::after {
     flex-grow: 0;
   }
   /*
    * In control the block ends at its line's ink: the Keyboard button's edge, or, where the words reach under it, the
    * 4 px under their descenders given back.
    */
-  .cmp-dialog:not(.is-screen-only) > .cmp-body > .dsk.is-control > .dsk-line {
+  .cmp-dialog > .cmp-body > .dsk.is-control > .dsk-line {
     min-height: 0;
   }
-  .cmp-dialog:not(.is-screen-only) > .cmp-body:not(:has(> .cmp-banner)) > .dsk.is-control > .dsk-line > :last-child {
+  .cmp-dialog > .cmp-body:not(:has(> .cmp-banner)) > .dsk.is-control > .dsk-line > :last-child {
     margin-bottom: -4px;
   }
   /* No frame to keep on the sheet: the steps wrap whole, a line as close to the next as the notice's, and with none the
@@ -733,7 +903,7 @@
  * Its share of the room glides, not a bound: it rests at its share, under any bound, which a glide would reach early.
  */
 @media (max-width: 720px) and (pointer: coarse) {
-  .cmp-dialog:not(.is-screen-only) > .cmp-body:has(:is(.dsk-keys, .brw-ac__note):focus)::before {
+  .cmp-dialog > .cmp-body:has(:is(.dsk-keys, .brw-ac__note):focus)::before {
     flex-grow: 0;
   }
 }
@@ -763,11 +933,12 @@
   .cmp-dialog .ac-dialog__sub:has(> .cmp-said) {
     white-space: normal;
   }
-  .cmp-acts > .ac-btn:has(> .ac-icon) {
+  /* The head's alone: the full screen's dock has the room for their words on its first row, and an icon alone said nothing. */
+  .cmp-acts:not(.cmp-dock *) > .ac-btn:has(> .ac-icon) {
     width: var(--control-h-sm);
     padding: 0;
   }
-  .cmp-acts > .ac-btn .cmp-act-label {
+  .cmp-acts:not(.cmp-dock *) > .ac-btn .cmp-act-label {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -775,9 +946,160 @@
     clip: rect(0 0 0 0);
     white-space: nowrap;
   }
-  .cmp-acts > .cmp-take {
+  .cmp-acts:not(.cmp-dock *) > .cmp-take {
     --lead-air: initial;
     --lead-rise: initial;
+  }
+}
+
+/* ---------- the full screen's movement (morph.ts, ADR 0058 §19) ---------- */
+
+/*
+ * Named only while it runs (`html[data-cmp-morph]`). The window, or the card it grew out of, grows into the app and back,
+ * its screen (or what holds its place: a cover, the agent's page, the wait) with it; out of the window the agent's face
+ * goes down from its head into the dock (the head's sky stays with the head), and from a card it comes with the dock.
+ * What stays on screen moves (`--move` over `--dur-morph`); the dock comes as an arrival (`--out`) and leaves fast.
+ */
+html[data-cmp-morph] .cmp-dialog,
+html[data-cmp-morph] [data-cmp-from="frame"] {
+  view-transition-name: cmp-frame;
+}
+/* The card left under the dialog it became: drawn apart, and not at all, so it never shows twice. */
+html[data-cmp-morph] [data-cmp-from="behind"] {
+  view-transition-name: cmp-behind;
+}
+html[data-cmp-morph]::view-transition-group(cmp-behind) {
+  display: none;
+}
+html[data-cmp-morph] .cmp-dialog > .ac-dialog__head {
+  view-transition-name: cmp-head;
+}
+html[data-cmp-morph] .cmp-dialog :is(.dsk-screen, .cmp-stage__box, .brw-ac__page, .cmp-prep),
+html[data-cmp-morph] [data-cmp-from="frame"] .brw-ac__page {
+  view-transition-name: cmp-screen;
+}
+/* The agent's address bar goes as its page does, on its top: the two are one window all the way. */
+html[data-cmp-morph] .cmp-dialog .brw-ac.is-surface > .brw-go,
+html[data-cmp-morph] [data-cmp-from="frame"] .brw-go {
+  view-transition-name: cmp-bar;
+}
+html:is([data-cmp-morph="open"], [data-cmp-morph="close"]) .cmp-dialog .cmp-face {
+  view-transition-name: cmp-face;
+}
+html[data-cmp-morph] .cmp-dock {
+  view-transition-name: cmp-dock;
+}
+html[data-cmp-morph]::view-transition-group(*) {
+  animation-duration: var(--dur-morph);
+  animation-timing-function: var(--move);
+}
+/* Layered as they are drawn. */
+html[data-cmp-morph]::view-transition-group(cmp-frame) {
+  z-index: 1;
+}
+html[data-cmp-morph]::view-transition-group(cmp-screen),
+html[data-cmp-morph]::view-transition-group(cmp-bar),
+html[data-cmp-morph]::view-transition-group(cmp-head) {
+  z-index: 3;
+}
+html[data-cmp-morph]::view-transition-group(cmp-face),
+html[data-cmp-morph]::view-transition-group(cmp-dock) {
+  z-index: 4;
+}
+html[data-cmp-morph]::view-transition-old(root),
+html[data-cmp-morph]::view-transition-new(root) {
+  animation-duration: var(--dur-base);
+}
+/*
+ * The window's two pictures fill its box as it grows into the app (its ground turning the screen's), and so do the
+ * screen's: the same shape, never one squeezed beside the other.
+ */
+html[data-cmp-morph]::view-transition-old(cmp-frame),
+html[data-cmp-morph]::view-transition-new(cmp-frame) {
+  height: 100%;
+}
+html[data-cmp-morph]::view-transition-old(cmp-screen),
+html[data-cmp-morph]::view-transition-new(cmp-screen) {
+  height: 100%;
+  object-fit: cover;
+}
+/*
+ * The bar's two pictures keep their size, from its left: as it widens its address does, as a window's toolbar does, and
+ * its words are never stretched. The wider one stays whole under the other, which fades near its own size, so the bar
+ * is never seen through.
+ */
+html[data-cmp-morph]::view-transition-old(cmp-bar),
+html[data-cmp-morph]::view-transition-new(cmp-bar) {
+  height: 100%;
+  overflow: clip;
+  object-fit: none;
+  object-position: left center;
+}
+html:is([data-cmp-morph="open"], [data-cmp-morph="grow"])::view-transition-new(cmp-bar),
+html:is([data-cmp-morph="close"], [data-cmp-morph="shrink"])::view-transition-old(cmp-bar) {
+  animation: none;
+}
+html:is([data-cmp-morph="open"], [data-cmp-morph="grow"])::view-transition-old(cmp-bar) {
+  z-index: 1;
+  animation: cmp-fade-out calc(var(--dur-morph) / 3) linear both;
+}
+html:is([data-cmp-morph="close"], [data-cmp-morph="shrink"])::view-transition-new(cmp-bar) {
+  animation: cmp-fade-in calc(var(--dur-morph) / 3) linear calc(var(--dur-morph) * 2 / 3) both;
+}
+/* The head leaves where it is, fast, as an exit does. */
+html[data-cmp-morph]::view-transition-old(cmp-head) {
+  animation-duration: var(--dur-fast);
+}
+/*
+ * A card's picture (its title over the page, its foot under it) is another shape than the full screen's: drawn across
+ * the app it would stretch its words, so it is seen only near the card, in the movement's first third growing and its
+ * last third shrinking.
+ */
+html[data-cmp-morph="grow"]::view-transition-old(cmp-frame) {
+  animation: cmp-fade-out calc(var(--dur-morph) / 3) linear both;
+}
+html[data-cmp-morph="shrink"]::view-transition-new(cmp-frame) {
+  animation: cmp-fade-in calc(var(--dur-morph) / 3) linear calc(var(--dur-morph) * 2 / 3) both;
+}
+/*
+ * The dock arrives once the screen has most of its room, rising into its band. Its group moves, not its picture: the
+ * group carries the dock's glass (its backdrop filter), which would stay behind a picture that fades alone.
+ */
+html:is([data-cmp-morph="open"], [data-cmp-morph="grow"])::view-transition-group(cmp-dock) {
+  animation: cmp-dock-in var(--dur-base) var(--out) calc(var(--dur-morph) - var(--dur-base)) both;
+}
+html:is([data-cmp-morph="close"], [data-cmp-morph="shrink"])::view-transition-group(cmp-dock) {
+  animation: cmp-dock-out var(--dur-fast) var(--out) both;
+}
+html:is([data-cmp-morph="open"], [data-cmp-morph="grow"])::view-transition-new(cmp-dock),
+html:is([data-cmp-morph="close"], [data-cmp-morph="shrink"])::view-transition-old(cmp-dock) {
+  animation: none;
+}
+/* With no view transitions, the dock still arrives (`data-cmp-enter`); the rest changes at once. */
+html:is([data-cmp-enter="open"], [data-cmp-enter="grow"]) .cmp-dock {
+  animation: cmp-dock-in var(--dur-base) var(--out) both;
+}
+@keyframes cmp-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cmp-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes cmp-dock-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--space-3);
+    scale: 0.96;
+  }
+}
+@keyframes cmp-dock-out {
+  to {
+    opacity: 0;
+    translate: 0 var(--space-2);
   }
 }
 

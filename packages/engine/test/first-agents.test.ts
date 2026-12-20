@@ -208,22 +208,43 @@ describe("saving what the AI proposed", () => {
     expect(firstAgentApp("Planilha da Ana")).toEqual({ key: null, label: "Planilha da Ana" });
   });
 
-  test("1 to 3 options, each within its limits: anything else is first_agents.invalid, saying what is wrong", async () => {
+  test("text and lists past their limits are cut, not refused; an empty or missing part is first_agents.invalid", async () => {
     f = await setup({ rightHand: true });
+    const L = FIRST_AGENT_LIMITS;
+    const saved = await save(
+      f,
+      f.owner.id,
+      proposal(
+        [
+          billing({
+            role: "Analista de cobrança e conciliação financeira sênior",
+            tasks: Array.from({ length: L.tasks + 2 }, (_, i) => `Tarefa ${i} ${"x".repeat(L.task)}`),
+            today: ["Uma", "Duas", "Três", "Quatro"],
+          }),
+          billing(),
+          billing(),
+          billing(),
+        ],
+        "y".repeat(L.about + 50),
+      ),
+    );
+    expect(saved.options).toHaveLength(L.options);
+    const [first] = saved.options;
+    expect(first?.role).toHaveLength(L.role);
+    expect(first?.role.endsWith("…")).toBe(true);
+    expect(first?.tasks).toHaveLength(L.tasks);
+    expect(first?.tasks.every((t) => t.length === L.task && t.endsWith("…"))).toBe(true);
+    expect(first?.today).toEqual(["Uma", "Duas", "Três"]);
+
     const invalid = (input: unknown) => failure(() => save(f, f.owner.id, input));
     expect(await invalid(proposal([]))).toMatchObject({ name: "ValidationError", code: "first_agents.invalid" });
-    expect(await invalid(proposal([billing(), billing(), billing(), billing()]))).toMatchObject({
-      code: "first_agents.invalid",
-    });
-    const long = await invalid(proposal([billing({ name: "x".repeat(FIRST_AGENT_LIMITS.name + 1) })]));
-    expect(long.code).toBe("first_agents.invalid");
-    expect(long.message).toContain("options.0.name");
-    expect(
-      (await invalid(proposal([billing({ tasks: Array(FIRST_AGENT_LIMITS.tasks + 1).fill("Uma tarefa") })]))).code,
-    ).toBe("first_agents.invalid");
+    const blank = await invalid(proposal([billing({ name: "   " })]));
+    expect(blank.code).toBe("first_agents.invalid");
+    expect(blank.message).toContain("options.0.name");
     expect((await invalid(proposal([billing({ tasks: [] })]))).code).toBe("first_agents.invalid");
     expect((await invalid("not json")).code).toBe("first_agents.invalid");
-    expect(await f.db.select().from(schema.firstAgentProposals)).toEqual([]);
+    // Only the cut one was kept.
+    expect(await f.db.select().from(schema.firstAgentProposals)).toHaveLength(1);
   });
 
   test("the routine's schedule: its cron first, else its words, in the person's time zone; null when neither reads", async () => {
@@ -631,13 +652,15 @@ describe("before the first plan", () => {
     expect(app.principal.stillOpen).toEqual([...APP_FIRST_AGENT_TOOL_NAMES]);
     const refused = await app.call("list_agents", {});
     expect(refused).toMatchObject({ isError: true, text: app.principal.refusal ?? "" });
-    const sent = await app.call("propose_first_agents", proposal([billing()]));
+    // Past a limit is cut, as for a paste: the tool's own schema does not refuse it.
+    const sent = await app.call("propose_first_agents", proposal([billing({ role: "r".repeat(80) })]));
     expect(sent.isError).toBe(false);
     expect(sent.data).toMatchObject({ received: 1, options: [{ name: "Iara", handle: "iara", schedule_read: true }] });
     expect(String(sent.data?.next)).toContain("Nothing was created.");
     // Kept as the connection's, for this person; nothing made.
     const latest = await latestFirstAgents(f.db, f.org.id, f.owner.id);
     expect(latest?.source).toBe("mcp");
+    expect(latest?.options[0]?.role).toBe(`${"r".repeat(FIRST_AGENT_LIMITS.role - 1)}…`);
     expect(await proposalRow(f, latest?.id ?? "")).toMatchObject({ grantId: token.id });
     const [audit] = await f.db
       .select()

@@ -1,11 +1,11 @@
-import { useWaitingOnMe } from "@agenteschat/client";
-import { mentionsReader } from "@agenteschat/client/lib/everyone";
-import { isMediaAfterReply } from "@agenteschat/client/lib/media";
+import { opensAtLastRead } from "@agenteschat/client/lib/chat-look";
+import { useConversationWaits } from "@agenteschat/client/lib/conversation-waits";
 import { answerIds, shownWhole } from "@agenteschat/client/lib/message-length";
 import { lastPostedId } from "@agenteschat/client/lib/timeline";
-import { waitingAway, waitingNotification } from "@agenteschat/client/lib/waiting";
+import { type ConversationWait, waitingOpen } from "@agenteschat/client/lib/waiting";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Platform } from "react-native";
 import type { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { useSharedValue } from "react-native-reanimated";
 import { useReducedMotion } from "@/ui";
@@ -14,12 +14,23 @@ import { notificationHref } from "../../links/logic";
 import type { useAwayAsk } from "../asks";
 import type { OpenedMessages } from "../ClippedMessage";
 import { composerLift, createDockHeight } from "../dock-height";
-import { timesOnPull } from "../look";
-import { appendedKeys, arrivesNow, bandAim, lastSeenKey, type ScrollRow, type Unseen, unseenBelow } from "../scroll";
+import { timesOnPull } from "../logic";
+import {
+  afterLayout,
+  appendedKeys,
+  arrivesNow,
+  bandAim,
+  lastSeenKey,
+  scrollMotion,
+  scrollRowReader,
+  type Unseen,
+  unreadOnOpening,
+  unseenBelow,
+} from "../scroll";
 import { useSwipeTimePan } from "../swipe-time";
 import { FRESH_MS } from "./constants";
 import { createValueStore, useLatest } from "./hooks";
-import { type Row, rowKey } from "./rows";
+import { type Row, rowKey, unreadKey } from "./rows";
 import type { ChatData } from "./useChatData";
 import { useShownRows } from "./useChatRows";
 
@@ -37,6 +48,8 @@ export function useFollowEnd({
   orgId,
   meId,
   myHandle,
+  focusId,
+  openAtEnd,
   keyboardAt,
   awayAsk,
   rows,
@@ -47,12 +60,33 @@ export function useFollowEnd({
   orgId: string;
   meId: string | null;
   myHandle: string | null;
+  focusId: string | null;
+  openAtEnd: boolean;
   keyboardAt: ReturnType<typeof useReanimatedKeyboardAnimation>;
   awayAsk: ReturnType<typeof useAwayAsk>;
   rows: Row[];
-  data: Pick<ChatData, "atWork" | "focused" | "gap" | "list" | "rowLook" | "setGap" | "setOlder" | "setOlderDone">;
+  data: Pick<
+    ChatData,
+    | "atWork"
+    | "channel"
+    | "dm"
+    | "focused"
+    | "gap"
+    | "isThread"
+    | "list"
+    | "org"
+    | "peeking"
+    | "rowLook"
+    | "roster"
+    | "thread"
+    | "top"
+    | "toLatest"
+    | "unlisted"
+  >;
 }) {
-  const { atWork, focused, gap, list, rowLook, setGap, setOlder, setOlderDone } = data;
+  const { atWork, channel, dm, focused, gap, isThread, list, org, peeking, rowLook, top, toLatest, unlisted } = data;
+  const stillRows = useReducedMotion();
+  const movement = scrollMotion(stillRows);
   // ── Following the end ──
   // The list sticks to the end only while the person is near it (Legend List's maintainScrollAtEnd); farther
   // up nothing moves (the scroll is never taken): the round button at the top right counts what arrived below (in
@@ -88,29 +122,35 @@ export function useFollowEnd({
     },
     [roomNow],
   );
-  const scrollRows = useMemo<ScrollRow[]>(
-    () =>
-      rows.map((r) => ({
-        key: r.key,
-        kind: r.kind === "message" ? "message" : "other",
-        ...(r.kind === "message" ? { id: r.message.id } : {}),
-        mine: r.kind === "message" && r.message.author.type === "person" && r.message.author.id === meId,
-        // An agent's sticker or GIF after its reply (ADR 0091) is never news of its own.
-        silent: r.kind === "message" && isMediaAfterReply(r.message.meta),
-        mentionsMe: r.kind === "message" && r.message.author.id !== meId && mentionsReader(r.message, myHandle),
-        ...(r.kind === "message" && r.message.author.id
-          ? { who: `${r.message.author.type}:${r.message.author.id}` }
-          : {}),
-        ...(r.kind === "message" ? { at: r.message.createdAt } : {}),
-      })),
-    [rows, meId, myHandle],
-  );
+  const readRow = useMemo(() => scrollRowReader(meId, myHandle), [meId, myHandle]);
+  const scrollRows = useMemo(() => rows.map(readRow), [rows, readRow]);
   const [atEnd, setAtEnd] = useState(true);
   const atEndRef = useRef(atEnd);
   atEndRef.current = atEnd;
+  // Keep the read point as it was on opening. A notification can arrive before the lists do. A thread,
+  // a pin and a push that asks for the latest message never aim at the unread line.
+  const unreadAtOpening = unreadOnOpening({
+    thread: isThread,
+    focus: Boolean(focusId),
+    end: openAtEnd,
+    unread: channel?.unreadCount ?? dm?.unread ?? 0,
+  });
+  const readFrom = useRef<{ at: string | null | undefined } | null | undefined>(undefined);
+  if (readFrom.current === undefined && (isThread || focusId || openAtEnd || channel || dm || unlisted))
+    readFrom.current = opensAtLastRead(org?.chatPrefs, unreadAtOpening)
+      ? { at: channel?.lastReadAt ?? dm?.lastReadAt }
+      : null;
+  const openFrom = readFrom.current;
+  // If the phone already holds that message, include the line and stop following the end before mounting
+  // the list. Otherwise useListPlacement can still place the line as a fresh page comes in.
+  const [openingKey] = useState(() =>
+    Platform.OS === "ios" && focused && !peeking && !gap && openFrom && top.data?.length
+      ? unreadKey(rows, list, openFrom, meId)
+      : null,
+  );
   // Held at the start of a long message someone else wrote (see "Reading from the top"), or where "Ver mais" opened
   // one: the list doesn't follow the end until the person gets there, sends, or takes the pill.
-  const [readHold, setReadHold] = useState(false);
+  const [readHold, setReadHold] = useState(openingKey !== null);
   // Going to the end (a send, the round button): for `GLIDE_MS` the list's own follow of its end glides instead of
   // jumping (`GLIDE`), so a message just sent slides up into view in one motion as the rows and the dock settle under it.
   // A count, so each send starts its own.
@@ -126,9 +166,7 @@ export function useFollowEnd({
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(shownWhole));
   // The newest message and the reader's answer (`answerIds`), or one that mentions them: shown whole however long.
   const answers = useMemo(() => {
-    const messages = scrollRows.flatMap((r) =>
-      r.kind === "message" && r.id ? [{ id: r.id, mine: r.mine === true }] : [],
-    );
+    const messages = scrollRows.filter((r) => r.kind === "message");
     const ids = answerIds(messages);
     for (const r of scrollRows) if (r.mentionsMe && r.id) ids.add(r.id);
     return ids;
@@ -171,25 +209,21 @@ export function useFollowEnd({
         : { ...unseenBelow(scrollRows, seenKey, seenPostedId), working: writingKey ? writingKey.split(" ") : [] },
     [atEnd, scrollRows, seenKey, seenPostedId, writingKey],
   );
-  const { shownRows, setPlacedDivider } = useShownRows({ rows, unseen, focused });
+  const { shownRows, setPlacedDivider } = useShownRows({ rows, unseen, focused, openingKey });
   // A long message someone else wrote, waiting to be measured and read from its top (see "Reading from the top").
   const toReadRef = useRef<string | null>(null);
   const toEnd = useCallback(() => {
     // Away from the latest page: back to it.
-    if (gap) {
-      setGap(false);
-      setOlder([]);
-      setOlderDone(false);
-    }
+    if (gap) toLatest();
     letGo();
     // Going to the end (a send, the round button) leaves nothing waiting to be read from the top: the room may have
     // shrunk since (the dock grew), and a reply that fit would be taken for a tall one as my message lands.
     toReadRef.current = null;
     setReadHold(false);
     setAtEnd(true);
-    setGlide((n) => n + 1);
-    requestAnimationFrame(() => void listRef.current?.scrollToEnd({ animated: true }));
-  }, [letGo, gap, setGap, setOlder, setOlderDone]);
+    if (movement.animated) setGlide((n) => n + 1);
+    afterLayout(aimed, () => void listRef.current?.scrollToEnd(movement));
+  }, [letGo, gap, toLatest, movement]);
 
   // The person is at the end of what they were reading (they scrolled there, or the list landed there): the list
   // follows again, and the round button, with nothing below to go to, goes.
@@ -208,34 +242,32 @@ export function useFollowEnd({
       letGo();
       setReadHold(true);
       // After the render that turns following off, so the end doesn't pull it back down.
-      requestAnimationFrame(() => {
+      afterLayout(aimed, () => {
         const index = listRef.current?.getState().indexByKey(key);
         if (index === undefined) return;
-        void listRef.current?.scrollToIndex({ index, animated: true, ...aimAt(index, 0.5, "end") })?.then(releaseAtEnd);
+        void listRef.current?.scrollToIndex({ index, ...movement, ...aimAt(index, 0.5, "end") })?.then(releaseAtEnd);
       });
       return true;
     },
-    [rows, letGo, aimAt, releaseAtEnd],
+    [rows, letGo, aimAt, releaseAtEnd, movement],
   );
   // The same function whatever the rows: the line above the composer isn't drawn again by each message.
   const seeAsk = useLatest(() => void holdAt(awayAsk?.ask.messageId));
-  // What waits on me here with its card not loaded (older, or in a thread): the line counts it and opens the oldest.
-  const waitingOnMe = useWaitingOnMe(orgId).data?.items;
-  const waitingHere = useMemo(
-    () =>
-      waitingAway(
-        waitingOnMe,
-        channelId,
-        threadId ?? null,
-        new Set(rows.flatMap((r) => (r.kind === "message" ? [r.message.id] : []))),
-      ),
-    [waitingOnMe, channelId, threadId, rows],
-  );
+  // Requests without a loaded card, here or from one of the agents in this conversation.
+  const loaded = useMemo(() => new Set(rows.flatMap((r) => (r.kind === "message" ? [r.message.id] : []))), [rows]);
+  const { waitingHere, approvalsAway } = useConversationWaits(orgId, {
+    channelId,
+    threadId,
+    loaded,
+    members: data.roster.data,
+    thread: data.thread.data,
+    dmAgentId: dm?.with.type === "agent" ? dm.with.id : undefined,
+  });
   const waitingFirst = awayAsk ? undefined : waitingHere[0];
-  const seeWaiting = useCallback(() => {
-    const href = waitingFirst && notificationHref(waitingNotification(waitingFirst));
+  const seeWaiting = useCallback((item: ConversationWait) => {
+    const href = notificationHref(waitingOpen(item));
     if (href) router.push(href);
-  }, [waitingFirst]);
+  }, []);
 
   // Rows that arrive at the bottom while the screen is open rise in; older pages, the first load and what the server
   // sends right after opening (messages written before it opened, `arrivesNow`) don't.
@@ -246,19 +278,16 @@ export function useFollowEnd({
   useMemo(() => {
     const now = Date.now();
     const appended = appendedKeys(prevKeysRef.current, rowKeys);
-    const byKey = appended.length > 0 ? new Map(rows.map((r) => [rowKey(r), r])) : null;
-    for (const key of appended) {
-      const row = byKey?.get(key);
-      if (row?.kind === "message" && !arrivesNow(row.message.createdAt, openedAt.current)) continue;
-      freshRef.current.set(key, now);
+    for (let i = rows.length - appended.length; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row || (row.kind === "message" && !arrivesNow(row.message.createdAt, openedAt.current))) continue;
+      freshRef.current.set(row.key, now);
     }
     for (const [key, t0] of freshRef.current) if (now - t0 > FRESH_MS) freshRef.current.delete(key);
   }, [rowKeys, rows]);
   useEffect(() => {
     prevKeysRef.current = rowKeys;
   }, [rowKeys]);
-  // Less motion asked for: nothing rises in.
-  const stillRows = useReducedMotion();
   // The way to the times in a conversation of bubbles (they hold none): a pull to the left (`swipe-time.tsx`).
   const timePull = useSharedValue(0);
   const timePan = useSwipeTimePan(timePull, timesOnPull(rowLook.style), stillRows);
@@ -285,8 +314,11 @@ export function useFollowEnd({
     isFresh,
     letGo,
     listRef,
+    movement,
     openedAt,
     openedMessages,
+    openFrom,
+    openingKey,
     postedNow,
     readHold,
     releaseAtEnd,
@@ -306,9 +338,11 @@ export function useFollowEnd({
     toReadRef,
     touched,
     markTouched,
+    unreadAtOpening,
     unseen,
     waitingFirst,
     waitingHere,
+    approvalsAway,
   };
 }
 

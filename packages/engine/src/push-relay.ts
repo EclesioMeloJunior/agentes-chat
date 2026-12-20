@@ -1,11 +1,13 @@
 import {
   APNS_ACTIVITY_TOKEN,
   APNS_CHANNEL_ID,
+  APNS_GROUP_ID,
   type LiveActivityChannelResult,
   type LiveActivityMessage,
   type PushMessage,
   type PushResult,
   type PushSender,
+  pushFromOf,
   type RateLimiter,
 } from "@agenteschat/adapters";
 import { type Database, eq, schema, sql } from "@agenteschat/db";
@@ -167,6 +169,14 @@ function relayMessage(input: unknown, index: number): PushMessage {
   if (m.priority !== undefined && m.priority !== "default" && m.priority !== "high") {
     throw bad("priority must be default or high");
   }
+  if (m.ring !== undefined && typeof m.ring !== "boolean") throw bad("ring must be true or false");
+  // Who it is from (ADR 0071, addendum of 2026-12-10): a face is never worth the push, so one that doesn't check out or
+  // doesn't fit in what is left of the message is dropped, and the push goes with the app's icon.
+  const from = m.from === undefined ? null : pushFromOf(m.from);
+  const fits =
+    from !== null &&
+    Buffer.byteLength(title) + Buffer.byteLength(body) + dataBytes + Buffer.byteLength(JSON.stringify(from)) <=
+      PUSH_RELAY_LIMITS.totalBytes;
   const message: PushMessage = {
     to: m.to,
     platform: ios ? "ios" : "android",
@@ -174,13 +184,29 @@ function relayMessage(input: unknown, index: number): PushMessage {
     body,
     data: data as Record<string, unknown>,
     ...(m.priority ? { priority: m.priority as "default" | "high" } : {}),
+    ...(from && fits ? { from } : {}),
   };
-  if (!ios) return message;
+  // A call that rings goes on Android's calls channel (ADR 0298); an iPhone's ring is its category's buttons.
+  if (!ios) return m.ring === true ? { ...message, ring: true } : message;
   const apns = relayApns(m.apns, bad);
   if (m.category !== undefined && (typeof m.category !== "string" || !APNS_CATEGORY.test(m.category))) {
     throw bad("category must be a notification category's id");
   }
-  return { ...message, ...(apns ? { apns } : {}), ...(m.category ? { category: m.category } : {}) };
+  // How it presents and groups (ADR 0071, addendum of 2026-12-07).
+  if (m.quiet !== undefined && typeof m.quiet !== "boolean") throw bad("quiet must be true or false");
+  for (const key of ["thread", "collapseId"] as const) {
+    if (m[key] !== undefined && (typeof m[key] !== "string" || !APNS_GROUP_ID.test(m[key] as string))) {
+      throw bad(`${key} must be an id of up to 64 letters, digits and :._-`);
+    }
+  }
+  return {
+    ...message,
+    ...(apns ? { apns } : {}),
+    ...(m.category ? { category: m.category } : {}),
+    ...(m.quiet ? { quiet: true } : {}),
+    ...(m.thread ? { thread: m.thread as string } : {}),
+    ...(m.collapseId ? { collapseId: m.collapseId as string } : {}),
+  };
 }
 
 const LIVE_EVENTS = new Set(["start", "update", "end"]);

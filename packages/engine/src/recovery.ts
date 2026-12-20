@@ -30,7 +30,7 @@ import { cancelSecretRequests, publishSecret, syncSecretMessage } from "./secret
 import { USAGE_WAIT_CODES } from "./usage-pause";
 import { endWork } from "./works";
 
-const { agentRuns, agentRunSteps, outbox, channels, approvals } = schema;
+const { agentRuns, agentRunSteps, outbox, channels, approvals, messages } = schema;
 
 /** A run is resumed at most this many times after a dead worker; then it fails. */
 const MAX_RECOVERIES = 2;
@@ -420,7 +420,8 @@ export async function activeRunsIn(db: Database, orgId: string, channelId: strin
     // Asking its computer from the line (`computerWaitOf`) it still waits: no "thinking" row for the ask.
     await db.execute(sql`select r.id, r.agent_id, ${shownStatusSql} as status, r.thread_root_id, r.trigger_message_id, r.started_at,
         r.heartbeat_at, r.working_since, r.created_at, c.kind, array_to_json(r.pending_message_ids || r.after_message_ids) as pending,
-        (r.background or r.work_id is not null) as background, r.reply_in_thread
+        (r.background or r.work_id is not null or exists (select 1 from ${messages} t where t.org_id = r.org_id
+          and t.id = r.trigger_message_id and t.meta->'notice'->>'kind' = 'call_ask')) as background, r.reply_in_thread
       from ${agentRuns} r join ${channels} c on c.id = r.channel_id
       where r.org_id = ${orgId}::uuid and r.channel_id = ${channelId}::uuid
         and r.status in ('queued', 'running', 'waiting_approval', 'waiting_input')
@@ -444,7 +445,8 @@ export async function activeRunsIn(db: Database, orgId: string, channelId: strin
     // Sent while it works and not read yet ("lê na próxima pausa"); the rest it already read. A separate request left
     // for after the task (`after_message_ids`) is unread too: a reload never says the agent read it.
     pendingMessageIds: pendingIds(r.pending),
-    // A routine's work, or long work (ADR 0121): it holds no conversation's working row.
+    // A routine's work, long work (ADR 0121), or work asked out loud in a call (its tile shows it): it holds no
+    // conversation's working row.
     background: r.background === true || r.background === "t",
     // It answers in the thread under its trigger (ADR 0214): its own copy, never the channel's setting now.
     replyInThread: r.reply_in_thread === true || r.reply_in_thread === "t",

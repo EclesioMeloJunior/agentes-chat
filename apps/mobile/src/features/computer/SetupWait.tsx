@@ -142,11 +142,9 @@ export function SetupWait({
           </Text>
         ) : null}
       </View>
-      {wait.live ? (
-        <Line
-          icon={wait.emailed ? "mail" : "bell"}
-          text={wait.emailed ? t("computerSetup.email.you", { email: wait.email }) : t("computerSetup.email.here")}
-        />
+      {/* Where word of it comes when it's mailed; "it shows here" only reassured. */}
+      {wait.live && wait.emailed ? (
+        <Line icon="mail" text={t("computerSetup.email.you", { email: wait.email })} />
       ) : null}
       {view.specs ? <Line icon="server" text={t("computerSetup.specs", view.specs)} /> : null}
     </View>

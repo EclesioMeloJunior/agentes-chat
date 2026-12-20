@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { and, eq, schema, sql } from "@agenteschat/db";
 import {
   actOnTeamWeek,
@@ -259,9 +257,9 @@ describe("learning from what the person does with the cards", () => {
 
 describe("one weekly message, its numbers from the server", () => {
   const facts: WeekFacts = {
-    thisWeek: { runsFinished: 120, runsFailed: 3, tasksClosed: 4, waitingOnYou: 2 },
-    lastWeek: { runsFinished: 100, runsFailed: 5, tasksClosed: 4 },
-    change: { runsFinished: 20, runsFailed: -2, tasksClosed: 0 },
+    thisWeek: { runsFailed: 120, waitingOnYou: 2 },
+    lastWeek: { runsFailed: 100 },
+    change: { runsFailed: 20 },
     rows: [{ kind: "budget", agent: "Nina2", stops: 2, fromUsd: 50, toUsd: 75 }],
   };
 
@@ -320,44 +318,16 @@ describe("one weekly message, its numbers from the server", () => {
     const card = await cardOf(f, id as string);
     expect(card.lead).toBe("Radar is in no channel, so nobody talks to it.");
     expect(sheets).toHaveLength(1);
-    expect(sheets[0]?.lastWeek).toEqual({ runsFinished: 0, runsFailed: 0, tasksClosed: 0 });
+    // Never how much work got done: only what failed, and what waits.
+    expect(sheets[0]?.lastWeek).toEqual({ runsFailed: 0 });
+    expect(JSON.stringify(sheets[0])).not.toContain("runsFinished");
     expect(sheets[0]?.rows).toEqual([expect.objectContaining({ kind: "channel", agent: "Radar", channel: "general" })]);
     expect(JSON.stringify(sheets[0])).not.toContain(f.org.id);
   });
 
-  test("the model-written weekly check stops, and its owner hears it once in their DM with Lodi", async () => {
+  test("a person whose weekly check stopped hears it in their DM with Lodi", async () => {
     f = await setup({ rightHand: true });
-    const lodi = await lodiOf(f);
-    const migration = readFileSync(join(import.meta.dir, "../../db/migrations/0398_stop_weekly_checks.sql"), "utf8");
-    const checkPrompt = /'(Write this week''s check of the team[^']*(?:''[^']*)*)'/
-      .exec(migration)?.[1]
-      ?.replaceAll("''", "'");
-    if (!checkPrompt) throw new Error("no prompt in the migration");
-    const routine = (prompt: string) =>
-      f.db
-        .insert(schema.routines)
-        .values({
-          orgId: f.org.id,
-          agentId: lodi.id,
-          name: "Weekly check",
-          prompt,
-          target: { type: "dm" },
-          triggerType: "schedule",
-          cron: "0 17 * * 5",
-          createdByUserId: f.owner.id,
-        })
-        .returning();
-    const [check] = await routine(checkPrompt);
-    const [own] = await routine(`${checkPrompt} Also list the sales.`);
-    for (const statement of migration.split("--> statement-breakpoint")) await f.db.execute(sql.raw(statement));
-    const active = async (id: string) =>
-      (await f.db.select().from(schema.routines).where(eq(schema.routines.id, id)))[0]?.active;
-    expect(await active(check?.id ?? "")).toBe(false);
-    // One a person changed is theirs: it stays.
-    expect(await active(own?.id ?? "")).toBe(true);
-    const queued = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, "lodi.weekly_check_stopped"));
-    expect(queued.map((j) => j.payload)).toEqual([{ userId: f.owner.id }]);
-
+    await lodiOf(f);
     const said = await tellWeeklyCheckStopped({ db: f.db, pubsub: f.pubsub }, f.org.id, { userId: f.owner.id });
     const [m] = await f.db
       .select()

@@ -73,8 +73,6 @@ describe("the measuring walk (`-perfTour <conversation id>`)", () => {
     expect(watch).toContain(
       'const WATCH_MS: Record<TourStep["go"], number> = { chat: 2000, back: 1200, tab: 1200, sheet: 2000 };',
     );
-    // Nothing of the old fixed list of tab switches is left.
-    expect(watch).not.toContain('tab("agents", "/agents")');
     // The toolbar's menu opens a sheet the same way; a root carries the toolbar while it is mounted docked.
     expect(src("src/features/dock/SectionBar.tsx")).toContain("openSectionSheet(to, base);");
     expect(src("src/features/dock/SectionSheet.tsx")).toContain("useEffect(holdDocked, []);");

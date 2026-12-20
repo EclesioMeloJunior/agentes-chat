@@ -4,7 +4,7 @@ import { audienceOfKind } from "@agenteschat/client/lib/who-sees";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Icon, SearchField } from "@/ui";
+import { GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Icon, SearchField } from "@/ui";
 import { AGENT_SEARCH_FROM, agentsMatching } from "../dashboards/logic";
 import { Gap, SettingsPage } from "../settings/parts";
 import { Face } from "../shared/Face";
@@ -15,8 +15,8 @@ import { columnChoices, stageCustomized } from "./logic";
 import { ProjectDot, useColumnLabel } from "./parts";
 import { closeTaskPick, sameActor, type TaskPick, taskPickNow, toggleActor } from "./pick";
 
-/** A face in the rows' 36 pt leading column, as the agent picker's. */
-const FACE = 36;
+/** A face filling the rows' leading column (36 on iOS, Android's 40), as the "Nobody" tile beside it does. */
+const FACE = GROUPED_ROW.lead;
 
 /**
  * A task's field, pushed from where it is set (ADR 0135: screens, never a list opened in place): who does it, its
@@ -78,6 +78,7 @@ function WhoPick({ pick }: { pick: Extract<TaskPick, { what: "who" }> }) {
       label={label}
       {...(sub ? { sub } : {})}
       checked={who ? list.some((a) => sameActor(a, who)) : list.length === 0}
+      many
       onPress={() => {
         if (who) set(toggleActor(list, who));
         else if (list.length > 0) set([]);
@@ -240,7 +241,6 @@ function SeesPick({ pick }: { pick: Extract<TaskPick, { what: "sees" }> }) {
       <View style={styles.sees}>
         <WhoSeesRows draft={draft} />
       </View>
-      <GroupedFooter>{t("whoSees.admins")}</GroupedFooter>
     </SettingsPage>
   );
 }

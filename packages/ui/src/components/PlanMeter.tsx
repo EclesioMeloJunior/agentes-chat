@@ -23,6 +23,7 @@ export {
   PLAN_CRITICAL,
   PLAN_TONE,
   type PlanLevel,
+  type PlanMeterCredits,
   type PlanMeterText,
   type PlanMeterUsage,
   type PlanMeterWindow,
@@ -45,14 +46,15 @@ const passed = (iso: string | undefined, now: number) => iso !== undefined && Da
  * nears its limit (`data-level`, `planLevel`): amber from 80%, red from 90% and at
  * the limit, the words and the percentage always beside the color. `compact`
  * (lists, an agent's facts, Contas de IA): one line with the tightest windows
- * ("semana 40% · 5h 12%", after `label`), one bar for the fullest, every window
- * on hover, and only near the limit when it renews, then how old the numbers are
- * from 10 minutes ("atualizado há 51 min"; out of date past 6 hours); a window whose own reading is that old shows
- * only its age, no number or bar ("semana atualizado há 7 h", `windowStale`); nothing
+ * ("semana 40% · 5h 12%", after `label`), one bar for the fullest (split by agent, as a full meter's bar, when its
+ * window carries `segments`), every window on hover, and only near the limit when it renews, then how old the
+ * numbers are from 10 minutes ("atualizado há 51 min"; out of date past 6 hours); a window whose own reading is that
+ * old shows only when it was last read, no number or bar ("semana: última leitura há 7 h", `windowStale`); nothing
  * while no window is known, unless the plan already refused a request ("No limite"). `children` (an
  * account's agents) go between the bars and when they renew: each window's
  * renewal then moves under them, on one line, before how old the numbers are. How old they are shows only once that
- * matters (`planAgeShown`): fresh numbers need no date.
+ * matters (`planAgeShown`): fresh numbers need no date. A ChatGPT plan's credits are a row of their own after the
+ * windows, with no bar: nobody says out of how many.
  */
 export function PlanMeter({
   usage,
@@ -81,22 +83,36 @@ export function PlanMeter({
         className={cx("ac-planmeter", "ac-planmeter--compact", className)}
         data-state={shown.state}
         data-stale={shown.stale || undefined}
-        data-level={planLevel(shown.top?.used ?? 0, shown.state === "limited")}
+        data-level={shown.level}
         title={shown.title}
       >
         {line && <span className="ac-planmeter__line">{line}</span>}
-        {shown.top && <Meter value={shown.top.used} max={100} label={text.window(shown.top)} marks={[PLAN_ALMOST]} />}
+        {shown.top && (
+          <Meter
+            value={shown.top.used}
+            max={100}
+            label={text.window(shown.top)}
+            marks={[PLAN_ALMOST]}
+            {...(shown.top.segments && !passed(shown.top.resetsAt, now) ? { segments: shown.top.segments } : {})}
+          />
+        )}
         {shown.alert && <span className="ac-planmeter__state">{shown.alert}</span>}
       </div>
     );
   }
   const rows = planWindows(usage, now);
-  const { state, until, used } = planState(usage, now);
+  const { state, until, used, paid } = planState(usage, now);
+  const credits = usage.credits ? text.credits(usage.credits) : null;
   const sections = text.group && rows.some((w) => modelQuota(w)) ? bySection(rows) : null;
-  const headline = state === "limited" ? text.limited(until) : state === "almost" ? text.almost : null;
+  const headline =
+    state === "limited" ? text.limited(until) : paid ? text.paid(paid) : state === "almost" ? text.almost : null;
   const renews = children ? renewals(rows, text, now) : null;
   return (
-    <div className={cx("ac-planmeter", className)} data-state={state} data-level={planLevel(used, state === "limited")}>
+    <div
+      className={cx("ac-planmeter", className)}
+      data-state={state}
+      data-level={paid ? "almost" : planLevel(used, state === "limited")}
+    >
       {headline && <p className="ac-planmeter__state">{headline}</p>}
       {rows.length > 0 && (
         <ul className="ac-planmeter__windows">
@@ -134,6 +150,12 @@ export function PlanMeter({
               </li>
             );
           })}
+          {credits && (
+            <li className="ac-planmeter__window" data-level="ok">
+              <span className="ac-planmeter__name">{credits.name}</span>
+              <span className="ac-planmeter__pct">{credits.amount}</span>
+            </li>
+          )}
         </ul>
       )}
       {children}

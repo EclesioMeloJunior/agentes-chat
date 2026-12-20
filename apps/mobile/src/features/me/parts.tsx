@@ -86,13 +86,9 @@ export function Page({
       </KeyboardAwareScrollView>
       {footer ? (
         <KeyboardStickyView offset={{ opened: behind }} onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}>
-          {/* On the page's gray (Android: the bars' tone, Material's docked bar): over the keyboard, the page scrolls
-              under it. */}
-          <View
-            style={[styles.footer, { paddingBottom: footerBottom, backgroundColor: ANDROID ? c.chrome : c.grouped }]}
-          >
-            {footer}
-          </View>
+          {/* On the page's gray in both themes (the bars' tone stood out as a band in dark only): over the keyboard, the
+              page scrolls under it. */}
+          <View style={[styles.footer, { paddingBottom: footerBottom, backgroundColor: c.grouped }]}>{footer}</View>
           {/* Android: the snackbar keeps over the footer while the page is in view, and rides the keyboard with it. */}
           {ANDROID ? <ToastAnchorInView height={footerHeight} ridesKeyboard keyboardLift={behind} /> : null}
         </KeyboardStickyView>

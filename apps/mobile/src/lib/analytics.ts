@@ -1,6 +1,11 @@
 import { createAnalytics } from "@agenteschat/analytics";
-import { createNativeTracker, type NativeKey } from "@agenteschat/analytics/native";
-import { type ApiClient, useApi, useAuthConfig, useMe } from "@agenteschat/client";
+import {
+  createNativeTracker,
+  forgetNativeVisitor,
+  type NativeKey,
+  type NativeStorage,
+} from "@agenteschat/analytics/native";
+import { type ApiClient, useAnalyticsPerson, useApi, useAuthConfig } from "@agenteschat/client";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
 import { useGlobalSearchParams, useSegments } from "expo-router";
@@ -22,6 +27,12 @@ const KEYS: Record<NativeKey, string> = {
   queue: STORED.analyticsQueue,
 };
 
+const storage: NativeStorage = {
+  read: (key) => readValueSync(KEYS[key]),
+  // A removal is synchronous on the preferences' file too (`writeValue` removes before it awaits anything).
+  write: (key, value) => (value === null ? void writeValue(KEYS[key], null) : writeValueSync(KEYS[key], value)),
+};
+
 /** The server the app is on now: the tracker sends there, whichever it was made on. */
 let api: ApiClient | null = null;
 
@@ -29,11 +40,7 @@ function makeTracker() {
   if (Platform.OS !== "ios" && Platform.OS !== "android") return null;
   return createNativeTracker({
     send: (call, body) => (api ? api.account.track(call, body) : Promise.reject(new Error("no server"))),
-    storage: {
-      read: (key) => readValueSync(KEYS[key]),
-      // A removal is synchronous on the preferences' file too (`writeValue` removes before it awaits anything).
-      write: (key, value) => (value === null ? void writeValue(KEYS[key], null) : writeValueSync(KEYS[key], value)),
-    },
+    storage,
     device: {
       platform: Platform.OS,
       osVersion: String(Platform.Version),
@@ -46,7 +53,7 @@ function makeTracker() {
 
 /**
  * Product analytics at the app's root (ADR 0274), only where the server collects: runs the tracker for whoever is here
- * unless the signed-in person turned it off, identifies who signs in, starts a new visitor on signing out, says each
+ * unless the signed-in person turned it off or the law asks first and they didn't say yes, identifies who signs in, starts a new visitor on signing out, says each
  * screen by its route's template (`screenPath`), and tells the tracker when the app goes to the background and back.
  */
 export function useAnalytics() {
@@ -55,15 +62,14 @@ export function useAnalytics() {
     api = current;
   }, [current]);
   const config = useAuthConfig().data;
-  const collects = config ? Boolean(config.productAnalytics) : undefined;
-  const me = useMe();
-  const user = me.data?.user;
-  const personId = me.isPending ? undefined : (user?.id ?? null);
-  const allows = user?.productAnalytics !== false;
+  const collects = config ? Boolean(config.analytics) : undefined;
+  const asks = config?.analytics?.asks === true;
+  const { personId, allows, unasked } = useAnalyticsPerson();
   useEffect(() => {
     if (collects === undefined || personId === undefined) return;
-    analytics.settle({ collects, person: personId ? { id: personId, allows } : null }, makeTracker);
-  }, [collects, personId, allows]);
+    const person = personId ? { id: personId, allows, unasked } : null;
+    analytics.settle({ collects, asks, person }, makeTracker, () => forgetNativeVisitor(storage));
+  }, [collects, asks, personId, allows, unasked]);
 
   const segments = useSegments();
   const params = useGlobalSearchParams();

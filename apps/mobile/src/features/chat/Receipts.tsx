@@ -1,4 +1,4 @@
-import { type AgentAction, type Message, useApi } from "@agenteschat/client";
+import { type AgentAction, type Message, useApi, useCardProposalRows } from "@agenteschat/client";
 import {
   hookToCopy,
   type ReceiptRow,
@@ -8,13 +8,15 @@ import {
   receiptUnder,
 } from "@agenteschat/client/lib/actions";
 import { managesRoutinesOf } from "@agenteschat/client/lib/audience";
-import { shownReceipts } from "@agenteschat/client/lib/shown-receipts";
+import { receiptProposalId } from "@agenteschat/client/lib/shown-receipts";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type GestureResponderEvent, Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated, { FadeIn, LayoutAnimationConfig } from "react-native-reanimated";
-import { Disclosure, GroupedFooter, LineIcon, MESSAGE_CARD_X, Text, useReducedMotion, useToast } from "@/ui";
+import { Disclosure, GroupedFooter, LineIcon, Text, useReducedMotion, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
+import { CHAT_CARD_EDGES } from "@/ui/rhythm";
+import { ChangeInChat } from "../agents/InstructionProposalCard";
 import { agoOf } from "../agents/logic";
 import { agoText } from "../agents/work";
 import { useColors, useOrgId } from "../shared/hooks";
@@ -32,25 +34,43 @@ import { useRowDirectory, useRowMeId } from "./row-data";
  * said once ("Criei as tarefas #58, #59 e #60") (B). Every row and every line under it wraps whole, on a card as wide
  * as its words. The bold part of a sentence opens the thing itself, where it is fixed or removed; a tap on the rest of
  * its words lists each change whole in a sheet. One undone elsewhere stays as history: struck through, with
- * "Desfeito por …".
+ * "Desfeito por …". A change of an agent's setup the person may read (`agent.settings_changed`, its proposal behind it)
+ * is the agent's change bubble instead, the one way it reads wherever it shows (ADR 0092, amendment of 2026-12-08), as
+ * on the web: who may not read that change keeps its row, its sentence alone.
  */
-export function Receipts({
-  message: m,
-  onTap,
-  onLongPress,
-}: {
+export function Receipts(props: ReceiptsProps) {
+  const orgId = useOrgId();
+  const ids = props.list.flatMap((a) => receiptProposalId(a) ?? []);
+  const { rows: changes, settled } = useCardProposalRows(orgId, ids);
+  const drawn = new Set(changes.map((p) => p.id));
+  // Neither, until the server answers whose change it is: a row turning into a bubble would move the conversation.
+  const list = props.list.filter((a) => {
+    const id = receiptProposalId(a);
+    return !id || (settled && !drawn.has(id));
+  });
+  return (
+    <>
+      {list.length > 0 ? <ReceiptsCard {...props} list={list} /> : null}
+      {changes.length > 0 ? <ChangeInChat rows={changes} /> : null}
+    </>
+  );
+}
+
+interface ReceiptsProps {
   message: Message;
+  list: readonly AgentAction[];
   /** The message's own: a double tap reacts and a long press opens its menu, on a receipt as on its words. */
   onTap?: (e: GestureResponderEvent) => void;
   onLongPress?: () => void;
-}) {
+}
+
+function ReceiptsCard({ message: m, list, onTap, onLongPress }: ReceiptsProps) {
   const { t } = useTranslation();
   const c = useColors();
   const card = useMessageCardFrame();
   const meId = useRowMeId();
   const dir = useRowDirectory();
   const sheet = useSheetIfAny();
-  const list = shownReceipts(m);
   const layout = receiptLayout(list);
   // A card under the message's words: the body's card gap above it, as every card in a message.
   const cardTop = useCardTop();
@@ -91,18 +111,20 @@ export function Receipts({
   const start = groupStart(list);
   // In a conversation of bubbles, a bubble of the message it came with (its fill, joined to it); else the card.
   const frame = [styles.card, card.style];
+  const inset = { paddingHorizontal: CHAT_CARD_EDGES[card.bubble ? "bubbles" : "lines"].x };
   // What changes while it shows (undone from somewhere else) fades in; what is there when it mounts just shows.
   return (
     <View style={cardTop}>
+      {card.face}
       <LayoutAnimationConfig skipEntering>
         {layout === "one" ? (
-          <View style={[styles.one, frame]}>
+          <View style={[styles.one, inset, frame]}>
             <LineIcon name={receiptIcon((list[0] as AgentAction).kind)} size={15} color={c.muted} variant="small" />
             {row(rows[0] as ReceiptRow, "one")}
           </View>
         ) : (
           <View style={[styles.group, frame]}>
-            <View style={styles.hd}>
+            <View style={[styles.hd, inset]}>
               <Text variant="small" tone="muted" style={styles.fit}>
                 <Text variant="small" tone="ink" style={styles.bold}>
                   {t("agentActions.changes", { count: list.length })}
@@ -111,7 +133,7 @@ export function Receipts({
               </Text>
             </View>
             {rows.map((r) => (
-              <View key={r.actions[0]?.id} style={[styles.it, { borderTopColor: c.line2 }]}>
+              <View key={r.actions[0]?.id} style={[styles.it, inset, { borderTopColor: c.line2 }]}>
                 <LineIcon
                   name={receiptIcon((r.actions[0] as AgentAction).kind)}
                   size={13}
@@ -340,19 +362,17 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 8,
     paddingVertical: 12,
-    paddingHorizontal: MESSAGE_CARD_X,
   },
   pressed: { opacity: 0.6 },
   under: { marginTop: 2 },
   copyHook: { alignSelf: "flex-start", marginTop: 6, paddingVertical: 2 },
   group: { overflow: "hidden" },
-  hd: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 10, paddingHorizontal: MESSAGE_CARD_X },
+  hd: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 10 },
   it: {
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
     paddingVertical: 8,
-    paddingHorizontal: MESSAGE_CARD_X,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
 });

@@ -12,8 +12,9 @@
   justify-content: center;
   padding: var(--space-6);
 }
-/* A Mac: the window's buttons and the strip that drags it sit over the top 48pt. */
-.dk-shf[data-mac] {
+/* The window's bar (a Mac's, Windows' without the system's title bar): its buttons and the strip that drags it sit
+   over the top 48pt. */
+.dk-shf[data-bar] {
   padding-top: calc(var(--layer-bar, 48px) + 8px);
 }
 .dk-shf[data-mode="sheet"] {
@@ -148,11 +149,14 @@
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
+/* Its first line takes the sheet's width: balanced, two sentences would break mid-phrase ("With / Not now"). */
 .dk-sh__lead {
   color: var(--muted);
   font-size: 14.5px;
   line-height: 21px;
-  text-wrap: balance;
+  text-wrap: pretty;
+  /* A workspace's name kept whole breaks only when it is wider than the sheet. */
+  overflow-wrap: anywhere;
 }
 /* A paragraph of the body (who asked, what to do in System Settings). */
 .dk-sh__text {
@@ -164,6 +168,7 @@
 /* A command as it was run, in the code face, inside a sentence. */
 .dk-sh__code {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 12px;
   color: var(--ink2);
   overflow-wrap: anywhere;
@@ -176,6 +181,13 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-1) var(--space-2);
+}
+/* The command on a chip of its own: right after the agent's name it would read as part of it ("Dev ls ~/Desktop"). */
+.dk-sh__by > .dk-sh__code {
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-xs);
+  background: var(--tray, var(--sunken));
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 /* "How to allow it": the steps in System Settings, closed until asked, in the body's text size. */
 .dk-sh__how {
@@ -292,28 +304,9 @@
 }
 
 /* A link's facts (who asked, from where, this computer): a label and its value on one line each, no picture. */
-.dk-sh__rows.dk-sh__facts {
-  border-top: 0;
-  border-bottom: 0;
-}
-.dk-sh .dk-sh__rows.dk-sh__facts .dk-crow {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-.dk-sh .dk-sh__rows.dk-sh__facts .dk-crow > .dk-crow__text {
-  grid-area: 1 / 1;
-}
-.dk-sh .dk-sh__rows.dk-sh__facts .dk-crow > .dk-crow__end {
-  grid-area: 1 / 2;
-  min-width: 0;
-  font-size: 14px;
-  line-height: 20px;
-  text-align: right;
+/* Who made a pair link and where from: one line, its words kept whole where they can be. */
+.dk-sh__facts {
   overflow-wrap: anywhere;
-}
-.dk-sh .dk-sh__rows.dk-sh__facts .dk-crow .dk-crow__text .dk-crow__title {
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--muted);
 }
 
 /* A group's caption over its rows, on their edge. */

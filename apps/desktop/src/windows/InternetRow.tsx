@@ -94,20 +94,3 @@ export function InternetRow({
     </SettingRow>
   );
 }
-
-/** The row for a computer paired a moment ago: its row in the workspace's list, read once. */
-export function InternetRowFor({ server, orgId, machineId }: { server: string; orgId: string; machineId: string }) {
-  const host = useHost();
-  const [computer, setComputer] = useState<ComputerDevice | null>(null);
-  useEffect(() => {
-    let live = true;
-    siteApi(host, server)
-      .devices.list(orgId)
-      .then((list) => live && setComputer(list.devices.find((d) => d.id === machineId) ?? null))
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [host, server, orgId, machineId]);
-  return computer?.shareInternet ? <InternetRow server={server} orgId={orgId} computer={computer} /> : null;
-}

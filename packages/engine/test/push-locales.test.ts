@@ -9,6 +9,8 @@ const KINDS = [
   "agent_question",
   "mention",
   "dm",
+  "call_incoming",
+  "call_missed",
   "agent_reply",
   "mission_stopped",
   "routine_failed",
@@ -20,6 +22,7 @@ const KINDS = [
   "plan_reset_unknown",
   "machine_connected",
   "computer_ready",
+  "computer_disk_full",
   "browser_handoff",
   "secret_request",
   "join_request",
@@ -36,7 +39,14 @@ test("every push kind in every language: words, within the phone's limits (ADR 0
     for (const kind of KINDS)
       for (const variant of [
         { actorName: "Ana", actorType: "user" as const, text: "olha", title: "Deploy", label: "geral" },
-        { actorType: "agent" as const, highRisk: true, reminder: true, screen: "desktop", suggestedBy: "Bia" },
+        {
+          actorType: "agent" as const,
+          highRisk: true,
+          reminder: true,
+          screen: "desktop",
+          suggestedBy: "Bia",
+          routines: 3,
+        },
         // A personal workspace's words (ADR 0159), with no words of the agent's own to stand in for them.
         { actorName: "Ana", actorType: "user" as const, title: "Deploy", reason: "creator_left", personal: true },
         { actorType: "agent" as const, suggestedBy: "Bia", personal: true },
@@ -79,4 +89,11 @@ test("a language without a word says it in English", () => {
   }
   expect(pushStrings("ru").questionBody).not.toBe(pushStrings("en").questionBody);
   expect(pushStrings("pt-BR").questionBody).not.toBe(pushStrings("en").questionBody);
+});
+
+test("a computer's disk almost full: its name, and the way out", () => {
+  expect(renderPush("en", { kind: "computer_disk_full", waiting: false, title: "Build box" })).toEqual({
+    title: "Build box's disk is almost full",
+    body: "Ask an agent to clear caches and files nobody uses anymore.",
+  });
 });

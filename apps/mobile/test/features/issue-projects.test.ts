@@ -81,14 +81,17 @@ describe("Tarefas' projects on the phone", () => {
     expect(src("TaskPickScreen.tsx")).toContain("key: NO_PROJECT,");
   });
 
-  test("the task's strip starts with Projeto, and its picker still names the task's own archived project", () => {
+  test("the task's strip starts with its Projeto when it has one (else the … sets it), and its picker still names the task's own archived project", () => {
     const task = src("IssueScreen.tsx");
     const strip = task.split("<View style={styles.chips}>")[1] ?? "";
     expect(strip.indexOf('label={t("issues.projects.label")}')).toBeGreaterThan(-1);
     expect(strip.indexOf('label={t("issues.projects.label")}')).toBeLessThan(
       strip.indexOf('label={t("issues.column")}'),
     );
-    expect(task).toContain('value={i.project?.name ?? t("issues.projects.none")}');
+    expect(task).toContain("value={i.project.name}");
+    expect(task).toContain(
+      '{ label: t("issues.projects.label"), icon: "drive", sf: "folder", onPress: pickers.pickProject }',
+    );
     expect(task).toContain("patch: { projectId } }");
     expect(pickableProjects(projects, projects[19]).at(-1)?.name).toBe("Acme 2025");
     expect(task).toContain('what: "project",');

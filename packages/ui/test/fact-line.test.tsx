@@ -78,20 +78,21 @@ describe("the props strip", () => {
     const grows = rule(".ac-props :is(.ac-select--sm .ac-select__trigger, .ac-date__trigger--sm)");
     expect(grows).toContain("height: auto");
     expect(grows).toContain("min-height: var(--control-h-sm)");
-    expect(rule(".ac-props .ac-select__value")).toContain("white-space: normal");
-    const shown = rule(".ac-props :is(.ac-select__value, .ac-select__text)");
+    const wrapping = ":is(.ac-props, .ac-select--wrap)";
+    expect(rule(`${wrapping} .ac-select__value`)).toContain("white-space: normal");
+    const shown = rule(`${wrapping} :is(.ac-select__value, .ac-select__text)`);
     expect(shown).toContain("overflow: visible");
     expect(shown).toContain("text-overflow: clip");
     // Wrapped, the icon or face stays on the first line's capitals ("Quem vê" at 390 sat 10.6px under them).
-    expect(rule(".ac-props .ac-select__value > span:has(> .ac-select__lead)")).toContain("align-items: flex-start");
+    expect(rule(`${wrapping} .ac-select__value > span:has(> .ac-select__lead)`)).toContain("align-items: flex-start");
     expect(css).toMatch(
-      /@supports \(top: 1lh\) \{\s*\.ac-props \.ac-select__lead \{\s*translate: 0 calc\(0\.5lh - var\(--cap-mid\) - 50%\);/,
+      /@supports \(top: 1lh\) \{\s*:is\(\.ac-props, \.ac-select--wrap\) \.ac-select__lead \{\s*translate: 0 calc\(0\.5lh - var\(--cap-mid\) - 50%\);/,
     );
   });
 
-  test("on a phone the hairline before the links is a line break", () => {
-    const phone = css.split("@media (max-width: 640px) {\n  .ac-props__sep {")[1]?.split("}")[0] ?? "";
-    expect(phone).toContain("flex-basis: 100%");
-    expect(phone).toContain("height: 0");
+  test("the links after the controls start a line of their own at every width, never after a divider at a line's end", () => {
+    const sep = rule(".ac-props__sep");
+    expect(sep).toContain("flex-basis: 100%");
+    expect(sep).toContain("height: 0");
   });
 });

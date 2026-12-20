@@ -13,13 +13,17 @@ import {
   moveAccountInOrder,
   planKeyFallbackOn,
   publishMachineAgentsChanged,
+  RELEASE_AGENTS_MAX,
   refreshAiAccounts,
+  releaseAccountAgents,
   removeMachineAccount,
   renameMachineAccount,
   retryHeldAccount,
   sendAccountLoginCode,
+  setAccountCredits,
   setAccountPermissions,
   setAccountServes,
+  setOwnCredits,
   setPlanKeyFallback,
   takeBackPlan,
   ValidationError,
@@ -56,7 +60,7 @@ const LoginParams = MachineParams.extend({ loginId: z.uuid() });
 const AccountParams = MachineParams.extend({ accountId: z.uuid() });
 const PlanParams = OrgParams.extend({ accountId: z.uuid() });
 
-const AccountLogin = z
+export const AccountLogin = z
   .object({
     loginId: z.uuid(),
     kind: AccountKind,
@@ -73,7 +77,7 @@ const AccountLogin = z
   })
   .openapi("AccountLogin");
 
-const AccountLoginStatus = z
+export const AccountLoginStatus = z
   .object({
     state: z.enum(["waiting", "done", "failed", "expired"]),
     account: MachineAccount.optional().openapi({ description: "Once `done`: the account, stored." }),
@@ -555,6 +559,47 @@ export function machineAccountRoutes(deps: AppDeps) {
     },
   );
 
+  const creditsRoute = <P extends typeof PlanParams | typeof MachineParams>(path: string, params: P, whose: string) =>
+    createRoute({
+      method: "put",
+      path,
+      tags,
+      security,
+      summary: `Turn on or off going on into a ChatGPT plan's credits once its windows are full (${whose})`,
+      description:
+        "ADR 0118, addendum 2026-12-09: off by default. On, the plan's agents go on into its credits past a full window, which OpenAI's Automatic Reload may charge to its owner's card; off, they pause or move on at the limit. Every login of an account changes together. Audited as `account.credits`. Refusals: `account.not_owner`, `account.no_credits` (not a ChatGPT plan).",
+      request: { params, body: body(z.object({ on: z.boolean() })) },
+      responses: { 200: json(z.object({ on: z.boolean() })), ...errors },
+    });
+
+  app.openapi(
+    creditsRoute("/organizations/{orgId}/ai-accounts/{accountId}/credits", PlanParams, "the person who connected it"),
+    async (c) => {
+      const { orgId, accountId } = c.req.valid("param");
+      const result = await setAccountCredits(
+        { db, pubsub },
+        c.get("user").id,
+        orgId,
+        accountId,
+        c.req.valid("json").on,
+      );
+      return c.json(result, 200);
+    },
+  );
+
+  app.openapi(
+    creditsRoute(
+      "/organizations/{orgId}/machines/{machineId}/own-credits",
+      MachineParams,
+      "a computer's own sign-in, by the person who connected the computer",
+    ),
+    async (c) => {
+      const { orgId, machineId } = c.req.valid("param");
+      const result = await setOwnCredits({ db, pubsub }, c.get("user").id, orgId, machineId, c.req.valid("json").on);
+      return c.json(result, 200);
+    },
+  );
+
   app.openapi(
     createRoute({
       method: "get",
@@ -648,6 +693,59 @@ export function machineAccountRoutes(deps: AppDeps) {
       );
       if (result.agentIds.length) await publishMachineAgentsChanged(pubsub, orgId);
       return c.json(result, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/ai-accounts/{accountId}/release",
+      tags,
+      security,
+      summary: "Take agents off an AI account (its Agentes page)",
+      description:
+        "Each agent goes where it would if the account were removed (`to`): another account of the same owner, kind and computer, first in the order of use, else its computer's own sign-in, else the API. Whoever manages the account takes any agent off it; anyone else only the agents they own or manage (else `skipped` with `not_allowed`). One not on the account: `skipped` with `not_on_account`. `preview`: what would happen, nothing changed. Audited per agent as `agent.brain` (`via: account`).",
+      request: {
+        params: PlanParams,
+        body: body(
+          z.object({
+            agentIds: z.array(z.uuid()).max(RELEASE_AGENTS_MAX),
+            preview: z.boolean().optional(),
+          }),
+        ),
+      },
+      responses: {
+        200: json(
+          z.object({
+            results: z.array(
+              z.object({
+                agentId: z.uuid(),
+                status: z.enum(["moved", "skipped"]),
+                reason: z.enum(["not_allowed", "not_on_account"]).optional(),
+                to: z
+                  .union([
+                    z.object({ kind: z.literal("account"), accountId: z.uuid(), name: z.string() }),
+                    z.object({ kind: z.literal("own") }),
+                    z.object({ kind: z.literal("api") }),
+                  ])
+                  .optional(),
+              }),
+            ),
+          }),
+        ),
+        ...errors,
+      },
+    }),
+    async (c) => {
+      const { orgId, accountId } = c.req.valid("param");
+      const results = await releaseAccountAgents(
+        { db, pubsub },
+        c.get("user").id,
+        orgId,
+        accountId,
+        c.req.valid("json"),
+      );
+      return c.json({ results }, 200);
     },
   );
 

@@ -1,9 +1,9 @@
 /**
- * Test fake — the agents' computers (`ApiClient.sandbox`). Mirrors `GET/PUT …/sandbox-settings`,
+ * Test fake — the agents' computers (`ApiClient.sandbox`). Mirrors
  * `GET …/agents/{id}/computer`, `PUT …/computer/target` and `PUT …/computer/own-mcp`
  * (apps/server/src/routes/app/sandboxes.ts, routes/machines.ts).
  */
-import type { AgentOwnMcp, ApiClient, ComputerTarget, SandboxSettings } from "@agenteschat/client";
+import type { AgentOwnMcp, ApiClient, ComputerTarget } from "@agenteschat/client";
 import { clone, type MockContext } from "./context";
 import type { FakeMachines } from "./machines";
 
@@ -29,19 +29,7 @@ export function createFakeSandbox(
     if (!m || (m.kind ?? "connected") !== "connected" || m.pairedBy?.id !== me?.user.id) return null;
     return { on: ownMcpOn.has(agentId), blocked: null };
   };
-  let settings: SandboxSettings = {
-    enabled: true,
-    execTimeoutSeconds: 120,
-    maxTimeoutSeconds: 900,
-    requireApproval: false,
-  };
   return {
-    settings: async () => clone(settings),
-    saveSettings: async (orgId, input) => {
-      log("sandbox.saveSettings", orgId, input);
-      settings = { ...settings, ...input };
-      return clone(settings);
-    },
     computer: async (_orgId, agentId) => clone({ target: targetOf(agentId), ownMcp: await ownMcpOf(agentId) }),
     setOwnMcp: async (orgId, agentId, change) => {
       log("sandbox.setOwnMcp", orgId, agentId, change);

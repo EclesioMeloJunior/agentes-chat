@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createMemoryRateLimiter } from "@agenteschat/adapters";
-import { eq, schema, sql } from "@agenteschat/db";
+import { createMemoryRateLimiter, envPlatformCredentials } from "@agenteschat/adapters";
+import { and, eq, schema, sql } from "@agenteschat/db";
+import { ProviderError } from "@agenteschat/providers";
 import {
   acceptInvitation,
   approveJoinRequest,
@@ -17,15 +18,19 @@ import {
   insertMessage,
   inviteLink,
   inviteMany,
+  isPlatformCapError,
   listMessages,
   messageRouter,
+  notifyPlatformAiRefused,
   type OrgLimits,
   operatorListOrgs,
   operatorOrg,
   orgLimitsView,
   orgOverview,
   PLATFORM_CAP,
+  PlatformCapRefusedError,
   parseSkillMarkdown,
+  platformCapFallback,
   platformCapJudge,
   platformCapReached,
   platformCapRouter,
@@ -64,6 +69,8 @@ const NONE: OrgLimits = {
   uploadBytesPerDay: null,
   platformUsdPerMonth: null,
   connectorUsdPerMonth: null,
+  biggerComputer: null,
+  biggerDisk: null,
 };
 const limit = (over: Partial<OrgLimits>) => setOrgLimits(f.db, f.org.id, { ...NONE, ...over });
 const owner = () => ({ type: "person" as const, userId: f.owner.id });
@@ -103,6 +110,8 @@ describe("limits", () => {
       uploadBytesPerDay: 1024,
       platformUsdPerMonth: 3.5,
       connectorUsdPerMonth: 1.25,
+      biggerComputer: { cpus: 16, memoryGb: 32 },
+      biggerDisk: { gb: 1000 },
     });
     expect(set).toEqual({
       members: 10,
@@ -112,6 +121,8 @@ describe("limits", () => {
       uploadBytesPerDay: 1024,
       platformUsdPerMonth: 3.5,
       connectorUsdPerMonth: 1.25,
+      biggerComputer: { cpus: 16, memoryGb: 32 },
+      biggerDisk: { gb: 1000 },
       updatedAt: expect.any(Date),
     });
     const [row] = await f.db
@@ -131,8 +142,12 @@ describe("limits", () => {
       uploadBytesPerDay: 1024,
       platformUsdPerMonth: 3.5,
       connectorUsdPerMonth: 1.25,
+      biggerComputer: { cpus: 16, memoryGb: 32 },
+      biggerDisk: { gb: 1000 },
     });
     expect(again?.updatedAt).toEqual(new Date("2026-01-01T00:00:00Z"));
+    expect((await orgLimitsView(f.db, f.owner.id, f.org.id)).biggerComputer).toEqual({ cpus: 16, memoryGb: 32 });
+    expect((await orgLimitsView(f.db, f.owner.id, f.org.id)).biggerDisk).toEqual({ gb: 1000 });
     const cleared = await limit({});
     expect(cleared).toEqual({ ...NONE, updatedAt: expect.any(Date) });
     expect(cleared?.updatedAt?.getTime()).toBeGreaterThan(Date.parse("2026-01-02"));
@@ -396,6 +411,110 @@ describe("the platform's AI", () => {
     await expect(
       noModel.ask({ orgId: f.org.id, kind: "stop_request", state: { message: "para" }, questions: question }),
     ).rejects.toThrow(PLATFORM_CAP);
+  });
+
+  test("past the cap, the workspace's own key refusing the small model is the cap, said plainly, and its admins hear it once a month", async () => {
+    const said = "Model blocked by guardrail";
+    f = await setup({
+      reply: () => new ProviderError(`provider rejected the request (404): ${said}`, false, 404, undefined, said),
+    });
+    const answers = createFakeJudge(() => 0.9);
+    let jevDown = false;
+    const jev: typeof answers = {
+      ...answers,
+      ask: (request) => (jevDown ? Promise.reject(new Error("jev: down")) : answers.ask(request)),
+    };
+    const month = new Date().toISOString().slice(0, 7);
+    const told: string[] = [];
+    const judge = platformCapFallback(
+      f.db,
+      withJudgeFallback(
+        platformCapJudge(f.db, jev),
+        createLlmJudge({ gateway: f.gateway, resolveModel: async () => "claude-haiku-5-5" }),
+      ),
+      async (orgId, model, reason) => {
+        told.push(`${model}: ${reason}`);
+        await notifyPlatformAiRefused({ db: f.db }, orgId, month, { model, reason });
+      },
+    );
+    const ask = (calibrated?: boolean) =>
+      judge.ask({ orgId: f.org.id, kind: "stop_request", state: { message: "para" }, questions: question, calibrated });
+    const notices = () =>
+      f.db
+        .select()
+        .from(schema.notifications)
+        .where(and(eq(schema.notifications.orgId, f.org.id), eq(schema.notifications.kind, "platform_ai_refused")));
+
+    // Under the cap, Jev answers and the key isn't asked.
+    expect((await ask()).stop?.noul).toBe(0.9);
+    await limit({ platformUsdPerMonth: 3 });
+    await spend(3);
+    const refused = await ask().catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(PlatformCapRefusedError);
+    expect(isPlatformCapError(refused)).toBe(true);
+    expect((refused as Error).message).toContain("used up its platform AI for the month");
+    expect((refused as Error).message).toContain(`(claude-haiku-5-5): ${said}`);
+    expect(told).toEqual([`claude-haiku-5-5: ${said}`]);
+    // A calibrated question never reaches the key: the month's refusal is still why nothing answers.
+    expect(await ask(true).catch((e: unknown) => e)).toBeInstanceOf(PlatformCapRefusedError);
+    // The owner hears it once this month, with the model, the reason and the month.
+    await ask().catch(() => {});
+    const rows = await notices();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      userId: f.owner.id,
+      groupKey: `platform_ai_refused:${month}`,
+      count: 1,
+      source: { label: "claude-haiku-5-5" },
+      latest: { title: month, text: said },
+    });
+    expect(await notifyPlatformAiRefused({ db: f.db }, f.org.id, month, { model: "m", reason: "r" })).toBe(false);
+    // Under the cap again, with Jev down, the key's refusal is the failure it is, not the cap.
+    await limit({ platformUsdPerMonth: 30 });
+    jevDown = true;
+    const raw = await ask().catch((e: unknown) => e);
+    expect(raw).toBeInstanceOf(ProviderError);
+    expect(isPlatformCapError(raw)).toBe(false);
+  });
+
+  test("past the cap, a refusal on the server's own key stays the failure it was: nobody in the workspace is told", async () => {
+    const said = "Model blocked by guardrail";
+    f = await setup({
+      reply: () => new ProviderError(`provider rejected the request (404): ${said}`, false, 404, undefined, said),
+      platform: envPlatformCredentials({ anthropic: { apiKey: "sk-ant-platform-test" } }),
+    });
+    // No key of its own: the small model runs on the platform's, which is ours to fix.
+    await f.db.update(schema.providerCredentials).set({ revokedAt: new Date() });
+    const told: string[] = [];
+    const judge = platformCapFallback(
+      f.db,
+      withJudgeFallback(
+        platformCapJudge(
+          f.db,
+          createFakeJudge(() => 0.9),
+        ),
+        createLlmJudge({ gateway: f.gateway, resolveModel: async () => "claude-haiku-5-5" }),
+      ),
+      async (_orgId, model) => {
+        told.push(model);
+      },
+    );
+    const ask = (calibrated?: boolean) =>
+      judge.ask({ orgId: f.org.id, kind: "stop_request", state: { message: "para" }, questions: question, calibrated });
+    await limit({ platformUsdPerMonth: 3 });
+    await spend(3);
+    const failed = await ask().catch((e: unknown) => e);
+    expect(failed).toBeInstanceOf(ProviderError);
+    expect(failed).toMatchObject({ platformKey: true, status: 404 });
+    expect(isPlatformCapError(failed)).toBe(false);
+    // A calibrated question carries no refusal of the workspace's: the cap as it was.
+    expect(await ask(true).catch((e: unknown) => e)).toMatchObject({ message: PLATFORM_CAP });
+    expect(told).toEqual([]);
+    const rows = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(and(eq(schema.notifications.orgId, f.org.id), eq(schema.notifications.kind, "platform_ai_refused")));
+    expect(rows).toEqual([]);
   });
 
   test("past the cap no step reads a message: nobody is picked and it says so, but @mentions and the conversation with an agent go on", async () => {

@@ -1,4 +1,4 @@
-import { and, asc, type Database, desc, eq, gte, inArray, lt, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, asc, type Database, desc, eq, gte, inArray, lt, rowsOf, type SQL, schema, sql } from "@agenteschat/db";
 import { contentWords } from "./stopwords";
 
 export type SearchKind = "message" | "context_item" | "issue" | "file" | "wiki" | "action";
@@ -181,28 +181,109 @@ const vectorLiteral = (v: number[]) => `[${v.map((x) => (Number.isFinite(x) ? x 
 const ITERATIVE_SCAN = sql`select set_config('hnsw.iterative_scan', 'relaxed_order', true),
   set_config('hnsw.ef_search', '100', true)`;
 
+const t = schema.searchDocuments;
+
 /**
- * Hybrid search on Postgres (`search_documents`): full-text with
- * `websearch_to_tsquery('simple', …)` and, when vectors exist, cosine
- * distance with pgvector; the two rankings are fused with reciprocal-rank
- * fusion, plus a small recency bonus. Every query is scoped to the org and
- * filtered by visibility in SQL (`channel_ids <@ visible`).
+ * A document's words, accents folded: the exact expression `search_documents_fold_idx` indexes (migration 0421) and
+ * the trigger stores in `fold_tsv` (0443). Computed only for rows the backfill has yet to reach.
  */
-export function createPostgresSearchResolver(db: Database): SearchIndexResolver {
-  const t = schema.searchDocuments;
-  // Older pgvector (0.7 and before) has no iterative scans: its vector queries run without them.
-  let iterative: Promise<boolean> | undefined;
-  const iterativeScans = () =>
-    (iterative ??= db
-      .execute(sql`select string_to_array(extversion, '.')::int[] >= array[0, 8] as iterative
-        from pg_extension where extname = 'vector'`)
-      .then(
-        (r) => rowsOf<{ iterative: boolean }>(r)[0]?.iterative === true,
+export const foldedTsv = sql`to_tsvector('simple', search_fold(coalesce(${t.title}, '') || ' ' || coalesce(${t.body}, '')))`;
+
+/** What a hit is made of: not the vectors, nor the stored words, which can be far bigger than the text. */
+const hitColumns = {
+  id: t.id,
+  kind: t.kind,
+  sourceId: t.sourceId,
+  channelIds: t.channelIds,
+  title: t.title,
+  body: t.body,
+  sourceCreatedAt: t.sourceCreatedAt,
+};
+type HitRow = { [K in keyof typeof hitColumns]: (typeof t.$inferSelect)[K] };
+
+/**
+ * Fills `fold_tsv` on rows from before migration 0443, a batch at a time (the trigger computes it on any write of
+ * `title`). Rows written meanwhile already have it and are skipped. Returns how many it filled.
+ *
+ * Each row update re-inserts the row into every index, the HNSW vector one included (about 2 ms a row with an
+ * embedding), so it rests at least as long as each batch took: half a database core at most, and a built-in database
+ * (PGlite, one query at a time) keeps answering between batches. `order by id` keeps the pick on the partial index.
+ */
+export async function backfillFoldedSearch(db: Database, batch = 500, minPauseMs = 250): Promise<number> {
+  let filled = 0;
+  for (;;) {
+    const started = Date.now();
+    const rows = rowsOf(
+      await db.execute(sql`update ${t} set title = title where ${t.id} in (
+        select ${t.id} from ${t} where ${t.foldTsv} is null order by ${t.id} limit ${batch})
+        and ${t.foldTsv} is null returning 1`),
+    );
+    if (rows.length === 0) return filled;
+    filled += rows.length;
+    await Bun.sleep(Math.max(minPauseMs, Date.now() - started));
+  }
+}
+
+/** Words of 4+ letters also match as prefixes ("anúncio" finds "anúncios"); shorter ones would match too much. */
+const PREFIX_MIN = 4;
+
+/** `words` joined by `op`, each accent-folded and quoted, so no word is read as tsquery syntax. */
+const wordsQuery = (words: string[], op: "&" | "|", prefix: boolean) =>
+  sql`to_tsquery('simple', (select string_agg(quote_literal(search_fold(w))
+    || ${prefix ? sql.raw(`case when char_length(w) >= ${PREFIX_MIN} then ':*' else '' end`) : sql.raw("''")}, ${` ${op} `})
+    from unnest(${`{${words.map((w) => `"${w}"`).join(",")}}`}::text[]) w))`;
+
+/** Below this `word_similarity` a typo fallback hit is noise ("anucio" against "anúncio" is 0.5). */
+const FUZZY_MIN = 0.5;
+// ponytail: the typo fallback reads only the newest documents in scope, as no index serves it; a trigram GIN index on
+// the folded text when typos in older ones matter.
+const FUZZY_SCAN = 5000;
+/**
+ * With `any`, only the newest this many matches are ranked. A run's request of up to 30 words, long ones as prefixes,
+ * can match most of a big workspace's documents, and each match costs a few `ts_rank_cd` and its title folded again:
+ * the work would grow with the workspace instead of with what is asked.
+ */
+export const ANY_RANK_CANDIDATES = 1000;
+
+/**
+ * Hybrid search on Postgres (`search_documents`): full-text on accent-folded words, long words matching as prefixes
+ * too, and, when vectors exist, cosine distance with pgvector; the two rankings are fused with reciprocal-rank fusion,
+ * plus a small recency bonus. When the words match nothing, a typo-tolerant pass (pg_trgm, when installed) stands in
+ * for full-text. Every query is scoped to the org and filtered by visibility in SQL (`channel_ids <@ visible`).
+ */
+export function createPostgresSearchResolver(
+  db: Database,
+  { anyRankCandidates = ANY_RANK_CANDIDATES }: { anyRankCandidates?: number } = {},
+): SearchIndexResolver {
+  /** A yes/no about the server, asked once (again after an error). */
+  const once = (question: SQL) => {
+    let answer: Promise<boolean> | undefined;
+    return () =>
+      (answer ??= db.execute(question).then(
+        (r) => rowsOf<{ ok: boolean }>(r)[0]?.ok === true,
         () => {
-          iterative = undefined;
+          answer = undefined;
           return false;
         },
       ));
+  };
+  // Older pgvector (0.7 and before) has no iterative scans: its vector queries run without them.
+  const iterativeScans = once(sql`select string_to_array(extversion, '.')::int[] >= array[0, 8] as ok
+    from pg_extension where extname = 'vector'`);
+  // Optional (migration 0421): without it, no typo fallback.
+  const trigrams = once(sql`select true as ok from pg_extension where extname = 'pg_trgm'`);
+  // Asked again until the backfill is done: until then, rows without stored words are matched on their text.
+  let allFolded = false;
+  const folded = async () =>
+    (allFolded ||=
+      rowsOf<{ ok: boolean }>(
+        await db.execute(sql`select not exists (select 1 from ${t} where ${t.foldTsv} is null) as ok`),
+      )[0]?.ok === true);
+  const rowsByIds = async (ids: string[]) => {
+    if (ids.length === 0) return [];
+    const byId = new Map((await db.select(hitColumns).from(t).where(inArray(t.id, ids))).map((r) => [r.id, r]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
+  };
   return {
     async forOrg(orgId) {
       return {
@@ -275,26 +356,47 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
                   where ${pins.channelId} = any(${uuids(q.visibleChannelIds)}) and ${pins.orgId} = ${orgId})`
               : undefined,
           );
+          const backfilled = text ? await folded() : true;
+          const matches = (query: SQL) =>
+            backfilled
+              ? sql`${t.foldTsv} @@ ${query}`
+              : sql`(${t.foldTsv} @@ ${query} or (${t.foldTsv} is null and ${foldedTsv} @@ ${query}))`;
           const anyWords = contentWords(text);
           const useAny = q.match === "any" && anyWords.length > 0;
-          const tsQuery = useAny
-            ? sql`to_tsquery('simple', ${anyWords.join(" | ")})`
-            : sql`websearch_to_tsquery('simple', ${text})`;
+          const allWords = [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+          // `exact`: the words as typed (websearch syntax with `all`). `loose`, what a document must match: the same
+          // with long words as prefixes too, except where a phrase or an excluded word is (a bag of words loses them).
+          const exact = useAny
+            ? wordsQuery(anyWords, "|", false)
+            : sql`websearch_to_tsquery('simple', search_fold(${text}))`;
+          const loose = useAny
+            ? wordsQuery(anyWords, "|", true)
+            : allWords.length > 0 && !/"|(?:^|\s)-\S/.test(text)
+              ? sql`(${exact} || ${wordsQuery(allWords, "&", true)})`
+              : exact;
+          // Ranks read `hit` (the text query below): a document's stored words.
+          const words = sql.raw("hit.fts");
+          // A word found as typed counts twice (in `exact` and `loose`): it ranks above one found by its prefix.
+          const allRank = sql`(ts_rank_cd(${words}, ${loose}) + ts_rank_cd(${words}, ${exact}))`;
           // Retrieval: matches per word of the document (a long one mentioning a word in passing doesn't outrank a
           // short one about it), doubled when the title has one. The title only multiplies: a common word in many
           // titles ("empresa") doesn't lift a page that barely mentions it.
-          const density = sql`ts_rank_cd(${t.tsv}, ${tsQuery}, 2|32)`;
+          const density = sql`ts_rank_cd(${words}, ${loose}, 2|32)`;
           // "Pasta/Título" would parse as one path token: the slash goes, so the title's first word counts.
-          const inTitle = sql`(to_tsvector('simple', replace(${t.title}, '/', ' ')) @@ ${tsQuery})`;
-          const anyRank = sql`(${density} * (1 + ${inTitle}::int))`;
+          const titleMatches = (query: SQL) =>
+            sql`(to_tsvector('simple', search_fold(replace(hit.title, '/', ' '))) @@ ${query})`;
+          const inTitle = titleMatches(loose);
+          const anyRank = sql`((${density} + ts_rank_cd(${words}, ${exact}, 2|32)) * (1 + ${inTitle}::int))`;
+          // A run's context takes a page on a word as typed only: a prefix in its title ("fornecedor" in
+          // "Fornecedores e contratos") would bring it into small talk that merely names the subject.
           const relevant =
             useAny && q.minTextRank
-              ? sql`(${density} >= ${q.minTextRank} and (${inTitle} or (${sql.join(
-                  anyWords.map((w) => sql`(${t.tsv} @@ to_tsquery('simple', ${w}))::int`),
+              ? sql`(${density} >= ${q.minTextRank} and (${titleMatches(exact)} or (${sql.join(
+                  anyWords.map((w) => sql`(${words} @@ ${wordsQuery([w], "|", false)})::int`),
                   sql` + `,
                 )}) >= 2))`
               : undefined;
-          const toHit = (row: typeof t.$inferSelect, score: number): SearchHit => ({
+          const toHit = (row: HitRow, score: number): SearchHit => ({
             kind: row.kind as SearchKind,
             sourceId: row.sourceId,
             channelIds: row.channelIds,
@@ -307,16 +409,16 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
           if ((!text && !q.embedding) || (q.sort && q.sort !== "relevance")) {
             if (text && q.match === "any" && !useAny) return [];
             const rows = await db
-              .select()
+              .select(hitColumns)
               .from(t)
-              .where(and(scope, text ? sql`${t.tsv} @@ ${tsQuery}` : undefined))
+              .where(and(scope, text ? matches(loose) : undefined))
               .orderBy(q.sort === "oldest" ? asc(t.sourceCreatedAt) : desc(t.sourceCreatedAt))
               .limit(limit);
             return rows.map((row) => toHit(row, 0));
           }
 
-          const ranks = new Map<string, { score: number; row: typeof t.$inferSelect }>();
-          const add = (rows: (typeof t.$inferSelect)[]) => {
+          const ranks = new Map<string, { score: number; row: HitRow }>();
+          const add = (rows: HitRow[]) => {
             rows.forEach((row, i) => {
               const hit = ranks.get(row.id) ?? { score: 0, row };
               hit.score += 1 / (RRF_K + i + 1);
@@ -324,14 +426,25 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
             });
           };
           // Full-text and vector rankings run in parallel (one round trip each, not in sequence).
+          // `offset 0` keeps the subquery whole: Postgres would otherwise compute `fts` again for every rank using it.
+          // Searched by any word, kinds an org holds few of (memory, wiki, issues, files) match their words outside it:
+          // Postgres estimates a many-word OR query as rare and ANDs the org's rows with the words' GIN bitmap, which
+          // covers every workspace's messages (seconds of CPU a query, and a run's context waits on two). Messages,
+          // and every-word searches (a small bitmap, while a workspace may hold thousands of issues), keep the GIN.
+          const fewPerOrg = useAny && !q.messages && !!q.kinds?.length && !q.kinds.includes("message");
+          const found = sql`select ${t.id} as id, ${t.title} as title, ${t.sourceCreatedAt} as at,
+              coalesce(${t.foldTsv}, ${foldedTsv}) as fts
+            from ${t} where ${scope} ${fewPerOrg ? sql`` : sql`and ${matches(loose)}`} offset 0`;
+          const candidates = useAny
+            ? sql`select * from (${found}) c ${fewPerOrg ? sql`where c.fts @@ ${loose}` : sql``}
+                order by c.at desc limit ${anyRankCandidates}`
+            : found;
           const textRows =
             text && (q.match !== "any" || useAny)
               ? db
-                  .select()
-                  .from(t)
-                  .where(and(scope, sql`${t.tsv} @@ ${tsQuery}`, relevant))
-                  .orderBy(desc(useAny ? anyRank : sql`ts_rank_cd(${t.tsv}, ${tsQuery})`), desc(t.sourceCreatedAt))
-                  .limit(50)
+                  .execute(sql`select hit.id from (${candidates}) hit ${relevant ? sql`where ${relevant}` : sql``}
+                    order by ${useAny ? anyRank : allRank} desc, hit.at desc limit 50`)
+                  .then((r) => rowsByIds(rowsOf<{ id: string }>(r).map((row) => row.id)))
               : Promise.resolve([]);
           const vectorRows = q.embedding
             ? (async () => {
@@ -344,22 +457,32 @@ export function createPostgresSearchResolver(db: Database): SearchIndexResolver 
                       ${q.embeddingModel ? sql`and ${t.embeddingModel} = ${q.embeddingModel}` : sql``}
                     order by distance limit 50
                   ) select id from nearest where distance < ${q.maxDistance ?? 0.75} order by distance + 0`;
-                const ids = rowsOf<{ id: string }>(
-                  (await iterativeScans())
-                    ? await db.transaction(async (tx) => {
-                        await tx.execute(ITERATIVE_SCAN);
-                        return tx.execute(nearest);
-                      })
-                    : await db.execute(nearest),
-                ).map((r) => r.id);
-                if (ids.length === 0) return [];
-                const full = await db.select().from(t).where(inArray(t.id, ids));
-                const byId = new Map(full.map((r) => [r.id, r]));
-                return ids.flatMap((id) => (byId.get(id) ? [byId.get(id) as typeof t.$inferSelect] : []));
+                return rowsByIds(
+                  rowsOf<{ id: string }>(
+                    (await iterativeScans())
+                      ? await db.transaction(async (tx) => {
+                          await tx.execute(ITERATIVE_SCAN);
+                          return tx.execute(nearest);
+                        })
+                      : await db.execute(nearest),
+                  ).map((r) => r.id),
+                );
               })()
             : Promise.resolve([]);
+          // Typos: when the words match nothing, the documents that hold something close to them. Never for a run's
+          // context (`minTextRank`), which must stay empty when nothing fits.
+          const fuzzyRows = async () => {
+            const typed = contentWords(text).join(" ");
+            if (!typed || q.minTextRank || !(await trigrams())) return [];
+            const ids = await db.execute(sql`select id from (
+                select id, word_similarity(search_fold(${typed}), search_fold(title || ' ' || body)) as similarity
+                from (select ${t.id} as id, ${t.title} as title, left(${t.body}, 2000) as body from ${t}
+                  where ${scope} order by ${t.sourceCreatedAt} desc limit ${FUZZY_SCAN}) newest
+              ) d where similarity >= ${FUZZY_MIN} order by similarity desc limit 20`);
+            return rowsByIds(rowsOf<{ id: string }>(ids).map((r) => r.id));
+          };
           const [byText, byVector] = await Promise.all([textRows, vectorRows]);
-          add(byText);
+          add(byText.length > 0 || !text ? byText : await fuzzyRows());
           const passed = new Set(byText.map((r) => r.id));
           add(q.minTextRank ? byVector.filter((r) => passed.has(r.id)) : byVector);
           const now = Date.now();

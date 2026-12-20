@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import os from "node:os";
@@ -5,9 +6,14 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   type AgentScope,
+  OWN_TERMINAL_GROUP,
   type RunnerTerminalInfo,
   STREAM_CLOSE,
   STREAM_LIMITS,
+  TERMINALS_MACHINE_FULL,
+  TERMINALS_OWN_FULL,
+  TERMINALS_SESSION_FULL,
+  type TerminalList,
 } from "@agenteschat/adapters/machine-protocol";
 import type { Launcher } from "./agent-users";
 import { type DesktopSystem, NOT_AS_ROOT, runnerEnv } from "./desktop-session";
@@ -30,6 +36,11 @@ import type { DataSocket } from "./streams";
  *   drained.
  * - Hung up after `terminalIdleMs` with nothing either way, and after
  *   `terminalMaxMs` in any case. Nothing is kept: a new stream is a new shell.
+ * - From `TERMINAL_GROUP_PROTOCOL` on (ADR 0215 §4) each terminal counts in a
+ *   group, the agent's own folder (`OWN_TERMINAL_GROUP`) or a code session
+ *   (its id), each with a cap of its own within the computer's. A group's
+ *   terminals are numbered (the lowest free number), listed and ended one by
+ *   one (`terminal.list`, `terminal.end`).
  */
 
 const encode = (text: string) => new TextEncoder().encode(text);
@@ -185,7 +196,11 @@ export interface TerminalLimits {
   keptMs: number;
   /** The last output a kept terminal shows again to whoever comes back. */
   replayMax: number;
+  /** An agent's terminals; with a group (`TERMINAL_GROUP_PROTOCOL`), those in its own folder. */
   perAgent: number;
+  /** `TERMINAL_GROUP_PROTOCOL` (ADR 0215 §4): a code session's terminals, per session. */
+  perSession: number;
+  /** Every terminal open on the computer, in every group. */
   perMachine: number;
 }
 
@@ -204,9 +219,24 @@ export interface TerminalsOptions {
   limits?: Partial<TerminalLimits>;
 }
 
-/** One open terminal: whose, and how to end it with a word for the person. */
+/** One open terminal: whose, where it counts, and how to end it with a word for the person. */
 interface Live {
   agentId: string;
+  /** What `terminal.list` names it by and `terminal.end` takes: 12 characters of base64url (`isTerminalId`). */
+  id: string;
+  /**
+   * The group it counts in (`TERMINAL_GROUP_PROTOCOL`, ADR 0215 §4): `OWN_TERMINAL_GROUP` or a code session's id;
+   * null when the server sent none (an older one), counted by agent as before groups.
+   */
+  group: string | null;
+  /** Its number in its group: the lowest free one when it opened, kept while it lives. */
+  label: number;
+  /** The name it is kept under (`keep`, the person's id in front), or null. */
+  keep: string | null;
+  /** When it opened (epoch ms). */
+  openedAt: number;
+  /** A viewer shows it now. */
+  watched(): boolean;
   end(why: string): void;
 }
 
@@ -215,7 +245,7 @@ type Attach = (size: { cols: number; rows: number }, dial: () => Promise<DataSoc
 
 export class Terminals {
   private readonly live = new Set<Live>();
-  /** The kept terminals, by agent and name. */
+  /** The kept terminals, by agent, group (when one was sent) and name. */
   private readonly kept = new Map<string, Attach>();
   private readonly limits: TerminalLimits;
 
@@ -227,6 +257,7 @@ export class Terminals {
       keptMs: STREAM_LIMITS.terminalKeptMs,
       replayMax: STREAM_LIMITS.terminalReplayMax,
       perAgent: STREAM_LIMITS.terminalsPerAgent,
+      perSession: STREAM_LIMITS.terminalsPerSession,
       perMachine: STREAM_LIMITS.terminalsPerMachine,
       ...opts.limits,
     };
@@ -282,6 +313,75 @@ export class Terminals {
   }
 
   /**
+   * `terminal.list` (`TERMINAL_GROUP_PROTOCOL`, ADR 0215 §4): `agentId`'s terminals in `group` by number, the group's
+   * cap, and every terminal open on the computer with its cap.
+   */
+  list(agentId: string, group: string): TerminalList {
+    const { perAgent, perSession, perMachine } = this.limits;
+    const terminals = this.inGroup(agentId, group).sort((a, b) => a.label - b.label);
+    return {
+      terminals: terminals.map((t) => ({
+        id: t.id,
+        label: String(t.label),
+        keep: t.keep,
+        openedAt: t.openedAt,
+        watched: t.watched(),
+      })),
+      max: group === OWN_TERMINAL_GROUP ? perAgent : perSession,
+      computer: { open: this.live.size, max: perMachine },
+    };
+  }
+
+  /**
+   * `terminal.end` (`TERMINAL_GROUP_PROTOCOL`): ends `agentId`'s terminal `id` in `group`, never one of another group,
+   * and its viewer sees why. False when it has no such terminal open (it had ended).
+   */
+  end(agentId: string, group: string, id: string): { ended: boolean } {
+    const terminal = this.inGroup(agentId, group).find((t) => t.id === id);
+    terminal?.end("it was closed from the code session");
+    return { ended: terminal !== undefined };
+  }
+
+  /** `agentId`'s terminals in `group` (null: those opened without one). */
+  private inGroup(agentId: string, group: string | null): Live[] {
+    return [...this.live].filter((t) => t.agentId === agentId && t.group === group);
+  }
+
+  /** The lowest number none of `agentId`'s terminals in `group` has. */
+  private freeLabel(agentId: string, group: string | null): number {
+    const taken = new Set(this.inGroup(agentId, group).map((t) => t.label));
+    let label = 1;
+    while (taken.has(label)) label++;
+    return label;
+  }
+
+  /**
+   * Why one more terminal of `agentId` in `group` can't open, or null when it can. With a group (ADR 0215 §4), the
+   * group's cap first, then the computer's, each saying which it met; without one (an older server), the agent's and
+   * the computer's, as before groups.
+   */
+  private refusal(agentId: string, group: string | undefined): RunnerError | null {
+    const { perAgent, perSession, perMachine } = this.limits;
+    if (group === undefined) {
+      if (this.count(agentId) < perAgent && this.live.size < perMachine) return null;
+      return new RunnerError("too_many_streams", "As many terminals are open here as this computer takes");
+    }
+    const own = group === OWN_TERMINAL_GROUP;
+    const cap = own ? perAgent : perSession;
+    if (this.inGroup(agentId, group).length >= cap) {
+      const why = own
+        ? `This agent already has ${cap} terminals open in its own folder`
+        : `This code session already has ${cap} terminals open on this computer`;
+      return new RunnerError(own ? TERMINALS_OWN_FULL : TERMINALS_SESSION_FULL, why);
+    }
+    if (this.live.size < perMachine) return null;
+    return new RunnerError(
+      TERMINALS_MACHINE_FULL,
+      `This computer already has ${perMachine} terminals open, the most it takes`,
+    );
+  }
+
+  /**
    * `stream.open` of a terminal: the shell as the agent in a PTY of that
    * size, then its data socket (`dial`); resolves once both are up, and the
    * bytes go on flowing until either ends. What the shell prints before the
@@ -293,6 +393,11 @@ export class Terminals {
    * program draws itself. One viewer at a time: a new one takes it from the one before. It ends as any other (its
    * shell exits, nothing typed or shown for `idleMs`, `maxMs`), when its viewer says `end`, or `keptMs` after its
    * viewer left with nobody back.
+   *
+   * `group` (`TERMINAL_GROUP_PROTOCOL`, ADR 0215 §4): the agent's own folder (`OWN_TERMINAL_GROUP`, `perAgent`) or a
+   * code session's id (`perSession`), all within `perMachine`; one more is refused with the code of the cap it met. A
+   * kept terminal is found again only in its own group, and coming back to it is never refused. Without a group (an
+   * older server) the agent's terminals and the computer's are counted, as before groups.
    */
   async open(
     agent: AgentScope,
@@ -300,20 +405,29 @@ export class Terminals {
     dial: () => Promise<DataSocket>,
     cwd?: string,
     keep?: string,
+    group?: string,
   ) {
     const info = this.info();
     if (!info.available) throw new RunnerError("terminal_unavailable", info.reason ?? "No terminal here");
-    const name = keep === undefined ? null : `${agent.id} ${keep}`;
+    // A kept terminal is found again by its agent, its group (never another session's shell) and its name.
+    const where = group === undefined ? agent.id : `${agent.id} ${group}`;
+    const name = keep === undefined ? null : `${where} ${keep}`;
     const back = name === null ? undefined : this.kept.get(name);
     if (back) return back(size, dial);
+    const refused = this.refusal(agent.id, group);
+    if (refused) throw refused;
     const limits = this.limits;
-    if (this.count(agent.id) >= limits.perAgent || this.live.size >= limits.perMachine) {
-      throw new RunnerError("too_many_streams", "As many terminals are open here as this computer takes");
-    }
     // Ended while it opens (the switch went off): it ends once it is up.
     let endWhenUp: string | null = null;
     const live: Live = {
       agentId: agent.id,
+      id: randomBytes(9).toString("base64url"),
+      group: group ?? null,
+      // Taken before anything is awaited: two terminals opening at once never get one number.
+      label: this.freeLabel(agent.id, group ?? null),
+      keep: keep ?? null,
+      openedAt: Date.now(),
+      watched: () => false,
       end: (why) => {
         endWhenUp ??= why;
       },
@@ -325,6 +439,7 @@ export class Terminals {
       if (this.system.uid === 0 && user.prefix.length === 0) throw new RunnerError("terminal_unavailable", NOT_AS_ROOT);
       let socket: DataSocket | null = null;
       let socketOpen = false;
+      live.watched = () => socketOpen;
       const early: Uint8Array[] = [];
       let earlyBytes = 0;
       // A kept terminal's last output, for whoever comes back to it.
@@ -446,7 +561,6 @@ export class Terminals {
       );
       this.opts.log(`a terminal as ${agent.handle} opened${cwd ? ` in ${cwd}` : ""} (${size.cols}×${size.rows})`);
       if (endWhenUp !== null) end(endWhenUp);
-      const openedAt = Date.now();
       void shellPty.exited.then((code) => {
         exited = true;
         clearTimeout(idleTimer);
@@ -461,7 +575,7 @@ export class Terminals {
           socket.send(JSON.stringify({ type: "exit", code }));
           socket.close(STREAM_CLOSE.normal, "the shell ended");
         }
-        const minutes = Math.round((Date.now() - openedAt) / 60_000);
+        const minutes = Math.round((Date.now() - live.openedAt) / 60_000);
         this.opts.log(
           `the terminal as ${agent.handle} ended after ${minutes} min (${ending ?? (code === null ? "a signal" : `exit ${code}`)})`,
         );

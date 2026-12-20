@@ -96,10 +96,16 @@ describe("an offline computer: the notice", () => {
     await click(within(notice).getByRole("button", { name: "Trocar computador" }));
     await settle(2);
     const dialog = screen().getByRole("dialog", { name: "Trocar o computador" });
-    expect(dialog.textContent).toContain(
-      "O MacBook Air está desconectado. Escolha onde Ada e Atlas passam a trabalhar.",
+    // The notice under it already says the computer is off: no line repeating it.
+    expect(dialog.textContent).not.toContain("Escolha onde");
+    // Each thing said once: what happens to what waits is behind "Quem troca"'s ⓘ, no line under the list or in the
+    // footer says it again.
+    const about = within(dialog).getByRole("button", { name: "Sobre Quem troca" });
+    expect(document.getElementById(about.getAttribute("aria-describedby") ?? "")?.textContent).toContain(
+      "O que estava esperando continua no novo computador.",
     );
-    expect(dialog.textContent).toContain("Dá para voltar ao MacBook Air depois.");
+    expect(dialog.querySelector(".outage-dialog__hint")).toBeNull();
+    expect(dialog.textContent).not.toContain("Dá para voltar");
   });
 
   test("the Cloud's computer stopped answering: it is looked after, and there is no other computer to switch to", async () => {
@@ -124,7 +130,10 @@ describe("an offline computer: the notice", () => {
     const data = outages();
     const first = data.outages[0];
     if (!first) throw new Error("no outage");
-    data.outages = [{ ...first, name: "Computador da Acme", platform: "other", managed: true, moving: true }];
+    const maintenance = { kind: "moving", since: "", eta: null, detail: null, away: true };
+    data.outages = [
+      { ...first, name: "Computador da Acme", platform: "other", managed: true, moving: true, maintenance },
+    ];
     const { api } = setup(data);
     fakeMachinesOf.get(api)?.setSetup({ state: "ready" });
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
@@ -318,7 +327,7 @@ describe("in the chat and the sidebar", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(8);
     const row = document.querySelector(`[data-agent-row="${ADA_ID}"] .sidebar__item`);
-    expect(row?.getAttribute("title")).toEndWith("\nEsperando o MacBook Air");
+    expect(row?.getAttribute("title")).toBe("Esperando o MacBook Air");
     expect(row?.querySelector(".ac-icon")).toBeNull();
   });
 });

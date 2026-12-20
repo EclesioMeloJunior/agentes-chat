@@ -3,7 +3,6 @@ import {
   useAddCredential,
   useAuthConfig,
   useComposioUsage,
-  useComputerSetup,
   useCredentials,
   useJoinRequests,
   usePlatformKey,
@@ -13,6 +12,7 @@ import {
   useServerTelemetry,
   useSetServerTelemetry,
   useSettings,
+  useSurfaceLinks,
   useUpdateSettings,
   useUsageReport,
   useWorkspaceUsesApi,
@@ -20,7 +20,6 @@ import {
 import { selfHosted, showsAbout } from "@agenteschat/client/lib/about";
 import { keyRemovalText } from "@agenteschat/client/lib/ai-accounts";
 import { composioUsageText, showsComposioUsage } from "@agenteschat/client/lib/composio";
-import { computerEdition } from "@agenteschat/client/lib/computer";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
 import { CUSTOM_PROVIDER } from "@agenteschat/client/lib/endpoints";
 import { errorText, keyRefusal } from "@agenteschat/client/lib/errors";
@@ -41,6 +40,7 @@ import {
 } from "@agenteschat/client/lib/providers";
 import type { RoleTab } from "@agenteschat/client/lib/roles";
 import { settingsTabs } from "@agenteschat/client/lib/settings-nav";
+import { linksShown } from "@agenteschat/client/lib/surface-links";
 import { parseAmount } from "@agenteschat/client/lib/text";
 import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
@@ -53,8 +53,8 @@ import {
   DialogBody,
   DialogFooter,
   Field,
+  GroupHeading,
   Icon,
-  InfoHint,
   Input,
   List,
   Locked,
@@ -70,6 +70,8 @@ import {
   TabPanel,
   Tabs,
   Textarea,
+  useCentreCurrent,
+  useScrollSides,
 } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
@@ -78,16 +80,18 @@ import { AboutSection } from "@/components/AboutSettings";
 import { AccessMatrixSection } from "@/components/AccessLevels";
 import { AccountSection } from "@/components/AccountSettings";
 import { AiAppsSection } from "@/components/AiApps";
+import { AppearanceSection } from "@/components/AppearanceSettings";
 import { ApprovalsSection } from "@/components/ApprovalCover";
 import { WorkspaceApprovalsRow } from "@/components/ApprovalsLevelDialog";
 import { AppsDownloadSection } from "@/components/AppsDownload";
 import { AuditSection } from "@/components/Audit";
 import { AutoModelsRow } from "@/components/AutoModels";
-import { AiAccountsTab } from "@/components/ai/AiHub";
+import { AiAccountsActions, AiAccountsTab } from "@/components/ai/AiHub";
 import { EndpointForm } from "@/components/ai/EndpointForm";
 import { WhoPicksSection } from "@/components/ai/Jev";
 import { usePlanHold } from "@/components/ai/plan-hold";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
+import { CaptchaRecoverySwitch } from "@/components/CaptchaSettings";
 import { ConnectorsSection } from "@/components/Connectors";
 import type { ConnectStart } from "@/components/devices/ConnectDialog";
 import { DevicePage } from "@/components/devices/DevicePage";
@@ -95,8 +99,9 @@ import { DevicesSection } from "@/components/devices/DevicesSection";
 import { ImportExportSection } from "@/components/ImportFlow";
 import { IntegrationAppsSection } from "@/components/IntegrationApps";
 import { BillingMeters } from "@/components/Limits";
-import { ErrorState, LoadingLine, LoadingList } from "@/components/Loading";
+import { ErrorState, LoadingList } from "@/components/Loading";
 import { MediaSettingsSection } from "@/components/MediaSettings";
+import { useNavDrawer } from "@/components/NavDrawer";
 import { NoticePrefsSection } from "@/components/NoticePrefs";
 import { useOrg } from "@/components/org-context";
 import { UsageTabs } from "@/components/PeopleUsage";
@@ -107,6 +112,7 @@ import { ReportProblem, useProblemReports } from "@/components/ReportProblem";
 import { RolesSection } from "@/components/roles/RolesSection";
 import { SettingsHeadActions, SettingsHeadSlot } from "@/components/SettingsHead";
 import { StorageSection } from "@/components/StorageSettings";
+import { LinkedAccountsSection } from "@/components/SurfaceLink";
 import { TeamMemoryCard } from "@/components/TeamMemory";
 import { OpenThisMacButton, ThisDeviceSettingsGroup, useLocalServerHere } from "@/components/ThisMac";
 import { VoiceSettingsSection } from "@/components/VoiceSettings";
@@ -115,10 +121,11 @@ import { AccentRow } from "@/components/WorkspaceAccent";
 import { WorkspaceDangerCard } from "@/components/WorkspaceDanger";
 import { WorkspaceModeDialog } from "@/components/WorkspaceModeDialog";
 import { ZoneSelect } from "@/components/ZoneSelect";
-import { useCentreCurrent } from "@/hooks/useCentreCurrent";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useTextLimit } from "@/hooks/useTextLimit";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
+import { fitSplit } from "@/lib/work-area";
 import { InvitesPage } from "./InvitesPage";
 import { MembersPage } from "./MembersPage";
 import {
@@ -151,6 +158,7 @@ function Settings({
   connect,
   agent,
   person,
+  usageTab,
   role,
   tab,
   create,
@@ -173,6 +181,8 @@ function Settings({
   agent?: string;
   /** Orçamento e uso › Pessoas: the person whose month opens (a limit's notice). */
   person?: string;
+  /** IA e uso: Contas de IA opens in place of Uso (a link about the accounts, ADR 0296). */
+  usageTab?: "accounts";
   /** Cargos › one cargo (its id, `everyone` or `owner`) and its tab (`/settings/roles/{role}?tab=`). */
   role?: string;
   tab?: RoleTab;
@@ -184,7 +194,10 @@ function Settings({
   const { t } = useTranslation();
   const { org } = useOrg();
   const server = useAuthConfig().data;
-  const visible = SETTINGS_SECTIONS.filter((s) => s.allowed(org, server));
+  // Linked accounts, for an account some bridged surface lets link: while its list loads, only when it is the one open.
+  const links = useSurfaceLinks().data;
+  const linksOpen = links ? linksShown(links) : section === "links";
+  const visible = SETTINGS_SECTIONS.filter((s) => s.allowed(org, server) && (s.id !== "links" || linksOpen));
   // A section a link names that this person can't open: their first one, their account, saying why. Opening the
   // settings with no section named has nothing to explain. Billing where no billing service runs, or Sobre and Voz on
   // agentes.chat Cloud, isn't about their role.
@@ -193,10 +206,9 @@ function Settings({
   const serverLacks =
     (section === "billing" && !server?.billingUrl) ||
     (section === "about" && !showsAbout(server)) ||
-    (section === "voice" && !selfHosted(server));
+    (section === "voice" && !selfHosted(server)) ||
+    section === "links";
   const refused = section && current !== section && !serverLacks ? section : null;
-  const setup = useComputerSetup(org.id);
-  const edition = computerEdition(setup.data);
   // One short list of entries, each a page whose tabs are the sections it holds, every other section under Advanced
   // (a personal workspace's own short list, ADR 0159 §3). A section's own address marks its entry.
   const personal = isPersonal(org);
@@ -219,13 +231,17 @@ function Settings({
     if (inAdvanced) setOpened(true);
   }, [inAdvanced]);
   const strip = useRef<HTMLDivElement>(null);
+  const compact = useNavDrawer()?.compact ?? false;
   const [headActs, setHeadActs] = useState<HTMLElement | null>(null);
   useCentreCurrent(strip, marked);
+  const stripMore = useScrollSides(strip);
   const sectionName = (id: SettingsSection) => t(settingsSectionNameKey(org, id));
   // An entry's name in the list (`settingsNavModel`): a team's Workspace, People and Connectors hold more than the
   // section they open on.
   const entryName = (id: SettingsSection) =>
     [...nav.main, ...nav.advanced].find((e) => e.id === id)?.label ?? sectionName(id);
+  // "Convites · Configurações · Acme": the entry shown, by its tab's name when another of its tabs is open.
+  usePageTitle([current === marked ? entryName(marked) : sectionName(current), t("settings.title")]);
   const navigate = useNavigate();
   const link = (s: SettingsNavItem) => (
     <li key={s.id}>
@@ -244,20 +260,12 @@ function Settings({
   // Plan and billing stands on AI and usage's page: its own address opens that page at it, so the entry the list marks
   // is the page shown.
   const page = current === "billing" ? "usage" : current;
-  // An entry without tabs keeps its one line under its title; one with tabs has none, so a tab never moves them.
-  const lead =
-    page !== "devices" ? (
-      t(settingsSectionTextKey(org, page))
-    ) : edition ? (
-      t(edition === "cloud" ? "devices.leadCloud" : "devices.lead")
-    ) : setup.isError ? null : (
-      // Never one edition's words before the server says which this is (the section says if it couldn't).
-      <LoadingLine width={320} />
-    );
   const sections = (
     <>
       {current === "account" && <AccountSection />}
+      {current === "appearance" && <AppearanceSection />}
       {current === "notifications" && <NoticePrefsSection />}
+      {current === "links" && <LinkedAccountsSection />}
       {current === "download" && <AppsDownloadSection />}
       {current === "approvals" && <ApprovalsSection />}
       {current === "apps" && <AiAppsSection />}
@@ -285,7 +293,7 @@ function Settings({
       {current === "devices" && (device ? <DevicePage path={device} /> : <DevicesSection start={connect} />)}
       {page === "usage" && (
         <>
-          <UsageTabsSection person={person} />
+          <UsageTabsSection person={person} opens={usageTab} />
           {opens("billing") && (
             <SettingsPart id="billing" here={current === "billing"}>
               <BillingSection />
@@ -307,15 +315,16 @@ function Settings({
   );
 
   return (
-    <div className="settings page-split">
+    <div ref={fitSplit} className="settings page-split">
       <nav className="settings__nav" data-scroll-restoration-id="settings-nav" aria-label={t("settings.nav")}>
         {/* The pages' own header, as the inbox's list has. Whose settings: the workspace's, by its mark and name; a
-            personal workspace's are the person's own and name no workspace (ADR 0159). */}
+            personal workspace's are the person's own and name no workspace (ADR 0159). On a phone the top bar over
+            it already names the workspace. */}
         <PageHeader
           className="settings__head"
           title={t("settings.title")}
           meta={
-            personal ? undefined : (
+            personal || compact ? undefined : (
               <span className="settings__org ac-iconline">
                 <OrgMark logo={org.logo} size={18} />
                 <span>{org.name}</span>
@@ -323,7 +332,7 @@ function Settings({
             )
           }
         />
-        <div className="settings__groups" ref={strip}>
+        <div className="settings__groups" ref={strip} data-more={stripMore}>
           <div className="settings__group">
             <ul>{nav.main.map(link)}</ul>
           </div>
@@ -356,7 +365,6 @@ function Settings({
         <PageHeader
           level={2}
           title={entryName(marked)}
-          meta={tabs.length > 0 ? undefined : lead}
           actions={<span ref={setHeadActs} className="settings__head-acts ac-acts" />}
         />
         <SettingsHeadSlot.Provider value={headActs}>
@@ -386,12 +394,10 @@ function Settings({
 }
 
 /**
- * A section that stands on another one's page under its own heading: Plan and billing on AI and usage. Opened by its
- * own address (`here`), the page opens at it.
+ * A section that stands on another one's page: Plan and billing on AI and usage, a card with its own title (a second
+ * page title there read as two pages in one). Opened by its own address (`here`), the page opens at it.
  */
 function SettingsPart({ id, here, children }: { id: "billing"; here: boolean; children: ReactNode }) {
-  const { t } = useTranslation();
-  const { org } = useOrg();
   const part = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!here) return;
@@ -399,14 +405,9 @@ function SettingsPart({ id, here, children }: { id: "billing"; here: boolean; ch
     const frame = requestAnimationFrame(() => part.current?.scrollIntoView?.({ block: "start" }));
     return () => cancelAnimationFrame(frame);
   }, [here]);
+  // Named by its card's title (`settings-part-<id>`).
   return (
-    <section ref={part} className="settings__section" aria-labelledby={`settings-part-${id}`}>
-      <PageHeader
-        level={2}
-        titleId={`settings-part-${id}`}
-        title={t(settingsSectionNameKey(org, id))}
-        meta={t(settingsSectionTextKey(org, id))}
-      />
+    <section ref={part} className="settings__section settings__part" aria-labelledby={`settings-part-${id}`}>
       {children}
     </section>
   );
@@ -419,8 +420,14 @@ function SettingsPart({ id, here, children }: { id: "billing"; here: boolean; ch
 function BillingSection() {
   const { t } = useTranslation();
   const { org } = useOrg();
+  const title = t(settingsSectionNameKey(org, "billing"));
   return (
-    <Card aria-label={t("settings.section.billing")}>
+    <Card>
+      <CardHeader
+        id="settings-part-billing"
+        title={title}
+        hint={{ name: t("common.about", { label: title }), text: t(settingsSectionTextKey(org, "billing")) }}
+      />
       <BillingMeters />
       <div className="ac-acts">
         <BillingLinkButton orgId={org.id} from="settings" variant="primary" icon="external">
@@ -588,6 +595,7 @@ function GeneralSection() {
         {checkRow}
         <WorkspaceApprovalsRow />
         {modeRow}
+        <CaptchaRecoverySwitch />
       </SettingRows>
     </Card>
   );
@@ -697,16 +705,19 @@ function UsageStatisticsCard() {
           title={t("settings.telemetry.label")}
           hint={t("settings.telemetry.help")}
           status={
-            inApp ? (
-              <span className="ac-actline">
-                <span>{t("settings.telemetry.envOffHere")}</span>
+            inApp
+              ? t("settings.telemetry.envOffHere")
+              : data.envOff &&
+                t(data.report.install === "desktop" ? "settings.telemetry.envOffDesktop" : "settings.telemetry.envOff")
+          }
+          // Its way there on a line of its own: beside the words it would stand next to the switch, a second control.
+          under={
+            inApp && (
+              <span>
                 <OpenThisMacButton section="server" focus="telemetry">
                   {t("machines.thisMac.openServers")}
                 </OpenThisMacButton>
               </span>
-            ) : (
-              data.envOff &&
-              t(data.report.install === "desktop" ? "settings.telemetry.envOffDesktop" : "settings.telemetry.envOff")
             )
           }
         >
@@ -782,20 +793,18 @@ function KeysGroup() {
   if (live.length === 0) return null;
   const label = t("aiHub.choice.groups.keys");
   return (
-    <section className="aa-keys" aria-label={label}>
-      <div className="aa-group__head">
-        <p className="aa-group__label">
-          <span className="ac-hintline">
-            {label}
-            <InfoHint name={t("common.about", { label })}>{t("settings.keysSubtitle")}</InfoHint>
-          </span>
-        </p>
-        {!hold && (
-          <Button size="sm" variant="ghost" icon="plus" onClick={() => setDialog({ type: "add" })}>
-            {t("settings.addKey")}
-          </Button>
-        )}
-      </div>
+    <section aria-label={label}>
+      <GroupHeading
+        level={3}
+        title={label}
+        aside={
+          !hold && (
+            <Button variant="link" onClick={() => setDialog({ type: "add" })}>
+              {t("settings.addKey")}
+            </Button>
+          )
+        }
+      />
       {platform.data && <p className="small muted">{t("settings.platformAvailable")}</p>}
       {hold && <SettingNote icon="alert">{t("connectAi.key.closed")}</SettingNote>}
       {live.length > 0 && (
@@ -1142,25 +1151,29 @@ export function KeyDialog({
 }
 
 /**
- * IA e uso: the AI accounts (each one's limits and who used it are in its detail), then Uso only where it has
- * something of its own to show: what bills per use, or Composio's calls.
+ * IA e uso: Uso first (ADR 0296: whether the AI lasts until it renews, how much was used), with what bills per use and
+ * Composio's calls under it where there are any; then the AI accounts (each one's limits and who used it in its detail).
  */
-function UsageTabsSection({ person }: { person?: string }) {
+function UsageTabsSection({ person, opens }: { person?: string; opens?: "accounts" }) {
   const { org } = useOrg();
   const usesApi = useWorkspaceUsesApi(org.id);
   const composio = useComposioUsage(org.id);
   const summary = usesApi || (composio.data !== undefined && showsComposioUsage(composio.data));
   return (
-    <UsageTabs
-      {...(person ? { person } : {})}
-      accounts={
-        <>
-          <AiAccountsTab keys={<KeysGroup />} />
-          <WhoPicksSection />
-        </>
-      }
-      {...(summary ? { summary: <UsageSection /> } : {})}
-    />
+    <>
+      <AiAccountsActions />
+      <UsageTabs
+        {...(person ? { person } : {})}
+        {...(opens ? { opens } : {})}
+        accounts={
+          <>
+            <AiAccountsTab keys={<KeysGroup />} />
+            <WhoPicksSection />
+          </>
+        }
+        {...(summary ? { summary: <UsageSection /> } : {})}
+      />
+    </>
   );
 }
 

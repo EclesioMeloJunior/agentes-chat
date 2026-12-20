@@ -1,4 +1,6 @@
 import type { BlobStore } from "./blob";
+import type { CaptchaSolver } from "./captcha";
+import type { CaptchaSolverRegistry } from "./captcha-config";
 import type { DatabaseDriver } from "./database";
 import type { EmailSender } from "./email";
 import type { GifProvider } from "./gifs";
@@ -12,12 +14,17 @@ import type { PushSender } from "./push";
 import type { RateLimiter } from "./rate-limiter";
 import type { SearchIndexResolver } from "./search";
 import type { VaultSources } from "./vault/source";
+import type { VoiceService } from "./voice-service";
 import type { WebPushSender } from "./web-push";
 import type { WhatsAppGateway } from "./whatsapp";
 
 export * from "./blob";
 export * from "./blob-disk";
 export * from "./blob-postgres";
+export * from "./captcha";
+export * from "./captcha-clients";
+export * from "./captcha-config";
+export * from "./captcha-http";
 export * from "./command-policy";
 export * from "./composio";
 export { parseAddressList } from "./composio-mail";
@@ -51,6 +58,7 @@ export * from "./s3-fake";
 export * from "./sandbox";
 export * from "./search";
 export * from "./secret-box";
+export * from "./site-domain";
 export * from "./speech";
 export * from "./standard-webhooks";
 export * from "./stopwords";
@@ -58,6 +66,7 @@ export { createBitwardenSource } from "./vault/bitwarden";
 export { createOnePasswordSource } from "./vault/onepassword";
 export * from "./vault/site";
 export * from "./vault/source";
+export * from "./voice-service";
 export * from "./web-push";
 export * from "./whatsapp";
 
@@ -72,8 +81,6 @@ export interface Adapters {
   presence: Presence;
   rateLimiter: RateLimiter;
   keyWrapper: KeyWrapper;
-  /** Extra wrappers that can only unwrap (old keys during rotation). */
-  legacyKeyWrappers: KeyWrapper[];
   platformCredentials: PlatformCredentials;
   /** Transactional email (sent from the `email.send` outbox job). */
   email: EmailSender;
@@ -110,4 +117,10 @@ export interface Adapters {
    * `product_analytics.track` outbox job; null/absent = none.
    */
   productAnalytics?: ProductAnalyticsSender | null;
+  /** The voice service for calls (`VOICE_SERVICE_URL`, ADR 0298); null/absent = no calls. */
+  voice?: VoiceService | null;
+  /** Optional third-party CAPTCHA solver; null/absent = manual browser handoff only. */
+  captcha?: CaptchaSolver | null;
+  /** Provider routing and lifecycle for automatic browser verification; null/absent = manual handoff only. */
+  captchaRegistry?: CaptchaSolverRegistry | null;
 }

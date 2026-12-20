@@ -61,6 +61,7 @@ afterEach(async () => {
   delete process.env.FAKE_AGY_KEYRING;
   delete process.env.FAKE_AGY_REFRESH_MS;
   delete process.env.FAKE_AGY_CHECK;
+  delete process.env.FAKE_AGY_NO_EFFORT;
   removeDirs(dirs);
 });
 
@@ -86,6 +87,11 @@ test("command line: headless stream-json in the sandbox; work takes edits, plan 
   expect(extra).not.toContain("--effort");
   expect(work.join(" ")).toContain(`--conversation ${FIRST}`);
   expect(antigravityTurnArgs({ prompt: "oi", effort: "xhigh" }).join(" ")).toContain("--effort high");
+  // A Neon model takes no `--effort` at all: the CLI refuses the turn with one.
+  const neon = antigravityTurnArgs({ prompt: "oi", model: "gemini-pro-orchestrator-neon", effort: "low" });
+  expect(neon.join(" ")).toContain("--model gemini-pro-orchestrator-neon");
+  expect(neon).not.toContain("--effort");
+  expect(antigravityTurnArgs({ prompt: "oi", model: "gemini-pro", effort: "low" }).join(" ")).toContain("--effort low");
   const plan = antigravityTurnArgs({ prompt: "oi", profile: "plan" }).join(" ");
   expect(plan).not.toContain("--mode");
   expect(plan).not.toContain("--dangerously-skip-permissions");
@@ -456,7 +462,13 @@ test.skipIf(!posix)(
     const log = path.join(root, "agy.log");
     process.env.FAKE_AGY_LOG = log;
     const events = await run(ctx, turn());
-    expect(events.at(-1)).toEqual({ type: "done", text: "Let me check. All good.", session: { id: SESSION } });
+    const done = events.at(-1);
+    expect(done).toMatchObject({ type: "done", text: "Let me check. All good.", session: { id: SESSION } });
+    // A new process each turn: until its `init`, then to its first step, as `cli_init` and `cli_first_byte`.
+    const timings = done?.type === "done" ? done.timings : undefined;
+    expect(timings?.warm).toBe(false);
+    expect(timings?.initMs).toBeGreaterThanOrEqual(0);
+    expect(timings?.firstEventMs).toBeGreaterThanOrEqual(timings?.initMs ?? 0);
     expect(
       events
         .filter((e) => e.type === "text_delta")
@@ -503,6 +515,56 @@ test.skipIf(!posix)(
     const again = await run(other.ctx, turn({ runId: RUN.replace(/1$/, "3"), prompt: "still there?" }));
     expect(again.at(-1)).toMatchObject({ type: "done" });
     expect(logOf(log).at(-1)?.args[1]).toBe("You are Dev, the team's developer.\n\nstill there?");
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
+  "a resume of a conversation the CLI no longer has: the new one reads the whole conversation (promptFresh), told once",
+  async () => {
+    const root = tempDir("brain-agy-");
+    dirs.push(root);
+    const { ctx, home, accountDir } = turnContext(root);
+    signIn(accountDir);
+    mkdirSync(path.dirname(antigravityChatsFile(home)), { recursive: true });
+    writeFileSync(
+      antigravityChatsFile(home),
+      JSON.stringify({ [`${ACCOUNT}:${SESSION}`]: "c3b60000-0000-4000-8000-0000000000ff" }),
+    );
+    const log = path.join(root, "agy.log");
+    process.env.FAKE_AGY_LOG = log;
+    const whole = "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?";
+    const events = await run(
+      ctx,
+      turn({ session: { id: SESSION, resume: true }, prompt: "and now?", promptFresh: whole }),
+    );
+    expect(events.at(-1)).toMatchObject({ type: "done" });
+    const [lost, fresh] = logOf(log);
+    expect(lost?.args[1]).toBe("and now?");
+    expect(fresh?.args[1]).toBe(`You are Dev, the team's developer.\n\n${whole}`);
+    expect(events.filter((e) => e.type === "session_fresh")).toHaveLength(1);
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
+  "a fake agy: a model the CLI refuses an effort for runs its turn again without one, as a new conversation",
+  async () => {
+    const root = tempDir("brain-agy-");
+    dirs.push(root);
+    const { ctx, home, accountDir } = turnContext(root);
+    signIn(accountDir);
+    const log = path.join(root, "agy.log");
+    process.env.FAKE_AGY_LOG = log;
+    process.env.FAKE_AGY_NO_EFFORT = "gemini-9-krypton";
+    const events = await run(ctx, turn({ model: "gemini-9-krypton", effort: "medium" }));
+    expect(events.at(-1)).toMatchObject({ type: "done" });
+    const [refused, again] = logOf(log);
+    expect(refused?.args.join(" ")).toContain("--effort medium");
+    expect(again?.args).not.toContain("--effort");
+    expect(again?.args).not.toContain("--conversation");
+    expect(again?.args[1]).toBe("You are Dev, the team's developer.\n\nrun the tests");
+    expect(JSON.parse(readFileSync(antigravityChatsFile(home), "utf8"))).toEqual({ [`${ACCOUNT}:${SESSION}`]: FIRST });
   },
   20_000,
 );

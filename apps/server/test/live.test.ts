@@ -238,6 +238,9 @@ test("DM API: open, list with unread, read, agent replies; memory undo API", asy
   ]);
   expect((await api(`/channels/${opened.channelId}/read`, { json: {} })).status).toBe(204);
   expect(((await (await api("/dms")).json()) as { dms: { unread: number }[] }).dms[0]?.unread).toBe(0);
+  // Mark as unread: the agent's answer counts again.
+  expect((await api(`/channels/${opened.channelId}/read`, { method: "DELETE" })).status).toBe(204);
+  expect(((await (await api("/dms")).json()) as { dms: { unread: number }[] }).dms[0]?.unread).toBe(1);
   const channels = (await (await api("/channels")).json()) as { channels: { name: string }[] };
   expect(channels.channels.map((c) => c.name)).toEqual(["general"]);
 

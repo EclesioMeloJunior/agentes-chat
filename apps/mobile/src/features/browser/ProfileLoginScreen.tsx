@@ -24,9 +24,11 @@ export function ProfileLoginScreen({ profileId }: { profileId: string }) {
   const machine = useMachines(orgId, Boolean(profile)).data?.find((m) => m.id === profile?.machineId);
   return (
     <SheetHostProvider>
-      <View style={[styles.screen, { backgroundColor: c.bg }]}>
+      {/* On the grouped gray of every settings page, so the card's edge shows on it (white on white, it vanished). */}
+      <View style={[styles.screen, { backgroundColor: c.grouped }]}>
         <PushedHeader
           title={profile ? t("browser.profiles.loginTitle", { name: profile.name }) : t("browser.profiles.title")}
+          grouped
         />
         <ScrollView
           style={styles.fill}
@@ -69,8 +71,8 @@ export function ProfileLoginScreen({ profileId }: { profileId: string }) {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   fill: { flex: 1 },
-  body: { paddingHorizontal: 12, paddingTop: 8, gap: 12 },
+  body: { paddingHorizontal: 16, paddingTop: 8, gap: 12 },
   flush: { marginTop: 0 },
-  // On the screen's 16-point margin, as a group's footer.
-  line: { paddingHorizontal: 4 },
+  // Where the groups' footers start, 16 in from the card's side.
+  line: { paddingHorizontal: 16 },
 });

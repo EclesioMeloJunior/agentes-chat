@@ -9,6 +9,7 @@ import {
   dispatchMentions,
   handOffsFrom,
   INBOX_JOB,
+  INBOX_LOOK_MS,
   insertMessage,
   kickParkedWakes,
   MENTION_REPORT_JOB,
@@ -28,6 +29,7 @@ import {
   stretchStop,
 } from "../src";
 import { type Fixture, setup } from "./fixtures";
+import { lockHeldElsewhere } from "./lock-fixtures";
 import { pairMachine, RUNNER } from "./machine-fixtures";
 
 /**
@@ -115,6 +117,35 @@ const runsOf = async (agentId: string) =>
 const done = (id: string) => f.db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, id));
 
 describe("the computer's line", () => {
+  test("a run at the computer's gate makes the next one look again later instead of waiting on its lock", async () => {
+    f = await setup();
+    const machineId = await computerFor(f.agent.id);
+    const restore = lockHeldElsewhere(f.db, `room:${machineId}`);
+    try {
+      const asking = Date.now();
+      const behind = await roomGate(f.db, { id: Bun.randomUUIDv7(), orgId: f.org.id }, machineId, {
+        rank: 0,
+        since: asking,
+      });
+      expect(behind).toMatchObject({ cause: "line" });
+      expect(behind?.retryAt).toBeGreaterThanOrEqual(asking + ROOM_BEHIND_RETRY_MS);
+    } finally {
+      restore();
+    }
+    expect(
+      await roomGate(f.db, { id: Bun.randomUUIDv7(), orgId: f.org.id }, machineId, { rank: 0, since: Date.now() }),
+    ).toBeNull();
+    // A gate that only raced another one, its lock free a moment later, goes on.
+    const raced = lockHeldElsewhere(f.db, `room:${machineId}`, 1);
+    try {
+      expect(
+        await roomGate(f.db, { id: Bun.randomUUIDv7(), orgId: f.org.id }, machineId, { rank: 0, since: Date.now() }),
+      ).toBeNull();
+    } finally {
+      raced();
+    }
+  });
+
   test("people first, then work a person asked for lately, then agents' own, each by its wait", async () => {
     f = await setup();
     const rio = await agentOf("Rio", "rio");
@@ -245,14 +276,64 @@ describe("the computer's line", () => {
 });
 
 describe("the agent inbox", () => {
+  test("a look that finds another of its agent's looks under way waits for the next look, its question kept open", async () => {
+    f = await setup();
+    const rio = await agentOf("Rio", "rio");
+    const m = await agentWrites(rio.id, "@dev olha o build");
+    const restore = lockHeldElsewhere(f.db, `inbox:${f.agent.id}`);
+    const asking = Date.now();
+    try {
+      const busy = await deliverParked(f.db, f.org.id, {
+        messageId: m.id,
+        agentId: f.agent.id,
+        trigger: "mention",
+        look: 1,
+      });
+      expect(busy?.retryAt).toBeGreaterThanOrEqual(asking + INBOX_LOOK_MS);
+    } finally {
+      restore();
+    }
+    expect(await runsOf(f.agent.id)).toEqual([]);
+    const next = (await jobsOf(INBOX_JOB)).find((j) => j.dedupeKey === `${INBOX_JOB}:${f.agent.id}:${m.id}:2`);
+    expect(next?.payload).toMatchObject({ messageId: m.id, look: 2 });
+    expect(next?.nextAttemptAt.getTime()).toBeGreaterThanOrEqual(asking + INBOX_LOOK_MS);
+    // The lock free, the next look starts the run.
+    expect(
+      await deliverParked(f.db, f.org.id, { messageId: m.id, agentId: f.agent.id, trigger: "mention", look: 2 }),
+    ).toBeUndefined();
+    expect(await runsOf(f.agent.id)).toHaveLength(1);
+  });
+
   test("an agent's wake for an agent in line waits outside any run, then starts one run per conversation", async () => {
     f = await setup();
     const rio = await agentOf("Rio", "rio");
     const machineId = await computerFor(f.agent.id);
     const waiting = await inLine(f.agent.id, machineId);
     const root = await post("sobre o build");
-    const first = await agentWrites(rio.id, "@dev olha o build", { threadId: root.id });
-    const second = await agentWrites(rio.id, "@dev e os testes", { threadId: root.id });
+    // Rio's own work, nobody behind it: both wakes come from that one run.
+    const own = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      threadId: root.id,
+      author: { type: "agent", agentId: rio.id, runId: null, hop: 0, stretchId: null },
+      body: "vou olhar o build",
+    });
+    const [rioRun] = await f.db
+      .insert(agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: rio.id,
+        channelId: f.general.id,
+        threadRootId: root.id,
+        triggerMessageId: own.id,
+        trigger: "router",
+        hop: 1,
+        status: "running",
+      })
+      .returning();
+    const runId = rioRun?.id ?? "";
+    const first = await agentWrites(rio.id, "@dev olha o build", { threadId: root.id, runId });
+    const second = await agentWrites(rio.id, "@dev e os testes", { threadId: root.id, runId });
     for (const m of [first, second])
       await dispatchMentions(f.db, { orgId: f.org.id, messageId: m.id }, { maxHops: 10 });
     expect(await runsOf(f.agent.id)).toEqual([]);

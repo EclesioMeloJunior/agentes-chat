@@ -1,5 +1,5 @@
-import { type OrgRole, type RunConsultation, useConsultations, useRoles } from "@agenteschat/client";
-import { asExchanges, groupsByRun } from "@agenteschat/client/lib/consult-group";
+import { type OrgRole, type OrgSummary, type RunConsultation, useConsultations, useRoles } from "@agenteschat/client";
+import { groupsByRun } from "@agenteschat/client/lib/consult-group";
 import {
   createContext,
   type ReactNode,
@@ -10,7 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { useOrgMaybe } from "@/providers/org";
+import { useOrg, useOrgMaybe } from "@/providers/org";
 import { type Directory, useDirectory, useMeId, useMyHandle, useNamesComputers, useOrgId } from "../shared/hooks";
 
 /**
@@ -31,7 +31,12 @@ import { type Directory, useDirectory, useMeId, useMyHandle, useNamesComputers, 
  * every message row on screen drew again on each reload, a person's message as much as the agent's that asked.
  */
 
+export type RowOrgSummary = Pick<OrgSummary, "name" | "mode" | "showActivity">;
+
 interface RowPeople {
+  orgId: string;
+  orgSummary: RowOrgSummary | null;
+  fullMessages: boolean;
   meId: string | null;
   myHandle: string | null;
   /** The workspace's roles (undefined while they load). */
@@ -45,7 +50,7 @@ export interface RowConsults {
   list: RunConsultation[] | undefined;
   /** The list answered. */
   loaded: boolean;
-  /** Each asking run's questions, an exchange between the same two agents under the run that asked first. */
+  /** Each asking run's questions. */
   byRun: ReadonlyMap<string, RunConsultation[]>;
   byId: ReadonlyMap<string, RunConsultation>;
   /** The question each run answers (its `consultedRunId`): the first one listed. */
@@ -62,7 +67,15 @@ const NO_ONE: Directory = {
   loading: true,
   nameOf: () => "",
 };
-const NO_PEOPLE: RowPeople = { meId: null, myHandle: null, roles: undefined, namesComputers: false };
+const NO_PEOPLE: RowPeople = {
+  orgId: "",
+  orgSummary: null,
+  fullMessages: false,
+  meId: null,
+  myHandle: null,
+  roles: undefined,
+  namesComputers: false,
+};
 
 const RowDirectoryContext = createContext<Directory>(NO_ONE);
 const RowPeopleContext = createContext<RowPeople>(NO_PEOPLE);
@@ -103,7 +116,7 @@ export function consultsOf(channelId: string, list: RunConsultation[] | undefine
     if (!byId.has(c.id)) byId.set(c.id, c);
     if (c.consultedRunId && !byConsultedRun.has(c.consultedRunId)) byConsultedRun.set(c.consultedRunId, c);
   }
-  return { channelId, list, loaded, byRun: groupsByRun(asExchanges(list ?? [])), byId, byConsultedRun };
+  return { channelId, list, loaded, byRun: groupsByRun(list ?? []), byId, byConsultedRun };
 }
 
 /**
@@ -139,14 +152,23 @@ function WorkspaceReads({
   onPeople: (people: RowPeople) => void;
 }) {
   const orgId = useOrgId();
+  const { org } = useOrg();
   const dir = useDirectory();
   const meId = useMeId();
   const myHandle = useMyHandle();
   const roles = useRoles(orgId).data?.roles;
   const namesComputers = useNamesComputers();
+  const orgName = org?.name;
+  const orgMode = org?.mode;
+  const showActivity = org?.showActivity;
+  const fullMessages = org?.chatPrefs?.fullMessages === true;
+  const orgSummary = useMemo<RowOrgSummary | null>(
+    () => (orgName !== undefined ? { name: orgName, mode: orgMode, showActivity } : null),
+    [orgName, orgMode, showActivity],
+  );
   const people = useMemo<RowPeople>(
-    () => ({ meId, myHandle, roles, namesComputers }),
-    [meId, myHandle, roles, namesComputers],
+    () => ({ orgId, orgSummary, fullMessages, meId, myHandle, roles, namesComputers }),
+    [orgId, orgSummary, fullMessages, meId, myHandle, roles, namesComputers],
   );
   useLayoutEffect(() => onDirectory(dir), [dir, onDirectory]);
   useLayoutEffect(() => onPeople(people), [people, onPeople]);
@@ -189,6 +211,15 @@ export const useRowRoles = (): OrgRole[] | undefined => useContext(RowPeopleCont
 
 /** Whether lines about where things run name the computer (`useNamesComputers`). */
 export const useRowNamesComputers = (): boolean => useContext(RowPeopleContext).namesComputers;
+
+/** The active workspace id, read from `RowPeopleContext` without subscribing every row to `OrgContext`. */
+export const useRowOrgId = (): string => useContext(RowPeopleContext).orgId;
+
+/** Minimal stable org fields needed by message rows (`spilledText`, `useShowsWork`). */
+export const useRowOrgSummary = (): RowOrgSummary | null => useContext(RowPeopleContext).orgSummary;
+
+/** Whether the person chose to show long messages whole (`chatPrefs.fullMessages`). */
+export const useRowFullMessages = (): boolean => useContext(RowPeopleContext).fullMessages;
 
 /** Nothing asked here, nothing read: a row outside its conversation's screen (one object per conversation). */
 const none = new Map<string, RowConsults>();

@@ -9,7 +9,7 @@ import { useOrg } from "@/components/org-context";
 import { useAgentEdit } from "./context";
 
 /**
- * Ferramentas e acesso → Aprovações (ADR 0173): how much the agent asks before acting, as one line with the choice
+ * Aplicativos → Aprovações (ADR 0173): how much the agent asks before acting, as one line with the choice
  * in sight under its name, "· do workspace" after it while it has no choice of its own. Whoever manages the agent
  * (`managesAgent`) opens the three choices from it. A choice saves at once, outside the page's save bar, and closes the dialog. Anyone else
  * reads the line.
@@ -35,7 +35,7 @@ export function ApprovalsLevelCard() {
       <ApprovalsLevelDialog
         open={open}
         onOpenChange={setOpen}
-        description={t("approvalsLevel.lead", { name: agent.name })}
+        agentName={agent.name}
         value={level}
         saving={update.isPending}
         onChoose={(next) => {

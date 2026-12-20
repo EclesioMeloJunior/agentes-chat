@@ -3,6 +3,7 @@ import { dueLabel, dueTone, joinNames } from "@agenteschat/client/lib/format";
 import { githubLinkLabel } from "@agenteschat/client/lib/github-link";
 import {
   type CardState,
+  cardKeeps,
   cardState,
   cardStateText,
   cardWaits,
@@ -11,7 +12,6 @@ import {
 } from "@agenteschat/client/lib/issues";
 import { stepPhrase } from "@agenteschat/client/lib/work";
 import { bodyTones } from "@agenteschat/ui/agent/engine";
-import type { TFunction } from "i18next";
 import { memo, type ReactNode, useCallback } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -215,20 +215,29 @@ export function useCardState(i: Issue) {
 
 /**
  * A state's mark and words, beside who has it on a card, after the name in a row. At work, the words alone: the face of
- * who has it wears its aura (`AssigneeFace`'s `running`, ADR 0084 §26).
+ * who has it wears its aura (`AssigneeFace`'s `running`, ADR 0084 §26). Stopped, in the quiet words: nobody works on
+ * it and nothing is asked of the person, as the web's card says it.
  */
 export function StateWords({ state, words }: { state: CardState; words: string }) {
   const c = useColors();
+  const rest = state.kind === "stalled";
   return (
     <View style={[styles.inline, styles.state]}>
       {state.kind === "running" ? null : (
         <Icon
           name={state.kind === "blocked" && state.blocked.reason === "failed" ? "info" : CARD_STATE_ICON[state.kind]}
           size={14}
-          color={c.warn}
+          color={rest ? c.muted : c.warn}
         />
       )}
-      <Text variant="small" style={[styles.bold, styles.shrink, { color: state.kind === "running" ? c.agent : c.ink }]}>
+      <Text
+        variant="small"
+        style={[
+          !rest && styles.bold,
+          styles.shrink,
+          { color: state.kind === "running" ? c.agent : rest ? c.muted : c.ink },
+        ]}
+      >
         {words}
       </Text>
     </View>
@@ -237,7 +246,8 @@ export function StateWords({ state, words }: { state: CardState; words: string }
 
 /**
  * A card's one row of facts, wrapping between facts: the number, the project, the label, the priority, the date in words (in the
- * attention color today, tomorrow and once late), the criteria, GitHub, the conversation's count with my mentions.
+ * attention color today, tomorrow and once late), the criteria, GitHub, the conversation's count with my mentions. Only
+ * what `cardKeeps` says is news, and one label, as the web's board card.
  */
 function CardFacts({
   issue: i,
@@ -247,13 +257,14 @@ function CardFacts({
 }: {
   issue: Issue;
   mentions: number;
-  unread: boolean;
+  unread: number;
   project: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const c = useColors();
   const dir = useRowDirectory();
-  const [label, ...labels] = i.labels;
+  const keeps = cardKeeps(i, unread, mentions);
+  const [label] = i.labels;
   const due = i.dueDate && isOpen(i) ? { text: dueLabel(t, i18n.language, i.dueDate), tone: dueTone(i.dueDate) } : null;
   const crit = criteriaProgress(i);
   const pr = latestPr(i);
@@ -268,17 +279,12 @@ function CardFacts({
       </Text>
       {project && i.project ? <ProjectName project={i.project} /> : null}
       {label ? <Chip label={label} /> : null}
-      {labels.length > 0 ? (
-        <Text variant="caption" tone="muted" accessibilityLabel={labels.join(", ")}>
-          +{labels.length}
-        </Text>
-      ) : null}
       {handedBy ? (
         <Text variant="caption" tone="muted">
           <Trans i18nKey="issues.handedBy" values={{ name: handedBy }} components={[<Text key="face" />]} />
         </Text>
       ) : null}
-      {i.priority !== "normal" ? (
+      {i.priority !== "normal" && keeps.priority ? (
         <View style={styles.inline}>
           <Icon name="flag" size={12} color={i.priority === "high" ? c.warn : c.faint} />
           <Text variant="caption" tone="muted">
@@ -294,7 +300,7 @@ function CardFacts({
           </Text>
         </View>
       ) : null}
-      {crit ? (
+      {crit && keeps.criteria ? (
         <View style={styles.inline}>
           <Icon name="checkc" size={12} color={crit.done === crit.total ? c.ok : c.faint} />
           <Text variant="caption" tone="muted">
@@ -320,11 +326,11 @@ function CardFacts({
           </Text>
         </View>
       ) : null}
-      {talk > 0 || mentions > 0 ? (
+      {(talk > 0 || mentions > 0) && keeps.talk ? (
         <View style={styles.inline}>
           <Icon name="chat" size={12} color={c.faint} />
           {talk > 0 ? (
-            <Text variant="caption" tone={unread ? "ink" : "muted"} style={unread ? styles.heavy : undefined}>
+            <Text variant="caption" tone={unread > 0 ? "ink" : "muted"} style={unread > 0 ? styles.heavy : undefined}>
               {talk}
             </Text>
           ) : null}
@@ -394,7 +400,7 @@ export const BoardCard = memo(function BoardCard({
         </Animated.View>
       ) : null}
       <TaskTitle title={i.title} variant="subhead" numberOfLines={CARD_TITLE_LINES} style={styles.title} />
-      <CardFacts issue={i} mentions={mentions} unread={unread > 0} project={project} />
+      <CardFacts issue={i} mentions={mentions} unread={unread} project={project} />
       {i.status === "done" && i.backgroundWork?.result ? (
         <Text variant="caption" tone="ink2">
           {i.backgroundWork.result.text}

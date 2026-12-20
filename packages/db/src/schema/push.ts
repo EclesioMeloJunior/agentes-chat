@@ -39,6 +39,11 @@ export const pushDevices = pgTable(
     apnsSandbox: boolean().notNull().default(false),
     /** The device's language (`pt-BR`, `en`…): picks the push text. */
     locale: text().notNull(),
+    /**
+     * The phone app's version (`X-Agentes-App-Version`) at its last registration: which builds are still in use, so
+     * compatibility kept for older ones can go once none registers. Null: a browser, or a build from before the header.
+     */
+    appVersion: text(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     /** Last time the device registered it (each launch, each page load). */
     lastSeenAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

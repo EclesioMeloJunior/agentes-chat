@@ -40,7 +40,7 @@ export function SearchBody({ model }: { model: SearchModel }) {
           onOpen={model.remember}
         />
       ) : model.hasWords ? (
-        <SearchResults q={model.text} />
+        <SearchResults q={model.text} onClear={model.clearWords} />
       ) : (
         <View>
           <RecentSearches recent={model.recent} onPick={model.pickRecent} onClear={model.clearRecent} />

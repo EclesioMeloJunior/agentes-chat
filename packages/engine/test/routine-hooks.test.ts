@@ -33,9 +33,11 @@ import {
   type ToolContext,
   untrustedBlock,
   updateRoutine,
+  WEBHOOK_EVENT,
   webhookEventText,
 } from "../src";
 import { shortenJson } from "../src/format";
+import { MAX_QUEUED_RUNS } from "../src/routine-events";
 import { ROUTINE_STALL_MS, releaseStalledRoutineRuns } from "../src/routine-firing";
 import { addMember, type Fixture, SECRET, setup } from "./fixtures";
 import { agentRunRow, routineDeps, routineRunRow } from "./routine-fixtures";
@@ -170,6 +172,7 @@ describe("routine webhooks", () => {
       signed: false,
       methods: ["POST"],
       groupBy: null,
+      trusted: false,
     });
     expect((await listOrgRoutines(f.db, f.org.id))[0]?.trigger).toMatchObject({ type: "webhook", url: null });
     await expect(managedWebhookRoutine(f.db, bia.id, f.org.id, routine.id)).rejects.toThrow();
@@ -418,6 +421,25 @@ describe("routine webhooks", () => {
     expect(await post(d, token, "{}")).toEqual({ status: 429, code: "rate_limited" });
     expect(await callsOf(routine.id)).toMatchObject([{ outcome: "rate_limited", status: 429 }]);
     expect(await runsOf(routine.id)).toHaveLength(0);
+  });
+
+  test("a routine with MAX_QUEUED_RUNS full runs waiting: 429, written in its calls, nothing queued", async () => {
+    f = await setup();
+    const routine = await webhookRoutine();
+    const token = await tokenOf(routine.id);
+    const calls = Array.from({ length: CALLS_PER_RUN }, () => ({ at: new Date().toISOString(), body: "{}" }));
+    await f.db.insert(schema.routineRuns).values(
+      Array.from({ length: MAX_QUEUED_RUNS }, (_, i) => ({
+        orgId: f.org.id,
+        routineId: routine.id,
+        at: new Date(Date.now() + i),
+        trigger: "event",
+        event: { type: WEBHOOK_EVENT, summary: "", calls, gathered: true },
+      })),
+    );
+    expect(await post(hookDeps(), token, "{}")).toEqual({ status: 429, code: "rate_limited" });
+    expect(await callsOf(routine.id)).toMatchObject([{ outcome: "rate_limited", status: 429 }]);
+    expect(await runsOf(routine.id)).toHaveLength(MAX_QUEUED_RUNS);
   });
 
   test("a body past 256 KB: 413, written in its calls, nothing queued", async () => {

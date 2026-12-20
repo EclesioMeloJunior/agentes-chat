@@ -37,11 +37,29 @@ const LIST_WORDS: Record<AppLocale, readonly [string, string, string, string, st
   ru: [", ", " и ", " и ", " или ", " или "],
 };
 
+/** A list in pieces, as Intl.ListFormat's `formatToParts` gives it: each item an element, the words between literals. */
+export interface ListPart {
+  type: "element" | "literal";
+  value: string;
+}
+
+/** `listParts` without Intl.ListFormat: the language's own words from `LIST_WORDS`, English's for any other. */
+function wordParts(locale: string, items: readonly string[], type: "conjunction" | "disjunction"): ListPart[] {
+  const [sep, pairAnd, lastAnd, pairOr, lastOr] = LIST_WORDS[appLocale([locale], true) ?? "en"];
+  const and = type === "conjunction";
+  return items.flatMap((value, i): ListPart[] => {
+    if (i === 0) return [{ type: "element", value }];
+    const between = items.length < 3 ? (and ? pairAnd : pairOr) : i < items.length - 1 ? sep : and ? lastAnd : lastOr;
+    return [
+      { type: "literal", value: between },
+      { type: "element", value },
+    ];
+  });
+}
+
 /** `formatList` without Intl.ListFormat: the language's own words from `LIST_WORDS`, English's for any other. */
 export function joinList(locale: string, items: readonly string[], type: "conjunction" | "disjunction"): string {
-  const [sep, pairAnd, lastAnd, pairOr, lastOr] = LIST_WORDS[appLocale([locale], true) ?? "en"];
-  if (items.length < 3) return items.join(type === "conjunction" ? pairAnd : pairOr);
-  return items.slice(0, -1).join(sep) + (type === "conjunction" ? lastAnd : lastOr) + items[items.length - 1];
+  return wordParts(locale, items, type).reduce((s, p) => s + p.value, "");
 }
 
 /** "Ada, Atlas and Theo", "Ada、Atlas、Theo". */
@@ -53,6 +71,19 @@ export const formatList = (
   typeof Intl.ListFormat === "function"
     ? new Intl.ListFormat(locale, { type, style: "long" }).format(items)
     : joinList(locale, items, type);
+
+/**
+ * `formatList` in pieces, so each item can be drawn on its own (an agent's face right before its name). Never
+ * Intl.ListFormat directly where the phone runs the code: its Hermes has none, and `new` on it throws.
+ */
+export const listParts = (
+  locale: string,
+  items: readonly string[],
+  type: "conjunction" | "disjunction" = "conjunction",
+): ListPart[] =>
+  typeof Intl.ListFormat === "function"
+    ? new Intl.ListFormat(locale, { type, style: "long" }).formatToParts(items)
+    : wordParts(locale, items, type);
 
 /**
  * US dollars in the language's own way ("$0.42", "US$ 0,42", "0,42 $"), with more decimals for tiny amounts: 3 under
@@ -72,9 +103,31 @@ export function formatMoneyUsd(locale: string, n: number): string {
 export const formatDate = (locale: string, d: Date | string | number, opts: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(locale, opts).format(new Date(d));
 
+const twelveHour = new Map<string, boolean>();
+
+/** Whether the locale writes 12-hour times ("1 PM") rather than 24-hour ("13:00"). Asked for every time drawn: kept. */
+export function uses12h(locale: string) {
+  let found = twelveHour.get(locale);
+  if (found === undefined) {
+    try {
+      found = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12 === true;
+    } catch {
+      found = false;
+    }
+    twelveHour.set(locale, found);
+  }
+  return found;
+}
+
+/**
+ * The `hour` option for a clock time: "8:39 PM" in 12-hour locales (no leading zero), "08:39" / "20:39" in 24-hour
+ * ones. Not plain "numeric" everywhere: some ICU builds then drop the 24-hour zero too ("8:39").
+ */
+export const clockHour = (locale: string): "numeric" | "2-digit" => (uses12h(locale) ? "numeric" : "2-digit");
+
 /** "10:42", "10:42 AM", by the language's own clock. */
 export const formatTime = (locale: string, d: Date | string | number) =>
-  formatDate(locale, d, { hour: "numeric", minute: "2-digit" });
+  formatDate(locale, d, { hour: clockHour(locale), minute: "2-digit" });
 
 /** How long something lasted, to the minute: "42 min", "2 hr 5 min", "2 時間 5 分". */
 export function formatSpan(locale: string, ms: number): string {
@@ -205,6 +258,15 @@ export const formatPhone = (value: string) => printPhone(value, false);
 export const maskPhone = (value: string) => printPhone(value, true);
 
 /**
+ * "a•••@example.com": the first character of an address's name, dots, and its domain whole, so a person tells their
+ * own addresses apart where none may be spelled out. A value that isn't an address comes back as dots alone.
+ */
+export const maskEmail = (value: string) => {
+  const at = value.lastIndexOf("@");
+  return at > 0 ? `${[...value][0]}•••${value.slice(at)}` : "•••";
+};
+
+/**
  * The app's own starter names (`newAgent.roles.*.agent`, the onboarding's work agents) that are feminine without ending
  * in "a".
  */
@@ -216,6 +278,8 @@ const FEMININE = new Set(["iris", "gabi"]);
  * ending in "a" are feminine. A name someone types that is feminine and ends otherwise ("Beatriz") reads as masculine.
  */
 export function isFeminineName(name: string) {
-  const plain = name.trim().normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  // The first name decides: "Ada Lovelace" is "a Ada", as "Ada" is.
+  const first = name.trim().split(/[\s,]+/)[0] ?? "";
+  const plain = first.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   return plain.endsWith("a") || FEMININE.has(plain);
 }

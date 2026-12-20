@@ -1,0 +1,45 @@
+/* The recording view: the call alone on a 1280 by 720 page, as the recorder films it at 1.5x. */
+html:has([data-recording-view]),
+html:has([data-recording-view]) body,
+#root:has([data-recording-view]) {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.rec-view {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  padding: var(--space-6);
+  color: var(--ink);
+}
+
+.rec-view__head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-size: var(--text-lg);
+}
+
+.rec-view__head .call-clock {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The stage takes the page: its tiles grow to fill the frame instead of leaving empty columns. */
+.rec-view .call-stage {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  justify-content: center;
+}
+.rec-view .call-stage__tiles {
+  max-height: none;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  overflow: hidden;
+}

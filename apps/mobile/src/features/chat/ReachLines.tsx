@@ -39,7 +39,7 @@ import { useOpenDm } from "../new/useOpenDm";
 import { useOrgId } from "../shared/hooks";
 import { roleIdsOf } from "../shared/owner";
 import { tapHaptic } from "../shared/parts";
-import { AgentTalkLine } from "./AgentTalkLine";
+import { AgentTalkCard } from "./AgentTalkCard";
 import { boldRuns } from "./actions";
 import { ConsultPairRow, useConsultById } from "./ConsultGroup";
 import { useCardTop } from "./look";
@@ -89,10 +89,10 @@ function Row({ entry: e, channelId, authorId }: { entry: ReachEntry; channelId: 
   ]
     .filter(Boolean)
     .join(" · ");
-  // Handed to it by direct message: the two agents' talk line, as a reply's, opening their conversation once the list
-  // has it. Under another such line they stack with the list's own gap.
+  // Handed to it by direct message: the two agents' talk card, as a reply's, opening their conversation once the list
+  // has it. Under another such card they stack with the list's own gap.
   if (talk) return <ConsultPairRow askerId={authorId} channelId={channelId} items={[talk]} />;
-  if (handed) return <AgentTalkLine askers={[authorId]} asked={[e.agentId]} state={null} />;
+  if (handed) return <AgentTalkCard askers={[authorId]} asked={[e.agentId]} foot={null} />;
   // The conversation's automatic line (`EventPill`), as the web's: why it opens under it.
   return (
     <EventPill

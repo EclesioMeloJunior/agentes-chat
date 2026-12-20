@@ -1,15 +1,14 @@
-import type { Artifact, ArtifactKind } from "@agenteschat/client";
+import type { Artifact } from "@agenteschat/client";
 import { isLiveFileKind } from "@agenteschat/client";
-import { KIND_ICON } from "@agenteschat/client/lib/artifacts";
 import type { DriveDrag } from "@agenteschat/client/lib/drive";
-import { fileIcon } from "@agenteschat/client/lib/files";
-import { relativeTime } from "@agenteschat/client/lib/format";
-import { Checkbox, cx, Icon, type IconName } from "@agenteschat/ui";
+import { keepWhole, relativeTime } from "@agenteschat/client/lib/format";
+import { Checkbox, cx, Icon } from "@agenteschat/ui";
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ActorAvatar } from "@/components/AgentAvatar";
 import { ArtifactMoreMenu, useArtifactEntries } from "@/components/artifacts/ArtifactActions";
-import { useAuthorName } from "@/components/artifacts/viewer-context";
+import { itemIcon } from "@/components/artifacts/kind-mark";
+import { FileLock, useAuthorName, useWhoSees } from "@/components/artifacts/viewer-context";
 import type { MenuEntry } from "@/lib/context-menu";
 import { entityMenu } from "@/lib/entity-menu";
 import { dragOut } from "./DriveFolders";
@@ -21,10 +20,6 @@ const shiftRange = (e: MouseEvent<HTMLButtonElement>, a: Artifact, onPick: ItemP
   e.preventDefault();
   onPick(a, e);
 };
-
-/** The kind's icon; uploaded files by their name (the list has no content type). */
-export const itemIcon = (a: Pick<Artifact, "kind" | "title">): IconName =>
-  a.kind === "file" ? fileIcon(a.title) : (KIND_ICON[a.kind as ArtifactKind] ?? "file");
 
 export interface ItemProps {
   artifact: Artifact;
@@ -46,15 +41,12 @@ export interface ItemProps {
 }
 
 /**
- * A grid card: the real preview, the kind (and version, but for a live file, whose versions are checkpoints behind it:
- * ADR 0196 §7) on glass, the title,
- * who made it, where and when. The title's button stretches over the card;
- * the checkbox sits above it.
+ * A grid card: the real preview (it shows the kind), the title, who made it and when; a private file, a lock whose
+ * hint says who sees it. The title's button stretches over the card; the checkbox and the lock sit above it.
  */
 export function DriveCard({
   artifact: a,
   selected,
-  channelName,
   onPick,
   onToggle,
   onOpen,
@@ -77,13 +69,6 @@ export function DriveCard({
         {...(dragging ? dragOut(() => dragging(a)) : {})}
       >
         <DrivePreview artifact={a} player />
-        <span className="drive-card__kind">
-          <Icon name={itemIcon(a)} size={14} />
-          <span>
-            {t(`artifacts.kind.${a.kind}`)}
-            {a.version > 1 && !isLiveFileKind(a.kind) && ` · ${t("artifacts.version", { version: a.version })}`}
-          </span>
-        </span>
         <div className="drive-card__body">
           <button
             type="button"
@@ -95,9 +80,8 @@ export function DriveCard({
             {a.title}
           </button>
           <span className="drive-card__meta">
-            <ActorAvatar size="xs" actor={a.createdBy} name={name} />
             <span className="drive-card__name">{name}</span>
-            <span className="drive-card__where">{channelName(a)}</span>
+            <FileLock artifact={a} centred className="drive-who" />
             <time className="drive-card__when tabular" dateTime={a.updatedAt}>
               {relativeTime(t, i18n.language, a.updatedAt)}
             </time>
@@ -164,6 +148,7 @@ export function DriveRow({
   const { t, i18n } = useTranslation();
   const authorName = useAuthorName();
   const name = authorName(a.createdBy);
+  const who = useWhoSees()(a);
   const when = relativeTime(t, i18n.language, a.updatedAt);
   const menu = useItemMenu(a, { onOpen, onDelete, onRename, onMove }, selectionMenu);
   return (
@@ -196,9 +181,19 @@ export function DriveRow({
             </button>
             <span className="drive-row__sub">
               <span className="drive-row__subtext">
-                {t(`artifacts.kind.${a.kind}`)}
-                {a.version > 1 && !isLiveFileKind(a.kind) && ` · ${t("artifacts.version", { version: a.version })}`}
-                <span className="drive-row__mobile">{` · ${name} · ${when}`}</span>
+                {keepWhole(t(`artifacts.kind.${a.kind}`))}
+                {a.version > 1 &&
+                  !isLiveFileKind(a.kind) &&
+                  ` · ${keepWhole(t("artifacts.version", { version: a.version }))}`}
+                <span className="drive-row__mobile">
+                  {[name, when].map((fact) => ` · ${keepWhole(fact)}`).join("")}
+                </span>
+                {/* Where the Where column folds away, the lock stays on this line. */}
+                {who && (
+                  <span className="drive-row__seen">
+                    <FileLock artifact={a} className="drive-who" />
+                  </span>
+                )}
               </span>
             </span>
           </span>
@@ -207,7 +202,15 @@ export function DriveRow({
           <ActorAvatar size="xs" actor={a.createdBy} name={name} />
           <span>{name}</span>
         </span>
-        <span className="drive-row__where">{channelName(a)}</span>
+        <span className="drive-row__where">
+          {who ? (
+            <FileLock artifact={a} className="drive-who" />
+          ) : (
+            <span className="drive-row__clamp" title={channelName(a)}>
+              {channelName(a)}
+            </span>
+          )}
+        </span>
         <time className="drive-row__when tabular" dateTime={a.updatedAt}>
           {when}
         </time>

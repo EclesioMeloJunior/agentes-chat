@@ -15,6 +15,7 @@ import type { TFunction } from "i18next";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { useAppStore } from "@/components/app-store-context";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { useFirstRun } from "@/components/FirstRun";
@@ -91,13 +92,8 @@ export function WelcomeWizard({ onDone }: { onDone: (handOff: boolean) => void }
     : board.ownNoAi && own
       ? t("arrival.welcome.ready.noAi", agentGrammar(own.name))
       : left === 0
-        ? t(modeKey(org, "arrival.welcome.ready.none"))
-        : lead
-          ? t("common.joinSentences", {
-              a: t("arrival.welcome.ready.left", { count: left }),
-              b: t("arrival.welcome.ready.later", agentGrammar(lead.name)),
-            })
-          : t("arrival.welcome.ready.left", { count: left });
+        ? ""
+        : t("arrival.welcome.ready.left", { count: left });
   const words: Record<WelcomeStep, { title: string; text: string }> = {
     hello: {
       title: first
@@ -154,19 +150,10 @@ export function WelcomeWizard({ onDone }: { onDone: (handOff: boolean) => void }
           {last && (
             <>
               {board.ready && (board.rows.length > 0 || delivery) && <Board rows={board.rows} delivery={delivery} />}
-              <p className="wiz-betaline ac-iconline">
-                <Icon name="bolt" size={16} />
-                <span>
-                  <b>{t("arrival.welcome.ready.beta")}</b>{" "}
-                  {/* Asking for feedback only where there is a form to send it. */}
-                  {feedback
-                    ? t("common.joinSentences", {
-                        a: t("arrival.welcome.ready.betaText"),
-                        b: t("arrival.welcome.ready.feedback", { where: t("feedback.open") }),
-                      })
-                    : t("arrival.welcome.ready.betaText")}
-                </span>
-              </p>
+              {/* Asking for feedback only where there is a form to send it. */}
+              {feedback && (
+                <p className="wiz-betaline">{t("arrival.welcome.ready.feedback", { where: t("feedback.open") })}</p>
+              )}
             </>
           )}
         </div>
@@ -227,7 +214,6 @@ interface BoardRow {
 function useBoard(lead: Agent | undefined, own: Agent | undefined, leave: (then: () => void) => void) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
-  const navigate = useNavigate();
   const powers = useFirstRunPowers();
   const run = useFirstRun(lead);
   const thinks = useAgentThinks(lead);
@@ -238,6 +224,7 @@ function useBoard(lead: Agent | undefined, own: Agent | undefined, leave: (then:
   const named = usePlanOffer(i18n.language, { key: bought?.plan, enabled: Boolean(bought?.plan) });
   const connect = useConnectAi();
   const invite = useInviteDialog();
+  const appStore = useAppStore();
   const rows: BoardRow[] = [];
   if (!lead) return { ready: run.ready, rows, ownNoAi: false };
   const state = (s: "ai" | "people" | "apps") => firstRunRowState(s, { done: run.done, held: run.held });
@@ -352,13 +339,7 @@ function useBoard(lead: Agent | undefined, own: Agent | undefined, leave: (then:
           : apps.length > 0
             ? t("arrival.welcome.ready.rows.apps", { apps: joinNames(apps, t), count: apps.length })
             : t("arrival.welcome.ready.rows.appsNone"),
-      action:
-        s === "open"
-          ? button(
-              t("arrival.welcome.ready.rows.appsAction"),
-              () => void navigate({ to: "/org/$orgId/connectors", params: { orgId: org.id } }),
-            )
-          : null,
+      action: s === "open" ? button(t("arrival.welcome.ready.rows.appsAction"), () => appStore?.()) : null,
     });
   }
   return {

@@ -6,6 +6,7 @@ import {
   ownersBack,
   sameSetups,
   sectorsBefore,
+  sectorToStart,
   setupsBefore,
   setupsOutcome,
   undoToasts,
@@ -22,6 +23,18 @@ test("sectors before: each agent's sector and place, lowest places first so each
     { agentId: "d", groupId: "g2", index: 0 },
     { agentId: "c", groupId: "g1", index: 2 },
   ]);
+});
+
+test("Mudar setor starts on the sector the picked agents share, none included; else on the first", () => {
+  const groups = [
+    { id: "g1", name: "Vendas", agentIds: ["a", "b"] },
+    { id: "g2", name: "Suporte", agentIds: ["d"] },
+  ];
+  expect(sectorToStart(groups, ["d"], "none")).toBe("g2");
+  expect(sectorToStart(groups, ["a", "b"], "none")).toBe("g1");
+  expect(sectorToStart(groups, ["e"], "none")).toBe("none");
+  expect(sectorToStart(groups, ["a", "d"], "none")).toBe("g1");
+  expect(sectorToStart([], ["e"], "none")).toBe("none");
 });
 
 test("Desfazer after Mudar IA: only the applied agents, one call per setup they go back to", () => {

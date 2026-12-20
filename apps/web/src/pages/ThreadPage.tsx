@@ -1,6 +1,8 @@
 import { ApiError, useThreadInfo, useThreadMission } from "@agenteschat/client";
 import { isOpenMission } from "@agenteschat/client/lib/missions";
-import { EmptyState, OPEN_LAYER } from "@agenteschat/ui";
+import { threadTitle } from "@agenteschat/client/lib/threads";
+import { Button, EmptyState, OPEN_LAYER } from "@agenteschat/ui";
+import { Link } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorState } from "@/components/Loading";
@@ -10,7 +12,9 @@ import { MissionJoinNote, MissionThreadHeader } from "@/components/missions/Miss
 import { useOrg } from "@/components/org-context";
 import { TaskConversationHeader } from "@/components/TaskConversationHeader";
 import { ArchivedNote, ContextBlock, ThreadHeader, ThreadOrigin } from "@/components/threads/ThreadView";
+import { useDirectory } from "@/hooks/useDirectory";
 import { useEscClose } from "@/hooks/useEscClose";
+import { usePageTitle } from "@/lib/page-title";
 import { ChannelPage, ChannelSkeleton } from "./ChannelPage";
 
 /**
@@ -53,6 +57,9 @@ export function ThreadPage({
   useEscClose(escInside ? undefined : (onBack ?? onClose));
   const info = useThreadInfo(org.id, threadId);
   const thread = info.data;
+  const dir = useDirectory(org.id);
+  // A thread's own page names the tab after it; in a panel, the page beside it keeps the tab.
+  usePageTitle(onClose ? null : [thread && threadTitle(thread, dir.mentionName)]);
   // A live file's conversation (ADR 0199): named after the file's kind, with where the file was made on top.
   const file = useFileThread(thread);
   // A thread with a mission (ADR 0029): the mission header; who only reads gets a note.
@@ -77,7 +84,19 @@ export function ThreadPage({
   if (!thread) {
     const body = gone ? (
       <div className="page page--mid">
-        <EmptyState icon="thread" title={t("threads.view.notFoundTitle")}>
+        <EmptyState
+          icon="thread"
+          size={onClose ? "panel" : "page"}
+          title={t("threads.view.notFoundTitle")}
+          actions={
+            // In the side panel its close is the way out.
+            onClose ? undefined : (
+              <Button asChild>
+                <Link to="/">{t("empty.goHome")}</Link>
+              </Button>
+            )
+          }
+        >
           {t("threads.view.notFound")}
         </EmptyState>
       </div>
@@ -122,7 +141,15 @@ export function ThreadPage({
         ) : mission && !onClose ? (
           <MissionThreadHeader thread={thread} mission={mission} />
         ) : (
-          <ThreadHeader thread={thread} onClose={onClose} onBack={onBack} onSeeInChannel={onSeeInChannel} />
+          ({ session }) => (
+            <ThreadHeader
+              session={session}
+              thread={thread}
+              onClose={onClose}
+              onBack={onBack}
+              onSeeInChannel={onSeeInChannel}
+            />
+          )
         ),
         top: isFile ? (
           file && <FileOrigin artifactId={file.artifactId} kind={file.kind} />

@@ -75,7 +75,7 @@ import {
   providerOf,
   providersForKey,
 } from "@agenteschat/client/lib/providers";
-import { agentOnKey, rightHandOnKey, savedKeyLine, thinksWithLine } from "@agenteschat/client/lib/right-hand";
+import { agentOnKey, rightHandOnKey, thinksWithLine } from "@agenteschat/client/lib/right-hand";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, type ReactNode, useCallback, useEffect, useState } from "react";
@@ -93,6 +93,7 @@ import {
   InfoHint,
   Locked,
   ProviderLogo,
+  rowFace,
   SkeletonList,
   Text,
   useTheme,
@@ -102,7 +103,7 @@ import { goBack, router } from "@/ui/navigation";
 import { SetupWait } from "../computer/SetupWait";
 import { closeAgentPick, openAgentPick } from "../dashboards/agent-pick";
 import { ToolOffWayOut } from "../devices/ToolOneClick";
-import { CommandBlock } from "../settings/parts";
+import { CommandBlock, Gap } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
 import { useMeId } from "../shared/hooks";
 import { PickList } from "../shared/PickList";
@@ -210,8 +211,11 @@ export function usePlanGates(orgId: string, agentId: string | undefined, poll: n
 
 export type PlanGates = ReturnType<typeof usePlanGates>;
 
-/** `usePlanGates` for a person who owns no agent yet: each plan's gate on the computer it would sign in on. */
-export function useGatesWithoutAgent(orgId: string, on: boolean) {
+/**
+ * `usePlanGates` for a person who owns no agent yet: each plan's gate on the computer it would sign in on (`machineId`
+ * only, when given).
+ */
+export function useGatesWithoutAgent(orgId: string, on: boolean, machineId?: string) {
   const { org } = useAiOrg();
   const ai = useAiAccounts(orgId, on);
   const machines = useMachines(orgId, on);
@@ -225,6 +229,7 @@ export function useGatesWithoutAgent(orgId: string, on: boolean) {
       setup,
       computers: ai.data?.computers,
       machines: machines.data,
+      ...(machineId ? { machineId } : {}),
       standing: org?.standing,
     });
   return { at, edition, accounts: ai.data?.accounts };
@@ -269,6 +274,8 @@ export interface ConnectAiFlowProps {
   bare?: boolean;
   /** With `bare`: one more account ("Add another"), a new sign-in even where one of that plan is already there. */
   more?: boolean;
+  /** With `more`: the computer it signs in on, an agent's (`ConnectAiAsk.machine`). */
+  machine?: string;
   onAccount?: () => void;
   /** Someone else's agent the flow is for, to an admin: its owner's accounts shown locked, and the workspace's keys. */
   theirs?: { id: string; name: string };
@@ -280,8 +287,6 @@ export interface ConnectAiFlowProps {
   onSaveKey?: () => void;
   /** An endpoint ("Outro provedor") was saved on the key page, with its models' tests. */
   onEndpointSaved?: (key: Credential) => Promise<void>;
-  /** Before saving, whom the key will think for, in place of the usual line. */
-  keyForLine?: string;
   /** The person came because the computer just got ready: said first, once it is. */
   justReady?: boolean;
   /** Self-host with no computer for the agent: where one is connected. */
@@ -314,7 +319,7 @@ export function ConnectAiPage(props: ConnectAiFlowProps) {
   const forAgent = agents.find((a) => a.id === agentId) ?? theirs;
   const [polls, setPolls] = useState(false);
   const gates = usePlanGates(orgId, forAgent?.id, polls ? PLAN_POLL_MS : false);
-  const bareGates = useGatesWithoutAgent(orgId, props.bare === true);
+  const bareGates = useGatesWithoutAgent(orgId, props.bare === true, props.machine);
   const machines = useMachines(orgId);
   const gateAt = (choice: PlanChoice) => (agentId !== undefined ? gates.gateOf(choice) : bareGates.at(choice).gate);
   const machineAt = (choice: PlanChoice) => {
@@ -489,7 +494,6 @@ export function ConnectAiPage(props: ConnectAiFlowProps) {
         }}
         have={have}
         haveNotes={haveNotes}
-        agentName={forAgent?.name ?? ""}
         busy={busy}
         onHave={pickHave}
       />
@@ -539,7 +543,6 @@ function Home({
   dimmedOut,
   have,
   haveNotes,
-  agentName,
   busy,
   onHave,
 }: {
@@ -553,7 +556,6 @@ function Home({
   have: ReturnType<typeof existingRows>;
   /** Someone else's accounts the person can't pick, a line per person (`existingNotes`). */
   haveNotes: readonly { key: string; text: string }[];
-  agentName: string;
   busy: boolean;
   onHave: (row: ExistingAi) => void;
 }) {
@@ -583,9 +585,6 @@ function Home({
     <View>
       {have.length > 0 || haveNotes.length > 0 ? (
         <>
-          {agentName && have.length > 0 ? (
-            <GroupedFooter>{t("connectAi.have.pickLine", agentGrammar(agentName))}</GroupedFooter>
-          ) : null}
           {layout.best ? (
             <>
               <GroupedHeader>{t("connectAi.chat.best")}</GroupedHeader>
@@ -624,8 +623,11 @@ function Home({
         <GroupedRow
           icon="sparkle"
           label={t("mobile.ai.planRow")}
-          sub={t("mobile.ai.planRowSub")}
-          faint={noPlan}
+          // Off here: why, in its own row, in place of what it does (a footer under the list said it apart), at the
+          // row's full width under the tile and the name, the two rows alike.
+          sub={noPlan ? dimmedWhy("claude") : t("mobile.ai.planRowSub")}
+          subLines={noPlan ? 0 : 1}
+          media={noPlan}
           chevron
           onPress={() => onView({ page: "plans" })}
         />
@@ -633,11 +635,11 @@ function Home({
           icon="key"
           label={t("mobile.ai.keyRow")}
           sub={t("mobile.ai.keyRowSub")}
+          media={noPlan}
           chevron
           onPress={() => onView({ page: "key" })}
         />
       </GroupedList>
-      {noPlan ? <GroupedFooter>{dimmedWhy("claude")}</GroupedFooter> : null}
       {noPlan ? dimmedOut("claude") : null}
     </View>
   );
@@ -734,6 +736,8 @@ function Makers({ form, onDone }: { form: ConnectKey; onDone: () => void }) {
           value: CUSTOM_PROVIDER as string,
           label: t("endpoint.option"),
           description: t("endpoint.optionSub"),
+          // Whole: the servers it names are how a person knows it's theirs.
+          subLines: 0,
           mark: CUSTOM_PROVIDER as string,
           keywords: "",
         },
@@ -997,7 +1001,7 @@ function InfoCard({
       <Text variant="subhead" tone="muted">
         {children}
       </Text>
-      {action ? <View style={styles.start}>{action}</View> : null}
+      {action ?? null}
     </View>
   );
 }
@@ -1120,7 +1124,7 @@ function PlanPage(
           <GroupedHeader>{t("connectAi.agent")}</GroupedHeader>
           <GroupedList>
             <GroupedRow
-              leading={<AgentFace agentId={agent.id} size={30} live={false} />}
+              leading={<AgentFace agentId={agent.id} size={rowFace(30)} live={false} />}
               label={agent.name}
               // Another of the person's agents is a choice on the agent picker's screen, pushed: the row's chevron.
               {...(agents.length > 1 ? { chevron: true, onPress: pick } : {})}
@@ -1264,7 +1268,12 @@ function PlanWithoutAgent({
   );
 }
 
-function PlanSteps({
+/**
+ * A plan's sign-in for one agent on its computer (Connect an AI's plan page, and the agent's own sign-in from its
+ * "Add account"): why it waits, or the accounts of that plan the person has there for all of their agents and the
+ * steps of a new one; once signed in, the agent thinks with it at once.
+ */
+export function PlanSteps({
   choice,
   gates,
   agentId,
@@ -1275,6 +1284,7 @@ function PlanSteps({
   repliesRow,
   email,
   login,
+  fresh = false,
   onKey,
   onComputer,
   onDone,
@@ -1294,6 +1304,11 @@ function PlanSteps({
   email?: string;
   /** A row of what the person already has: one more login of that account, or a free login of it signed back in. */
   login?: ExistingSignIn;
+  /**
+   * A new account ("Add account" over the agent's own list, which already offers the ones it has and the computer's
+   * own sign-in): straight to its steps, no account of that plan offered first.
+   */
+  fresh?: boolean;
   onKey: () => void;
   onComputer: () => void;
   onDone: (account: MachineAccount | null) => void;
@@ -1403,7 +1418,7 @@ function PlanSteps({
   const steps = ready || gate.state === "preparing" || (gate.state === "offline" && signingIn);
   // The sign-in asked for: a row's, or one more login of the account with `email`; never the agent's own then.
   const hint: Pick<ExistingSignIn, "again" | "email"> | undefined = login ?? (email ? { email } : undefined);
-  const ownable = ready && !hint && ownSignInFor(choice, view, gates.row);
+  const ownable = ready && !hint && !fresh && ownSignInFor(choice, view, gates.row);
   // The shared sign-in's plan, where the computer says it ("Claude Max").
   const ownPlan = planWordOf(gates.row?.own?.[kind]?.plan ?? null);
   const current = view?.accounts.find(
@@ -1416,7 +1431,7 @@ function PlanSteps({
   // The accounts of this plan the person already has there for all of their agents (ADR 0059 §2): one tap each,
   // before another account.
   const existing =
-    ready && !hint
+    ready && !hint && !fresh
       ? groupPlans(
           (view?.accounts ?? []).filter(
             (a) =>
@@ -1465,7 +1480,7 @@ function PlanSteps({
             return (
               <GroupedRow
                 key={a.id}
-                leading={<ProviderLogo id={a.provider ?? a.kind} size="sm" />}
+                leading={<ProviderLogo id={a.provider ?? a.kind} size="row" />}
                 label={accountTitle(t, a)}
                 faint={unnamedAccount(a)}
                 {...(sub ? { sub } : {})}
@@ -1506,7 +1521,7 @@ function PlanSteps({
             : signInProviderOf(againLogin?.provider)
               ? { provider: signInProviderOf(againLogin?.provider) }
               : {})}
-          fresh={existing.length > 0 && other}
+          fresh={fresh || (existing.length > 0 && other)}
           again={hint ? hint.again : signedOut?.id}
           email={hint ? hint.email : signedOut?.email}
           local={view?.ownSignIn}
@@ -1624,7 +1639,7 @@ function GateWait({
         <InfoCard
           icon="laptop"
           action={
-            <Button size="sm" variant="primary" label={t("aiAccounts.connect.addComputer")} onPress={onComputer} />
+            <Button size="sm" variant="primary" wide label={t("aiAccounts.connect.addComputer")} onPress={onComputer} />
           }
         >
           {t("aiAccounts.connect.noComputer")}
@@ -1650,7 +1665,9 @@ function GateWait({
 
 /**
  * The API key's page: whose key (one row that opens the makers; paid per use, straight to its maker), then the web's
- * two numbered steps: create the key on the maker's page, paste it here. Saved by its button.
+ * two numbered steps: create the key on the maker's page, paste it here. Saved by its button. What the save came to is
+ * the flow's result screen (`FlowScreen`), a refusal too; this page says only that a key was saved that doesn't think
+ * yet (an endpoint none of whose models passed a test).
  */
 function KeyPage({
   mayAddKey,
@@ -1658,7 +1675,6 @@ function KeyPage({
   keySaved,
   onSaveKey,
   onEndpointSaved,
-  keyForLine,
   onMakers,
 }: ConnectAiFlowProps & { onMakers: () => void }) {
   const { t } = useTranslation();
@@ -1682,23 +1698,14 @@ function KeyPage({
       <View style={styles.done}>
         <ProviderLogo id={custom ? CUSTOM_PROVIDER : form.provider} size="hero" />
         <Text variant="title2" tone="ink" style={styles.center}>
-          {settled
-            ? (keyThinks(settled.key) && form.savedNote) || savedKeyLine(t, settled.outcome, settled.key)
-            : form.savedNote || t("connectAi.key.saved")}
+          {settled && !keyThinks(settled.key)
+            ? t("connectAi.key.untested", { name: keyName(settled.key) })
+            : t("connectAi.key.saved")}
         </Text>
         {form.resaved || settled?.key.reused ? (
           <Text variant="subhead" tone="muted" style={styles.center}>
             {t("settings.keyResaved")}
           </Text>
-        ) : null}
-        {settled?.outcome.kind === "other" && keyThinks(settled.key) ? (
-          <Button
-            variant="secondary"
-            label={t("connectAi.key.useForAll")}
-            loading={form.makingDefault}
-            disabled={form.makingDefault}
-            onPress={() => void form.forAll()}
-          />
         ) : null}
       </View>
     );
@@ -1706,18 +1713,18 @@ function KeyPage({
   const site = maker ? new URL(`https://${maker.site}`) : null;
   return (
     <View>
-      <GroupedHeader>{t("mobile.ai.whose")}</GroupedHeader>
+      {/* The provider's own row, its logo and name, is the way to another provider's key: no heading over it. */}
+      <Gap />
       <Locked when={form.saving}>
         <GroupedList>
           <GroupedRow
-            leading={<ProviderLogo id={custom ? CUSTOM_PROVIDER : form.provider} size="sm" />}
+            leading={<ProviderLogo id={custom ? CUSTOM_PROVIDER : form.provider} size="row" />}
             label={custom ? t("endpoint.option") : providerLabel(form.provider)}
             chevron
             onPress={onMakers}
           />
         </GroupedList>
       </Locked>
-      <GroupedFooter>{t("connectAi.key.sub")}</GroupedFooter>
       {custom ? (
         <View style={styles.keySteps}>
           <EndpointForm
@@ -1741,6 +1748,7 @@ function KeyPage({
                 <OpenPage
                   href={site.href}
                   primary={!clean}
+                  wide
                   label={t("aiAccounts.add.openKeys", { site: site.host })}
                   onOpened={() => setOpened(true)}
                 />
@@ -1789,22 +1797,11 @@ function KeyPage({
               ) : null}
             </Step>
           </StepsCard>
-          {form.refused ? (
-            <>
-              <Note icon="x" live inset>
-                {form.refused.text}
-              </Note>
-              {form.refused.href ? <OpenPage href={form.refused.href} label={form.refused.site} /> : null}
-            </>
-          ) : form.failed ? (
+          {form.failed ? (
             <Note icon="x" live inset>
               {t("mobile.ai.failed")}
             </Note>
-          ) : (
-            <Note icon="info" inset>
-              {keyForLine ?? t("connectAi.key.forAll")}
-            </Note>
-          )}
+          ) : null}
           <View style={styles.save}>
             <Button
               variant="primary"
@@ -1823,7 +1820,6 @@ function KeyPage({
 
 const styles = StyleSheet.create({
   center: { textAlign: "center" },
-  start: { alignSelf: "flex-start" },
   // Under a grouped list's footer, on its edge.
   footerOut: { paddingTop: 8, paddingHorizontal: 16 },
   gap: { gap: 10 },

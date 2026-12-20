@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { CommandProfile } from "@agenteschat/adapters/command-policy";
 import type { AgentScope, BrainEffort, BrainSpeed, CursorModelInfo } from "@agenteschat/adapters/machine-protocol";
-import { isAccountId } from "@agenteschat/adapters/machine-protocol";
+import { freshPromptOf, isAccountId } from "@agenteschat/adapters/machine-protocol";
 import { devinVariant } from "@agenteschat/providers/plans";
 import {
   ACCOUNT_MISSING_MESSAGE,
@@ -84,6 +84,8 @@ export interface DevinBrainTurnRequest {
   model?: string;
   system: string;
   prompt: string;
+  /** `FRESH_PROMPT_PROTOCOL`: the turn as a new session reads it (`freshPromptOf`). */
+  promptFresh?: string;
   mcp: { token: string; url?: string; tools?: string };
   agent?: AgentScope;
   account?: string;
@@ -374,6 +376,8 @@ export interface DevinTurnInput {
   variant?: string;
   system: string;
   prompt: string;
+  /** The whole conversation (`freshPromptOf`): what a new session reads instead of `prompt`, when resume was asked. */
+  promptFresh?: string;
   mcp: { token: string; url?: string };
   /** The account: its folder is the CLI's `HOME`, its sessions are its own. */
   account: { id: string; home: string };
@@ -640,6 +644,9 @@ export async function runDevinTurn(input: DevinTurnInput, opts: DevinTurnOptions
     }
 
     if (stopped()) return;
+    const freshPrompt = fresh ? input.promptFresh : undefined;
+    if (freshPrompt) emit({ type: "session_fresh" });
+    const turnText = opencodePrompt(input.system, freshPrompt ?? input.prompt, fresh);
     const answer = await conn
       .request<Record<string, unknown> | null>("session/prompt", {
         sessionId: s.sessionId,
@@ -647,9 +654,7 @@ export async function runDevinTurn(input: DevinTurnInput, opts: DevinTurnOptions
           {
             type: "text",
             // A `chat` turn's note leads every prompt: a loaded session may predate it.
-            text: chat
-              ? `${DEVIN_CHAT_NOTE}\n\n${opencodePrompt(input.system, input.prompt, fresh)}`
-              : opencodePrompt(input.system, input.prompt, fresh),
+            text: chat ? `${DEVIN_CHAT_NOTE}\n\n${turnText}` : turnText,
           },
         ],
       })
@@ -805,6 +810,7 @@ export async function handleDevinBrainTurn(
         ...(variant ? { variant } : {}),
         system: typeof req.system === "string" ? req.system : "",
         prompt: typeof req.prompt === "string" ? req.prompt : "",
+        promptFresh: freshPromptOf(req),
         mcp: { token: req.mcp.token, ...(typeof req.mcp.url === "string" && req.mcp.url ? { url: req.mcp.url } : {}) },
         account: { id: accountId, home: signIn.home },
         profile: codexProfileOf(req),

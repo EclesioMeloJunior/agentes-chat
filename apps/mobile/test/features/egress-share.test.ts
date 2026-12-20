@@ -9,7 +9,7 @@ test("a computer's page on the phone: its internet for the agents, as the web's 
   const computer = flat("features/devices/ComputerSection.tsx");
   // Shown where there is something to lend to, and to whoever may change it or while it is on.
   expect(computer).toContain("d.shareInternet && (d.mayManage || sharing)");
-  expect(computer).toContain('label={t("devices.shareInternet")}');
+  expect(computer).toContain('label={t("mobile.settings.machine.lendInternet")}');
   expect(computer).toContain("status={shareInternetText(t, d, lending) ?? undefined}");
   // What goes through it depends on the server: all TCP on the Cloud, what follows proxy settings on one's own.
   expect(computer).toContain("text: shareInternetHint(t, auth.data),");
@@ -26,7 +26,7 @@ test("use only this computer's internet on the phone: one step in under the swit
   expect(computer).toContain(
     "{sharing && d.shareInternet?.only !== undefined && (d.mayManage || onlyLent) ? ( <GroupedRow depth={1}",
   );
-  expect(computer).toContain('label={t("devices.shareInternetOnly")}');
+  expect(computer).toContain('label={t("mobile.settings.machine.lendOnly")}');
   expect(computer).toContain('text: t("devices.shareInternetOnlyHint"),');
   // Its owner turns it on; an admin may only turn it off.
   expect(computer).toContain("disabled={!d.mayManage || (!mine && !onlyLent)}");
@@ -39,14 +39,13 @@ test("a borrowing computer on the phone says whose internet its agents use", () 
   expect(flat("features/settings/MachineScreen.tsx")).toContain("egressViaText(t, m),");
 });
 
-test("an offline computer on the phone: plain words, the command that tells why folded under Technical details", () => {
+test("an offline computer on the phone: plain words, the command that tells why in Details, Technical details", () => {
   const screen = flat("features/settings/MachineScreen.tsx");
   expect(screen).toContain(
     'offlineCauseText(t, s.cause, clockAt(i18n.language, s.lastSeenAt), "line", terminalInstall(m))',
   );
-  expect(screen).toContain("{m.canManage && doctorShown(s, m) ? (");
-  expect(screen).toContain('label={t("devices.technical.title")}');
-  expect(screen).toContain("{techOpen ? (");
+  expect(screen).toContain("{m.canManage && doctorShown(device?.status, m) ? (");
+  expect(screen).toContain('<GroupedHeader>{t("devices.technical.title")}</GroupedHeader>');
   expect(screen).toContain("<CommandBlock command={RUNNER_DOCTOR_COMMAND} />");
 });
 

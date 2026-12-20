@@ -1,18 +1,29 @@
+import { and, eq, schema } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
+import { LIVE_LIMITS, spreadsheetFromData } from "@agenteschat/live";
 import type * as Y from "yjs";
 import {
   type ArtifactActor,
   type ArtifactDeps,
   type ArtifactView,
+  createArtifact,
   type FileSharing,
   insertLiveArtifact,
   isLiveArtifactKind,
   type LiveArtifactKind,
   type LivePicture,
+  liveFileAccess,
   moveToSharedDrive,
+  renameArtifact,
+  requireLiveFile,
+  updateArtifact,
+  validateContent,
 } from "../artifacts";
 import { ValidationError } from "../errors";
+import { tableWorkbook } from "../office/csv";
 import { lineLocale, personLocale } from "../requester";
+import { originOfActor } from "./access";
+import type { LiveDocs } from "./docs";
 import { liveProblems, newLiveDoc, overLimit } from "./preview";
 
 /**
@@ -76,6 +87,90 @@ export async function createLiveFile(
   } finally {
     doc.destroy();
   }
+}
+
+/**
+ * A table (column names and rows of text) as a live spreadsheet: what an agent saves as a table or a CSV, and an old
+ * table opened as one. One sheet named after the file, its header row bold and frozen.
+ */
+export function createTableSpreadsheet(
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  input: {
+    title: string;
+    columns: readonly string[];
+    rows: readonly (readonly string[])[];
+    channelId?: string | null;
+    threadId?: string | null;
+    note?: string;
+    sharing?: FileSharing;
+  },
+): Promise<ArtifactView> {
+  const { columns, rows, ...file } = input;
+  return createLiveFile(deps, actor, orgId, {
+    ...file,
+    kind: "spreadsheet",
+    init: (doc) => spreadsheetFromData(doc, tableWorkbook(input.title, columns, rows), originOfActor(actor)),
+  });
+}
+
+type Table = { columns: readonly string[]; rows: readonly (readonly string[])[] };
+
+/**
+ * A table an agent saves (`create_artifact` kind table, a new CSV from its computer): a live spreadsheet, or a plain
+ * table when it holds more cells than a spreadsheet takes (a table may be 10,000 rows of 100 columns).
+ */
+export function saveTable(
+  deps: ArtifactDeps,
+  actor: ArtifactActor,
+  orgId: string,
+  input: Table & { title: string },
+): Promise<ArtifactView> {
+  const cells = tableWorkbook(input.title, input.columns, input.rows).sheets[0]?.cells.length ?? 0;
+  if (cells > LIVE_LIMITS.spreadsheet.cells) {
+    const { title, columns, rows } = input;
+    return createArtifact(deps, actor, orgId, { title, content: { kind: "table", columns, rows } });
+  }
+  return createTableSpreadsheet(deps, actor, orgId, input);
+}
+
+/**
+ * A new version of a Drive file from whole content (`update_artifact`, `export_file` with `artifact_id`). A table sent
+ * to a spreadsheet (a CSV exported again to the one it made) becomes its cells, every sheet replaced, through its live
+ * document so people in it watch it change, as a new version. Anything else goes through `updateArtifact`, which
+ * refuses whole content for other live files (and for spreadsheets when no `live` is wired).
+ */
+export async function saveVersion(
+  deps: ArtifactDeps,
+  live: LiveDocs | undefined,
+  actor: ArtifactActor,
+  orgId: string,
+  fileId: string,
+  input: { content: unknown; note?: string | null; title?: string },
+): Promise<{ id: string; version: number; title: string; kind: string }> {
+  const asTable = live && (input.content as { kind?: unknown } | null)?.kind === "table";
+  const sheet = asTable ? await liveFileAccess(deps, actor, orgId, fileId) : null;
+  if (!live || sheet?.kind !== "spreadsheet") return updateArtifact(deps, actor, orgId, fileId, input);
+  const { columns, rows } = validateContent(input.content) as Table;
+  await requireLiveFile(deps, actor, orgId, fileId, { write: true });
+  const title = input.title?.trim() || sheet.artifact.title;
+  if (title !== sheet.artifact.title) await renameArtifact(deps, actor, orgId, fileId, title);
+  const origin = originOfActor(actor);
+  await live.edit(
+    orgId,
+    fileId,
+    origin,
+    (doc) => spreadsheetFromData(doc, tableWorkbook(title, columns, rows), origin),
+    {
+      checkpoint: { note: input.note ?? undefined },
+    },
+  );
+  const [row] = await deps.db
+    .select({ title: schema.artifacts.title, version: schema.artifacts.currentVersion })
+    .from(schema.artifacts)
+    .where(and(eq(schema.artifacts.id, fileId), eq(schema.artifacts.orgId, orgId)));
+  return { id: fileId, kind: "spreadsheet", title: row?.title ?? title, version: row?.version ?? 1 };
 }
 
 /** The first sheet's name in the language of whoever makes the file: a person's own, else the one behind the run. */

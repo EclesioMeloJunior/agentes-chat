@@ -56,14 +56,10 @@ export const ROW_PRESS_DELAY = 80;
  * merged, the last part winning as React Native merges them.
  */
 function rounds(style: unknown): boolean {
-  const radii = new Map<string, unknown>();
-  const merge = (part: unknown) => {
-    if (Array.isArray(part)) for (const one of part) merge(one);
-    else if (part && typeof part === "object")
-      for (const [key, value] of Object.entries(part)) if (key.endsWith("Radius")) radii.set(key, value);
-  };
-  merge(style);
-  return [...radii.values()].some(Boolean);
+  const flat = Array.isArray(style) ? StyleSheet.flatten(style) : style;
+  if (!flat || typeof flat !== "object") return false;
+  for (const key in flat) if (key.endsWith("Radius") && (flat as Record<string, unknown>)[key]) return true;
+  return false;
 }
 
 /**
@@ -72,9 +68,35 @@ function rounds(style: unknown): boolean {
  * draws Material's ripple over it, in its shape: React Native's ripple is a rectangle, so a rounded control clips it
  * (`overflow: "hidden"` where the corner is). Everything pressable in src/ui uses it.
  */
-export function PressScale({
-  to = 0.97,
-  sink = false,
+export const PressScale = ANDROID ? PressTarget : ScaledPress;
+
+/** Only iOS needs a scale worklet. On Android even an idle control used to subscribe to one. */
+function ScaledPress({ to = 0.97, sink = false, onPressIn, onPressOut, ...props }: PressScaleProps) {
+  const { reducedMotion } = useTheme();
+  const k = useSharedValue(0);
+  const animated = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 - (1 - to) * k.value }, { translateY: sink ? 0.5 * k.value : 0 }],
+  }));
+  return (
+    <PressTarget
+      {...props}
+      animated={animated}
+      onPressIn={(e) => {
+        k.value = reducedMotion ? 1 : withTiming(1, PRESS_IN);
+        onPressIn?.(e);
+      }}
+      onPressOut={(e) => {
+        k.value = reducedMotion ? 0 : withTiming(0, PRESS_OUT);
+        onPressOut?.(e);
+      }}
+    />
+  );
+}
+
+function PressTarget({
+  to: _to,
+  sink: _sink,
+  animated,
   haptic = !ANDROID,
   fill = true,
   ripple,
@@ -82,23 +104,24 @@ export function PressScale({
   style,
   children,
   onPress,
-  onPressIn,
-  onPressOut,
   onLongPress,
   disabled,
+  needsOffscreenAlphaCompositing,
   ...rest
-}: PressScaleProps) {
-  const { colors, reducedMotion } = useTheme();
-  const k = useSharedValue(0);
-  const animated = useAnimatedStyle(() => ({
-    transform: [{ scale: 1 - (1 - to) * k.value }, { translateY: sink ? 0.5 * k.value : 0 }],
-  }));
+}: PressScaleProps & { animated?: PressScaleProps["style"] }) {
+  const { colors } = useTheme();
   const bounded = ANDROID && !ripple?.borderless;
   // The wrapper reaches as far as the press does: iOS never asks a view's children about a touch outside it (unless
   // they overflow it), so a `hitSlop` only on the Pressable, which fills the wrapper, was never reached there. Android
   // asks a clipping view's children about a touch only inside its slop, so a clipped wrapper keeps the press's reach.
   return (
-    <Animated.View hitSlop={rest.hitSlop} style={[style, animated, bounded && rounds(style) ? styles.clip : null]}>
+    <Animated.View
+      hitSlop={rest.hitSlop}
+      // A faded control (`opacity` in `style`) fades as one picture: Android otherwise fades its fill and its words
+      // apart, so the words showed the fill through them (a disabled primary's label at about 2:1).
+      needsOffscreenAlphaCompositing={needsOffscreenAlphaCompositing}
+      style={[style, animated, bounded && rounds(style) ? styles.clip : null]}
+    >
       <Pressable
         unstable_pressDelay={PRESS_DELAY}
         android_ripple={rippleOf(ripple?.color ?? colors.ripple, {
@@ -109,14 +132,6 @@ export function PressScale({
         {...rest}
         disabled={disabled}
         style={[fill ? styles.fill : undefined, contentStyle, bounded && rounds(contentStyle) ? styles.clip : null]}
-        onPressIn={(e) => {
-          if (!ANDROID) k.value = reducedMotion ? 1 : withTiming(1, PRESS_IN);
-          onPressIn?.(e);
-        }}
-        onPressOut={(e) => {
-          if (!ANDROID) k.value = reducedMotion ? 0 : withTiming(0, PRESS_OUT);
-          onPressOut?.(e);
-        }}
         {...(onPress
           ? {
               onPress: (e: Parameters<NonNullable<PressableProps["onPress"]>>[0]) => {

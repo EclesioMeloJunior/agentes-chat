@@ -1,4 +1,3 @@
-import { formatList } from "@agenteschat/i18n/format";
 import type { TFunction } from "i18next";
 import type { OrgRole, PermissionArea, Person, RowHolders } from "../api/types";
 import { can, type RolePermission } from "./permissions";
@@ -41,43 +40,6 @@ export const COMPUTER_KEYS: readonly string[] = [
   "control_browsers",
   "control_computers",
 ];
-const computerKeysOf = (role: Pick<OrgRole, "kind">) =>
-  isEveryone(role)
-    ? ({ browser: "own_browsers", full: "own_computers" } as const)
-    : ({ browser: "control_browsers", full: "control_computers" } as const);
-
-/** The level a set of keys gives on `role`'s reach. */
-const levelIn = (keys: Set<string>, role: Pick<OrgRole, "kind">): ComputerLevel => {
-  const k = computerKeysOf(role);
-  return keys.has(k.full) ? "full" : keys.has(k.browser) ? "browser" : "none";
-};
-
-/** The role's computer level (`administrator` and its own keys), and what `everyone` already gives it (`base`). */
-export function computerLevelOf(role: OrgRole, everyone: OrgRole | undefined) {
-  return { level: levelIn(grants(role.permissions), role), base: levelIn(baseOf(role, everyone), role) };
-}
-
-const COMPUTER_LEVELS: readonly ComputerLevel[] = ["none", "browser", "full"];
-
-/**
- * The computers' choice on `role`: the levels from what `everyone` already gives up (below it isn't offered), the one
- * shown, and the reach its lines speak of (`rolesPage.computer.<reach>.<level>`).
- */
-export function computerChoice(role: OrgRole, everyone: OrgRole | undefined) {
-  const { level, base } = computerLevelOf(role, everyone);
-  const options = COMPUTER_LEVELS.slice(COMPUTER_LEVELS.indexOf(base));
-  return {
-    options,
-    shown: options.includes(level) ? level : base,
-    reach: isEveryone(role) ? ("own" as const) : ("every" as const),
-  };
-}
-
-/** The role's keys with its computer level set (the rest untouched). */
-export function withComputerLevel(role: OrgRole, level: ComputerLevel): string[] {
-  const keep = role.permissions.filter((k) => !COMPUTER_KEYS.includes(k));
-  return level === "none" ? keep : [...keep, computerKeysOf(role)[level]];
-}
 
 /** The one row the four computer keys make (`COMPUTERS_ROW` on the server): a ladder of five steps. */
 export const COMPUTERS_ROW = "computers";
@@ -399,6 +361,7 @@ export const SUMMARY_ORDER: readonly RolePermission[] = [
   "assign_work",
   "post",
   "create_channels",
+  "record_calls",
   "edit_wiki",
   "upload_files",
 ];
@@ -443,21 +406,6 @@ export function levelOf(role: OrgRole, area: PermissionArea, everyone: OrgRole |
   return "custom";
 }
 
-/** The levels to offer: "use" only when it gives more than `everyone` already does. */
-export function levelOptions(role: OrgRole, area: PermissionArea, everyone: OrgRole | undefined): AreaLevel[] {
-  const base = baseOf(role, everyone);
-  return area.use.some((k) => !base.has(k)) ? ["none", "use", "manage"] : ["none", "manage"];
-}
-
-/** The role's keys with the area set to `level` (the rest untouched). */
-export function withLevel(role: OrgRole, area: PermissionArea, level: AreaLevel): string[] {
-  if (level === "custom") return role.permissions;
-  const keys = areaKeys(area);
-  const keep = role.permissions.filter((k) => !keys.includes(k));
-  const add = level === "use" ? area.use : level === "manage" ? keys : [];
-  return [...keep, ...add];
-}
-
 /** One key of a role: on, and where it comes from when the role can't turn it off (Administrador or Todos). */
 export function keyState(role: OrgRole, everyone: OrgRole | undefined, key: string) {
   const viaAdmin = role.permissions.includes("administrator");
@@ -470,45 +418,9 @@ export function keyState(role: OrgRole, everyone: OrgRole | undefined, key: stri
 export const withKey = (role: OrgRole, key: string, on: boolean) =>
   on ? [...new Set([...role.permissions, key])] : role.permissions.filter((k) => k !== key);
 
-/**
- * What sums a role up, most telling first: its own keys past what `everyone` gives (every key of `everyone` for
- * itself). `administrator` stands alone.
- */
-export function summaryKeys(role: OrgRole, everyone: OrgRole | undefined): RolePermission[] {
-  if (role.permissions.includes("administrator")) return ["administrator"];
-  const base = baseOf(role, everyone);
-  const own = new Set(role.permissions);
-  return SUMMARY_ORDER.filter((k) => own.has(k) && !base.has(k));
-}
-
 /** An area's level as said on screen: `everyone`'s lowest is "Nada", any other role's "Como Todos". */
 export const levelLabel = (t: TFunction, role: Pick<OrgRole, "kind">, level: AreaLevel) =>
   level === "none" && isEveryone(role) ? t("rolesPage.levels.nothing") : t(`rolesPage.levels.${level}`);
-
-/** The line under an area: what the role reaches there (`everyone`'s included), or all of it as Administrador. */
-export function areaLine(t: TFunction, locale: string, role: OrgRole, area: PermissionArea, everyone?: OrgRole) {
-  if (!isEveryone(role) && role.permissions.includes("administrator")) return t("rolesPage.viaAdmin");
-  const reach = areaReach(role, area, everyone);
-  return reach.length
-    ? formatList(
-        locale,
-        reach.map((k) => t(`permissions.${k as RolePermission}.short`)),
-      )
-    : t("rolesPage.nothing");
-}
-
-/** The sentence that sums a role up: its own keys past what `everyone` gives, the first three, "and N more". */
-export function roleSummary(t: TFunction, locale: string, role: OrgRole, everyone: OrgRole | undefined) {
-  const keys = summaryKeys(role, everyone);
-  if (keys[0] === "administrator") return t("rolesPage.summary.admin");
-  const words = keys.slice(0, 3).map((k) => t(`permissions.${k}.say`));
-  if (keys.length > 3) words.push(t("rolesPage.summary.more", { count: keys.length - 3 }));
-  if (isEveryone(role))
-    return keys.length
-      ? t("rolesPage.summary.everyone", { list: formatList(locale, words) })
-      : t("rolesPage.summary.everyoneNone");
-  return keys.length ? t("rolesPage.summary.extra", { list: formatList(locale, words) }) : t("rolesPage.summary.none");
-}
 
 /** A person's rank: their highest role's position (an owner above all, `Infinity` with none). */
 export function rankOf(person: Pick<Person, "role" | "roleIds">, roles: readonly OrgRole[]) {

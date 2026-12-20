@@ -15,6 +15,7 @@ import { parsePairLink } from "../../control/pair";
 import { serverName } from "../../control/server";
 import { devFirstStart } from "../../dev/first-run-start";
 import { SheetFrame } from "../sheets/SheetFrame";
+import { useWindowBar } from "../window-bar";
 import { Connect, Install, LinkSheet } from "./Company";
 import { type ServerWays, useDiscovery } from "./discovery";
 import { FirstSky } from "./Flow";
@@ -46,6 +47,7 @@ export function FirstRun({
   linkOnly?: boolean;
 } = {}) {
   const host = useHost();
+  const bar = useWindowBar();
   // Development only (`?first=`): the state to open on.
   const [dev] = useState(() => devFirstStart(host.fake));
   const [screen, setScreen] = useState<FirstScreen>(() =>
@@ -280,7 +282,7 @@ export function FirstRun({
         />
       );
     case "install":
-      return <Install onBack={back} onConnect={() => go("company")} />;
+      return <Install onBack={back} />;
     case "here":
       return (
         <RunHere start={dev} onBack={back} onUse={finish} onConfirm={confirm} onLink={openLink} onBusy={setBusy} />
@@ -305,7 +307,7 @@ export function FirstRun({
       ) : (
         <div className="dk-first">
           <FirstSky />
-          <SheetFrame mode="full" mac={host.platform === "mac"}>
+          <SheetFrame mode="full" bar={bar}>
             {sheet}
           </SheetFrame>
         </div>
@@ -322,7 +324,6 @@ export function FirstRun({
           onCloud={(page) => void finish(CLOUD_SERVER, page)}
           onHere={() => go("here")}
           onCompany={() => go("company")}
-          onInstall={() => go("install")}
           onLeave={serverOpen && trail.length === 0 ? leave : undefined}
         />
       );

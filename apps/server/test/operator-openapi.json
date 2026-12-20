@@ -155,6 +155,13 @@
                 "heapTotalBytes": {
                   "type": "integer"
                 },
+                "externalBytes": {
+                  "type": ["integer", "null"],
+                  "description": "Memory outside the JS heap (strings and buffers held natively); null: not recorded yet."
+                },
+                "arrayBuffersBytes": {
+                  "type": ["integer", "null"]
+                },
                 "eventLoopP99Ms": {
                   "type": ["number", "null"],
                   "description": "How late its event loop ran what was due over its last minute; null before one ended."
@@ -237,6 +244,10 @@
                     "required": ["reports"]
                   },
                   "description": "What the apps that reported to it over its last minute measured, by platform (`ios`, `android`, `web`, and the desktop app on each system: `macos`, `windows`, `linux`): cold start to the first screen and to the first rows, JavaScript stalls, heap, the desktop's web view memory (`webviewBytes`), reads after each return to the app, socket reconnects. Null: no report."
+                },
+                "machineHellosBusy": {
+                  "type": "integer",
+                  "description": "Computers' reconnects it turned away busy over its last minute (`MACHINE_HELLOS_AT_ONCE`): each tries again 2 to 10 seconds later. Many after a restart is the cap at work, not computers down."
                 }
               },
               "required": [
@@ -248,11 +259,14 @@
                 "rssBytes",
                 "heapUsedBytes",
                 "heapTotalBytes",
+                "externalBytes",
+                "arrayBuffersBytes",
                 "eventLoopP99Ms",
                 "eventLoopMaxMs",
                 "heapSnapshot",
                 "routes",
-                "clientVitals"
+                "clientVitals",
+                "machineHellosBusy"
               ]
             },
             "description": "Every process on this database that wrote its vitals in the last 5 minutes (the app's and every worker's), the newest first."
@@ -307,6 +321,22 @@
           }
         },
         "required": ["n", "p50", "p95", "max"]
+      },
+      "OperatorJevCheck": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["off", "ok", "invalid", "no_credit"],
+            "description": "`off`: no key. `invalid`: TypeSafe or OpenRouter refused the key. `no_credit`: its account is out of credit. A limit, an outage or no answer within 5 s leaves the state as it was, `ok` until a call said otherwise."
+          },
+          "via": {
+            "type": ["string", "null"],
+            "enum": ["typesafe", "openrouter", null],
+            "description": "Where Jev is called and paid."
+          }
+        },
+        "required": ["state", "via"]
       },
       "OperatorOrgPage": {
         "type": "object",
@@ -576,6 +606,37 @@
             "maximum": 100000,
             "default": null,
             "description": "What vendors that bill this server per call (X) may charge for it in a UTC calendar month, in US$, as estimated from their price lists. A call that could take it past is refused (`connector.capped`), with nothing done. Null (or left out): no limit."
+          },
+          "biggerComputer": {
+            "type": ["object", "null"],
+            "properties": {
+              "cpus": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1024
+              },
+              "memoryGb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65536
+              }
+            },
+            "default": null,
+            "required": ["cpus", "memoryGb"],
+            "description": "Not a limit: the computer another plan gives. While agents wait for room on its computer, the web app offers it to whoever pays (`payerUserId`) and tells other owners and admins to ask them; never on the phone. Null (or left out): nothing offered."
+          },
+          "biggerDisk": {
+            "type": ["object", "null"],
+            "properties": {
+              "gb": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1048576
+              }
+            },
+            "default": null,
+            "required": ["gb"],
+            "description": "Not a limit: the computer's disk another plan gives, in GB. Once its disk is almost full, the web app offers it to whoever pays (`payerUserId`) and tells other owners and admins to ask them, and the email to them says it; never on the phone. Null (or left out): nothing offered."
           }
         },
         "required": ["members", "storageBytes", "uploadBytesPerDay", "platformUsdPerMonth"],
@@ -1233,6 +1294,27 @@
           "deletedAt": {
             "type": ["string", "null"],
             "description": "When it was removed. Always null in a workspace's list, which leaves removed computers out."
+          },
+          "egressStalledAt": {
+            "type": ["string", "null"],
+            "description": "A person's computer that lends its internet (ADR 0237): since when it is online but its lent connections fail, so the workspace's agents go their usual way, or have none where it is lent \"only\". Cleared by the next connection it carries. Null for every other computer."
+          },
+          "egressShare": {
+            "type": "boolean",
+            "description": "A person's computer: whether it lends its internet to the workspace's agents (ADR 0237). The column's value for every other computer, where it means nothing."
+          },
+          "egressOnly": {
+            "type": "boolean",
+            "description": "With `egressShare`: the workspace's agents use only this computer's internet (\"Use only this computer's internet\"), and have none while it carries nothing."
+          },
+          "egressVia": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The lending computer carrying this computer's agents' connections now (ADR 0237). Null: none does, and they go their own way."
+          },
+          "lentCutOffSince": {
+            "type": ["string", "null"],
+            "description": "The workspace's computer: since when its agents have no internet because they use only a person's computer's (\"Use only this computer's internet\") and none such carries it, offline or passing nothing on. Null: they have internet, and for every other computer."
           }
         },
         "required": [
@@ -1256,7 +1338,12 @@
           "openTasks",
           "holds",
           "waitingRuns",
-          "deletedAt"
+          "deletedAt",
+          "egressStalledAt",
+          "egressShare",
+          "egressOnly",
+          "egressVia",
+          "lentCutOffSince"
         ]
       },
       "OperatorStandby": {
@@ -1332,6 +1419,140 @@
           }
         },
         "required": ["moving"]
+      },
+      "OperatorAgentsReach": {
+        "type": "object",
+        "properties": {
+          "machineId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["connected", "host", "managed"]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "cause": {
+            "type": ["string", "null"],
+            "enum": ["lent_offline", "lent_stalled", "ours", "own", null],
+            "description": "Why its agents have no internet: `lent_offline` / `lent_stalled` the workspace uses only a person's computer's internet and it is offline or carries nothing, `ours` our side reconnects the workspace's computer, `own` a person's computer or a server with no internet of its own. Null: they reach it."
+          },
+          "since": {
+            "type": ["string", "null"],
+            "description": "When the outage began; it stays put for the whole cut."
+          },
+          "causeMachineId": {
+            "type": ["string", "null"],
+            "description": "The lent computer for a lent cause, else this one."
+          },
+          "lender": {
+            "type": ["object", "null"],
+            "properties": {
+              "machineId": {
+                "type": "string"
+              },
+              "online": {
+                "type": "boolean"
+              },
+              "stalled": {
+                "type": "boolean"
+              },
+              "only": {
+                "type": "boolean"
+              },
+              "pairedByUserId": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["machineId", "online", "stalled", "only", "pairedByUserId"]
+          },
+          "waitingRuns": {
+            "type": "integer",
+            "description": "Runs waiting on that outage now."
+          },
+          "lastNetworkFailureAt": {
+            "type": ["string", "null"]
+          },
+          "lastSuccessAt": {
+            "type": ["string", "null"]
+          },
+          "fix": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": ["lent_offline", "lent_stalled", "ours", "own", "ok"]
+              },
+              "words": {
+                "type": "string"
+              }
+            },
+            "required": ["code", "words"],
+            "description": "Fixed English of ours for the cause and its fix: never anything a customer typed."
+          }
+        },
+        "required": [
+          "machineId",
+          "kind",
+          "ok",
+          "cause",
+          "since",
+          "causeMachineId",
+          "lender",
+          "waitingRuns",
+          "lastNetworkFailureAt",
+          "lastSuccessAt",
+          "fix"
+        ]
+      },
+      "OperatorMachineNetworkFailure": {
+        "type": "object",
+        "properties": {
+          "machineId": {
+            "type": "string"
+          },
+          "orgId": {
+            "type": "string"
+          },
+          "lastNetworkFailureAt": {
+            "type": "string"
+          },
+          "lastSuccessAt": {
+            "type": ["string", "null"]
+          },
+          "lentOnly": {
+            "type": ["object", "null"],
+            "properties": {
+              "lending": {
+                "type": "boolean"
+              },
+              "lenders": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "machineId": {
+                      "type": "string"
+                    },
+                    "online": {
+                      "type": "boolean"
+                    },
+                    "paused": {
+                      "type": "boolean"
+                    },
+                    "stalled": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["machineId", "online", "paused", "stalled"]
+                }
+              }
+            },
+            "required": ["lending", "lenders"]
+          }
+        },
+        "required": ["machineId", "orgId", "lastNetworkFailureAt", "lastSuccessAt", "lentOnly"]
       },
       "OperatorSignup": {
         "type": "object",
@@ -5566,6 +5787,7 @@
                   "mission_stopped",
                   "mission_closed",
                   "mission_executor_changed",
+                  "code_session_closed",
                   "routine_superseded",
                   "routine_waiting_plan",
                   "routine_waiting_budget",
@@ -5714,7 +5936,7 @@
                 },
                 "tool": {
                   "type": ["string", "null"],
-                  "description": "A tool call's and its result's. An error's whose `reason` is `brain_stalled`: the CLI's own tool it hung in."
+                  "description": "A tool call's and its result's. An error's whose `reason` is `brain_stalled`: the CLI's own tool it hung in; `brain_refused`: the tool the CLI refused on its own."
                 },
                 "builtIn": {
                   "type": ["boolean", "null"],
@@ -5734,7 +5956,7 @@
                 },
                 "code": {
                   "type": ["string", "null"],
-                  "description": "An error's, or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `account_on_hold`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`."
+                  "description": "An error's, or a tool result's own (`tool.unknown`, `tool.invalid_input`, `tool.failed`, `tool.not_allowed`…). On an error whose `reason` is `no_ai`: why the run had nothing to think with, one of `no_key`, `not_signed_in`, `no_computer`, `cli_missing`, `computer_away`, `computer_failed`, `cli_failed`, `plan_limit`, `model_limit`, `model_region`, `model_off`, `plan_inactive`, `commands_off`, `plan_not_shared`, `plans_not_yours`, `runner_outdated`, `plan_tools`, `account_on_hold`, `plan_hold`, `plan_unattended`; null on a run from before the server kept it. On an error whose `reason` is `brain_stalled` (the computer stopped the CLI after it said nothing for too long): where it was, `model` (waiting for the model's answer), `tool` (in one of its own tools, `tool`) or `compacting`. On an error whose `reason` is `brain_refused` (the CLI refused a call of its own before it ran or reached the bridge): who refused it, `auto_review` (Codex's automatic approval review) or `codex` (Codex itself, as an MCP call it declined)."
                 },
                 "errorClass": {
                   "type": ["string", "null"],
@@ -5758,7 +5980,7 @@
                 },
                 "reason": {
                   "type": ["string", "null"],
-                  "description": "An error's: `transient`, `provider_outage`, `brain_unavailable`, `brain_stalled`, `usage_wait`, `no_ai`, `canceled`, `gave_up`, `recovered`, `interrupted`… A `context` step's that handed the run's unread messages on to another run (`redispatchedMessageIds`): why, one of `done`, `failed`, `canceled`, `interrupted`, `swept`, `held`. A `context` step with `steerTriage`: how the triage said the agent takes a message sent while it works (`stop`, `interrupt`, `add`, `answer`, `queue`, `elsewhere`). One with `talkerDecision`: what the fast reply decided about that message (`reply`, `pass`, `error`, or why it was skipped)."
+                  "description": "An error's: `transient`, `provider_outage`, `brain_unavailable`, `brain_stalled`, `brain_refused`, `usage_wait`, `no_ai`, `canceled`, `gave_up`, `recovered`, `interrupted`… A `context` step's that handed the run's unread messages on to another run (`redispatchedMessageIds`): why, one of `done`, `failed`, `canceled`, `interrupted`, `swept`, `held`. A `context` step with `steerTriage`: how the triage said the agent takes a message sent while it works (`stop`, `interrupt`, `add`, `answer`, `queue`, `elsewhere`). One with `talkerDecision`: what the fast reply decided about that message (`reply`, `pass`, `error`, or why it was skipped)."
                 },
                 "toRunId": {
                   "type": ["string", "null"],
@@ -5826,6 +6048,32 @@
                     "type": "string"
                   },
                   "description": "A `context` step's: the names of what it noted (`autoModel`, `brainFallback`, `passed`, `steeredMessageIds`…), never the notes."
+                },
+                "autoModel": {
+                  "type": ["object", "null"],
+                  "properties": {
+                    "source": {
+                      "type": "string",
+                      "enum": ["judge", "timeout", "error", "none", "kept", "conversation"],
+                      "description": "`judge`: the judge chose; `conversation`: kept from the agent's earlier run in the conversation; `timeout`, `error`, `none` (no judge), `kept` (resumed without one): medium tier, medium effort."
+                    },
+                    "tier": {
+                      "type": ["string", "null"],
+                      "enum": ["small", "medium", "large", null]
+                    },
+                    "effort": {
+                      "type": ["string", "null"],
+                      "enum": ["low", "medium", "high", null],
+                      "description": "Null when the brain takes no effort setting."
+                    }
+                  },
+                  "required": ["source", "tier", "effort"],
+                  "description": "A `context` step with `autoModel`: the model tier and effort Automático chose."
+                },
+                "toolGroupsSource": {
+                  "type": ["string", "null"],
+                  "enum": ["judge", "timeout", "error", "none", null],
+                  "description": "A `context` step with `toolGroups`: `judge`, or why the run loaded its tools without the judge's answer (`timeout`, `error`, `none`)."
                 }
               },
               "required": [
@@ -5849,7 +6097,9 @@
                 "inputDigest",
                 "durationMs",
                 "messageId",
-                "records"
+                "records",
+                "autoModel",
+                "toolGroupsSource"
               ]
             },
             "description": "In order. Never a tool's input or result, a model's words or a prompt."
@@ -6894,6 +7144,24 @@
                       },
                       "description": "The router's own marks on the pick (`follow-up`, `default`, `alone`, `talking to`, `for people`, `held back`…), never a model's words about the message. When nobody was picked: `under need gate` (the message's need for an agent scored under the gate) and `default cap` (the pick it would have had by default was past the hour's limit)."
                     },
+                    "dropped": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "agentId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "why": {
+                            "type": "string",
+                            "enum": ["out_of_office"]
+                          }
+                        },
+                        "required": ["agentId", "why"]
+                      },
+                      "description": "Agents left out of `candidates` before any step read the message, and why: `out_of_office`, its plan or budget read as used up. Empty from a core before this was kept."
+                    },
                     "error": {
                       "type": ["string", "null"],
                       "description": "`no_ai`, `platform_cap`, or the steps that failed before one decided, cut to 300 characters."
@@ -6909,6 +7177,7 @@
                     "needsAgentScore",
                     "selectedAgentIds",
                     "reasonCodes",
+                    "dropped",
                     "error"
                   ]
                 },
@@ -7061,6 +7330,7 @@
                             "mission_stopped",
                             "mission_closed",
                             "mission_executor_changed",
+                            "code_session_closed",
                             "routine_superseded",
                             "routine_waiting_plan",
                             "routine_waiting_budget",
@@ -7544,6 +7814,24 @@
                 },
                 "description": "The router's own marks on the pick (`follow-up`, `default`, `alone`, `talking to`, `for people`, `held back`…), never a model's words about the message. When nobody was picked: `under need gate` (the message's need for an agent scored under the gate) and `default cap` (the pick it would have had by default was past the hour's limit)."
               },
+              "dropped": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "agentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "why": {
+                      "type": "string",
+                      "enum": ["out_of_office"]
+                    }
+                  },
+                  "required": ["agentId", "why"]
+                },
+                "description": "Agents left out of `candidates` before any step read the message, and why: `out_of_office`, its plan or budget read as used up. Empty from a core before this was kept."
+              },
               "error": {
                 "type": ["string", "null"],
                 "description": "`no_ai`, `platform_cap`, or the steps that failed before one decided, cut to 300 characters."
@@ -7558,6 +7846,7 @@
               "needsAgentScore",
               "selectedAgentIds",
               "reasonCodes",
+              "dropped",
               "error"
             ],
             "description": "Null: no decision was stored for it."
@@ -8140,6 +8429,7 @@
                         "mission_stopped",
                         "mission_closed",
                         "mission_executor_changed",
+                        "code_session_closed",
                         "routine_superseded",
                         "routine_waiting_plan",
                         "routine_waiting_budget",
@@ -8458,6 +8748,32 @@
           }
         },
         "required": ["routines", "next"]
+      },
+      "OperatorRoutineTrusted": {
+        "type": "object",
+        "properties": {
+          "routineId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "trusted": {
+            "type": "boolean"
+          }
+        },
+        "required": ["routineId", "trusted"]
+      },
+      "OperatorRoutinePaused": {
+        "type": "object",
+        "properties": {
+          "routineId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "paused": {
+            "type": "boolean"
+          }
+        },
+        "required": ["routineId", "paused"]
       },
       "OperatorNotificationPage": {
         "type": "object",
@@ -8954,6 +9270,12 @@
           "cursor": {
             "type": "string",
             "description": "The previous page's `next`."
+          },
+          "readableBy": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "description": "An account the read is held to: the conversation must be one it reads in the app and is in (a channel it joined, a public channel, its own direct conversation, a task or file it reads), never a private channel it reads only as an administrator (403 `reveal.not_readable`). Kept in the `content.viewed` event and the audit entry."
           },
           "reason": {
             "type": "string",
@@ -9656,6 +9978,146 @@
           }
         },
         "required": ["name"]
+      },
+      "OperatorDbHealth": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "When it was read."
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pid": {
+                  "type": "integer"
+                },
+                "application": {
+                  "type": "string",
+                  "description": "Its `application_name`; empty for none."
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "waitEventType": {
+                  "type": ["string", "null"]
+                },
+                "waitEvent": {
+                  "type": ["string", "null"]
+                },
+                "querySeconds": {
+                  "type": ["number", "null"],
+                  "description": "Since its statement started."
+                },
+                "xactSeconds": {
+                  "type": ["number", "null"],
+                  "description": "Since its transaction started; null outside one."
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The sessions it waits for (`pg_blocking_pids`)."
+                },
+                "fingerprint": {
+                  "type": ["string", "null"],
+                  "description": "Its statement with every string and number a `?` and every comment gone, 500 characters at most; null where it can't be read so (a comment inside another) or the role may not see it."
+                }
+              },
+              "required": [
+                "pid",
+                "application",
+                "state",
+                "waitEventType",
+                "waitEvent",
+                "querySeconds",
+                "xactSeconds",
+                "blockedBy",
+                "fingerprint"
+              ]
+            },
+            "description": "This database's client sessions that are not idle, the one open longest first, 100 at most."
+          },
+          "locks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pid": {
+                  "type": "integer"
+                },
+                "blockedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  },
+                  "description": "The sessions it waits for (`pg_blocking_pids`)."
+                },
+                "lockType": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "relation": {
+                  "type": ["string", "null"],
+                  "description": "The table's or index's name, for a lock on one."
+                },
+                "waitSeconds": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["pid", "blockedBy", "lockType", "mode", "relation", "waitSeconds"]
+            },
+            "description": "Each lock not granted, the longest waiting first, 100 at most."
+          },
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "application": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "count": {
+                  "type": "integer"
+                }
+              },
+              "required": ["application", "state", "count"]
+            },
+            "description": "This database's client connections by application and state, the most first."
+          },
+          "replication": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "application": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": ["string", "null"]
+                },
+                "lagBytes": {
+                  "type": ["number", "null"],
+                  "description": "WAL not yet replayed there; null on a standby."
+                },
+                "replayLagSeconds": {
+                  "type": ["number", "null"]
+                }
+              },
+              "required": ["application", "state", "lagBytes", "replayLagSeconds"]
+            },
+            "description": "Each replica streaming from this database; empty with none."
+          }
+        },
+        "required": ["at", "sessions", "locks", "connections", "replication"]
       }
     },
     "parameters": {}
@@ -9700,6 +10162,35 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OperatorVitals"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jev/check": {
+      "post": {
+        "tags": ["Operator"],
+        "summary": "Asks Jev with the installation's key now, and says whether the key works",
+        "description": "One tiny real call (about 50 tokens), so out of credit shows whichever process met it: Jev's state is each process's own, in memory. A key found working again is used again at once by this process.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorJevCheck"
                 }
               }
             }
@@ -10369,6 +10860,12 @@
                 "properties": {
                   "hold": {
                     "$ref": "#/components/schemas/OperatorBillingHold"
+                  },
+                  "payer": {
+                    "type": ["string", "null"],
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "The account that paid, when lifting the first plan's hold: product analytics' `plan_started` goes under them when they are a member, else under the workspace's first owner (ADR 0274)."
                   }
                 },
                 "required": ["hold"]
@@ -11637,6 +12134,136 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{orgId}/agents-reach": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Whether each of the workspace's computers' agents reach the internet, and why not",
+        "description": "Oldest computer first. The same answer the apps read (the agents' line, their receipt, the computer's page, the inbox item): the cause, since when, the computer cut off, the lent computer's facts, how many runs wait on it, its sign-ins' last network failure and success, and the fix in fixed words. Ids, times and counts only: never a name anyone typed.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "computers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OperatorAgentsReach"
+                      }
+                    }
+                  },
+                  "required": ["computers"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/machine-network": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Workspaces' own computers whose agents can't get out now",
+        "description": "Each workspace's own computer whose newest failed turn on an AI sign-in failed for want of a network (DNS or connection errors: what a run reads as the provider's outage) within `minutes`, later than any turn on its sign-ins succeeded. `lentOnly`: its workspace uses only the internet of the people's computers listed, so a restart of its own computer changes nothing; null where it doesn't.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440,
+              "default": 30
+            },
+            "required": false,
+            "name": "minutes",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "machines": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OperatorMachineNetworkFailure"
+                      }
+                    }
+                  },
+                  "required": ["machines"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
             "content": {
               "application/json": {
                 "schema": {
@@ -13063,6 +13690,698 @@
           },
           "401": {
             "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/analytics/captcha": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "CAPTCHA outcomes, actual spend and latency, without solution artifacts",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": true,
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": true,
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "orgId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "agentId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "required": false,
+            "name": "site",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": false,
+            "name": "provider",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "from": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "to": {
+                      "type": "string",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                    },
+                    "totals": {
+                      "type": "object",
+                      "properties": {
+                        "attempts": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "accepted": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "rejected": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "failed": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "pending": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "spendNanoUsd": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "latency": {
+                          "type": "object",
+                          "properties": {
+                            "p50Ms": {
+                              "type": ["integer", "null"],
+                              "minimum": 0
+                            },
+                            "p90Ms": {
+                              "type": ["integer", "null"],
+                              "minimum": 0
+                            }
+                          },
+                          "required": ["p50Ms", "p90Ms"]
+                        }
+                      },
+                      "required": ["attempts", "accepted", "rejected", "failed", "pending", "spendNanoUsd", "latency"]
+                    },
+                    "month": {
+                      "type": "object",
+                      "properties": {
+                        "month": {
+                          "type": "string"
+                        },
+                        "allowanceNanoUsd": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "spendNanoUsd": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": ["month", "allowanceNanoUsd", "spendNanoUsd"]
+                    },
+                    "days": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "attempts": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "accepted": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "rejected": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "failed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "pending": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "spendNanoUsd": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "latency": {
+                            "type": "object",
+                            "properties": {
+                              "p50Ms": {
+                                "type": ["integer", "null"],
+                                "minimum": 0
+                              },
+                              "p90Ms": {
+                                "type": ["integer", "null"],
+                                "minimum": 0
+                              }
+                            },
+                            "required": ["p50Ms", "p90Ms"]
+                          },
+                          "day": {
+                            "type": "string",
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                          }
+                        },
+                        "required": [
+                          "attempts",
+                          "accepted",
+                          "rejected",
+                          "failed",
+                          "pending",
+                          "spendNanoUsd",
+                          "latency",
+                          "day"
+                        ]
+                      }
+                    },
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "orgId": {
+                            "type": ["string", "null"],
+                            "format": "uuid"
+                          },
+                          "agentId": {
+                            "type": ["string", "null"],
+                            "format": "uuid"
+                          },
+                          "site": {
+                            "type": "string"
+                          },
+                          "provider": {
+                            "type": "string"
+                          },
+                          "attempts": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "accepted": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "rejected": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "failed": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "pending": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "spendNanoUsd": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "latency": {
+                            "type": "object",
+                            "properties": {
+                              "p50Ms": {
+                                "type": ["integer", "null"],
+                                "minimum": 0
+                              },
+                              "p90Ms": {
+                                "type": ["integer", "null"],
+                                "minimum": 0
+                              }
+                            },
+                            "required": ["p50Ms", "p90Ms"]
+                          }
+                        },
+                        "required": [
+                          "orgId",
+                          "agentId",
+                          "site",
+                          "provider",
+                          "attempts",
+                          "accepted",
+                          "rejected",
+                          "failed",
+                          "pending",
+                          "spendNanoUsd",
+                          "latency"
+                        ]
+                      }
+                    },
+                    "groupsMore": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["from", "to", "totals", "month", "days", "groups", "groupsMore"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/captcha-policy": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Managed CAPTCHA policy, provider configuration status and operator blocklist",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "defaultEnabled": {
+                      "type": "boolean"
+                    },
+                    "allowanceNanoUsd": {
+                      "type": "number",
+                      "enum": [2000000000]
+                    },
+                    "optOutOrgIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "blockedDomains": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "changedAt": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["defaultEnabled", "allowanceNanoUsd", "optOutOrgIds", "blockedDomains", "changedAt"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Change the managed default or operator-only CAPTCHA blocklist",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "defaultEnabled": {
+                    "type": "boolean"
+                  },
+                  "optOut": {
+                    "type": "boolean"
+                  },
+                  "allowanceNanoUsd": {
+                    "type": "number",
+                    "enum": [2000000000]
+                  },
+                  "blockedDomains": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "maxItems": 500
+                  }
+                },
+                "required": ["allowanceNanoUsd"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "defaultEnabled": {
+                      "type": "boolean"
+                    },
+                    "allowanceNanoUsd": {
+                      "type": "number",
+                      "enum": [2000000000]
+                    },
+                    "changedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "newAttemptsStopped": {
+                      "type": "boolean"
+                    },
+                    "cancellationRequested": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "defaultEnabled",
+                    "allowanceNanoUsd",
+                    "changedAt",
+                    "newAttemptsStopped",
+                    "cancellationRequested"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{orgId}/captcha-policy": {
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Opt a workspace out of managed CAPTCHA recovery, or restore its inheritance",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "defaultEnabled": {
+                    "type": "boolean"
+                  },
+                  "optOut": {
+                    "type": "boolean"
+                  },
+                  "allowanceNanoUsd": {
+                    "type": "number",
+                    "enum": [2000000000]
+                  },
+                  "blockedDomains": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "maxItems": 500
+                  }
+                },
+                "required": ["allowanceNanoUsd"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "defaultEnabled": {
+                      "type": "boolean"
+                    },
+                    "allowanceNanoUsd": {
+                      "type": "number",
+                      "enum": [2000000000]
+                    },
+                    "changedAt": {
+                      "type": ["string", "null"]
+                    },
+                    "newAttemptsStopped": {
+                      "type": "boolean"
+                    },
+                    "cancellationRequested": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "defaultEnabled",
+                    "allowanceNanoUsd",
+                    "changedAt",
+                    "newAttemptsStopped",
+                    "cancellationRequested"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/captcha-reconciliation": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "Uncertain CAPTCHA submissions and budget holds awaiting operator reconciliation",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "attemptId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "orgId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "provider": {
+                        "type": ["string", "null"]
+                      },
+                      "providerAttemptDigest": {
+                        "type": ["string", "null"]
+                      },
+                      "reservedNanoUsd": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "actualNanoUsd": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "createdAt": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "attemptId",
+                      "orgId",
+                      "provider",
+                      "providerAttemptDigest",
+                      "reservedNanoUsd",
+                      "actualNanoUsd",
+                      "createdAt"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -15244,6 +16563,176 @@
         }
       }
     },
+    "/orgs/{orgId}/routines/{routineId}/trusted": {
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Mark a webhook routine as called by the workspace's own systems, or not",
+        "description": "Trusted, its calls' runs are not fed by a webhook: they act as any routine's run, with its creator's authority and its agent's approvals level (code runs on its computer, the owner's MCP servers load). Off (every routine's default), they act for nobody. Recorded in the workspace's audit log as `operator.routine_trusted_changed` when it changes. 404: no webhook routine with this id in this workspace.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "routineId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "trusted": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["trusted"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorRoutineTrusted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orgs/{orgId}/routines/{routineId}/paused": {
+      "put": {
+        "tags": ["Operator"],
+        "summary": "Pause or resume a routine",
+        "description": "As a person does on the routine's page: paused, it has no next run, its work in progress stops and what was approved ahead for it is withdrawn; resumed, it runs from its next slot and why it paused itself is cleared. For an outage, or a routine that harms its workspace. Recorded in the workspace's audit log as `operator.routine_paused_changed` when it changes. 404: no routine with this id in this workspace.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "orgId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "routineId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "paused": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["paused"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorRoutinePaused"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/orgs/{orgId}/notifications": {
       "get": {
         "tags": ["Operator"],
@@ -16569,6 +18058,35 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/db-health": {
+      "get": {
+        "tags": ["Operator"],
+        "summary": "What this server's database is doing",
+        "description": "Its sessions, lock waits, connections and replicas, from Postgres' statistics views alone: never a table's rows, and never a statement with its values. Postgres shows the server's role the state and statement of its own sessions alone, unless the role holds pg_read_all_stats.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorDbHealth"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token",
             "content": {
               "application/json": {
                 "schema": {

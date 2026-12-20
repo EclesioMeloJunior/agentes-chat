@@ -119,12 +119,8 @@ export function SessionsDialog({
       className="mi-sessions-dialog"
       eyebrow={t("missions.sessions.eyebrow", { title: mission.title })}
       title={t("missions.sessions.title")}
-      subtitle={
-        <span>
-          {t("missions.sessions.count", { count: tasks.length })}
-          {names && mission.machine && ` · ${mission.machine.name}`}
-        </span>
-      }
+      // Its tabs count the sessions: the line under the title says only where they run.
+      subtitle={names && mission.machine ? <span>{mission.machine.name}</span> : undefined}
     >
       <Segmented
         size="sm"

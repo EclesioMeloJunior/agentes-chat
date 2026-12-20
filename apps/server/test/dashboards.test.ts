@@ -12,7 +12,7 @@ beforeEach(async () => {
 });
 afterEach(() => t.close());
 
-type Layout = { position: number; w: 1 | 2; h: 1 | 2 };
+type Layout = { position: number; w: 2 | 4 | 8; h: 2 | 3 | 4 };
 type Widget = {
   id: string;
   dashboardId: string;
@@ -136,6 +136,11 @@ test("the routes need a session and our origin; people outside the workspace see
   expect([403, 404]).toContain((await s.api(zed, `/dashboards/${sales.id}`)).status);
   expect([403, 404]).toContain((await s.api(zed, `/widgets/${widget.id}`)).status);
   const zedOrg = await seedOrg(zed);
+  const crossOrg = await zed(`/api/app/organizations/${zedOrg.orgId}/dashboards/default`, {
+    method: "PUT",
+    json: { defaultDashboardId: sales.id },
+  });
+  expect(crossOrg.status).toBe(404);
   const elsewhere = (path: string) => zed(`/api/app/organizations/${zedOrg.orgId}${path}`);
   const board = await elsewhere(`/dashboards/${sales.id}`);
   expect(board.status).toBe(404);
@@ -300,6 +305,31 @@ test("Use on Home: a board Ana sees goes on her Início alone; one she can't see
   expect((await s.list(s.ana)).homeDashboardId).toBeNull();
 });
 
+test("only administrators can set or clear a workspace default. Members may leave it and follow it again", async () => {
+  const s = await start();
+  const team = await s.newBoard(s.ana, { title: "Team" });
+  const set = (b: Browser, defaultDashboardId: string | null) =>
+    s.api(b, "/dashboards/default", { method: "PUT", json: { defaultDashboardId } });
+  const choose = (homeDashboardId: string | null) =>
+    s.api(s.bia, "/dashboards/home-choice", { method: "PUT", json: { homeDashboardId } });
+  expect((await set(s.ana, team.id)).status).toBe(403);
+  expect((await set(s.lia, "wrong")).status).toBe(400);
+  expect(await read(await set(s.lia, team.id))).toEqual({ defaultDashboardId: team.id });
+  expect((await set(s.ana, null)).status).toBe(403);
+  expect(await s.list(s.bia)).toMatchObject({
+    defaultDashboardId: team.id,
+    homeDashboardId: team.id,
+    followsDefault: true,
+  });
+  expect((await s.list(s.bia)).dashboards[0]?.canEdit).toBe(false);
+  await read(await choose(null));
+  expect(await s.list(s.bia)).toMatchObject({ homeDashboardId: null, followsDefault: false });
+  expect(await read(await choose("default"))).toEqual({ homeDashboardId: team.id });
+  expect(await s.list(s.bia)).toMatchObject({ homeDashboardId: team.id, followsDefault: true });
+  expect(await read(await set(s.owner, null))).toEqual({ defaultDashboardId: null });
+  expect(await s.list(s.bia)).toMatchObject({ defaultDashboardId: null, homeDashboardId: null });
+});
+
 test("My Home: made on first read, then the same board, its person's alone, never shared or deleted", async () => {
   const s = await start();
   const home = await read<Board>(await s.api(s.ana, "/dashboards/home"));
@@ -331,8 +361,8 @@ test("My Home: made on first read, then the same board, its person's alone, neve
   expect(await codeOf(shared)).toBe("dashboard.home_fixed");
 
   const tiles: Tile[] = [
-    { key: "waiting", position: 1, w: 1, h: 1 },
-    { key: "working", position: 0, w: 2, h: 2 },
+    { key: "waiting", position: 1, w: 2, h: 2 },
+    { key: "working", position: 0, w: 8, h: 4 },
   ];
   const arranged = await read<Board>(
     await s.api(s.ana, `/dashboards/${home.id}/layout`, { method: "PUT", json: { widgets: [], tiles } }),
@@ -354,6 +384,9 @@ test("+ Widget: checked input, an agent the person may talk to, room on the boar
     { ...valid, format: "pie" },
     { ...valid, schedule: "minute" },
     { ...valid, size: "xl" },
+    // The board's cells only (ADR 0135 §23): the old S, M and L are gone.
+    { ...valid, size: "m" },
+    { ...valid, size: "3x3" },
     { ...valid, agentId: "not-an-id" },
     { ...valid, alert: { enabled: true, condition: "x".repeat(201) } },
   ]) {
@@ -379,16 +412,16 @@ test("+ Widget: checked input, an agent the person may talk to, room on the boar
     schedule: "hour",
     alert: { enabled: true, condition: "drops 20% below yesterday" },
     status: "building",
-    layout: { w: 2, h: 1 },
+    layout: { w: 4, h: 2 },
     createdBy: { kind: "person", id: s.ownerId },
   });
   expect(made.routineId).toEqual(expect.any(String));
   // A number starts small; a size asked for wins.
   const kpi = await s.newWidget(s.ana, sales.id, { prompt: "Open tickets", format: "kpi" });
-  expect(kpi.layout).toMatchObject({ w: 1, h: 1 });
+  expect(kpi.layout).toMatchObject({ w: 2, h: 2 });
   expect(kpi.createdBy).toEqual({ kind: "person", id: s.anaId });
-  const big = await s.newWidget(s.ana, sales.id, { prompt: "Orders by hour", format: "line", size: "l" });
-  expect(big.layout).toMatchObject({ w: 2, h: 2 });
+  const big = await s.newWidget(s.ana, sales.id, { prompt: "Orders by hour", format: "line", size: "8x4" });
+  expect(big.layout).toMatchObject({ w: 8, h: 4 });
   expect((await read<Board>(await s.board(s.owner, sales.id))).widgetCount).toBe(3);
 
   // An agent the person can't talk to, or one no longer in the team, never looks after a widget.
@@ -526,34 +559,40 @@ test("Organize saves the order and sizes of a board's widgets in one batch", asy
       method: "PUT",
       json: {
         widgets: [
-          { id: second.id, position: 0, w: 2, h: 2 },
-          { id: first.id, position: 1, w: 1, h: 1 },
+          { id: second.id, position: 0, w: 8, h: 4 },
+          { id: first.id, position: 1, w: 2, h: 3 },
         ],
       },
     }),
   );
   const order = [...saved.widgets].sort((a, b) => a.layout.position - b.layout.position);
   expect(order.map((w) => [w.id, w.layout.w, w.layout.h])).toEqual([
-    [second.id, 2, 2],
-    [first.id, 1, 1],
+    [second.id, 8, 4],
+    [first.id, 2, 3],
   ]);
   const again = await read<Board>(await s.board(s.owner, sales.id));
-  expect(again.widgets.find((w) => w.id === second.id)?.layout).toMatchObject({ w: 2, h: 2 });
+  expect(again.widgets.find((w) => w.id === second.id)?.layout).toMatchObject({ w: 8, h: 4 });
 
   // Only this board's widgets, and only the sizes the grid has.
   const other = await s.newBoard(s.owner, { title: "Other" });
   const stranger = await s.newWidget(s.owner, other.id);
   const foreign = await s.api(s.owner, `/dashboards/${sales.id}/layout`, {
     method: "PUT",
-    json: { widgets: [{ id: stranger.id, position: 0, w: 1, h: 1 }] },
+    json: { widgets: [{ id: stranger.id, position: 0, w: 2, h: 2 }] },
   });
   expect([400, 404]).toContain(foreign.status);
   const wide = await s.api(s.owner, `/dashboards/${sales.id}/layout`, {
     method: "PUT",
-    json: { widgets: [{ id: first.id, position: 0, w: 3, h: 1 }] },
+    json: { widgets: [{ id: first.id, position: 0, w: 3, h: 2 }] },
   });
   expect(wide.status).toBe(400);
   expect(await codeOf(wide)).toBe("invalid_request");
+  const tall = await s.api(s.owner, `/dashboards/${sales.id}/layout`, {
+    method: "PUT",
+    json: { widgets: [{ id: first.id, position: 0, w: 2, h: 1 }] },
+  });
+  expect(tall.status).toBe(400);
+  expect(await codeOf(tall)).toBe("invalid_request");
 });
 
 test("Share changes who sees a board, and the change reaches the right people live", async () => {
@@ -758,13 +797,13 @@ test("Update now, Ask for a change, change, move and remove a widget: its board'
   const patched = await read<Widget>(
     await s.api(s.owner, `/widgets/${widget.id}`, {
       method: "PATCH",
-      json: { title: "Sales today", schedule: "day", size: "l", alert: { enabled: true, condition: "below 10k" } },
+      json: { title: "Sales today", schedule: "day", size: "8x3", alert: { enabled: true, condition: "below 10k" } },
     }),
   );
   expect(patched).toMatchObject({
     title: "Sales today",
     schedule: "day",
-    layout: { w: 2, h: 2 },
+    layout: { w: 8, h: 3 },
     alert: { enabled: true, condition: "below 10k" },
   });
   const often = await s.api(s.owner, `/widgets/${widget.id}`, { method: "PATCH", json: { schedule: "often" } });
@@ -912,7 +951,6 @@ test("a widget's routine shows in Routines with its widget; notifications carry 
       userIds: [s.ownerId],
       kind: "widget_alert",
       groupKey: `widget-alert:${widget.id}`,
-      waiting: true,
       actor: { type: "agent", id: s.agentId },
       source: { dashboardId: sales.id, widgetId: widget.id, agentId: s.agentId, label: "Sales today" },
       latest: { text: "Sales dropped 20% below yesterday" },
@@ -978,7 +1016,7 @@ test("Test, then Create widget: a draft only its creator sees, confirmed once it
 
   const confirm = {
     dashboardId: sales.id,
-    size: "s",
+    size: "2x2",
     schedule: "day",
     alert: { enabled: true, condition: "drops 20%" },
   };
@@ -1008,7 +1046,7 @@ test("Test, then Create widget: a draft only its creator sees, confirmed once it
     title: "Site visits",
     schedule: "day",
     alert: { enabled: true, condition: "drops 20%" },
-    layout: { w: 1, h: 1 },
+    layout: { w: 2, h: 2 },
   });
   const shown = await read<Board>(await s.board(s.owner, sales.id));
   expect(shown.widgets.map((w) => w.id)).toEqual([draft.id]);

@@ -36,7 +36,7 @@ async function rowOf(deps: McpOAuthDeps, orgId: string, issuer: string) {
   const [row] = await deps.db
     .select()
     .from(oauthClients)
-    .where(and(eq(oauthClients.orgId, orgId), eq(oauthClients.issuer, issuer)));
+    .where(and(eq(oauthClients.orgId, orgId), eq(oauthClients.issuer, issuer), isNull(oauthClients.retiredAt)));
   return row ?? null;
 }
 
@@ -117,6 +117,8 @@ export async function setOwnOAuthClient(
     scope: scopes,
     tokenAuthMethod,
     providedByPerson: true,
+    // Registered at the provider by the admin, with the callback `view` showed them: `PUBLIC_URL`'s alone.
+    redirectUris: null,
   };
   const row = await deps.db.transaction(async (tx) => {
     const [saved] = existing

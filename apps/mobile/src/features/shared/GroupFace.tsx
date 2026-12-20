@@ -1,123 +1,137 @@
+import { groupPortrait } from "@agenteschat/client/lib/group-conversations";
+import { groupCell } from "@agenteschat/ui/agent/group";
+import { avatarSkyTones } from "@agenteschat/ui/sky/avatar";
+import { LinearGradient } from "expo-linear-gradient";
 import { memo } from "react";
 import { Platform, StyleSheet, View } from "react-native";
-import { Icon, Text } from "@/ui";
-import { AgentFace, Face } from "./Face";
-import { useColors } from "./hooks";
-
-/** The most faces a group's face shows: four, or three and how many else. */
-const FACES = 4;
-
-/** Where each cell sits in the box (`side` the box, `cell` a face, `gap` between them), by how many it holds. */
-function places(count: number, side: number, cell: number, gap: number): [number, number][] {
-  const far = cell + gap;
-  if (count === 1) return [[0, 0]];
-  if (count === 2)
-    return [
-      [0, 0],
-      [far, far],
-    ];
-  if (count === 3)
-    return [
-      [0, 0],
-      [far, 0],
-      [(side - cell) / 2, far],
-    ];
-  return [
-    [0, 0],
-    [far, 0],
-    [0, far],
-    [far, far],
-  ];
-}
+import { countStyle, Icon, Text, useTheme } from "@/ui";
+import { useRowDirectory } from "../chat/row-data";
+import { AgentPortrait, Face } from "./Face";
+import { moreBadge, portraitBox } from "./group-face";
+import { agentLook } from "./logic";
 
 /**
- * A conversation of several as one face, as the web's: a personal workspace's group conversation (ADR 0159, amendment
- * of 2026-11-26) and, on the phone, every channel in place of a # (amendment of 2026-11-29). Its agents' own tiles
- * first, then its people's faces, in the box of one face: two on a diagonal, three as two over one, four as two by two,
- * more as three and "+N". With no one, an empty tile with the people mark. Still frames: it sits in lists and bars.
- * Each agent at work in it (`working`) wears its own aura, never one sign for the group (ADR 0084 §26).
+ * A group's members in one tile (ADR 0159). Two share a sky. Three or four each have their own part of the mosaic.
+ * Keep the count outside the clip and each agent's aura on its body (ADR 0084 §26).
  */
 export const GroupFace = memo(function GroupFace({
   agentIds,
-  personIds = [],
+  personIds,
   count,
   size,
-  tile,
   working,
+  header = false,
 }: {
-  /** Its agents, in the order they joined (the channel list's `agentIds`). */
   agentIds: readonly string[];
-  /** Its people other than the viewer, in the order they joined (the channel list's `personIds`). */
+  /** People other than the reader, after the agents. */
   personIds?: readonly string[];
-  /** How many it has in all, when the ids hold only the first ones. */
-  count?: number;
   size: number;
-  /**
-   * The fill of the "+N" tile and of the empty one: the sunken tone, a step off a list's page, unless what it stands on
-   * is in that tone (Android's bar, `ChannelPill`) and hands it one of its own.
-   */
-  tile?: string | undefined;
-  /** Its agents at work now: their faces wear their aura. */
+  /** How many in all, when the ids hold only the first ones. */
+  count?: number;
   working?: readonly string[] | undefined;
+  /** The iPhone channel name covers the tile's bottom edge. */
+  header?: boolean;
 }) {
-  const c = useColors();
-  // On Android the bar, sheets and lists all sit on surfaces as light as the sunken tone: the tonal fill is a step
-  // off any of them.
-  const fill = tile ?? (Platform.OS === "android" ? c.tonal : c.sunken);
-  const members = [
-    ...agentIds.map((id) => ({ type: "agent" as const, id })),
-    ...personIds.map((id) => ({ type: "person" as const, id })),
-  ];
-  const total = Math.max(count ?? members.length, members.length);
-  const shown = members.slice(0, total > FACES ? FACES - 1 : FACES);
-  const more = total - shown.length;
+  const { colors: c, scheme } = useTheme();
+  const dir = useRowDirectory();
+  const { shown, badge: label } = groupPortrait(agentIds, personIds, count);
+  const n = shown.length;
+  const pair = n === 2;
+  const badge = label ? moreBadge(size, label, header) : null;
+  const dark = scheme === "dark";
+  const members = shown.map((member) => {
+    const look = member.type === "agent" ? agentLook(dir.anyAgent(member.id)) : null;
+    return { member, look, tones: look ? avatarSkyTones(look.color, dark) : null };
+  });
   const box = { width: size, height: size };
-  if (shown.length === 0)
+  const corner = { borderRadius: size * 0.3 };
+  if (!n)
     return (
       <View
-        style={[styles.empty, box, { borderRadius: Math.round(size * 0.3), backgroundColor: fill }]}
+        style={[styles.center, box, corner, { backgroundColor: Platform.OS === "android" ? c.tonal : c.sunken }]}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
         <Icon name="members" size={Math.round(size * 0.4)} color={c.faint} />
       </View>
     );
-  const cells = shown.length + (more > 0 ? 1 : 0);
-  const gap = Math.max(2, Math.round(size / 18));
-  const cell = cells === 1 ? size : (size - gap) / 2;
-  const at = places(cells, size, cell, gap);
   return (
     <View style={box} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {shown.map((m, i) => (
-        <View key={`${m.type}:${m.id}`} style={[styles.cell, { left: at[i]?.[0] ?? 0, top: at[i]?.[1] ?? 0 }]}>
-          {m.type === "agent" ? (
-            <AgentFace agentId={m.id} size={cell} live={false} framed aura={working?.includes(m.id) ?? false} />
-          ) : (
-            <Face who={m} size={cell} live={false} />
-          )}
-        </View>
-      ))}
-      {more > 0 ? (
+      <View style={[box, corner, styles.clip, { backgroundColor: c.bg, top: -(badge?.lift ?? 0) }]}>
+        {pair ? (
+          <LinearGradient
+            colors={[members[0]?.tones?.[0] ?? c.sunken, members[1]?.tones?.[1] ?? members[0]?.tones?.[1] ?? c.sunken]}
+            start={{ x: 0, y: 0.3 }}
+            end={{ x: 1, y: 0.7 }}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        {members.map(({ member, look, tones }, i) => {
+          const cell = groupCell(n, i, size);
+          const body = look && portraitBox(cell.width, cell.height, pair, look.accessory);
+          return (
+            <View key={`${member.type}:${member.id}`} style={[styles.cell, cell, !pair && styles.clip]}>
+              {!pair && tones ? <LinearGradient colors={tones} style={StyleSheet.absoluteFill} /> : null}
+              {pair && i === 1 ? (
+                <View
+                  style={[styles.edge, { borderRadius: cell.width * 0.3 + 1, backgroundColor: tones?.[0] ?? c.sunken }]}
+                />
+              ) : null}
+              {look && body ? (
+                <View style={[styles.cell, { left: body.left, top: body.top }]}>
+                  <AgentPortrait look={look} size={body.size} working={working?.includes(member.id) ?? false} />
+                </View>
+              ) : (
+                <Face
+                  who={member}
+                  size={cell.width}
+                  height={cell.height}
+                  radius={n >= 3 ? 0 : undefined}
+                  live={false}
+                />
+              )}
+            </View>
+          );
+        })}
+        {n >= 3 ? (
+          <>
+            <View style={[styles.vertical, { left: size / 2, backgroundColor: c.bg }]} />
+            <View style={[styles.horizontal, { left: n === 3 ? size / 2 : 0, top: size / 2, backgroundColor: c.bg }]} />
+          </>
+        ) : null}
+        <View style={[StyleSheet.absoluteFill, corner, styles.rim, { borderColor: c.line }]} />
+      </View>
+      {badge ? (
         <View
           style={[
+            styles.center,
             styles.cell,
-            styles.more,
             {
-              left: at[cells - 1]?.[0] ?? 0,
-              top: at[cells - 1]?.[1] ?? 0,
-              width: cell,
-              height: cell,
-              borderRadius: Math.round(cell * 0.3),
-              backgroundColor: fill,
+              left: badge.left,
+              top: badge.top,
+              width: badge.width,
+              height: badge.height,
+              borderRadius: badge.height * 0.43,
+              backgroundColor: c.bg,
+              boxShadow: `0 0 0 1.5px ${c.bg}`,
             },
           ]}
         >
+          {/* The tonal fill needs its own solid ground so the portraits never show through the count. */}
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: c.tonal, borderRadius: badge.height * 0.43 }]} />
+          {/*
+           * A count's own line (`countStyle`), shorter than the pill, which centres it. A line as tall as the pill was
+           * measured to the pill's height exactly and iOS judged it too tall. Shrinking to fit cuts the font, never the
+           * line, so the figures fell to 4 pt in the pill's lower left. The pill is already as wide as its label.
+           */}
           <Text
             variant="caption"
-            tone="muted"
-            style={[styles.count, { fontSize: Math.max(9, Math.round(size * 0.22)) }]}
+            tone="ink2"
+            numberOfLines={1}
+            maxFontSizeMultiplier={1}
+            style={[countStyle(badge.font), styles.count]}
           >
-            {`+${more}`}
+            {label}
           </Text>
         </View>
       ) : null}
@@ -126,8 +140,12 @@ export const GroupFace = memo(function GroupFace({
 });
 
 const styles = StyleSheet.create({
-  empty: { alignItems: "center", justifyContent: "center" },
+  center: { alignItems: "center", justifyContent: "center" },
+  clip: { overflow: "hidden" },
   cell: { position: "absolute" },
-  more: { alignItems: "center", justifyContent: "center" },
-  count: { fontWeight: "600", fontVariant: ["tabular-nums"] },
+  edge: { position: "absolute", inset: -1 },
+  vertical: { position: "absolute", top: 0, bottom: 0, width: StyleSheet.hairlineWidth },
+  horizontal: { position: "absolute", right: 0, height: StyleSheet.hairlineWidth },
+  rim: { borderWidth: StyleSheet.hairlineWidth },
+  count: { textAlign: "center" },
 });

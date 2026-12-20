@@ -8,11 +8,11 @@ const flat = (file: string) => src(file).replace(/\s+/g, " ");
 
 describe("the screens before the app never leave anyone without a way on", () => {
   test("the e-mail step: Continue is on screen with the keyboard up or down, gray until the address is whole", () => {
-    const flow = flat("features/auth/AuthFlow.tsx");
+    const screen = flat("features/auth/SignInScreen.tsx");
     // Never hidden behind whether the keyboard is up: spinning while the lookup runs, off until the address is whole.
-    expect(flow).not.toContain("useKeyboardState");
-    expect(flow).toContain(
-      '<LastUsed on={lastWay === "email"}> <Button variant="primary" wide label={t("auth.flow.continue")} loading={pending} disabled={!ready} onPress={submit} /> </LastUsed>',
+    expect(screen).not.toContain("useKeyboardState");
+    expect(screen).toContain(
+      '<Button variant="primary" wide label={t("auth.flow.continue")} loading={looking} disabled={!ready} onPress={submit} />',
     );
   });
 
@@ -48,6 +48,24 @@ describe("the screens before the app never leave anyone without a way on", () =>
     expect(reset).not.toContain("onBack=");
     expect(reset).toContain('{pending ? null : <Quiet label={t("mobile.auth.connect.notNow")} onPress={leave} />}');
     expect(reset.match(/label=\{t\("mobile\.reset\.toSignIn"\)\} onPress=\{toSignIn\}/g)?.length).toBe(2);
+    // An expired link says what to do for a new one, with the sign-in's own words for the way there.
+    expect(reset).toContain('subtitle={t("mobile.reset.expiredLead", { forgot: t("auth.forgotPassword") })}');
+  });
+
+  test("the address an invitation is for wraps whole, its mark on the first line, never cut", () => {
+    const parts = src("features/auth/invite-parts.tsx");
+    const locked = parts.slice(
+      parts.indexOf("export function LockedEmail("),
+      parts.indexOf("export function ErrorLine("),
+    );
+    expect(locked).not.toContain("numberOfLines");
+    // A long address wraps after its "@", never inside its domain.
+    expect(locked).toContain("{breaksAfterAt(email)}");
+    // The mail's mark (a lock read as a password's), on a plate that shows on the dark page too.
+    expect(locked).toContain('<LineIcon variant="subhead" name="mail"');
+    expect(locked).toContain("backgroundColor: c.plate");
+    const screen = flat("features/auth/InviteScreen.tsx");
+    expect(screen).toContain('<Text variant="body">{breaksAfterAt(invitation.email)}</Text>');
   });
 
   test("the link's three steps keep one sky, each on its own screen", () => {
@@ -62,6 +80,28 @@ describe("the screens before the app never leave anyone without a way on", () =>
     const you = steps.slice(steps.indexOf("export function InviteYou("), steps.indexOf("function ResendLine("));
     expect(code).toContain('sky="low"');
     expect(you.match(/sky="low"/g)?.length).toBe(2);
+  });
+
+  test("the camera refused for good says so, with Settings and the address as the ways on", () => {
+    const scan = flat("../app/(auth)/(pages)/scan.tsx");
+    expect(scan).toContain('const denied = access === "settings"');
+    expect(scan).toContain('denied ? t("mobile.auth.scan.deniedTitle")');
+    expect(scan).toContain('denied ? t("mobile.auth.scan.deniedText")');
+    expect(scan).toContain("Linking.openSettings().catch(");
+    expect(scan).toContain('<Quiet label={t("mobile.auth.scan.typeAddress")} onPress={typeAddress} />');
+    // Both ways to the address (here and over the camera) go where the address is typed (nav-auth.test.ts).
+    expect(scan.match(/onPress=\{typeAddress\}/g)?.length).toBe(2);
+  });
+
+  test("asking to join counts its steps as the first run does, the title naming the step", () => {
+    expect(flat("features/auth/InviteSteps.tsx")).toContain('return t("invite.ask.stepOf", askProgress(step));');
+    expect(flat("features/auth/LinkSteps.tsx")).toContain('const progress = t("invite.ask.stepOf", { n, total });');
+  });
+
+  test("an invitation's workspace line shows only with its people: the title names the workspace already", () => {
+    const steps = flat("features/auth/EmailSteps.tsx");
+    expect(steps).toContain("{crew ? ( <OrgLine");
+    expect(steps).toContain("text={crew}");
   });
 
   test("busy buttons keep their words and spin", () => {
@@ -86,13 +126,17 @@ describe("signing in with Apple, Google or GitHub", () => {
     expect(social).toContain('loading={pending === "apple"}');
   });
 
+  test("a lone provider on the first screen is a worded button, never its mark alone", () => {
+    expect(social).toContain("if (tiles && providers.length > 1)");
+  });
+
   test('"Last used" is written only once a sign-in worked', () => {
     for (const [way, success] of [
       [
         "browser",
-        'else { // "Last used" names a way that worked, never one that was only tried. rememberSignIn(provider);',
+        'else if (signedIn) { // "Last used" names a way that worked, never one that was only tried. rememberSignIn(provider); haptics.success();',
       ],
-      ["apple", 'else { rememberSignIn("apple"); onSignedIn?.(); }'],
+      ["apple", 'else { rememberSignIn("apple"); haptics.success(); onSignedIn?.(); }'],
     ] as const)
       expect({ way, after: social.includes(success) }).toEqual({ way, after: true });
     // Never before the answer.
@@ -104,7 +148,10 @@ describe("signing in with Apple, Google or GitHub", () => {
 describe("the first run", () => {
   test("picking up where it was left: the steps' sky with the right hand at work, never a bare screen", () => {
     const flow = flat("features/onboarding/OnboardingFlow.tsx");
-    const resume = flow.slice(flow.indexOf("if (!me.data || !known ||"), flow.indexOf("const submit = () =>"));
+    const resume = flow.slice(
+      flow.indexOf("if (!me.data || !known ||"),
+      flow.indexOf("// Back on the first question once the workspace exists"),
+    );
     expect(resume).toContain('<AuthScaffold sky="low" {...(failed ? { title: failed } : {})} agent={lodiLook}');
     expect(resume).toContain('agentMode={failed ? "idle" : "run"}');
     expect(resume).not.toContain("<View");
@@ -112,6 +159,20 @@ describe("the first run", () => {
     const scaffold = src("ui/auth/AuthScaffold.tsx");
     expect(scaffold).toContain("{title === undefined ? (");
     expect(scaffold).toContain("<QuestionBones />");
+  });
+
+  test("an agent still without a name shows its apps whole, only their Connect off", () => {
+    const steps = flat("features/onboarding/steps.tsx");
+    expect(steps).toContain(
+      'action: { label: t("onboarding.meet.connect"), onPress: () => onConnect(app), disabled: waiting, },',
+    );
+    // The row's own `disabled` faded it whole; its action's turns off the button alone.
+    expect(steps).not.toContain("disabled: waiting, })}");
+    const row = flat("ui/Grouped.tsx");
+    expect(row).toContain("disabled={disabled || Boolean(action.disabled)}");
+    // VoiceOver offers no action while the row is off, nor the action while it alone is.
+    expect(row).toContain("const a11y = disabled ? [] : [");
+    expect(row).toContain("...(action && !action.disabled");
   });
 
   test("the time zone comes in the app's sheet, its list drawn only while the sheet is up", () => {

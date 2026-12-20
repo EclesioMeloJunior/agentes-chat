@@ -4,6 +4,14 @@
 
 <!-- What does this change, and what problem does it solve? Link the issue: closes #NNN -->
 
+## UI
+
+<!-- Delete this section when no screen changed. Rules: AGENTS.md in packages/ui, apps/web, apps/mobile, apps/desktop.
+Add `Phone: <why>` on a line of its own when the phone twin needs no change (`Web: <why>` for a phone-only change).
+Otherwise change both. -->
+
+Screens and states changed:
+
 ## Checklist
 
 - [ ] Linked to an issue or discussion (for non-trivial changes)

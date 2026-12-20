@@ -18,6 +18,7 @@ import { keys } from "./keys";
 import { useMissionBrain, useSetMissionBrain } from "./missions";
 import {
   useAgentBrain,
+  useAgents,
   useAiAccounts,
   useBrainMachines,
   useMe,
@@ -70,6 +71,37 @@ export function useSetAccountPermissions(orgId: string) {
       // Whom its agents answer (`brain.planOwnerOnly`) rides on the agents list.
       void qc.invalidateQueries({ queryKey: keys.agents(orgId) });
       if (saved.agentIds.length > 0) void qc.invalidateQueries({ queryKey: keys.agentPages(orgId) });
+    },
+  });
+}
+
+/**
+ * "Usar créditos do ChatGPT" on a ChatGPT plan (`accountId`) or a computer's own sign-in (`machineId`): its owner's
+ * switch, off by default. The meters' "Usando os créditos" rides on the usage views, so those refetch too.
+ */
+export function useSetPlanCredits(orgId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ target, on }: { target: { accountId: string } | { machineId: string }; on: boolean }) =>
+      api.machines.setPlanCredits(orgId, target, on),
+    onSuccess: ({ on }, { target }) => {
+      if ("accountId" in target)
+        qc.setQueryData<AiAccounts>(keys.aiAccounts(orgId), (old) =>
+          old?.hub
+            ? {
+                ...old,
+                hub: {
+                  ...old.hub,
+                  accounts: old.hub.accounts.map((a) =>
+                    a.id === target.accountId || a.sameAs === target.accountId ? { ...a, creditsOn: on } : a,
+                  ),
+                },
+              }
+            : old,
+        );
+      for (const key of [keys.aiAccounts(orgId), keys.planUsage(orgId), keys.agents(orgId)])
+        void qc.invalidateQueries({ queryKey: key });
     },
   });
 }
@@ -151,12 +183,15 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
   const settings = useSettings(orgId);
   const updateSettings = useUpdateSettings(orgId);
   const models = useModels();
+  // On the API an agent's model is its own field, which its brain's view leaves out.
+  const listed = useAgents(orgId, target.kind === "agent").data;
 
   const current = currentOf(target, {
     brain: brain.data,
     newSetup: newSetup.data,
     mission: mission.data,
     autoModels: settings.data?.autoModels,
+    ...(target.kind === "agent" ? { apiModel: listed?.find((a) => a.id === target.agentId)?.model } : {}),
   });
   const view = brain.data;
   const rows = aiChoiceRows(hub, {
@@ -188,9 +223,10 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
           // Lodi on the API is the workspace's, whose model isn't theirs to change.
           if (choice.brain === "model") {
             const { model, ...rest } = choice;
+            const modelChanged = !!model && model !== current?.model;
             const fields = {
               ...(choice.key !== undefined ? { credentialId: choice.key } : {}),
-              ...(model ? { model } : {}),
+              ...(model && (choice.key !== undefined || modelChanged) ? { model } : {}),
             };
             if (scope !== "mine" && Object.keys(fields).length > 0)
               await api.agents.update(orgId, target.agentId, fields);
@@ -241,7 +277,7 @@ export function useAiChoice(orgId: string, target: AiChoiceTarget): AiChoiceStat
     current,
     selected: rows.find((r) => r.selected) ?? null,
     models: (row, t) => aiChoiceModels(t, row, { current, options: optionsFor(row), models: catalog }),
-    efforts: (row, model) => aiChoiceEfforts(row, model, optionsFor(row)),
+    efforts: (row, model) => aiChoiceEfforts(row, model, optionsFor(row), catalog),
     choose: (row) => aiChoiceOf(row, current),
     save: (choice, options) => mutation.mutateAsync({ choice, ...(options?.preview ? { preview: true } : {}) }),
     saving: mutation.isPending,
@@ -265,6 +301,7 @@ export function currentOf(
       brain: AiChoice["brain"];
       account: string | null;
       model: string | null;
+      apiModel?: string | null;
       effort: AiChoice["effort"];
       computer: { machineId: string } | null;
       keyId?: string | null;
@@ -279,6 +316,8 @@ export function currentOf(
     } | null;
     mission?: { effectiveBrain: AiChoice["brain"]; effectiveModel: string | null };
     autoModels?: Partial<Record<string, Partial<Record<string, string>>>>;
+    /** An agent's own model, what it thinks with on the API (its brain's view says null there). */
+    apiModel?: string | undefined;
   },
 ): AiChoice | null {
   switch (target.kind) {
@@ -290,7 +329,7 @@ export function currentOf(
         brain: b.brain,
         account: b.brain === "model" ? null : b.account,
         machineId: b.computer?.machineId ?? null,
-        model: b.model,
+        model: b.brain === "model" ? (b.apiModel ?? from.apiModel ?? b.model) : b.model,
         effort: b.effort,
         ...(b.brain === "model" && b.keyId ? { usesKey: b.keyId } : {}),
       };

@@ -1,0 +1,342 @@
+import { afterEach, expect, test } from "bun:test";
+import { createFakeVoiceService, type FakeVoiceService, VoiceServiceError } from "@agenteschat/adapters";
+import { forgetVoiceConfig, listPushDevices } from "@agenteschat/engine";
+import { CAMERA_SCENES } from "@agenteschat/ui/camera/catalog";
+import { type Browser, browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
+
+/** Calls over HTTP (ADR 0298): the gates, CSRF, rate limits, and nothing at all without a voice service. */
+
+let t: TestServer | undefined;
+afterEach(async () => {
+  await t?.close();
+  t = undefined;
+  forgetVoiceConfig();
+});
+
+async function start(voice: FakeVoiceService | null = createFakeVoiceService()) {
+  forgetVoiceConfig();
+  const server = await createTestServer({ env: { ALLOW_SIGNUP: "true" }, ...(voice ? { voice } : {}) });
+  t = server;
+  const owner = browser(server);
+  await signUp(owner, "owner@example.com");
+  const org = await seedOrg(owner);
+  return { server, owner, ...org };
+}
+
+const errorCode = async (res: Response) => ((await res.json()) as { error: { code: string } }).error.code;
+const callIn = (b: Browser, orgId: string, channelId: string) =>
+  b(`/api/app/organizations/${orgId}/channels/${channelId}/call`, { json: { clientId: crypto.randomUUID() } });
+
+test("with no voice service nothing shows and every call route answers call.unavailable", async () => {
+  const { owner, orgId, channelId } = await start(null);
+  const available = await owner(`/api/app/organizations/${orgId}/calls/available`);
+  expect(await available.json()).toEqual({ available: false, recording: false });
+  expect(await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()).toEqual([]);
+  expect(await (await owner(`/api/app/organizations/${orgId}/calls/presence`)).json()).toEqual([]);
+  const res = await callIn(owner, orgId, channelId);
+  expect(res.status).toBe(409);
+  expect(await errorCode(res)).toBe("call.unavailable");
+  const voiceChannel = await owner(`/api/app/organizations/${orgId}/channels`, {
+    json: { name: "standup", voice: true },
+  });
+  expect(voiceChannel.status).toBe(409);
+  const id = crypto.randomUUID();
+  for (const path of [`calls/${id}/token`, `calls/${id}/leave`, `calls/${id}/activity`]) {
+    const r = await owner(`/api/app/organizations/${orgId}/${path}`, { json: {} });
+    expect(await errorCode(r)).toBe("call.unavailable");
+  }
+});
+
+test("a call in a voice channel: start, the live list, an agent in, the transcript, leave", async () => {
+  const voice = createFakeVoiceService();
+  const { owner, orgId, agentId } = await start(voice);
+  expect(await (await owner(`/api/app/organizations/${orgId}/calls/available`)).json()).toEqual({
+    available: true,
+    recording: true,
+  });
+  const made = await owner(`/api/app/organizations/${orgId}/channels`, { json: { name: "standup", voice: true } });
+  expect(made.status).toBe(201);
+  const room = (await made.json()) as { id: string; voice: boolean };
+  expect(room.voice).toBe(true);
+  const list = (await (await owner(`/api/app/organizations/${orgId}/channels`)).json()) as {
+    channels: { id: string; voice: boolean }[];
+  };
+  expect(list.channels.find((c) => c.id === room.id)?.voice).toBe(true);
+  const res = await callIn(owner, orgId, room.id);
+  expect(res.status).toBe(200);
+  const { call, join } = (await res.json()) as { call: { id: string; kind: string }; join: { kind: string } };
+  expect(call.kind).toBe("channel");
+  expect(join.kind).toBe("sfu");
+  const live = (await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()) as { id: string }[];
+  expect(live.map((c) => c.id)).toEqual([call.id]);
+  const present = await (await owner(`/api/app/organizations/${orgId}/calls/presence`)).json();
+  expect(present).toEqual([{ kind: "person", id: expect.any(String), channelId: room.id }]);
+  await owner(`/api/app/organizations/${orgId}/channels/${room.id}/members`, { json: { agentId } });
+  const invited = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/agents`, { json: { agentId } });
+  expect(invited.status).toBe(200);
+  expect(voice.agentsIn.get(call.id)?.has(agentId)).toBe(true);
+  const transcript = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/transcript`);
+  expect(await transcript.json()).toEqual({ items: [] });
+  const agentPage = (await (await owner(`/api/app/organizations/${orgId}/agents/${agentId}`)).json()) as {
+    voiceId: string | null;
+    callLook: string;
+  };
+  expect(agentPage).toMatchObject({ voiceId: "v1", callLook: "calm" });
+  const changed = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { voiceId: "v2", callLook: "expressive" },
+  });
+  expect(((await changed.json()) as { callLook: string }).callLook).toBe("expressive");
+  const quieted = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/agents/${agentId}/quiet`, {
+    json: { quiet: true },
+  });
+  expect(quieted.status).toBe(200);
+  expect(voice.quiet.has(`${call.id}:${agentId}`)).toBe(true);
+  const out = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/people/someone-else`, { method: "DELETE" });
+  expect(out.status).toBe(200);
+  expect(voice.removed).toEqual([{ callId: call.id, identity: "u:someone-else" }]);
+  const muted = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/people/someone-else/mute`, { json: {} });
+  expect(muted.status).toBe(200);
+  expect(voice.muted).toEqual([{ callId: call.id, identity: "u:someone-else" }]);
+  // Only what the voice service takes as a person's identity: anything else is the app's mistake, not the service's.
+  const odd = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/people/a%3Asneaky`, { method: "DELETE" });
+  expect(odd.status).toBe(400);
+  // Its camera's room: a default one until someone picks, then the pick; a room that doesn't exist is refused.
+  const listed = (await (await owner(`/api/app/organizations/${orgId}/agents`)).json()) as {
+    agents: { id: string; cameraScene: string | null }[];
+  };
+  const fallback = listed.agents.find((a) => a.id === agentId)?.cameraScene;
+  expect(CAMERA_SCENES.some((s) => s.id === fallback)).toBe(true);
+  const picked = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { cameraScene: "lighthouse" },
+  });
+  expect(((await picked.json()) as { cameraScene: string }).cameraScene).toBe("lighthouse");
+  const detail = (await (await owner(`/api/app/organizations/${orgId}/agents/${agentId}`)).json()) as {
+    cameraScene: string;
+  };
+  expect(detail.cameraScene).toBe("lighthouse");
+  const wrong = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { cameraScene: "nowhere" },
+  });
+  expect(wrong.status).toBe(400);
+  const reset = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { cameraScene: null },
+  });
+  const back = (await reset.json()) as { cameraScene: string; shareOffice: boolean };
+  expect(back.cameraScene).toBe(fallback as string);
+  // Sharing an office with teammates: on until someone turns it off.
+  expect(back.shareOffice).toBe(true);
+  const alone = await owner(`/api/app/organizations/${orgId}/agents/${agentId}`, {
+    method: "PATCH",
+    json: { shareOffice: false },
+  });
+  expect(((await alone.json()) as { shareOffice: boolean }).shareOffice).toBe(false);
+  const left = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/leave`, { json: {} });
+  expect(left.status).toBe(204);
+  const after = (await (await owner(`/api/app/organizations/${orgId}/calls/${call.id}`)).json()) as { state: string };
+  expect(after.state).toBe("ended");
+});
+
+test("an sfu call's media steps: open with the device's offer, bounded SDP, and nothing for an outsider", async () => {
+  const voice = createFakeVoiceService();
+  const { server, owner, orgId, channelId } = await start(voice);
+  const started = (await (await callIn(owner, orgId, channelId)).json()) as {
+    call: { id: string };
+    join: { kind: string; iceServers: unknown[] };
+  };
+  expect(started.join.kind).toBe("sfu");
+  const media = (b: Browser, json: unknown) =>
+    b(`/api/app/organizations/${orgId}/calls/${started.call.id}/media/steps`, { json });
+  const offer = { type: "offer", sdp: "v=0 device offer" };
+  const opened = await media(owner, { op: "open", offer, tracks: [{ mid: "0", name: "mic" }] });
+  expect(opened.status).toBe(200);
+  const body = (await opened.json()) as { op: string; sessionId: string; answer: { type: string }; tracks: unknown[] };
+  expect(body).toMatchObject({ op: "open", answer: { type: "answer" }, tracks: [{ name: "mic", muted: false }] });
+  const huge = await media(owner, {
+    op: "answer",
+    sessionId: body.sessionId,
+    answer: { type: "answer", sdp: "x".repeat(48 * 1024 + 1) },
+  });
+  expect(huge.status).toBe(400);
+  const wrongType = await media(owner, { op: "answer", sessionId: body.sessionId, answer: offer });
+  expect(wrongType.status).toBe(400);
+  // My raised hand rides my state, and the list everyone follows carries it.
+  const state = { op: "state", sessionId: body.sessionId, mic: true, camera: false, screen: false };
+  const up = await media(owner, { ...state, hand: 1_765_000_000_000 });
+  const upList = (await up.json()) as { marks: Record<string, { hand: number | null }> };
+  expect(Object.values(upList.marks)).toEqual([{ hand: 1_765_000_000_000 }]);
+  const down = (await (await media(owner, { ...state, hand: null })).json()) as typeof upList;
+  expect(Object.values(down.marks)).toEqual([{ hand: null }]);
+  expect((await media(owner, { ...state, hand: -1 })).status).toBe(400);
+  // Anyone in the call may turn an agent's camera off or on.
+  const camera = { op: "agent_camera", sessionId: body.sessionId, agentId: crypto.randomUUID(), on: false };
+  expect(await (await media(owner, camera)).json()).toEqual({ op: "agent_camera" });
+  expect(voice.mediaSteps.at(-1)).toMatchObject({ op: "agent_camera" });
+  expect((await media(owner, { ...camera, agentId: "not-an-id" })).status).toBe(400);
+  const gone = await media(owner, { op: "state", sessionId: "lost", mic: true, camera: false, screen: false });
+  expect(gone.status).toBe(409);
+  expect(await errorCode(gone)).toBe("call.media_gone");
+  const stranger = browser(server);
+  await signUp(stranger, "media-stranger@example.com");
+  expect([403, 404]).toContain((await media(stranger, { op: "open" })).status);
+});
+
+test("a phone app from before the forwarding unit's call client hears of no calls and is told to update", async () => {
+  const { server, owner, orgId, channelId } = await start();
+  const { user } = (await (await owner("/api/auth/get-session")).json()) as { user: { id: string } };
+  const phone = (version?: string) => ({
+    origin: null,
+    headers: { "x-agentes-client": "mobile", ...(version ? { "x-agentes-app-version": version } : {}) },
+  });
+  const available = `/api/app/organizations/${orgId}/calls/available`;
+  for (const old of [phone("0.1.29"), phone("0.1.9"), phone()]) {
+    expect(await (await owner(available, old)).json()).toEqual({ available: false, recording: false });
+    const start = await owner(`/api/app/organizations/${orgId}/channels/${channelId}/call`, {
+      ...old,
+      json: { clientId: crypto.randomUUID() },
+    });
+    expect(start.status).toBe(409);
+    expect(await errorCode(start)).toBe("app.update_required");
+  }
+  // The web and newer phones are as before, and an old phone's answer to a live call is the same refusal.
+  for (const now of [{}, phone("0.1.30"), phone("0.1.100"), phone("1.0.0")]) {
+    expect(await (await owner(available, now)).json()).toEqual({ available: true, recording: true });
+  }
+  const joined = await owner(`/api/app/organizations/${orgId}/channels/${channelId}/call`, {
+    ...phone("0.1.30"),
+    json: { clientId: crypto.randomUUID() },
+  });
+  expect(joined.status).toBe(200);
+  const { call } = (await joined.json()) as { call: { id: string } };
+  const token = `/api/app/organizations/${orgId}/calls/${call.id}/token`;
+  const refused = await owner(token, { ...phone("0.1.29"), json: {} });
+  expect(await errorCode(refused)).toBe("app.update_required");
+  expect((await owner(token, { json: {} })).status).toBe(200);
+
+  // A phone whose push was registered by the build it was updated from rings once the new app opens.
+  const device = { platform: "ios", token: "c0de".repeat(16), locale: "en" };
+  expect((await owner("/api/app/push/devices", { ...phone("0.1.29"), json: device })).status).toBeLessThan(300);
+  const registered = async () => (await listPushDevices(server.db, user.id)).map((d) => d.appVersion);
+  await owner(available, {});
+  expect(await registered()).toEqual(["0.1.29"]);
+  await owner(available, phone("0.1.31"));
+  expect(await registered()).toEqual(["0.1.31"]);
+});
+
+test("CSRF: a write from another site is refused", async () => {
+  const { owner, orgId, channelId } = await start();
+  const res = await owner(`/api/app/organizations/${orgId}/channels/${channelId}/call`, {
+    json: { clientId: "x" },
+    origin: "https://evil.example.com",
+  });
+  expect(res.status).toBe(403);
+});
+
+test("someone outside the workspace reads nothing of its calls", async () => {
+  const { server, owner, orgId, channelId } = await start();
+  const { call } = (await (await callIn(owner, orgId, channelId)).json()) as { call: { id: string } };
+  const stranger = browser(server);
+  await signUp(stranger, "stranger@example.com");
+  for (const path of [`calls/${call.id}`, `calls/${call.id}/transcript`]) {
+    expect([403, 404]).toContain((await stranger(`/api/app/organizations/${orgId}/${path}`)).status);
+  }
+  expect((await stranger(`/api/app/organizations/${orgId}/voices`)).status).toBe(403);
+  expect(await (await stranger(`/api/app/organizations/${orgId}/calls/available`)).json()).toEqual({
+    available: false,
+    recording: false,
+  });
+  expect((await stranger(`/api/app/organizations/${orgId}/calls/live`)).status).toBe(403);
+  expect((await stranger(`/api/app/organizations/${orgId}/calls/presence`)).status).toBe(403);
+});
+
+test("Invite rings only who may be in the conversation: someone outside the workspace is refused", async () => {
+  const { server, owner, orgId, channelId } = await start();
+  const { call } = (await (await callIn(owner, orgId, channelId)).json()) as { call: { id: string } };
+  const stranger = browser(server);
+  const signed = (await (await signUp(stranger, "stranger@example.com")).json()) as { user: { id: string } };
+  const people = `/api/app/organizations/${orgId}/calls/${call.id}/people`;
+  const refused = await owner(people, { json: { userId: signed.user.id } });
+  expect(refused.status).toBe(403);
+  expect(await errorCode(refused)).toBe("call.person_not_member");
+  expect((await owner(people, { json: { userId: "x".repeat(65) } })).status).toBe(400);
+  // Nobody outside the workspace rings anyone in it.
+  expect([403, 404]).toContain((await stranger(people, { json: { userId: "anyone" } })).status);
+});
+
+test("a voice service that doesn't answer is a 503 with its own code, never our paths", async () => {
+  const voice = createFakeVoiceService();
+  voice.createCall = async () => {
+    throw new VoiceServiceError("voice service POST /v1/calls: 500", 500);
+  };
+  const { owner, orgId, channelId } = await start(voice);
+  const res = await callIn(owner, orgId, channelId);
+  expect(res.status).toBe(503);
+  const { error } = (await res.json()) as { error: { code: string; message: string } };
+  expect(error.code).toBe("call.service_down");
+  expect(error.message).not.toContain("/v1/");
+});
+
+test("my microphone, camera and screen reach the live list the sidebar reads; a bad body is refused", async () => {
+  const { owner, orgId, channelId } = await start();
+  const { call } = (await (await callIn(owner, orgId, channelId)).json()) as { call: { id: string } };
+  const media = (body: unknown) => owner(`/api/app/organizations/${orgId}/calls/${call.id}/media`, { json: body });
+  expect((await media({ micOn: false, cameraOn: true, screenOn: false })).status).toBe(204);
+  expect((await media({ micOn: "off", cameraOn: true, screenOn: false })).status).toBe(400);
+  // Released phone builds send this body to `/media`; the media steps live at `/media/steps` and refuse it.
+  const steps = await owner(`/api/app/organizations/${orgId}/calls/${call.id}/media/steps`, {
+    json: { micOn: true, cameraOn: true, screenOn: false },
+  });
+  expect(steps.status).toBe(400);
+  const live = (await (await owner(`/api/app/organizations/${orgId}/calls/live`)).json()) as {
+    participants: { micOn: boolean | null; cameraOn: boolean | null; screenOn: boolean | null }[];
+  }[];
+  expect(live[0]?.participants[0]).toMatchObject({ micOn: false, cameraOn: true, screenOn: false });
+});
+
+test("the activity ping is rate limited, and voices list and preview", async () => {
+  const { owner, orgId, channelId } = await start();
+  const { call } = (await (await callIn(owner, orgId, channelId)).json()) as { call: { id: string } };
+  const statuses: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    statuses.push((await owner(`/api/app/organizations/${orgId}/calls/${call.id}/activity`, { json: {} })).status);
+  }
+  expect(statuses).toEqual([204, 204, 204, 204, 429]);
+  const voices = (await (await owner(`/api/app/organizations/${orgId}/voices`)).json()) as { word: string }[];
+  expect(voices.map((v) => v.word)).toContain("warm");
+  const sample = await owner(`/api/app/organizations/${orgId}/voices/v1/preview?lang=pt`);
+  expect(sample.status).toBe(200);
+  expect(sample.headers.get("content-type")).toBe("audio/mpeg");
+  expect((await owner(`/api/app/organizations/${orgId}/voices/nope/preview`)).status).toBe(404);
+  expect((await owner(`/api/app/organizations/${orgId}/voices/..%2Fconfig/preview`)).status).toBe(400);
+});
+
+test("the calls' own model is built from VOICE_REPLY_*: Chat Completions by default, the Messages API when asked", async () => {
+  const reply = {
+    VOICE_REPLY_URL: "https://api.example.com/",
+    VOICE_REPLY_API_KEY: "test-reply-key-not-real",
+    VOICE_REPLY_MODEL: "small-model",
+    VOICE_REPLY_PRICES: "0.1,0.4",
+  };
+  const built = async (env: Record<string, string>) => {
+    t = await createTestServer({ env, voice: createFakeVoiceService() });
+    const model = t.engine.calls?.serverModel;
+    await t.close();
+    t = undefined;
+    return model;
+  };
+  const openai = await built(reply);
+  expect(openai?.endpoint).toEqual({ style: "openai", baseURL: "https://api.example.com" });
+  expect(openai?.prices).toEqual({ input: 100, output: 400, cacheRead: 100, cacheWrite: 100 });
+  // Nano-USD per token: the Messages API's cache read is a tenth of input, its 5-minute write 1.25 times it.
+  expect(await built({ ...reply, VOICE_REPLY_STYLE: "anthropic" })).toMatchObject({
+    endpoint: { style: "anthropic", baseURL: "https://api.example.com" },
+    model: "small-model",
+    prices: { input: 100, output: 400, cacheRead: 10, cacheWrite: 125 },
+  });
+  expect(
+    (await built({ ...reply, VOICE_REPLY_STYLE: "anthropic", VOICE_REPLY_PRICES: "0.1,0.4,0.02,0.2" }))?.prices,
+  ).toEqual({ input: 100, output: 400, cacheRead: 20, cacheWrite: 200 });
+});

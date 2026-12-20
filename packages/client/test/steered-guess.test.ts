@@ -18,6 +18,21 @@ const steered = (extra: Record<string, unknown> = {}) =>
   ev({ type: "agent.run.steered", channelId: "dm", runId: "r1", agentId: "ada", messageId: "m2", ...extra });
 const ids = (s: ReturnType<typeof guessed>) => runsInChannel(s, "dm").map((r) => r.runId);
 
+test("a package card settles Lodi's provisional reply without a model run", () => {
+  const event = ev({
+    type: "message.created",
+    channelId: "dm",
+    message: {
+      author: { type: "agent", id: "ada" },
+      threadId: null,
+      agentRunId: null,
+      meta: { actionCard: { kind: "agent_package" } },
+    },
+  });
+  const waiting = expectReply(guessed(), { channelId: "dm", threadId: "other", agentId: "bob" });
+  expect(ids(applyChannelEvent(waiting, event))).toEqual(["pending:bob:other"]);
+});
+
 describe("the guessed 'pensando…' of a message steered into a waiting run", () => {
   test("stays when the run has no row here, and the resumed run takes its place", () => {
     let s = applyChannelEvent(guessed(), steered());

@@ -11,13 +11,13 @@ import {
   vec,
 } from "@shopify/react-native-skia";
 import { useMemo, useState } from "react";
-import { type LayoutChangeEvent, StyleSheet, type ViewStyle } from "react-native";
+import { type LayoutChangeEvent, StyleSheet, View, type ViewStyle } from "react-native";
 import { type SharedValue, useDerivedValue } from "react-native-reanimated";
 import {
   WAVE_CELL as CELL,
   columnsIn,
   WAVE_HANDLE as HANDLE,
-  handleAt,
+  handleMiddle,
   handleRoom,
   WAVE_PITCH as PITCH,
   playedColumns,
@@ -36,8 +36,8 @@ export interface WavePaths {
 
 /**
  * `peaks` as columns of cells, each centered on the middle row. `tail`: the newest columns at the right end, the way a
- * live recording looks (the rest of the width stays empty); otherwise spread over the width, clear of the handle's
- * room at both ends (`playedColumns`).
+ * live recording looks (the rest of the width stays empty); otherwise spread over the width, the handle's half
+ * overhang clear at both ends (`playedColumns`).
  */
 export function wavePaths(
   peaks: readonly number[],
@@ -91,7 +91,6 @@ export function PixelWave({
   onWidth,
   height,
   handle = false,
-  room = 0,
   fade,
   style,
 }: {
@@ -104,10 +103,8 @@ export function PixelWave({
   offEdge?: string;
   onWidth?: (width: number) => void;
   height: number;
-  /** A square at `progress`, to grab and drag, on a spread wave (`wavePaths` without `tail`). */
+  /** A square at `progress`, in place of the columns under it, to grab and drag, on a spread wave (not `tail`). */
   handle?: boolean;
-  /** With `handle`: the whole columns within this much of it are left out, so it never sits on the wave. */
-  room?: number;
   /**
    * The field's color: the left end of a growing recording fades into it. `null`: a field with no color of its own (the
    * glass on iOS 26 and later), where the wave itself fades out toward that end.
@@ -122,14 +119,14 @@ export function PixelWave({
     onWidth?.(next);
   };
   // Where the audio is: the handle's middle, and how far the played tones reach.
-  const at = useDerivedValue(() => (handle ? handleAt(progress.value, width) + HANDLE / 2 : width * progress.value));
+  const at = useDerivedValue(() => (handle ? handleMiddle(progress.value, width) : width * progress.value));
   const clip = useDerivedValue(() => rect(0, 0, at.value, height));
   const handleX = useDerivedValue(() => at.value - HANDLE / 2);
-  // Where the columns start (`playedColumns`, as `wavePaths` lays them), for the room around the handle.
-  const start = useMemo(() => (handle && room > 0 ? playedColumns(width).start : null), [handle, room, width]);
+  // Where the columns start (`playedColumns`, as `wavePaths` lays them), for the columns under the handle.
+  const start = useMemo(() => (handle ? playedColumns(width).start : null), [handle, width]);
   const clear = useDerivedValue(() => {
     if (start === null) return rect(0, 0, 0, 0);
-    const r = handleRoom(handleAt(progress.value, width), start, room);
+    const r = handleRoom(handleX.value, start);
     return rect(r.left, 0, r.width, height);
   });
   const columns = (
@@ -143,28 +140,33 @@ export function PixelWave({
     </Group>
   );
   return (
-    <Canvas onLayout={layout} style={[styles.canvas, { height }, style]}>
-      {fade === null ? (
-        <Mask
-          mode="alpha"
-          mask={
-            <Rect x={0} y={0} width={width} height={height}>
-              <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={CLEAR_TO_WHOLE} />
-            </Rect>
-          }
-        >
-          {columns}
-        </Mask>
-      ) : (
-        columns
-      )}
-      {fade ? (
-        <Rect x={0} y={0} width={width * FADE} height={height}>
-          <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={[fade, transparent(fade)]} />
-        </Rect>
-      ) : null}
-      {handle ? <Rect x={handleX} y={height / 2 - HANDLE / 2} width={HANDLE} height={HANDLE} color={tones[0]} /> : null}
-    </Canvas>
+    // Skia's canvas has no layout event on Fabric. Measure the space left by the player controls instead.
+    <View onLayout={layout} style={[styles.canvas, { height }, style]}>
+      <Canvas style={StyleSheet.absoluteFill}>
+        {fade === null ? (
+          <Mask
+            mode="alpha"
+            mask={
+              <Rect x={0} y={0} width={width} height={height}>
+                <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={CLEAR_TO_WHOLE} />
+              </Rect>
+            }
+          >
+            {columns}
+          </Mask>
+        ) : (
+          columns
+        )}
+        {fade ? (
+          <Rect x={0} y={0} width={width * FADE} height={height}>
+            <LinearGradient start={vec(0, 0)} end={vec(width * FADE, 0)} colors={[fade, transparent(fade)]} />
+          </Rect>
+        ) : null}
+        {handle ? (
+          <Rect x={handleX} y={height / 2 - HANDLE / 2} width={HANDLE} height={HANDLE} color={tones[0]} />
+        ) : null}
+      </Canvas>
+    </View>
   );
 }
 

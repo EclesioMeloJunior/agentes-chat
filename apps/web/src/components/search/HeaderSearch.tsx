@@ -15,7 +15,7 @@ import { SearchBox } from "@/components/search/SearchBox";
 import { useMatchMedia } from "@/hooks/useMatchMedia";
 import { DM_SIDE_NARROW_QUERY } from "@/hooks/useMembersColumn";
 import { useModalSheet } from "@/hooks/useModalSheet";
-import { useHeaderSearch } from "@/hooks/useWorkspaceSearch";
+import { useHeaderSearch, useHeaderSearchNow } from "@/hooks/useWorkspaceSearch";
 
 /**
  * The conversation header's search (Discord's): an icon that opens, in place, a field whose mini menu offers the
@@ -63,12 +63,16 @@ export function HeaderSearch({
   });
   const place = ws?.placeOf(channelId);
   // On arriving in a channel, an empty search (or one only scoped to another place) is scoped here; a removed chip
-  // stays removed while the person stays.
+  // stays removed while the person stays. The search as it is now: a conversation the pool shows again runs this before
+  // it is drawn with what was typed elsewhere meanwhile.
+  const searchNow = useHeaderSearchNow();
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs per channel, not on every edit of the search.
   useEffect(() => {
-    if (!ws || !place || ws.input.trim()) return;
-    const only = ws.chips.length === 1 ? ws.chips[0] : undefined;
-    if (ws.chips.length === 0 || (only?.op === "in" && only.place.id !== place.id)) ws.setChips([{ op: "in", place }]);
+    const now = searchNow();
+    if (!now || !place || now.input.trim()) return;
+    const only = now.chips.length === 1 ? now.chips[0] : undefined;
+    if (now.chips.length === 0 || (only?.op === "in" && only.place.id !== place.id))
+      now.setChips([{ op: "in", place }]);
   }, [place?.id]);
   // A DM's search always holds to it, whatever was searched before or picked from the recent ones; results brought
   // here by "Ir para" keep their own scope until they close, or the next hit would be gone.

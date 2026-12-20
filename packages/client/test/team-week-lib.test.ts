@@ -25,7 +25,6 @@ import {
   teamWeekRowPlace,
   teamWeekRowState,
   teamWeekRowText,
-  teamWeekShowsCounts,
   teamWeekTitleKey,
   weekDay,
 } from "../src/lib/team-week";
@@ -124,7 +123,7 @@ test("its words in pt-BR, with the agent's gender", () => {
     "@ada os passos #12, #13, #14 não precisam esperar o #11. Pode seguir com eles em paralelo.",
   );
   expect(teamWeekWhen(t, "pt-BR", { day: 5, weekHour: 17, dayHour: 9 }, "week")).toBe("Toda sexta às 17:00");
-  expect(teamWeekWhen(t, "pt-BR", { day: 6, weekHour: 9, dayHour: 8 }, "week")).toBe("Todo sábado às 9:00");
+  expect(teamWeekWhen(t, "pt-BR", { day: 6, weekHour: 9, dayHour: 8 }, "week")).toBe("Todo sábado às 09:00");
   expect(weekDay("pt-BR", "2026-11-06")).toBe("6 de nov.");
   expect(serverBody(t, "Sua semana", { bodyCode: "team_week", bodyParams: card }, "pt-BR")).toBe(
     "Como foi a semana do time, de 30 de out. a 6 de nov.",
@@ -154,7 +153,7 @@ test("Resumo do dia: its title, its hour, its line, and who gets it", () => {
   expect(teamWeekTitleKey({ period: "day" })).toBe("teamWeek.dayTitle");
   expect(teamWeekTitleKey({})).toBe("teamWeek.title");
   expect(t(teamWeekTitleKey({ period: "day" }))).toBe("Resumo do dia");
-  expect(teamWeekWhen(t, "pt-BR", { day: 5, weekHour: 17, dayHour: 9 }, "day")).toBe("Todo dia às 9:00");
+  expect(teamWeekWhen(t, "pt-BR", { day: 5, weekHour: 17, dayHour: 9 }, "day")).toBe("Todo dia às 09:00");
   expect(serverBody(t, "Seu resumo", { bodyCode: "team_week", bodyParams: { ...card, period: "day" } }, "pt-BR")).toBe(
     "Como foi o dia do time, até 6 de nov.",
   );
@@ -286,6 +285,32 @@ test("an agent's week far off its usual: one row under its face, in every langua
   expect(parsed?.rows).toEqual([redo]);
 });
 
+test("one pending request names the agent and the kind from the matching inbox item only", () => {
+  const t = tOf("pt-BR");
+  const row: Extract<TeamWeekRow, { kind: "waiting" }> = {
+    id: "waiting",
+    kind: "waiting",
+    count: 1,
+    ids: ["n1"],
+    agentId: "ada",
+    since: "2026-11-02T12:00:00Z",
+  };
+  const item = { id: "n1", kind: "agent_question", source: {}, question: "Private question" } as const;
+  const text = (waiting: Parameters<typeof teamWeekRowText>[4], over: Partial<typeof row> = {}) =>
+    teamWeekRowText(t, "pt-BR", { ...row, ...over }, names, waiting).title;
+  expect(text([item])).toBe("Ada espera uma resposta");
+  expect(text([{ ...item, kind: "secret_request" }])).toBe("Ada espera um segredo");
+  expect(text([{ ...item, kind: "browser_handoff" }])).toBe("Ada precisa de você no navegador");
+  expect(text([{ ...item, kind: "browser_handoff", source: { screen: "desktop" } }])).toBe(
+    "Ada precisa de você no computador",
+  );
+  expect(text([{ ...item, id: "n2" }])).toBe("1 pendência");
+  expect(text(undefined)).toBe("1 pendência");
+  expect(text([{ ...item, kind: "join_request" }])).toBe("1 pendência");
+  expect(text([item], { agentId: null })).toBe("1 pendência");
+  expect(text([item], { count: 2, ids: ["n1", "n2"] })).toBe("2 pendências");
+});
+
 test("the day's card: what waits and what is stuck lead it, in words, and open where they are", () => {
   const day = {
     ...card,
@@ -332,7 +357,7 @@ test("the day's card: what waits and what is stuck lead it, in words, and open w
   const t = tOf("pt-BR");
   const text = parsed.rows.map((r) => teamWeekRowText(t, "pt-BR", r, names));
   expect(text[0]).toEqual({
-    title: "2 coisas esperam você",
+    title: "2 pendências",
     line: "A mais antiga desde seg., 09:00.",
     action: "Abrir",
   });
@@ -347,8 +372,8 @@ test("the day's card: what waits and what is stuck lead it, in words, and open w
     line: "Algo deu errado. A conversa mostra o quê.",
   });
   expect(teamWeekRowText(t, "pt-BR", { ...(waiting as never as object), count: 1 } as never, names)).toMatchObject({
-    title: "1 coisa espera você",
-    line: "Esperando desde seg., 09:00.",
+    title: "1 pendência",
+    line: "Desde seg., 09:00.",
   });
   // Open until the inbox says none of them waits any more. Neither is part of "Aplicar as N".
   const live = { proposals: [], approvals: [] };
@@ -490,11 +515,7 @@ test("mark and apply: what opens a place stays a row, the rest under each agent'
   expect(teamWeekApplyLabel(tOf("en"), howtos)).toBe("Make 2 skills");
 });
 
-test("the day's card draws no counts, and a row put away by Menos disso says how to bring it back", () => {
-  expect(teamWeekShowsCounts({ period: "day" })).toBe(false);
-  expect(teamWeekShowsCounts({ period: "week" })).toBe(true);
-  // A card from before the two were told apart is the week's.
-  expect(teamWeekShowsCounts({})).toBe(true);
+test("a row put away by Menos disso says how to bring it back", () => {
   const row = { id: "howto:1", kind: "howto", agentId: "a", itemId: "i", title: "t", uses: 3 } as const;
   const at = { byUserId: "u", at: "2026-11-06T12:00:00Z" };
   expect(teamWeekEndedKey({ less: { [row.id]: at } }, row, "skipped")).toBe("teamWeek.lessDone");

@@ -90,7 +90,7 @@ export function SkillFaces({
       {ids.slice(0, max).map((id) => (
         <AgentAvatar key={id} agentId={id} name={nameOf(id)} size="xs" labelled title={nameOf(id)} />
       ))}
-      {ids.length > max && <span className="sk-faces__more tabular">+{ids.length - max}</span>}
+      {ids.length > max && <span className="ac-avatar-stack__more">+{ids.length - max}</span>}
     </span>
   );
 }

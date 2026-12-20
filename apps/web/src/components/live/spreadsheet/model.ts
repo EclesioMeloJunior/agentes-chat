@@ -54,9 +54,6 @@ export function normalize(a: CellPos, b: CellPos): GridRange {
   return { r1: Math.min(a.r, b.r), c1: Math.min(a.c, b.c), r2: Math.max(a.r, b.r), c2: Math.max(a.c, b.c) };
 }
 
-export const sameRange = (a: GridRange | null | undefined, b: GridRange | null | undefined) =>
-  a === b || (!!a && !!b && a.r1 === b.r1 && a.c1 === b.c1 && a.r2 === b.r2 && a.c2 === b.c2);
-
 export const inRange = (range: GridRange, r: number, c: number) =>
   r >= range.r1 && r <= range.r2 && c >= range.c1 && c <= range.c2;
 

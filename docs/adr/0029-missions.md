@@ -221,7 +221,7 @@ Verified with codex-cli 0.163.0 on a real machine (two turns captured) and again
 
 ### Polish round after the first live run (2026-10-16)
 
-- **"Nova missão" lists every agent** (`GET …/missions/eligible-agents`): each with `eligible`, `reason` (`no_computer`, `cloud_computer` — missions on cloud computers come later —, `exec_off`, `runner_outdated`, `not_in_audience`), `canManage` (admin or owner), the machine (nullable), executors and `defaultExecutor` (null when not eligible); eligible first, by name. The dialog shows the others disabled with the reason and, for the ones the person manages, "Conectar computador" to the agent's computer settings; the empty state only when nobody is eligible; the default is the agent asked for when eligible, else the first eligible.
+- **"Nova missão" lists every agent** (`GET …/missions/eligible-agents`): each with `eligible`, `reason` (`no_computer`, `exec_off`, `runner_outdated`, `not_in_audience`), `canManage` (admin or owner), the machine (nullable), executors and `defaultExecutor` (null when not eligible); eligible first, by name. The dialog shows the others disabled with the reason and, for the ones the person manages, "Conectar computador" to the agent's computer settings; the empty state only when nobody is eligible; the default is the agent asked for when eligible, else the first eligible.
 - **Link card where the mission was asked.** `propose_mission` from a flat DM (home = a new thread) returns `missionLink { missionId, threadId }`; the executor attaches it to the agent's next reply (`meta.missionLink`, like `meta.artifacts`), no extra message. The web draws title, live state (`mission.updated`), "Claude Code no …", Abrir thread / Ver plano, and hides that thread's start marker. The tool result tells the model the plan card and the link card are shown and to reply briefly in the person's language without naming buttons.
 - **Language and non-code missions.** Plan prompts say "the mission folder (a code repository or plain files)"; plan items, reports, decisions and reviews are written in the people's language (the goal's). The runner picks `MISSION_RULES_NO_GIT` when the mission folder isn't a git repository and runs items without a branch in `work/<item>/` (no git init).
 - **Permissions on the computer.** Read-only shell (and the `git -C` forms) is allowed in both turns; the deny list covers merge, pushes to main/master, force/delete/mirror pushes, `gh pr merge`, deploys (also as `git -C …`).
@@ -281,7 +281,6 @@ Runner isolation (ADR 0030) interleaves: its level 1 before parallel tasks, shor
 ## Out of scope here
 
 - **Runner isolation**: ADR 0030. Until it lands, "merge needs approval" is enforced by instructions only on connected machines, since the executor may hold the owner's own git credentials.
-- **Missions on the agent's cloud computer** (ADR 0021): the same model works once that computer runs an executor (the person signs Claude Code in through the computer's terminal); it needs longer command limits there and counts computer time against the agent's budget.
 
 ### Missions run only on the agent engine (2026-10-17, ADR 0032 §6)
 

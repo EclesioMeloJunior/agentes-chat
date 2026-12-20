@@ -26,6 +26,14 @@ on:
         description: "Send to TestFlight"
         type: boolean
         default: true
+      internal:
+        description: "TestFlight Internal Only (upload to the team only, keep the current version)"
+        type: boolean
+        default: false
+      status_build:
+        description: "Check an existing internal TestFlight build number only. Skips building and uploading."
+        type: string
+        required: false
       release:
         description: "fix = 0.0.x, feature = 0.x.0, major = x.0.0; none = build the current version (a branch always does)"
         type: choice
@@ -51,13 +59,17 @@ on:
         description: "With `screens`: the Simulator devices, separated by commas (a name, or the start of one)"
         type: string
         default: "iPhone 18 Pro Max,iPhone 17"
+      watch:
+        description: "Pictures of the Apple Watch app instead of a build: built for the watchOS Simulator and opened on its sample screens (`-demo`, watch/AgentesWatch/Demo.swift). Nothing goes to TestFlight"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
   # Pictures and builds don't cancel each other.
-  group: ios-${{ github.ref }}${{ inputs.screens && '-screens' || '' }}
+  group: ios-${{ github.ref }}${{ inputs.screens && '-screens' || '' }}${{ inputs.watch && '-watch' || '' }}${{ inputs.status_build && '-status' || '' }}
   cancel-in-progress: true
 
 defaults:
@@ -65,12 +77,32 @@ defaults:
     shell: bash
 
 jobs:
+  status:
+    if: ${{ inputs.status_build }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Check internal TestFlight build
+        env:
+          IOS_BUILD_NUMBER: ${{ inputs.status_build }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+        run: node .github/scripts/testflight-status.mjs --once
+
   # Before any build, so a failed bump costs no build minutes. On main with `release` = fix/feature/major the version
   # goes up (apps/mobile/versions.json's ios, the other store's untouched), committed and tagged ios-v<version>
   # on main, as the desktop app's (desktop.yml); elsewhere, with none, or a build kept as an artifact (no upload), the build carries the current version.
   version:
-    if: ${{ !inputs.screens }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    if: ${{ !inputs.screens && !inputs.watch && !inputs.status_build }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
@@ -87,15 +119,15 @@ jobs:
         uses: ./.github/actions/mobile-version
         with:
           platform: ios
-          release: ${{ inputs.upload && !inputs.simulator && inputs.release || 'none' }}
+          release: ${{ inputs.upload && !inputs.simulator && !inputs.internal && inputs.release || 'none' }}
           notes: ${{ inputs.notes }}
           deploy-key-set: ${{ secrets.RELEASE_DEPLOY_KEY != '' }}
 
   build:
     needs: version
-    # CI_RUNNER_MACOS names another macOS runner. The App Store takes only builds made with a current Xcode, and the
+    # The App Store takes only builds made with a current Xcode, and the
     # iPhone Duo's layout (the fold's reserved region, its side controls) needs the iOS 27.1 SDK: Xcode 27 (ADR 0212).
-    runs-on: ${{ vars.CI_RUNNER_MACOS || 'xcode-27' }}
+    runs-on: xcode-27
     timeout-minutes: 90
     env:
       APP_VARIANT: production
@@ -125,7 +157,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      # Expo SDK 58 needs Node 22.13 or later; eas.json builds on 24.
+      # Expo SDK 58 needs Node 22.13 or later.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -150,6 +182,12 @@ jobs:
           cd ios
           command -v pod > /dev/null || sudo gem install cocoapods --no-document
           pod install
+      # The iPhone app carries the Apple Watch app (ADR 0279), which Xcode builds only with the watchOS platform
+      # installed; a runner without it gets it here (once: it stays on a runner that keeps its disk).
+      - name: watchOS platform
+        run: |
+          if ! xcrun simctl list runtimes | grep -q '^watchOS'; then xcodebuild -downloadPlatform watchOS; fi
+          xcrun simctl list runtimes | grep '^watchOS' || true
       # Written only now, after the dependencies' install scripts and CocoaPods ran: to the runner's temp folder,
       # outside the checkout, and deleted at the end.
       - name: App Store Connect key
@@ -195,13 +233,33 @@ jobs:
           scheme="${workspace%.xcworkspace}"
           # The whole log is long: only its end is shown, here in the run's log, where GitHub masks the secrets
           # (an artifact of the file would carry the team id unmasked).
-          xcodebuild archive \
-            -workspace "$workspace" -scheme "$scheme" -configuration Release \
-            -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/app.xcarchive" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
-            -authenticationKeyID "$ASC_API_KEY_ID" -authenticationKeyIssuerID "$ASC_API_ISSUER_ID" \
-            > "$RUNNER_TEMP/archive.log" 2>&1 || { tail -300 "$RUNNER_TEMP/archive.log"; exit 1; }
+          archive() {
+            xcodebuild archive \
+              -workspace "$workspace" -scheme "$scheme" -configuration Release \
+              -destination generic/platform=iOS -archivePath "$RUNNER_TEMP/app.xcarchive" \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$RUNNER_TEMP/AuthKey.p8" \
+              -authenticationKeyID "$ASC_API_KEY_ID" -authenticationKeyIssuerID "$ASC_API_ISSUER_ID" \
+              > "$RUNNER_TEMP/archive.log" 2>&1
+          }
+          if ! archive; then
+            # A target whose profile Xcode makes during the build (a new bundle id, such as the Apple Watch app's the
+            # first time) can find it missing on disk when it packages. Built once more, Xcode fetches it at the start.
+            if grep -q "Build input file cannot be found: .*\.mobileprovision" "$RUNNER_TEMP/archive.log"; then
+              echo "::warning::A provisioning profile made during the build wasn't on disk yet: archiving again."
+              # Xcode keeps profiles in one of two folders, by version: each gets what the other has.
+              old="$HOME/Library/MobileDevice/Provisioning Profiles"
+              new="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+              mkdir -p "$old" "$new"
+              cp -n "$old"/*.mobileprovision "$new"/ 2> /dev/null || true
+              cp -n "$new"/*.mobileprovision "$old"/ 2> /dev/null || true
+              rm -rf "$RUNNER_TEMP/app.xcarchive"
+              archive || { tail -300 "$RUNNER_TEMP/archive.log"; exit 1; }
+            else
+              tail -300 "$RUNNER_TEMP/archive.log"
+              exit 1
+            fi
+          fi
           tail -20 "$RUNNER_TEMP/archive.log"
           test -d "$RUNNER_TEMP/app.xcarchive"
       # With "Send to TestFlight", Xcode uploads the build itself; without it, the .ipa is written to the folder.
@@ -212,6 +270,7 @@ jobs:
           ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
           ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
           UPLOAD: ${{ inputs.upload }}
+          INTERNAL: ${{ inputs.upload && inputs.internal }}
         run: |
           destination=export
           if [ "$UPLOAD" = true ]; then destination=upload; fi
@@ -226,6 +285,10 @@ jobs:
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           PLIST
+          if [ "$INTERNAL" = true ]; then
+            plutil -insert testFlightInternalTestingOnly -bool YES "$RUNNER_TEMP/ExportOptions.plist"
+            echo "::notice::Build $IOS_BUILD_NUMBER is for internal TestFlight testing only."
+          fi
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/app.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
             -allowProvisioningUpdates \
@@ -234,8 +297,17 @@ jobs:
           if [ "$UPLOAD" = true ]; then
             echo "::notice::Build $IOS_BUILD_NUMBER sent to App Store Connect; it shows in TestFlight once Apple processes it."
           fi
+      # An upload can succeed while the build is still processing. Report Apple's state before handing it to testers.
+      - name: Internal TestFlight status
+        if: ${{ inputs.upload && inputs.internal && !inputs.simulator }}
+        timeout-minutes: 12
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: node .github/scripts/testflight-status.mjs
       # For the Simulator: a Release build for Apple silicon, signed to run locally (no certificate, no profile), its
-      # .app zipped as the run's artifact (`xcrun simctl install booted <app>`).
+      # .app zipped as the run's artifact (`xcrun simctl install booted <app>`). No `-sdk`: the destination picks
+      # each target's, so the Apple Watch app inside builds for the watch's Simulator.
       - name: Simulator build
         if: ${{ inputs.simulator }}
         working-directory: apps/mobile/ios
@@ -245,7 +317,7 @@ jobs:
           scheme="${workspace%.xcworkspace}"
           xcodebuild build \
             -workspace "$workspace" -scheme "$scheme" -configuration Release \
-            -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
+            -destination "generic/platform=iOS Simulator" \
             -derivedDataPath "$RUNNER_TEMP/sim" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
             CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             > "$RUNNER_TEMP/sim.log" 2>&1 || { tail -300 "$RUNNER_TEMP/sim.log"; exit 1; }
@@ -281,9 +353,10 @@ jobs:
   # preview link is opened at launch (`-perfOpen`, src/lib/perf-bench.ts) and walks itself, saying each step in the
   # device log; a picture is taken after each. The pictures are the run's artifact.
   screens:
-    if: ${{ inputs.screens }}
-    runs-on: ${{ vars.CI_RUNNER_MACOS || 'xcode-27' }}
-    timeout-minutes: 45
+    if: ${{ inputs.screens && !inputs.status_build }}
+    runs-on: xcode-27
+    # Each picture waits for the Simulator (20 to 60 s on this runner), and the walk for it.
+    timeout-minutes: 120
     permissions:
       contents: read
       actions: read
@@ -293,39 +366,9 @@ jobs:
       EXPO_PUBLIC_PERF_LOG: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: ./.github/actions/ios-simulator
         with:
-          bun-version-file: package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - name: Xcode
-        run: |
-          xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
-          sudo xcode-select -s "$xcode"
-          xcodebuild -version
-      - run: bun install --frozen-lockfile
-      - name: The Simulator app
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN: ${{ inputs.screens }}
-        run: |
-          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --pattern 'ios-simulator-*' --dir "$RUNNER_TEMP/app"
-          zip=$(find "$RUNNER_TEMP/app" -name simulator.zip | head -1)
-          ditto -x -k "$zip" "$RUNNER_TEMP/app"
-          app=$(ls -d "$RUNNER_TEMP"/app/*.app | head -1)
-          test -d "$app"
-          echo "APP=$app" >> "$GITHUB_ENV"
-      # As the Xcode build does it: the bundle, its assets beside it, compiled for Hermes.
-      - name: This commit's JavaScript
-        working-directory: apps/mobile
-        run: |
-          entry=$(node -e "require('expo/scripts/resolveAppEntry')" "$PWD" ios absolute | tail -n 1)
-          bunx expo export:embed --platform ios --dev false --reset-cache \
-            --entry-file "$entry" --bundle-output "$RUNNER_TEMP/main.js" --assets-dest "$APP"
-          hermesc=$(ls ../../node_modules/.bun/hermes-compiler@*/node_modules/hermes-compiler/hermesc/osx-bin/hermesc | head -1)
-          "$hermesc" -emit-binary -max-diagnostic-width=80 -O -out "$APP/main.jsbundle" "$RUNNER_TEMP/main.js"
-          codesign --force --sign - "$APP"
+          run-id: ${{ inputs.screens }}
       - name: Pictures
         env:
           TOURS: ${{ inputs.tours }}
@@ -335,30 +378,24 @@ jobs:
           mkdir -p "$out"
           bundle=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist")
           xcrun simctl list devices available > "$out/devices.txt"
-          # The newest system's device whose name is, or starts with, the one asked for.
-          pick() {
-            xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          want = sys.argv[1].strip().lower()
-          found = []
-          for runtime, devices in json.load(sys.stdin)["devices"].items():
-              if "iOS" not in runtime:
-                  continue
-              version = tuple(int(n) for n in runtime.rsplit("iOS-", 1)[-1].split("-") if n.isdigit())
-              for d in devices:
-                  name = d["name"].lower()
-                  if name == want or name.startswith(want):
-                      found.append((name == want, version, -len(name), d["udid"]))
-          print(sorted(found)[-1][3] if found else "")' "$1"
-          }
           IFS=, read -ra devices <<< "$DEVICES"
           for device in "${devices[@]}"; do
-            udid=$(pick "$device")
+            udid=$(xcrun simctl list devices available -j | python3 .github/actions/ios-simulator/device.py "$device")
             if [ -z "$udid" ]; then echo "::warning::No Simulator device named $device"; continue; fi
             name=$(echo "$device" | tr ' ' '-' | tr -cd 'A-Za-z0-9-')
             xcrun simctl boot "$udid" || true
             xcrun simctl bootstatus "$udid" -b > /dev/null
             xcrun simctl install "$udid" "$APP"
+            # Just booted, a picture took four minutes and the first tour lost its steps: wait (up to ten minutes)
+            # until one comes in a few seconds.
+            warm=$((SECONDS + 600))
+            while [ "$SECONDS" -lt "$warm" ]; do
+              took=$SECONDS
+              xcrun simctl io "$udid" screenshot "$RUNNER_TEMP/warm.png" > /dev/null 2>&1 || true
+              [ $((SECONDS - took)) -le 5 ] && break
+              sleep 10
+            done
+            rm -f "$RUNNER_TEMP/warm.png"
             for look in light dark; do
               xcrun simctl ui "$udid" appearance "$look"
               for tour in $TOURS; do
@@ -370,11 +407,15 @@ jobs:
                 stream=$!
                 sleep 1
                 docs="$(xcrun simctl get_app_container "$udid" "$bundle" data 2> /dev/null)/Documents"
-                rm -f "$docs/preview-step.txt" "$docs/preview-error.txt"
+                rm -f "$docs/preview-step.txt" "$docs/preview-error.txt" "$docs/preview-shot.txt"
+                # Each picture is answered (`preview-shot.txt`) and the walk waits for it (tour.ts `whenShot`): one
+                # took 20 to 60 s on this runner, and a walk that went on without it lost most of its steps.
+                mkdir -p "$docs" && touch "$docs/preview-wait"
                 xcrun simctl launch "$udid" "$bundle" -perfOpen "agenteschat://$tour" > /dev/null
                 seen=""
                 count=0
-                deadline=$((SECONDS + 180))
+                start=$SECONDS
+                deadline=$((start + 900))
                 # The app writes each step to a file of its own as it is done (src/features/preview/tour.ts): read at
                 # once, where the Simulator's log comes seconds late.
                 steps="$(xcrun simctl get_app_container "$udid" "$bundle" data 2> /dev/null)/Documents/preview-step.txt"
@@ -388,9 +429,10 @@ jobs:
                     if [ "$step" = done ]; then break; fi
                     sleep 1.5
                     xcrun simctl io "$udid" screenshot "$out/$label-$(printf '%02d' "$count")-$step.png" > /dev/null 2>&1
+                    printf '%s' "$now" > "$docs/preview-shot.txt"
                   else
                     sleep 0.15
-                    if [ "$count" = 0 ] && [ "$SECONDS" -gt "$((deadline - 130))" ]; then
+                    if [ "$count" = 0 ] && [ "$SECONDS" -gt "$((start + 50))" ]; then
                       xcrun simctl io "$udid" screenshot "$out/$label-00-silent.png" > /dev/null 2>&1
                       break
                     fi
@@ -409,5 +451,117 @@ jobs:
         with:
           name: ios-screens-${{ github.run_number }}
           path: ${{ runner.temp }}/screens
+          if-no-files-found: warn
+          retention-days: 7
+
+  # The Apple Watch app (ADR 0279) on the watchOS Simulator, with nobody at the screen: its sample screens
+  # (`-demo <scene>`, watch/AgentesWatch/Demo.swift: invented agents, no server) in each language it speaks, on a
+  # large and a small watch. Only the watch's two targets build (no CocoaPods: they use none). The pictures are the
+  # run's artifact.
+  watch:
+    if: ${{ inputs.watch && !inputs.status_build }}
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      APP_VARIANT: production
+      APP_PLATFORM: ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+      - run: bun install --frozen-lockfile
+      - name: Native project
+        working-directory: apps/mobile
+        run: bunx expo prebuild --platform ios --clean --no-install
+      - name: watchOS platform
+        run: |
+          if ! xcrun simctl list runtimes | grep -q '^watchOS'; then xcodebuild -downloadPlatform watchOS; fi
+          xcrun simctl list runtimes | grep '^watchOS'
+      - name: Watch app
+        working-directory: apps/mobile/ios
+        run: |
+          set -o pipefail
+          project=$(ls -d *.xcodeproj | head -1)
+          xcodebuild build \
+            -project "$project" -target AgentesWatch -configuration Debug -sdk watchsimulator \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO SYMROOT="$RUNNER_TEMP/watch" \
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            > "$RUNNER_TEMP/watch.log" 2>&1 || { grep -E "error:|warning: .*Swift" "$RUNNER_TEMP/watch.log" | head -80; tail -120 "$RUNNER_TEMP/watch.log"; exit 1; }
+          grep -E "warning:" "$RUNNER_TEMP/watch.log" | grep -v "/node_modules/" | sort -u | head -40 || true
+          tail -5 "$RUNNER_TEMP/watch.log"
+          app="$RUNNER_TEMP/watch/Debug-watchsimulator/AgentesWatch.app"
+          test -d "$app"
+          ls "$app" "$app/PlugIns" || true
+          echo "WATCH_APP=$app" >> "$GITHUB_ENV"
+      - name: Pictures
+        run: |
+          out="$RUNNER_TEMP/watch-screens"
+          mkdir -p "$out"
+          bundle=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$WATCH_APP/Info.plist")
+          # The newest watchOS, and among the watches it runs on a large one and a small one: the newest Ultra and the
+          # smallest of the newest Series.
+          xcrun simctl list runtimes -j > "$RUNNER_TEMP/runtimes.json"
+          picks=$(python3 -c '
+          import json, re, sys
+          runtimes = [r for r in json.load(open(sys.argv[1]))["runtimes"] if r.get("platform") == "watchOS" and r.get("isAvailable")]
+          if not runtimes:
+              sys.exit(1)
+          runtime = runtimes[-1]
+          kinds = runtime.get("supportedDeviceTypes", [])
+          def num(t):
+              m = re.search(r"(?:Ultra|Series)\s+(\d+)", t["name"])
+              return int(m.group(1)) if m else 1
+          def mm(t):
+              m = re.search(r"(\d+)mm", t["name"])
+              return int(m.group(1)) if m else 0
+          ultra = [t for t in kinds if "Ultra" in t["name"]]
+          series = [t for t in kinds if "Series" in t["name"]]
+          picks = []
+          if ultra:
+              picks.append(sorted(ultra, key=lambda t: (num(t), mm(t)))[-1])
+          if series:
+              top = max(num(t) for t in series)
+              picks.append(sorted([t for t in series if num(t) == top], key=mm)[0])
+          for t in picks:
+              print(runtime["identifier"] + "|" + t["identifier"] + "|" + t["name"])' "$RUNNER_TEMP/runtimes.json")
+          echo "$picks"
+          test -n "$picks"
+          # The list on its own descriptor: nothing in the loop can read it away.
+          while IFS="|" read -r runtime type name <&3; do
+            [ -n "$type" ] || continue
+            label=$(echo "$name" | tr ' ' '-' | tr -cd 'A-Za-z0-9-')
+            udid=$(xcrun simctl create "agentes $name" "$type" "$runtime")
+            xcrun simctl boot "$udid"
+            xcrun simctl bootstatus "$udid" -b > /dev/null
+            xcrun simctl install "$udid" "$WATCH_APP"
+            for lang in pt-BR en; do
+              locale=$(echo "$lang" | tr '-' '_')
+              for scene in now swiped person workspace waiting chats chat working team request holding approved agent talk record thinking pair empty; do
+                xcrun simctl terminate "$udid" "$bundle" 2> /dev/null || true
+                xcrun simctl launch "$udid" "$bundle" -demo "$scene" -AppleLanguages "($lang)" -AppleLocale "$locale" > /dev/null
+                sleep 5
+                xcrun simctl io "$udid" screenshot "$out/$label-$lang-$scene.png" > /dev/null 2>&1
+              done
+            done
+            xcrun simctl shutdown "$udid" || true
+            xcrun simctl delete "$udid" || true
+          done 3<<< "$picks"
+          ls -la "$out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: watch-screens-${{ github.run_number }}
+          path: ${{ runner.temp }}/watch-screens
           if-no-files-found: warn
           retention-days: 7

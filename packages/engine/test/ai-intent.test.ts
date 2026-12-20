@@ -256,7 +256,7 @@ test("the organization has AI: the strategy decides, and nobody asks Jev about c
   expect(judge.calls.map((c) => c.kind)).not.toContain("ai_intent");
 });
 
-test("only a plan on a computer and the LLM router: mention an agent (mention_needed), not no_ai", async () => {
+test("only a plan on a computer and the LLM router: the room's agent takes it by rule, not no_ai", async () => {
   const fx = await setup({ judge: intentJudge });
   f = fx;
   // Someone else in #general: a person alone with one agent would reach it by the rule.
@@ -288,8 +288,10 @@ test("only a plan on a computer and the LLM router: mention an agent (mention_ne
     body: "alguém pode olhar o deploy?",
   });
   await drainOutbox(fx.db, handlers);
-  expect(events.filter((e) => e.type === "message.routed")).toMatchObject([
-    { messageId: m.id, strategy: "router", seenBy: [fx.agent.id], runs: [], reason: "mention_needed" },
+  const routed = events.filter((e) => e.type === "message.routed");
+  expect(routed).toMatchObject([
+    { messageId: m.id, strategy: "router", seenBy: [fx.agent.id], pickedBy: [fx.agent.id] },
   ]);
+  expect(routed[0]).not.toHaveProperty("reason");
   expect(fx.provider.calls).toHaveLength(0);
 });

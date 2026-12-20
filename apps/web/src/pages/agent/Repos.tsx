@@ -19,6 +19,7 @@ import {
   repoExists,
   repoListOf,
   repoName,
+  reposText,
   toggleRepo,
 } from "@agenteschat/client/lib/repos";
 import {
@@ -35,7 +36,7 @@ import {
   Menu,
   MenuItem,
 } from "@agenteschat/ui";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -44,7 +45,7 @@ import { ChangedTag, useAgentEdit, WasLine } from "./context";
 
 /*
  * Which GitHub repositories the agent may use:
- * under the GitHub row of Ferramentas e acesso, the chips and "Mudar"; the
+ * under the GitHub row of Aplicativos, the chips and "Mudar"; the
  * choice happens in a dialog. Changes go to the page's draft (save bar).
  */
 
@@ -69,9 +70,11 @@ function RepoEntry({
   const { t } = useTranslation();
   const name = repoName(t, entry);
   const text = gone ? t("repos.gone", { repo: name }) : name;
+  // The pinned one says where it starts in its tip: no line of its own under the chips.
+  const tip = gone ? t("repos.goneHelp") : first ? t("repos.startsAt", { repo: name }) : undefined;
   if (!editable) {
     return (
-      <Chip icon={gone ? "alert" : entryIcon(entry, first)} tone={gone ? "waiting" : "neutral"}>
+      <Chip icon={gone ? "alert" : entryIcon(entry, first)} tone={gone ? "waiting" : "neutral"} title={tip}>
         {text}
       </Chip>
     );
@@ -83,7 +86,7 @@ function RepoEntry({
         <button
           type="button"
           className={gone ? "ac-chip ac-chip--waiting agp-chipbtn" : "ac-chip agp-chipbtn"}
-          title={gone ? t("repos.goneHelp") : first ? t("repos.startsHere") : undefined}
+          title={tip}
           aria-label={`${text} · ${t("repos.options", { repo: name })}`}
         >
           <Icon name={gone ? "alert" : entryIcon(entry, first)} size={14} />
@@ -103,6 +106,19 @@ function RepoEntry({
   );
 }
 
+/** A setting's values, then its "Change": the last value and what follows it wrap together, so "Change" never sits alone. */
+function LineWithEnd({ values, children }: { values: ReactNode[]; children: ReactNode }) {
+  return (
+    <>
+      {values.slice(0, -1)}
+      <span className="agp-repos__end">
+        {values.at(-1)}
+        {children}
+      </span>
+    </>
+  );
+}
+
 /** Under the GitHub row, one line: "Em quais repositórios" (the rest behind its ⓘ), the chips, "Mudar". */
 export function ReposBlock() {
   const { t } = useTranslation();
@@ -113,7 +129,6 @@ export function ReposBlock() {
   if (!r) return <LoadingLine width={180} />;
   const editable = can("repos");
   const exists = (e: string) => repoExists(listing.data, e);
-  const start = r.list.find(exists);
   return (
     <div className="agp-repos">
       <span className="agp-repos__line">
@@ -130,36 +145,41 @@ export function ReposBlock() {
             {t("repos.label")}
           </HintLine>
         </span>
-        {r.mode === "all" ? (
-          <Chip icon="globe">{t("repos.all")}</Chip>
-        ) : r.list.length === 0 ? (
-          <span className="muted">{t("repos.noneChosen")}</span>
-        ) : (
-          r.list.map((e, i) => (
-            <RepoEntry
-              key={e}
-              entry={e}
-              first={i === 0}
-              gone={!exists(e)}
-              editable={editable}
-              onFirst={() => set("repos", { mode: "some", list: makeFirst(r.list, e) })}
-              onRemove={() => set("repos", { mode: "some", list: r.list.filter((x) => x !== e) })}
-            />
-          ))
-        )}
-        {editable && (
-          <Button variant="link" onClick={() => pickRepos()}>
-            {r.mode === "all" ? t("repos.choose") : t("repos.change")}
-          </Button>
-        )}
+        <LineWithEnd
+          values={
+            r.mode === "all"
+              ? [
+                  <Chip key="all" icon="globe">
+                    {t("repos.all")}
+                  </Chip>,
+                ]
+              : r.list.length === 0
+                ? [
+                    <span key="none" className="muted">
+                      {t("repos.noneChosen")}
+                    </span>,
+                  ]
+                : r.list.map((e, i) => (
+                    <RepoEntry
+                      key={e}
+                      entry={e}
+                      first={i === 0}
+                      gone={!exists(e)}
+                      editable={editable}
+                      onFirst={() => set("repos", { mode: "some", list: makeFirst(r.list, e) })}
+                      onRemove={() => set("repos", { mode: "some", list: r.list.filter((x) => x !== e) })}
+                    />
+                  ))
+          }
+        >
+          {editable && (
+            <Button variant="link" onClick={() => pickRepos()}>
+              {r.mode === "all" ? t("repos.choose") : t("repos.change")}
+            </Button>
+          )}
+        </LineWithEnd>
         {changeOf("repos") && <ChangedTag changeKey="repos" />}
       </span>
-      {r.mode === "some" && r.list.length > 1 && start && (
-        <span className="small muted agp-repos__start">
-          <Icon name="pin" size={14} />
-          {t("repos.startsAt", { repo: repoName(t, start) })}
-        </span>
-      )}
       {errors.repos && (
         <span className="newag__err" role="alert">
           <Icon name="info" size={14} />
@@ -193,20 +213,27 @@ export function MergeReposBlock() {
             {t("repos.merge.label")}
           </HintLine>
         </span>
-        {list.length === 0 ? (
-          <span className="muted">{t("repos.none")}</span>
-        ) : (
-          list.map((repo) => (
-            <Chip key={repo} icon="repo">
-              {repo}
-            </Chip>
-          ))
-        )}
-        {editable && (
-          <Button variant="link" onClick={() => setPicking(true)}>
-            {list.length === 0 ? t("repos.choose") : t("repos.change")}
-          </Button>
-        )}
+        <LineWithEnd
+          values={
+            list.length === 0
+              ? [
+                  <span key="none" className="muted">
+                    {t("repos.none")}
+                  </span>,
+                ]
+              : list.map((repo) => (
+                  <Chip key={repo} icon="repo">
+                    {repo}
+                  </Chip>
+                ))
+          }
+        >
+          {editable && (
+            <Button variant="link" onClick={() => setPicking(true)}>
+              {list.length === 0 ? t("repos.choose") : t("repos.change")}
+            </Button>
+          )}
+        </LineWithEnd>
       </span>
       {picking && <MergeRepoDialog chosen={list} onClose={() => setPicking(false)} />}
     </div>
@@ -231,7 +258,7 @@ function MergeRepoDialog({ chosen, onClose }: { chosen: string[]; onClose: () =>
       open
       onOpenChange={(o) => !o && onClose()}
       title={t("repos.merge.dialogTitle", g)}
-      description={t("repos.merge.dialogDesc")}
+      description={t("repos.merge.dialogDesc", g)}
       closeLabel={t("common.close")}
       className="agp-repodialog"
     >
@@ -384,14 +411,8 @@ export function RepoDialog({
   const all = pick.mode === "all";
   const total = accounts.reduce((n, a) => n + a.repositories.length, 0);
   const chosen = pick.list.filter(exists);
-  const first = chosen[0];
-  const note = all
-    ? listing.data && total > 0
-      ? t("repos.allFoot", { count: total })
-      : undefined
-    : first
-      ? t("repos.startsAt", { repo: repoName(t, first) })
-      : undefined;
+  // Where it starts is the "Começa por aqui" on its row: the foot says only how many "all" covers.
+  const note = all && listing.data && total > 0 ? t("repos.allFoot", { count: total }) : undefined;
   return (
     <Dialog
       open
@@ -480,11 +501,11 @@ export function RepoDialog({
   );
 }
 
-/** "· 2 repositórios" / "· todos os repositórios" after GitHub's level in Visão geral. */
-export function useRepoSuffix() {
+/** GitHub's repositories under its name in Visão geral: "Todos os repositórios", "2 repositórios", "Nenhum repositório". */
+export function useRepoWords(): string | null {
   const { t } = useTranslation();
   const { saved } = useAgentEdit();
   const r = saved.repos;
-  if (!r) return "";
-  return ` · ${r.mode === "all" ? t("repos.allLower") : t("repos.count", { count: r.list.length })}`;
+  if (!r) return null;
+  return r.mode === "some" && r.list.length > 0 ? t("repos.count", { count: r.list.length }) : reposText(t, r);
 }

@@ -173,11 +173,7 @@ export function ReportProblemDialog({
             disabled={busy}
           />
         </Field>
-        <Field
-          label={t("problemReport.emailLabel")}
-          example={emailBad ? undefined : t("problemReport.emailHelp")}
-          error={emailBad ? t("problemReport.emailInvalid") : undefined}
-        >
+        <Field label={t("problemReport.emailLabel")} error={emailBad ? t("problemReport.emailInvalid") : undefined}>
           <Input
             type="email"
             autoComplete="off"

@@ -1,5 +1,6 @@
 /* @agenteschat/ui: tokens + component styles. Fonts are loaded by the app. */
 @import "./tokens.css";
 @import "./layers.css";
+@import "./pieces.css";
 @import "./components.css";
 @import "./widgets.css";

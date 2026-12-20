@@ -12,6 +12,7 @@ import { serverText } from "@agenteschat/i18n";
 import { getAgentCached } from "./agents";
 import { type ArtifactDeps, cleanFileName, getArtifact, storedFileOfArtifact } from "./artifacts";
 import { MODEL_IMAGE_BYTES, sniffModelImage } from "./avatars";
+import { CODE_SESSION_DEVICES_MAX, joinCodeSessionDevice, sessionDevicesOf } from "./code-session-devices";
 import { PHONE_POWER_LIMIT, sendPhonePower } from "./device-power";
 import {
   checkDeviceUse,
@@ -32,15 +33,18 @@ import { type DeviceWaitReason, startDeviceWait } from "./device-waits";
 import { IPHONE_REPAIR_LIMIT, sendIphoneRepair } from "./device-wifi";
 import { type MachinePhoneRow, phoneHolder, phoneStoppedBy, phoneTargetOf } from "./devices";
 import { copyToComputer } from "./file-pulls";
-import { formatBytes } from "./format";
+import { andList, formatBytes } from "./format";
 import { fullMachinePath } from "./machine-access";
 import { type MachineCaller, MachineRequestError } from "./machine-hub";
 import { formatDuration } from "./machine-task-text";
 import { MachineDroppedError, MachineOfflineError, pausedMessage } from "./machines";
 import { lineLocale } from "./requester";
+import { machineScope } from "./right-hand-seats";
+import type { ArtifactCapture } from "./run-tools";
 import { runnerUpdateWay } from "./runner-update";
 import { replyThreadOf } from "./runs";
-import { SANDBOX_SCOPE, truncateOutput, withConnectedMachine } from "./sandbox";
+import { SANDBOX_SCOPE, SandboxUnavailableError, truncateOutput, withConnectedMachine } from "./sandbox";
+import { sessionFolder, sessionPathOn, shownPath } from "./session-paths";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import { untrustedBlock } from "./untrusted";
 import { shareSavedFile } from "./uploads";
@@ -53,6 +57,9 @@ const { machinePhones } = schema;
  * phone's own rule counts (an iPhone's is its Mac's). The host holds the phone's lock: the first call takes it for the
  * run, each call renews it, the run's end lets it go (`releaseRunPhones`). Recordings and screenshots come into the
  * conversation as files. `wait_for_device` parks the run until a device is back, free or allowed (`device-waits.ts`).
+ * In a code session (ADR 0215 §18) the session's phones come first, `phone` may be left out when it shows one, and a
+ * phone its own agent uses there joins it; a recording or screenshot comes with the reply as the phone's capture
+ * (ADR 0215 §6).
  */
 
 export interface DeviceToolDeps {
@@ -85,12 +92,19 @@ const MAX_LOG_LINES = 2000;
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * Optional on every phone tool, in one schema for every run (ADR 0215 §18): tool lists and prompt caches stay the same
+ * as phones join a session, and no description names one. Left out, it is the session's only phone (`reach`).
+ */
 const phoneProp = {
   type: "string",
   minLength: 1,
   maxLength: 120,
-  description: "The phone, by its name as computer_status lists it (or its model).",
+  description:
+    "The phone, by its name as computer_status lists it (or its model). In a code session that shows exactly one phone, leave it out.",
 };
+/** A title's phone: the one named, else "the phone" (the session's, when it was left out). */
+const phoneOf = (input: Record<string, unknown>) => str(input.phone).trim() || "the phone";
 const labelProp = {
   type: "string",
   maxLength: 80,
@@ -103,7 +117,21 @@ type Reached = {
   target: DeviceTarget;
   requester: string | null;
   scope: { id: string; handle: string; name?: string };
+  /** Its own agent's code session (ADR 0215 §18), and whether it shows the phone or a person took it out. */
+  session?: { id: string; shown: boolean; removed: boolean };
+  /** A line the answer ends with: the phone joined the session, or why it doesn't show there. */
+  note?: string;
 };
+
+/** The phone ops whose success adds the phone to its agent's code session (ADR 0215 §18): repairing one never does. */
+const JOINING_OPS: ReadonlySet<MachineOp> = new Set<MachineOp>([
+  "phone.install",
+  "phone.launch",
+  "phone.flow",
+  "phone.record",
+  "phone.screenshot",
+  "phone.logs",
+]);
 
 /** Why the run stopped short of a phone, as the tool's answer. */
 const refusal = (content: string, code: string, extra: Record<string, unknown> = {}): ToolOutput => ({
@@ -115,12 +143,32 @@ const refusal = (content: string, code: string, extra: Record<string, unknown> =
 export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
   const hubOf = () => deps.machines?.hub ?? null;
 
-  /** The phone named, checked: allowed for the requester, its host online and new enough, not stopped by its owner. */
+  /**
+   * The phone named, checked: allowed for the requester, its host online and new enough, not stopped by its owner. In
+   * its own agent's code session (ADR 0215 §18) the session's phones, read fresh, come first: a name matches among them
+   * before the workspace's, and an empty one is the session's only phone.
+   */
   async function reach(ctx: ToolContext, asked: string, label: string): Promise<Reached | ToolOutput> {
     const hub = hubOf();
     if (!hub) return refusal("Connected computers are not available on this server.", "device.unavailable");
     const devices = await workspaceDevices(ctx.db, ctx.orgId);
-    const picked = pickDevice(devices.phones, asked, "phone", phoneAliases);
+    const sessionId = ctx.codeSession?.id;
+    const session = sessionId ? await sessionDevicesOf(ctx.db, ctx.orgId, sessionId) : null;
+    const shown = session ? session.shown.flatMap((id) => devices.phones.filter((p) => p.id === id)) : [];
+    const blank = !asked.trim();
+    if (blank && shown.length > 1)
+      return refusal(
+        `Name the phone: this session shows ${andList(shown.map((p) => `"${p.name}"`))}.`,
+        "device.not_found",
+      );
+    const [only] = shown;
+    const inSession = !blank && shown.length > 0 ? pickDevice(shown, asked, "phone", phoneAliases) : null;
+    const picked =
+      blank && only
+        ? { ok: true as const, item: only }
+        : inSession?.ok
+          ? inSession
+          : pickDevice(devices.phones, asked, "phone", phoneAliases);
     if (!picked.ok) return refusal(picked.message, "device.not_found");
     const phone = picked.item;
     const host = devices.computers.find((c) => c.id === phone.machineId) ?? null;
@@ -154,17 +202,58 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
         "device.stopped",
       );
     }
-    const agent = await getAgentCached(ctx.db, ctx.orgId, ctx.agentId);
+    // The right hand's requests go to the seat its run works in, as on any computer (ADR 0175).
+    let scope: Reached["scope"];
+    try {
+      scope = await machineScope(hub, ctx, host.id);
+    } catch (error) {
+      if (error instanceof SandboxUnavailableError) return refusal(error.message, "device.unavailable");
+      throw error;
+    }
     return {
       phone,
       host,
       target,
       requester: check.requester,
-      scope: { id: ctx.agentId, handle: agent?.handle ?? "agent", ...(agent?.name ? { name: agent.name } : {}) },
+      scope,
+      ...(sessionId && session
+        ? {
+            session: {
+              id: sessionId,
+              shown: session.shown.includes(phone.id),
+              removed: session.removed.includes(phone.id),
+            },
+          }
+        : {}),
     };
   }
 
-  /** One `phone.*` op as the run's holder; the host's refusals in the person's terms. */
+  /**
+   * After a successful use by the session's own agent (ADR 0215 §18): a phone its session doesn't show yet joins it,
+   * unless a person took it out or the session already shows `CODE_SESSION_DEVICES_MAX`, and the answer says which.
+   * An agent called in has no session id here, and never adds one. Never fails the call.
+   */
+  async function joinOnUse(ctx: ToolContext, r: Reached) {
+    if (!r.session || r.session.shown) return;
+    const name = r.phone.name;
+    const removed = `A person took "${name}" out of this session, so it doesn't show here.`;
+    if (r.session.removed) {
+      r.note = removed;
+      return;
+    }
+    const joined = await joinCodeSessionDevice(deps, ctx, r.phone.id).catch(() => null);
+    if (joined === "added" || joined === "there") r.session.shown = true;
+    if (joined === "added")
+      r.note = `"${name}" now shows in this session, beside the conversation, to the people here who may see its screen.`;
+    else if (joined === "full")
+      r.note = `This session already shows ${CODE_SESSION_DEVICES_MAX} phones, so "${name}" doesn't show here; a person can take one out.`;
+    else if (joined === "removed") r.note = removed;
+  }
+
+  /**
+   * One `phone.*` op as the run's holder; the host's refusals in the person's terms. A use that went through tells the
+   * phone's owner, and joins the phone to its agent's code session (`JOINING_OPS`, `joinOnUse`).
+   */
   async function phoneOp<Op extends MachineOp>(
     ctx: ToolContext,
     r: Reached,
@@ -182,6 +271,7 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
         ...extra,
       } as unknown as Extract<MachineRequest, { op: Op }>);
       await noteDeviceInUse(deps, ctx, r.target, r.requester, label);
+      if (JOINING_OPS.has(op)) await joinOnUse(ctx, r).catch(() => undefined);
       return reply;
     } catch (error) {
       return phoneFailure(ctx.db, r, error);
@@ -193,9 +283,21 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
     isError: true,
   });
 
-  /** A file the host just saved in the agent's folder, shown in this conversation. */
-  const share = (ctx: ToolContext, r: Reached, path: string, saved: ToolOutput) =>
-    shareSavedFile(deps, ctx, r.host.id, path, saved);
+  /**
+   * A recording or screenshot the host just saved in the agent's folder, shown in this conversation as the phone's
+   * capture (ADR 0215 §6): in a code session too, where it comes with the reply. `seconds`: a recording's length.
+   */
+  const share = (
+    ctx: ToolContext,
+    r: Reached,
+    path: string,
+    saved: ToolOutput,
+    kind: ArtifactCapture["kind"],
+    seconds?: number,
+  ) =>
+    shareSavedFile(deps, ctx, r.host.id, path, saved, {
+      capture: { kind, phoneId: r.phone.id, device: r.phone.name, ...(seconds === undefined ? {} : { seconds }) },
+    });
 
   /** The screenshot's pixels for the model too, when small enough to send. */
   async function imageOf(ctx: ToolContext, r: Reached, path: string): Promise<ToolOutput["images"]> {
@@ -211,6 +313,16 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
   const isOutput = (v: unknown): v is ToolOutput =>
     typeof v === "object" && v !== null && "content" in v && typeof (v as ToolOutput).content === "string";
 
+  /**
+   * An answer about a phone the call reached: its id (`data.phoneId`, which the conversation's phone trail reads), and
+   * the session's line when there is one (`Reached.note`).
+   */
+  const aboutPhone = (out: ToolOutput, r: Reached): ToolOutput => ({
+    ...out,
+    ...(r.note ? { content: `${out.content}\n${r.note}` } : {}),
+    data: { ...out.data, phoneId: r.phone.id },
+  });
+
   /** Runs a phone tool: reach the phone, then `body`; any failure in the tool's words. */
   const phoneTool =
     (
@@ -218,15 +330,17 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
       body: (ctx: ToolContext, r: Reached, input: Record<string, unknown>, label: string) => Promise<ToolOutput>,
     ) =>
     async (input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> => {
+      let reached: Reached | null = null;
       try {
         // From a confidential thread (ADR 0190) the label is the tool's own words: the run's would be read by the
         // phone's owner (their notification), by the computer the phone is on and by whoever reads the phone's status.
         const label = (ctx.confidential ? "" : str(input.label).trim()) || defaultLabel;
         const r = await reach(ctx, str(input.phone), label);
         if (isOutput(r)) return r;
-        return await body(ctx, r, input, label);
+        reached = r;
+        return aboutPhone(await body(ctx, r, input, label), r);
       } catch (error) {
-        return failed(error);
+        return reached ? aboutPhone(failed(error), reached) : failed(error);
       }
     };
 
@@ -234,7 +348,7 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
     {
       name: "phone_install",
       description:
-        "Install an app on a phone: an .apk (Android) or an .app/.ipa (iPhone), from a Drive file (its artifact id) or a path in your folder on the phone's computer. Build for the phone's one CPU type to stay under the 50 MB file limit.",
+        "Install an app on a phone: an .apk (Android) or an .app/.ipa (iPhone), from a Drive file (its artifact id) or a path in your folder on the phone's computer. Build for the phone's one CPU type to keep the package small.",
       scope: SANDBOX_SCOPE,
       inputSchema: {
         type: "object",
@@ -244,18 +358,20 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
             type: "string",
             minLength: 1,
             maxLength: 300,
-            description: "A Drive file's artifact id, or a path in your folder on the phone's computer.",
+            description:
+              "A Drive file's artifact id, or a path on the phone's computer: in your folder there (in a code session working on that computer, in the session's folder).",
           },
           label: labelProp,
         },
-        required: ["phone", "file"],
+        required: ["file"],
         additionalProperties: false,
       },
-      describe: (input) => ({ title: `Install ${str(input.file)} on ${str(input.phone)}` }),
+      describe: (input) => ({ title: `Install ${str(input.file)} on ${phoneOf(input)}` }),
       execute: phoneTool("Installing an app", async (ctx, r, input, label) => {
         const file = str(input.file).trim();
-        // A path in its folder, or an absolute one its host allows (phone hosts all take folder grants).
-        let path = UUID.test(file) ? "" : fullMachinePath(file) || workspacePath(file);
+        // A path in its folder (in a code session on that computer, the session's: ADR 0215 §3), or an absolute one
+        // its host allows (phone hosts all take folder grants).
+        let path = UUID.test(file) ? "" : fullMachinePath(file) || sessionPathOn(ctx, r.host.id, workspacePath(file));
         if (UUID.test(file)) {
           const actor = {
             type: "agent" as const,
@@ -293,10 +409,10 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
           app: { type: "string", minLength: 1, maxLength: 200, description: "com.acme.app" },
           label: labelProp,
         },
-        required: ["phone", "app"],
+        required: ["app"],
         additionalProperties: false,
       },
-      describe: (input) => ({ title: `Open ${str(input.app)} on ${str(input.phone)}` }),
+      describe: (input) => ({ title: `Open ${str(input.app)} on ${phoneOf(input)}` }),
       execute: phoneTool("Opening an app", async (ctx, r, input, label) => {
         const reply = await phoneOp(ctx, r, "phone.launch", { app: str(input.app) }, label);
         if (isOutput(reply)) return reply;
@@ -313,20 +429,28 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
           phone: phoneProp,
           flow_yaml: { type: "string", minLength: 1, maxLength: 100_000, description: "The Maestro flow" },
           record: { type: "boolean" },
-          save_as: { type: "string", maxLength: 300, description: "Also save the flow at this path in your folder" },
+          save_as: {
+            type: "string",
+            maxLength: 300,
+            description:
+              "Also save the flow at this path (in a code session on the phone's computer, in the session's folder; in the repo: .maestro/<feature>.yaml)",
+          },
           timeout_seconds: { type: "integer", minimum: 10, maximum: MAX_FLOW_SECONDS },
           label: labelProp,
         },
-        required: ["phone", "flow_yaml"],
+        required: ["flow_yaml"],
         additionalProperties: false,
       },
       describe: (input) => ({
-        title: `Run a test flow on ${str(input.phone)}${input.record ? " and record it" : ""}`,
+        title: `Run a test flow on ${phoneOf(input)}${input.record ? " and record it" : ""}`,
         detail: str(input.flow_yaml).slice(0, 500),
       }),
       execute: phoneTool("Running a test flow", async (ctx, r, input, label) => {
         const flow = str(input.flow_yaml);
-        const saveAs = str(input.save_as).trim() ? workspacePath(str(input.save_as)) : "";
+        // In a code session on the phone's computer, in the session's folder (ADR 0215 §3).
+        const saveAs = str(input.save_as).trim()
+          ? sessionPathOn(ctx, r.host.id, workspacePath(str(input.save_as)))
+          : "";
         if (saveAs) {
           const hub = hubOf() as MachineCaller;
           await withConnectedMachine(hub, ctx, { machineId: r.host.id, ...r.scope }, (c) =>
@@ -348,7 +472,7 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
         const saved: ToolOutput = {
           content: [
             `The flow ${reply.passed ? "passed" : "failed"} on ${r.phone.name} (${formatDuration(Math.round(reply.seconds))}).`,
-            saveAs ? `Saved at ${saveAs}.` : "",
+            saveAs ? `Saved at ${shownPath(saveAs, sessionFolder(ctx, { machineId: r.host.id }))}.` : "",
             reply.output ? untrustedBlock("flow output", truncateOutput(reply.output, 8000)) : "",
             input.record === true && !reply.video
               ? "The recording didn't hold (cut off): run the flow again to get one."
@@ -359,7 +483,7 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
           isError: !reply.passed,
           data: { phoneId: r.phone.id, passed: reply.passed },
         };
-        return reply.video ? share(ctx, r, reply.video, saved) : saved;
+        return reply.video ? share(ctx, r, reply.video, saved, "video") : saved;
       }),
     },
     {
@@ -373,18 +497,20 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
           seconds: { type: "integer", minimum: 1, maximum: MAX_RECORD_SECONDS },
           label: labelProp,
         },
-        required: ["phone", "seconds"],
+        required: ["seconds"],
         additionalProperties: false,
       },
-      describe: (input) => ({ title: `Record ${str(input.phone)}'s screen` }),
+      describe: (input) => ({ title: `Record ${phoneOf(input)}'s screen` }),
       execute: phoneTool("Recording the screen", async (ctx, r, input, label) => {
         const seconds = Math.max(1, Math.min(MAX_RECORD_SECONDS, Math.round(Number(input.seconds) || 30)));
         const reply = await phoneOp(ctx, r, "phone.record", { seconds }, label);
         if (isOutput(reply)) return reply;
-        return share(ctx, r, reply.path, {
-          content: `Recorded ${r.phone.name}'s screen (${formatDuration(Math.round(reply.seconds))}, ${formatBytes(reply.bytes)}).`,
+        const took = Math.round(reply.seconds);
+        const saved: ToolOutput = {
+          content: `Recorded ${r.phone.name}'s screen (${formatDuration(took)}, ${formatBytes(reply.bytes)}).`,
           data: { phoneId: r.phone.id },
-        });
+        };
+        return share(ctx, r, reply.path, saved, "video", took);
       }),
     },
     {
@@ -394,18 +520,18 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
       inputSchema: {
         type: "object",
         properties: { phone: phoneProp, label: labelProp },
-        required: ["phone"],
         additionalProperties: false,
       },
-      describe: (input) => ({ title: `Take a screenshot of ${str(input.phone)}` }),
+      describe: (input) => ({ title: `Take a screenshot of ${phoneOf(input)}` }),
       execute: phoneTool("Taking a screenshot", async (ctx, r, _input, label) => {
         const reply = await phoneOp(ctx, r, "phone.screenshot", {}, label);
         if (isOutput(reply)) return reply;
         const images = await imageOf(ctx, r, reply.path);
-        const shared = await share(ctx, r, reply.path, {
+        const saved: ToolOutput = {
           content: `Took a screenshot of ${r.phone.name}${reply.width && reply.height ? ` (${reply.width}×${reply.height})` : ""}.`,
           data: { phoneId: r.phone.id },
-        });
+        };
+        const shared = await share(ctx, r, reply.path, saved, "screenshot");
         return images ? { ...shared, images } : shared;
       }),
     },
@@ -417,10 +543,9 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
       inputSchema: {
         type: "object",
         properties: { phone: phoneProp, label: labelProp },
-        required: ["phone"],
         additionalProperties: false,
       },
-      describe: (input) => ({ title: `Repair the test helper on ${str(input.phone)}` }),
+      describe: (input) => ({ title: `Repair the test helper on ${phoneOf(input)}` }),
       execute: phoneTool("Repairing the test helper", async (ctx, r) => {
         const name = r.phone.name;
         if (r.phone.platform !== "ios" || r.phone.kind !== "device")
@@ -471,10 +596,9 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
         inputSchema: {
           type: "object",
           properties: { phone: phoneProp, label: labelProp },
-          required: ["phone"],
           additionalProperties: false,
         },
-        describe: (input) => ({ title: `${on ? "Start" : "Shut down"} ${str(input.phone)}` }),
+        describe: (input) => ({ title: `${on ? "Start" : "Shut down"} ${phoneOf(input)}` }),
         execute: phoneTool(on ? "Starting a simulator" : "Shutting down a simulator", async (ctx, r) => {
           const limit = await deps.rateLimiter?.consume(`phone-power:agent:${ctx.agentId}`, PHONE_POWER_LIMIT);
           if (limit && !limit.allowed)
@@ -507,6 +631,8 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
               );
             return refusal(error instanceof Error ? error.message : String(error), String(code ?? "device.failed"));
           }
+          // Starting a simulator is a use that adds it to its agent's code session; shutting one down isn't.
+          if (on) await joinOnUse(ctx, r).catch(() => undefined);
           return {
             content: on
               ? `${r.host.name} is starting ${r.phone.name}. ${waitHint(r.phone.name)}`
@@ -529,10 +655,9 @@ export function createDeviceToolSource(deps: DeviceToolDeps): ToolSource {
           lines: { type: "integer", minimum: 1, maximum: MAX_LOG_LINES },
           label: labelProp,
         },
-        required: ["phone"],
         additionalProperties: false,
       },
-      describe: (input) => ({ title: `Read ${str(input.phone)}'s log` }),
+      describe: (input) => ({ title: `Read ${phoneOf(input)}'s log` }),
       execute: phoneTool("Reading the log", async (ctx, r, input, label) => {
         const lines = Math.max(1, Math.min(MAX_LOG_LINES, Math.round(Number(input.lines) || 300)));
         const app = str(input.app).trim();

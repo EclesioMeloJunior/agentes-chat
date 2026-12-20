@@ -1,10 +1,44 @@
-import { ApiError, type AuthConfig, type StartChoice } from "@agenteschat/client";
+import type { AuthConfig, StartChoice } from "@agenteschat/client";
 import { startPlace } from "@agenteschat/client/lib/home";
+import { tooLongToSend } from "@agenteschat/client/lib/message-length";
 
 /**
- * Você's pure logic: the Conta form (what changed, what is wrong with it, the server's error as our
- * text), the photo's upload type and the app's version line.
+ * Você's work rows, account form, photo uploads and workspace navigation.
  */
+
+/** Teams start with Threads (ADR 0035). Members is here on Android too, where there is no places menu. */
+const TEAM_WORK = [
+  "threads",
+  "issues",
+  "calendar",
+  "members",
+  "store",
+  "skills",
+  "code",
+  "wiki",
+  "dashboards",
+  "memory",
+  "archived",
+] as const;
+
+/** A personal workspace starts with Calendar, including routines. Team lives here instead of in Agents (ADR 0159). */
+const PERSONAL_WORK = [
+  "calendar",
+  "issues",
+  "code",
+  "threads",
+  "store",
+  "skills",
+  "wiki",
+  "dashboards",
+  "memory",
+  "team",
+  "archived",
+] as const;
+
+export type WorkRow = (typeof TEAM_WORK)[number] | (typeof PERSONAL_WORK)[number];
+
+export const workRows = (personal: boolean): readonly WorkRow[] => (personal ? PERSONAL_WORK : TEAM_WORK);
 
 /** A person's @ (the server's rule, `PERSON_HANDLE_PATTERN`): 2 to 32 lowercase letters, numbers, - or _. */
 export const HANDLE_PATTERN = /^[a-z0-9][a-z0-9_-]{1,31}$/;
@@ -91,13 +125,6 @@ export function openIssuesWithMe(
   ).length;
 }
 
-/**
- * A server from before account deletion had a preflight (`GET /account/deletion` answers 404): it deletes with no
- * proof within 10 minutes of a sign-in and says the rest itself, so the screen falls back to its fixed lines and the
- * hold (pure).
- */
-export const preflightMissing = (error: unknown) => error instanceof ApiError && error.status === 404;
-
 // ── What opens when the app starts (ADR 0108) ───────────────────────────────
 
 /** The last conversation opened in each workspace on this phone (`STORED.lastPlace`, JSON by workspace id). */
@@ -167,3 +194,43 @@ export function workspacesBeyond(
 
 /** Affiliates shows only where the server has a referral service (ADR 0192). */
 export const offersReferrals = (server: AuthConfig | undefined) => Boolean(server?.referralsUrl);
+
+/** A row of Você's Help, in its order. */
+export type HelpRow = "contact" | "docs" | "feedback" | "news";
+
+/** Help on Você: Contact us and Send feedback only where the server has a support chat and takes feedback. */
+export const helpRows = (server: AuthConfig | undefined): HelpRow[] => [
+  ...(server?.supportChat ? (["contact"] as const) : []),
+  "docs",
+  ...(server?.feedback ? (["feedback"] as const) : []),
+  "news",
+];
+
+/**
+ * What a feedback from the phone tells whoever reads the email, as the web's form does (`deviceFacts`): labels in plain
+ * English, never shown on screen, empty values left out.
+ */
+export function phoneFeedbackFacts(phone: {
+  app: string;
+  os: string;
+  language: string;
+  theme: string;
+  zone: string;
+}): [string, string][] {
+  const facts: [string, string][] = [
+    ["App", phone.app],
+    ["System", phone.os],
+    ["Language", phone.language],
+    ["Theme", phone.theme],
+    ["Time zone", phone.zone],
+    ["Local time", new Date().toISOString()],
+  ];
+  return facts.filter(([, v]) => v !== "");
+}
+
+/** As the server takes a feedback (`FEEDBACK_MAX` in packages/engine/src/feedback.ts). */
+export const FEEDBACK_MAX = 4000;
+
+/** The feedback form sends only words within the limit, and never again while one is on its way. */
+export const feedbackReady = (text: string, sending: boolean) =>
+  text.trim() !== "" && !tooLongToSend(text, FEEDBACK_MAX) && !sending;

@@ -18,7 +18,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AccessibilityInfo, Alert, AppState, Linking, Platform } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
-import { appAudio, voiceAudio } from "@/lib/audio-mode";
+import { appAudio, inCall, voiceAudio } from "@/lib/audio-mode";
 import { reportError } from "@/lib/error-reports";
 import { paysHere } from "@/lib/store";
 import { allowFeedbackWhileRecording } from "@/lib/voice-session";
@@ -118,6 +118,8 @@ export function useSayVoiceRefusal() {
   const mayPay = paysHere(can(useOrgMaybe()?.org ?? null, "manage_billing"));
   return useCallback(
     (reason: VoiceRefusal) => {
+      // A call holds the microphone and the speaker (`inCall`): voice messages wait for it to end.
+      if (reason === "call") toast({ title: t("mobile.phoneCall.voiceNoteWaits"), icon: "x" });
       if (reason === "plan")
         toast({
           title: t("voice.plan"),
@@ -498,7 +500,7 @@ export function useVoiceTake(target: VoiceTarget) {
    */
   const warm = useCallback(() => {
     if (phaseRef.current !== "idle" || starting.current || warming.current) return;
-    if (granted.current !== true || targetRef.current.allowed === false || playingId() !== null) return;
+    if (granted.current !== true || targetRef.current.allowed === false || playingId() !== null || inCall()) return;
     warming.current = voiceAudio(true)
       .then(prepare)
       .then(
@@ -520,6 +522,11 @@ export function useVoiceTake(target: VoiceTarget) {
   /** The hold reached its time. A first use only asks: the next hold records. */
   const start = useCallback(async () => {
     if (phaseRef.current !== "idle" || starting.current) return;
+    if (inCall()) {
+      haptics.warning();
+      sayRefusal("call");
+      return;
+    }
     if (targetRef.current.ask?.()) return;
     if (targetRef.current.allowed === false) {
       haptics.warning();
@@ -657,13 +664,14 @@ export function useVoiceTake(target: VoiceTarget) {
     return () => sub.remove();
   }, [pause]);
 
-  // Leaving the conversation: a recording nobody finished is kept nowhere.
+  // Leaving the conversation: a recording nobody finished is kept nowhere. One being sent still goes: its files are
+  // the send's, which queues them once what goes with it is uploaded (`prepare`).
   useEffect(
     () => () => {
       stopTimer();
       if (phaseRef.current !== "idle" || warming.current) {
         void recorderRef.current?.stop().catch(() => undefined);
-        for (const s of stretches.current) removeFile(s.uri);
+        if (phaseRef.current !== "sending") for (const s of stretches.current) removeFile(s.uri);
         void appAudio();
       }
     },

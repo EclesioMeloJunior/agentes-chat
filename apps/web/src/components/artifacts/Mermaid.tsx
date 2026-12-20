@@ -1,4 +1,4 @@
-import { BoundedMap, Button } from "@agenteschat/ui";
+import { BoundedMap, Button, cx } from "@agenteschat/ui";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CodeBlock } from "@/components/CodeBlock";
@@ -105,7 +105,7 @@ export function MermaidDiagram({ source, label, compact }: { source: string; lab
   const { drawing, draw } = useMermaid(source, !compact);
   if (drawing === null || draw) {
     return (
-      <div className="artifact-diagram artifact-diagram--failed">
+      <div className={cx("artifact-diagram artifact-diagram--failed", compact && "artifact-diagram--compact")}>
         {!compact && <p className="small muted">{t("artifacts.diagramFailed")}</p>}
         <pre className="md__code">
           <code>{source}</code>

@@ -48,6 +48,7 @@ test("GET /me: an owner may do everything; a member what the base role gives", a
     "pair_computers",
     "post",
     "read",
+    "record_calls",
     "talk_to_agents",
     "upload_files",
     "view_all_agents",

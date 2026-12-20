@@ -197,7 +197,7 @@ test("the next wake lands there too: an answer to its question comes back at the
   expect((await agentPosts()).at(-1)).toMatchObject({ body: "Começando pela loja 2.", threadId: null });
 });
 
-test("a run at the channel's top level has nothing to move there", async () => {
+test("a run at the channel's top level has nothing to move there: its post is its reply", async () => {
   f = await setup({
     chatTools: true,
     reply: (req) => (called(req, "post_message") ? { chunks: ["Certo."] } : moveCall("general", "Sigo aqui.")),
@@ -205,9 +205,11 @@ test("a run at the channel's top level has nothing to move there", async () => {
   await say("@dev continue aqui");
   await drainOutbox(f.db, f.handlers);
   const [result] = await toolContents();
-  expect(result).toMatchObject({ isError: true });
-  expect(result?.content).toContain("this conversation");
-  expect((await agentPosts()).map((m) => m.body)).toEqual(["Certo."]);
+  expect(result).toMatchObject({ isError: false });
+  expect(result?.content).toContain("Posted here as your reply.");
+  const posts = await agentPosts();
+  expect(posts.map((m) => m.body)).toEqual(["Sigo aqui.", "Certo."]);
+  expect(posts.some((m) => m.meta.movedOn)).toBe(false);
   const [run] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.agentId, f.agent.id));
   expect(run?.threadRootId).toBe(run?.triggerMessageId as string);
 });

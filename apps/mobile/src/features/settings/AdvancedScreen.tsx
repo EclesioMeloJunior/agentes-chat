@@ -27,7 +27,8 @@ export function AdvancedScreen() {
           people: (
             <GroupedRow
               key="approvals"
-              icon="shield"
+              // Not Roles' shield beside it: two rows of one group told apart by their marks.
+              icon="checks"
               label={t("settings.section.approvals")}
               chevron
               onPress={() => router.push("/me/approvals")}

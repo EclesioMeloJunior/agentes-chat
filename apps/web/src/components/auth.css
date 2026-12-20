@@ -7,26 +7,39 @@
   min-height: 100dvh;
   display: flex;
   justify-content: center;
-  padding: 96px 16px 30vh;
+  /* `--window-top`: the room the desktop app's window keeps for its buttons and drag strip, on a Mac and on Windows
+     (0 in a browser). */
+  padding: calc(var(--window-top) + 96px) var(--space-4) 30vh;
   background: var(--bg);
 }
+/* The page's foot, in the room its padding keeps under the column: a tall form scrolls with it above the sky, never
+   over it. */
 .auth__horizon {
-  position: fixed;
+  position: absolute;
   inset: auto 0 0 0;
-  height: 34vh;
+  height: 30vh;
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
 }
+/* The logo and the language share one line: as tall as the select, the mark centred on it, each as far from its side,
+   both under the desktop app window's buttons (a Mac's on the left, Windows' on the right), whose drag strip would
+   take the select's clicks. */
 .auth__logo {
   position: absolute;
-  top: 24px;
-  left: 28px;
+  top: calc(var(--window-top) + 18px);
+  left: 20px;
+  display: flex;
+  align-items: center;
+  height: var(--control-h-sm);
 }
 .auth__lang {
   position: absolute;
-  top: 18px;
+  top: calc(var(--window-top) + 18px);
   right: 20px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 .auth__col {
   width: 100%;
@@ -76,6 +89,7 @@
   margin: 4px 0 0;
   font-size: 14px;
   color: var(--muted);
+  text-wrap: pretty;
 }
 .auth__step {
   display: flex;
@@ -122,6 +136,7 @@
 /* "Have a code?": read off another screen, so it is set as that screen shows it. */
 .auth__codeInput.ac-input {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   letter-spacing: 0.14em;
   text-align: center;
 }
@@ -140,24 +155,21 @@
   right: calc((var(--control-h-lg) - var(--control-h-sm)) / 2);
   border-radius: calc(var(--control-r-lg) - (var(--control-h-lg) - var(--control-h-sm)) / 2);
 }
+/* The address whole, however long, as a plain line on the card: it wraps, its mark and Change on the first line
+   (`ac-iconline`). */
 .auth__who {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-start;
+  gap: var(--space-2);
   align-self: flex-start;
   max-width: 100%;
-  height: 32px;
-  padding: 0 6px 0 12px;
-  border-radius: 10px;
-  background: var(--surface-sunken);
-  box-shadow: inset 0 0 0 1px var(--line);
   font-size: 13.5px;
+  line-height: 24px;
   color: var(--ink);
 }
 .auth__who-email {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .auth__who-change,
 .auth__fix,
@@ -172,6 +184,7 @@
   border-radius: 7px;
   background: none;
   font-size: 12.5px;
+  line-height: 18px;
   font-weight: 600;
   color: var(--muted);
 }
@@ -184,7 +197,7 @@
   height: var(--control-h-sm);
   padding: 0 10px;
   border-radius: var(--control-r-sm);
-  background: var(--surface-sunken);
+  background: var(--tray, var(--surface-sunken));
   box-shadow: inset 0 0 0 1px var(--line);
   font-size: 13px;
   font-weight: 500;
@@ -194,7 +207,7 @@
     transform 0.25s var(--out);
 }
 .auth__fix:hover {
-  background: var(--plate);
+  background: var(--tray-hover, var(--plate));
 }
 .auth__quiet {
   align-self: center;
@@ -331,6 +344,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 .auth__codeValue {
   white-space: nowrap;
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 28px;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -374,10 +388,13 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 }
 @media (max-width: 560px) {
   .auth {
-    padding-top: 80px;
+    padding-top: calc(var(--window-top) + 80px);
   }
   .auth__logo {
     left: 16px;
+  }
+  .auth__lang {
+    right: 16px;
   }
   .auth__title {
     font-size: 19px;
@@ -390,12 +407,15 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 .auth--host {
   flex-direction: column;
   align-items: center;
-  padding-top: 24px;
+  padding-top: calc(var(--window-top) + var(--space-4));
 }
+/* 4 more on top: a 28px lockup's first line centred on the language select's. */
 .auth--host .auth__logo {
   position: static;
   align-self: stretch;
-  padding: 0 192px 44px 12px;
+  display: block;
+  height: auto;
+  padding: 4px 192px 48px 4px;
 }
 .auth__host-logo {
   display: block;
@@ -445,7 +465,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
 }
 @media (max-width: 560px) {
   .auth--host .auth__logo {
-    padding: 0 184px 28px 0;
+    padding: 4px 184px 32px 0;
   }
 }
 
@@ -563,6 +583,7 @@ html:not([data-pointer]) .auth__quiet:focus-visible {
   border-radius: var(--radius-md);
   background: var(--sunken);
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 12px;
   line-height: 18px;
   color: var(--muted);

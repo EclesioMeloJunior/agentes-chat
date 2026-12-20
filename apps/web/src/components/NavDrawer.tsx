@@ -1,6 +1,6 @@
 import { badgeCount } from "@agenteschat/client/lib/unread";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { Button, CountBadge, OPEN_LAYER } from "@agenteschat/ui";
+import { Button, CountBadge, OPEN_LAYER, PHONE_QUERY } from "@agenteschat/ui";
 import { useRouterState } from "@tanstack/react-router";
 import {
   createContext,
@@ -26,7 +26,7 @@ import { openPalette } from "./palette";
  * phone ≤ 640px · compact ≤ 760px (sidebar = drawer, panels = full-screen sheets)
  * · tablet 761–1199px (sidebar = icon rail) · desktop ≥ 1200px.
  */
-export const PHONE_QUERY = "(max-width: 640px)";
+export { PHONE_QUERY };
 export const COMPACT_QUERY = "(max-width: 760px)";
 export const DESKTOP_QUERY = "(min-width: 1200px)";
 /** The sidebar's id: the menu buttons control it. */

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { ACCOUNTS_PROTOCOL } from "@agenteschat/adapters";
 import { and, eq, inArray, schema, sql } from "@agenteschat/db";
+import { planOf } from "@agenteschat/providers/plans";
 import {
   ACCOUNT_OPENED_JOB,
   type AgentSetupInput,
@@ -10,6 +11,7 @@ import {
   createSetupToolSource,
   ForbiddenError,
   getNewAgentSetup,
+  modelFits,
   NEW_AGENT_DEFAULTS,
   PLAN_OPENED_JOB,
   PROPOSE_AGENT_TOOL,
@@ -748,6 +750,13 @@ describe("the Autonomia goes with the setup", () => {
     // Created on a model picked, it is the last setup, with its Autonomia.
     expect(await w.stored()).toMatchObject({ model: "claude-haiku-5-5", autonomy: "never" });
   });
+});
+
+test("a setup's model fits Claude's own sign-in when it is a name the CLI lists, never on a coding plan", () => {
+  expect(modelFits("claude_code", "zephyr", undefined)).toBe(true);
+  expect(modelFits("claude_code", "claude-opus-4-8", undefined)).toBe(true);
+  expect(modelFits("claude_code", "zephyr", planOf("zai"))).toBe(false);
+  expect(modelFits("claude_code", "deepseek-v4.1-flash", undefined)).toBe(false);
 });
 
 test("a proposed agent's role may say what it does in full, not a word or two", async () => {

@@ -133,6 +133,9 @@ async function linesAllowed(db: Executor, runId: string, ids: string[]): Promise
   return new Set(rows.map((r) => r.messageId).filter((id): id is string => id !== null && ids.includes(id)));
 }
 
+/** How a message sent while the run worked starts, as the agent reads it (`renderSteered`). */
+export const NEW_MESSAGE_LEAD = "[New message from ";
+
 /**
  * Messages people (or events) sent while the run worked, oldest first, as the
  * agent reads them: "[New message from Ada, while you were working]: …", or
@@ -194,10 +197,10 @@ export async function renderSteered(
     const works = m.meta.steeredWorkIds;
     const passedOn = Boolean(options.workId) && Array.isArray(works) && works.includes(options.workId);
     const line = passedOn
-      ? `[New message from ${name}, passed on to your background work, while you were working]: ${m.body}`
+      ? `${NEW_MESSAGE_LEAD}${name}, passed on to your background work, while you were working]: ${m.body}`
       : options.beforeStart
         ? `[${name}]: ${m.body}`
-        : `[New message from ${name}, while you were working]: ${m.body}`;
+        : `${NEW_MESSAGE_LEAD}${name}, while you were working]: ${m.body}`;
     return {
       id: m.id,
       // A background task that ended while it worked: the notice with its result, as news for a run already at work.

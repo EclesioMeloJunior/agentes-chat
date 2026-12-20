@@ -138,7 +138,7 @@ test("the members column says an agent out of office in one short line, no emoji
     until: null,
     count: 4,
   };
-  expect(agentStatusShort(pt, line, "pt-BR", now)).toEqual({ emoji: null, text: "Sem limite" });
+  expect(agentStatusShort(pt, line, "pt-BR", now)).toEqual({ icon: null, text: "Sem limite" });
   const until = new Date(now.getTime() + 60 * 60_000).toISOString();
   const back = agentStatusShort(pt, { ...line, until }, "pt-BR", now)?.text ?? "";
   expect(back).toMatch(/^Sem limite · volta às \d{1,2}:\d{2}$/);
@@ -155,14 +155,19 @@ test("long work in the agent's line of work reads as in line, not as waiting for
   expect(pt("receipts.line", { count: 1, names: "Ada" })).toBe("Ada começa quando terminar outro trabalho");
 });
 
-test("a limit leads with our pause icon, never an emoji; any other line keeps its emoji", () => {
+test("a line leads with our icon, never an emoji: a limit pauses, a kind has its own, the agent's pick wins", () => {
   const line = { by: "auto" as const, text: null, subject: null, emoji: null, until: null };
   for (const kind of ["out_of_plan", "out_of_budget", "waiting_plan", "waiting_budget"] as const)
-    expect(agentStatusText(pt, { ...line, kind }, "pt-BR", now)).toMatchObject({ emoji: null, icon: "pause" });
-  expect(agentStatusText(pt, { ...line, kind: "waiting_approval" }, "pt-BR", now)).toMatchObject({ emoji: "⏳" });
-  expect(agentStatusText(pt, { ...line, kind: "waiting_approval" }, "pt-BR", now)?.icon).toBeUndefined();
-  // An emoji someone chose stays theirs.
-  expect(agentStatusText(pt, { ...line, kind: "out_of_plan", emoji: "🌴" }, "pt-BR", now)).toMatchObject({
-    emoji: "🌴",
+    expect(agentStatusText(pt, { ...line, kind }, "pt-BR", now)).toMatchObject({ icon: "pause" });
+  expect(agentStatusText(pt, { ...line, kind: "waiting_approval" }, "pt-BR", now)?.icon).toBe("clock");
+  expect(agentStatusText(pt, { ...line, kind: "work", subject: "x" }, "pt-BR", now)?.icon).toBe("bolt");
+  expect(agentStatusText(pt, { ...line, kind: "out_of_plan", icon: "star" }, "pt-BR", now)?.icon).toBe("star");
+  // Its own words: its icon, else the task's; an older server's emoji never shows.
+  const own = { ...line, by: "self" as const, kind: null, text: "Revisando o PR" };
+  expect(agentStatusText(pt, { ...own, icon: "gitPull" }, "pt-BR", now)).toEqual({
+    icon: "gitPull",
+    text: "Revisando o PR",
   });
+  expect(agentStatusText(pt, { ...own, emoji: "🛠️" }, "pt-BR", now)).toEqual({ icon: "issue", text: "Revisando o PR" });
+  expect(agentStatusText(pt, { ...own, icon: "🛠️" }, "pt-BR", now)?.icon).toBe("issue");
 });

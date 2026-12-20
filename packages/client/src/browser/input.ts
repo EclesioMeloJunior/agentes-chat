@@ -242,11 +242,6 @@ export function wheelEvent(at: { x: number; y: number }, deltaX: number, deltaY:
   return { kind: "mouse", type: "mouseWheel", x: at.x, y: at.y, deltaX, deltaY };
 }
 
-/** Whole text into the page's focused field (accents and autofilled passwords included). */
-export function textEvent(text: string): BrowserInputEvent | null {
-  return text ? { kind: "text", text } : null;
-}
-
 /** A paste into the page's focused field: line breaks as LF, in pieces one event carries, never inside a character. */
 export function pasteEvents(text: string): BrowserInputEvent[] {
   const all = text.replaceAll("\r\n", "\n");

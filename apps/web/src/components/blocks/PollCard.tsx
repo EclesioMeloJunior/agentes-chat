@@ -29,7 +29,7 @@ export function PollCard({ id, version }: { id: string; version?: number }) {
   const poll: Poll | undefined = query.data;
   if (a?.content.kind !== "poll" || !poll) {
     return (
-      <div className="live-block live-block--loading" aria-busy="true">
+      <div className="live-block ac-msgcard live-block--loading" aria-busy="true">
         <Spinner />
         <span>{t("blocks.building")}</span>
       </div>
@@ -43,7 +43,7 @@ export function PollCard({ id, version }: { id: string; version?: number }) {
   const nameOf = (userId: string) => dir.memberById.get(userId)?.name ?? t("blocks.someone");
   const closes = new Date(poll.closesAt).toLocaleString(i18n.language, { dateStyle: "short", timeStyle: "short" });
   return (
-    <section className="live-block" aria-label={question}>
+    <section className="live-block ac-msgcard" aria-label={question}>
       <CardSky color={colorOf(dir.anyAgent(a.createdBy.id))} />
       <header className="live-block__head">
         <span className="live-block__titles">

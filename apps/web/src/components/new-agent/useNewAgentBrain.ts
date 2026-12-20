@@ -29,6 +29,7 @@ import { useOrg } from "@/components/org-context";
  * saved or used on other agents, where it can think for it; else a plan account of the person's own with room for one
  * more agent; else Automático on the API. `hasAi`: it will be able to think right away (else its chat asks for an AI).
  * `accountId`: a plan account of the person's own it starts on instead ("Criar um agente com este plano").
+ * `loading`: what it reads is still on its way (no AI is said missing before it all came).
  */
 export function useNewAgentBrain(accountId?: string, picked: AiChoice | null = null) {
   const { t, i18n } = useTranslation();
@@ -41,6 +42,13 @@ export function useNewAgentBrain(accountId?: string, picked: AiChoice | null = n
   const aiAccounts = useAiAccounts(org.id);
   const lastSetup = useNewAgentSetup(org.id);
   const held = usePlanHold() !== null;
+  const loading =
+    models.isLoading ||
+    credentials.isLoading ||
+    platform.isLoading ||
+    brainMachines.isLoading ||
+    aiAccounts.isLoading ||
+    lastSetup.isLoading;
   const choices = useMemo(
     () => modelChoices(models.data?.models ?? [], credentials.data ?? [], platform.data ?? false),
     [models.data, credentials.data, platform.data],
@@ -87,6 +95,7 @@ export function useNewAgentBrain(accountId?: string, picked: AiChoice | null = n
   if (picked)
     return {
       hasAi: !held,
+      loading,
       choice: picked,
       input: {
         model: picked.brain === "model" ? (picked.model ?? AUTO) : AUTO,
@@ -104,6 +113,7 @@ export function useNewAgentBrain(accountId?: string, picked: AiChoice | null = n
     };
   return {
     choice,
+    loading,
     hasAi: !held && (plan !== null || onModel !== null || usable.size > 0),
     input: {
       model: onModel?.model ?? AUTO,

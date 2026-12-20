@@ -55,7 +55,7 @@ import {
 import { imageTypeOf } from "../office/package";
 import { lineLocale, personLocale } from "../requester";
 import { LIVE_ASSET_BYTES } from "./assets";
-import { createLiveFile } from "./create";
+import { createLiveFile, createTableSpreadsheet } from "./create";
 import type { LiveDocs } from "./docs";
 import { documentExport, liveAssetBytes, liveFontBytes } from "./document-export";
 import { fileFonts } from "./file-fonts";
@@ -132,7 +132,10 @@ function previewBytes(preview: OfficePreview): number {
 
 /** The Office file behind an artifact at a version: what it is and where its bytes are. */
 async function officeSource(deps: ArtifactDeps, actor: ArtifactActor, orgId: string, fileId: string, version?: number) {
-  const detail = await getArtifact(deps, actor, orgId, fileId, version);
+  return officeSourceOf(await getArtifact(deps, actor, orgId, fileId, version));
+}
+
+function officeSourceOf(detail: Awaited<ReturnType<typeof getArtifact>>) {
   const content = detail.content;
   if (content.kind !== "file") throw officeUnsupported(detail.title);
   const format = officeFormatOf(content.name, content.contentType);
@@ -222,7 +225,8 @@ function deckPictures(deck: DeckData): LivePicture[] {
  * Makes an uploaded Office file editable beside it (ADR 0198): a workbook becomes a spreadsheet, a deck a
  * presentation and a Word document a live document (their pictures stored with them, ADR 0200); in the same
  * conversation and thread, shared as the upload is, with a note saying which file it came from (a document also keeps
- * the upload's name, "Importado de X.docx"). The upload stays as it was.
+ * the upload's name, "Importado de X.docx"). An old table becomes a spreadsheet the same way. The original stays as
+ * it was.
  */
 export async function openAsLive(
   deps: ArtifactDeps,
@@ -230,10 +234,11 @@ export async function openAsLive(
   orgId: string,
   fileId: string,
 ): Promise<ArtifactView> {
-  const source = await officeSource(deps, actor, orgId, fileId);
-  const bytes = await sourceBytes(deps, actor, orgId, fileId, source.version);
-  const name = source.content.name;
-  const title = titleOf(name);
+  const detail = await getArtifact(deps, actor, orgId, fileId);
+  const table = detail.content.kind === "table" ? detail.content : null;
+  const source = table ? null : officeSourceOf(detail);
+  const name = source?.content.name ?? detail.title;
+  const title = source ? titleOf(name) : detail.title;
   const locale =
     actor.type === "person"
       ? await personLocale(deps.db, actor.userId)
@@ -242,13 +247,24 @@ export async function openAsLive(
   // A Drive upload's sharing comes along from the start: a file of the Drive itself is the workspace's by default
   // (ADR 0157, amendment 2026-11-17), which the upload may not be.
   const place = {
-    channelId: source.detail.channelId,
-    threadId: source.detail.threadId,
-    sharing: source.detail.channelId ? undefined : source.detail.sharing,
+    channelId: detail.channelId,
+    threadId: detail.threadId,
+    sharing: detail.channelId ? undefined : detail.sharing,
   };
   let made: ArtifactView;
   try {
-    if (source.kind === "workbook") {
+    if (table) {
+      made = await createTableSpreadsheet(deps, actor, orgId, {
+        title,
+        columns: table.columns,
+        rows: table.rows,
+        ...place,
+        note,
+      });
+    } else if (!source) {
+      throw officeUnsupported(detail.title);
+    } else if (source.kind === "workbook") {
+      const bytes = await sourceBytes(deps, actor, orgId, fileId, source.version);
       const workbook = await readWorkbook(bytes, name, source.content.contentType);
       made = await createLiveFile(deps, actor, orgId, {
         kind: "spreadsheet",
@@ -258,6 +274,7 @@ export async function openAsLive(
         init: (doc) => spreadsheetFromData(doc, workbook, SYSTEM),
       });
     } else if (source.kind === "deck") {
+      const bytes = await sourceBytes(deps, actor, orgId, fileId, source.version);
       const deck = readPptx(bytes);
       const pictures = deckPictures(deck);
       made = await createLiveFile(deps, actor, orgId, {
@@ -269,6 +286,7 @@ export async function openAsLive(
         init: (doc) => slidesFromData(doc, deck, SYSTEM),
       });
     } else {
+      const bytes = await sourceBytes(deps, actor, orgId, fileId, source.version);
       const read = docxToDocument(bytes, {
         pictureId: () => Bun.randomUUIDv7(),
         maxPictureBytes: OFFICE_LIMITS.inlineImageBytes,
@@ -300,7 +318,7 @@ export async function openAsLive(
     throw asOfficeError(error);
   }
   // Shared as the upload is (a person's own choice to make; refused quietly when it isn't theirs to make).
-  const sharing = source.detail.sharing;
+  const sharing = detail.sharing;
   if (actor.type === "person" && sharing.mode !== "conversation" && made.channelId) {
     await setFileSharing(deps, actor.userId, orgId, made.id, sharing).catch(() => undefined);
   }

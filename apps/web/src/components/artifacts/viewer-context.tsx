@@ -1,7 +1,9 @@
-import type { ArtifactAuthor, ArtifactDetail, ArtifactRef } from "@agenteschat/client";
+import type { Artifact, ArtifactAuthor, ArtifactDetail, ArtifactRef } from "@agenteschat/client";
 import { keys } from "@agenteschat/client";
-import { isPreviewImage } from "@agenteschat/client/lib/files";
+import { whoSees } from "@agenteschat/client/lib/drive";
+import { isPreviewImage, previewKind } from "@agenteschat/client/lib/files";
 import { filePath } from "@agenteschat/client/lib/message-links";
+import { InfoHint } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import {
@@ -15,10 +17,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { FilePanelContext, knownLive, openLivePage } from "@/components/live/open";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 import { lazyDialog } from "@/lib/lazy-dialog";
+import { albumMedia } from "./album";
 
 /*
  * Opening a file in the workspace's side panel, as the shell holds it: the context, its provider and the hooks. The
@@ -104,23 +108,23 @@ export function ArtifactViewerProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** The pictures `ImageSet` opens a picture of its message with (two or more), or none. */
+/** The pictures and videos `ImageSet` opens together (two or more), or none. */
 const ImageSetContext = createContext<((id: string) => ViewerItem[] | undefined) | null>(null);
 
 /**
- * Around a message's attachments: a picture among them opens in the viewer with the message's other pictures, in its
- * order, to move through. Read when one opens, from the queries its cards loaded them with (`useArtifact` at the
- * ref's version).
+ * Around a message's attachments: a photo or video opens alongside the message's other media, in its
+ * order, to move through. The newest details win. Folded items have only their refs until the viewer opens.
  */
 export function ImageSet({ refs, children }: { refs: ArtifactRef[]; children: ReactNode }) {
   const { org } = useOrg();
   const qc = useQueryClient();
   const setOf = (id: string) => {
     const set = refs.flatMap((r) => {
-      const a = r.deleted ? undefined : qc.getQueryData<ArtifactDetail>(keys.artifact(org.id, r.id, r.version));
-      return a?.content.kind === "file" && isPreviewImage(a.content)
-        ? [{ id: a.id, version: a.shownVersion < a.version ? a.shownVersion : undefined }]
-        : [];
+      const a = r.deleted ? undefined : qc.getQueryData<ArtifactDetail>(keys.artifact(org.id, r.id));
+      const media = a
+        ? a.content.kind === "file" && (isPreviewImage(a.content) || previewKind(a.content.contentType) === "video")
+        : albumMedia(r);
+      return media ? [{ id: r.id }] : [];
     });
     return set.length > 1 && set.some((i) => i.id === id) ? set : undefined;
   };
@@ -152,4 +156,36 @@ export function useAuthorName() {
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   return (a: ArtifactAuthor) => dir.authorName({ type: a.type, id: a.id } as Parameters<typeof dir.authorName>[0]);
+}
+
+/** Who sees a private file, for me (`whoSees`): null for one the whole workspace sees. */
+export function useWhoSees() {
+  const { t } = useTranslation();
+  const { me } = useOrg();
+  const authorName = useAuthorName();
+  return (a: Pick<Artifact, "audience" | "sharing" | "createdBy">) => whoSees(t, a, authorName, me.user.id);
+}
+
+/**
+ * A private file's lock, wherever the file shows: its hint says who sees it ("Só você e Atlas"), so no line of the
+ * card spells it out. Nothing for a file the whole workspace sees. Compartilhar, in the file's menu, changes it.
+ */
+export function FileLock({
+  artifact,
+  centred = false,
+  className,
+}: {
+  artifact: Pick<Artifact, "audience" | "sharing" | "createdBy">;
+  /** In a flex row that centres its items (a card's meta line). */
+  centred?: boolean;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const who = useWhoSees()(artifact);
+  if (!who) return null;
+  return (
+    <InfoHint icon="lock" name={t("whoSees.label")} centred={centred} {...(className ? { className } : {})}>
+      {who}
+    </InfoHint>
+  );
 }

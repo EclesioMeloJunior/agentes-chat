@@ -140,6 +140,17 @@ describe("relay push sender", () => {
     expect(sent.map((m) => m.to)).toEqual([msg(1).to]);
   });
 
+  test("a call that rings is said on Android's message, and only there", async () => {
+    const relay = fakeRelay();
+    const sender = createRelayPushSender({ url: RELAY_URL, credentials: memoryCredentials(), fetch: relay.fetch });
+    await sender.send([
+      { ...msg(1), ring: true },
+      { ...iphone(2), ring: true },
+    ]);
+    const sent = relay.calls.filter((c) => c.path === "/send").flatMap((c) => c.body.messages as PushMessage[]);
+    expect(sent.map((m) => m.ring)).toEqual([true, undefined]);
+  });
+
   test("an iPhone's message carries its app, its environment and its buttons", async () => {
     const relay = fakeRelay();
     const sender = createRelayPushSender({ url: RELAY_URL, credentials: memoryCredentials(), fetch: relay.fetch });

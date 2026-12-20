@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { ApiClient } from "../api/client";
 import type { AccessInput, AccessScope, AccessState, AccessTool, AgentAccess, ScopeGrant, ToolRef } from "../api/types";
 
@@ -165,6 +166,22 @@ export function toolsAt(r: Pick<AccessResource, "tools" | "readScopes">, level: 
   return [];
 }
 
+/**
+ * What a built-in area's level gives, in the agent's own words (`agentGrammar`), as the ⓘ beside the area says it on
+ * the web and on the phone; "" when the area has no sentence for that level.
+ */
+export const areaLevelText = (
+  t: TFunction,
+  area: string,
+  level: Level,
+  g: { name: string; context?: string | undefined },
+): string =>
+  (t as unknown as (key: string, options: Record<string, string>) => string)(`access.areaText.${area}.${level}`, {
+    name: g.name,
+    context: g.context ?? "",
+    defaultValue: "",
+  });
+
 /** The sensitive tools a level gives: they always ask a person. */
 export const asksAt = (r: Pick<AccessResource, "tools" | "readScopes">, level: LevelState) =>
   level === "none" ? [] : toolsAt(r, level).filter((t) => t.sensitive);
@@ -313,6 +330,22 @@ export async function saveLevels(
 ): Promise<AgentAccess> {
   const [access, raw] = await Promise.all([api.access.get(orgId, agentId), api.scopes.get(orgId, agentId)]);
   return api.access.set(orgId, agentId, inputWithLevels(access, raw, changes));
+}
+
+/**
+ * `saveLevels`, also giving back the grants as they were before, as the PUT body that puts them back: "Undo" after a
+ * level saved at once, outside the page's save bar. Tools picked one by one ("Personalizado") come back as they were
+ * too, which no level could say.
+ */
+export async function saveLevelsUndoable(
+  api: Pick<ApiClient, "access" | "scopes">,
+  orgId: string,
+  agentId: string,
+  changes: Record<string, Level>,
+): Promise<{ saved: AgentAccess; before: AccessInput }> {
+  const [access, raw] = await Promise.all([api.access.get(orgId, agentId), api.scopes.get(orgId, agentId)]);
+  const saved = await api.access.set(orgId, agentId, inputWithLevels(access, raw, changes));
+  return { saved, before: inputFromAccess(access, raw) };
 }
 
 /** How a catalog connector's tool is used: sensitive ones always ask; `*.read` scopes only read. */

@@ -58,8 +58,8 @@ export function ReturnLine({
           </span>
         ))}
       </span>
-      {first.held && canAnswer ? <WaitMark /> : <Icon name="clock" size={14} className="ac-typing__rest-mark" />}
-      <span ref={text} className="ac-typing__text ac-typing__rest">
+      {first.held && canAnswer ? <WaitMark /> : <Icon name="clock" size={14} tone="faint" />}
+      <span ref={text} className="ac-typing__text chat-typing__rest">
         {/* The name gives way, never the time after it. A new sentence fades in. */}
         <span key={words} className="ac-typing__said">
           {markedPieces(words).map((p, i) =>
@@ -140,7 +140,7 @@ function ReturnsPopover({
         <b>{t("followUps.title")}</b>
         <small>{returns.length}</small>
       </div>
-      <div className="thread-pop__list">
+      <ul className="thread-pop__list">
         {returns.map((r) => {
           const name = dir.anyAgent(r.agentId)?.name ?? t("channel.unknownAgent");
           const g = agentGrammar(name);
@@ -151,21 +151,21 @@ function ReturnsPopover({
               <span className="ac-mediarow__face">
                 <ActorAvatar actor={{ type: "agent", id: r.agentId }} name={name} />
               </span>
-              <span className="ac-mediarow__head thread-pop__name">
+              <span className="ac-mediarow__head thread-pop__name ac-captop ac-tailrow">
                 <b>{name}</b>
+                <small className="pins-pop__time ac-tail">
+                  {r.held ? <WaitMark still={!canAnswer} /> : returnClock(t, i18n.language, r.at, now)}
+                </small>
               </span>
-              <small className="ac-mediarow__end pins-pop__time">
-                {r.held ? <WaitMark still={!canAnswer} /> : returnClock(t, i18n.language, r.at, now)}
-              </small>
               <small className="ac-mediarow__body thread-pop__sub returns-pop__about">{r.about}</small>
             </>
           );
           return (
-            <div key={r.messageId} className="pins-pop__item">
+            <li key={r.messageId} className="pins-pop__item">
               {reply ? (
                 <button
                   type="button"
-                  className="thread-pop__row ac-mediarow"
+                  className="thread-pop__row ac-mediarow ac-mediarow--beside"
                   title={t("followUps.see")}
                   onClick={() => {
                     setOpen(false);
@@ -175,7 +175,7 @@ function ReturnsPopover({
                   {row}
                 </button>
               ) : (
-                <div className="thread-pop__row ac-mediarow returns-pop__still">{row}</div>
+                <div className="thread-pop__row ac-mediarow ac-mediarow--beside returns-pop__still">{row}</div>
               )}
               {r.canCancel && (
                 <CloseButton
@@ -198,10 +198,10 @@ function ReturnsPopover({
                   }}
                 />
               )}
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </Popover>
   );
 }

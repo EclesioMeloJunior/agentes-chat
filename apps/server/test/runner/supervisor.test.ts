@@ -3,14 +3,12 @@ import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
-  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   statSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -26,7 +24,7 @@ import {
 } from "@agenteschat/adapters/machine-protocol";
 import { sealSecret, secretAad, vaultAad } from "@agenteschat/adapters/secret-box";
 import { AccountBrains, type AccountBrainsOptions } from "../../runner/account-brains";
-import { SELF_CHECK_DEFERRED } from "../../runner/account-check";
+import { SELF_CHECK_DEFERRED, SELF_CHECK_EVERY_MS } from "../../runner/account-check";
 import { AccountManager } from "../../runner/accounts";
 import { AGENT_USERS_FILE, type AgentUser, systemLauncher } from "../../runner/agent-users";
 import { AGY_SIGN_IN_FILE } from "../../runner/agy-home";
@@ -46,7 +44,6 @@ import { agentSecrets, secretValue } from "../../runner/secrets";
 import { RelayCount } from "../../runner/streams";
 import {
   BROWSER_LEASE_MS,
-  retireLegacyPending,
   Supervisor,
   type SupervisorOptions,
   WORKER_TASKS_FILE,
@@ -758,6 +755,16 @@ test("room for a turn: root closes one idle CLI, the least recently used across 
   answer(bia, 6, { closed: true });
   expect(await browsers).toBe(true);
   expect(asks(ana)).toHaveLength(5);
+
+  // An idle Codex app-server closes only after every worker's idle Claude Code, even if used longer ago.
+  const codexLast = t.sup.reclaimBrains("ana:s1");
+  await waitFor(() => asks(ana).length === 6 && asks(bia).length === 8);
+  answer(ana, 5, { closed: false, idle: { since: 10, spare: false, codex: true } });
+  answer(bia, 7, { closed: false, idle: { since: 100, spare: false } });
+  await waitFor(() => asks(bia).length === 9);
+  answer(bia, 8, { closed: true });
+  expect(await codexLast).toBe(true);
+  expect(asks(ana)).toHaveLength(6);
   for (const [w, q] of [
     [ana, await requestOn(ana)],
     [bia, await requestOn(bia)],
@@ -2832,16 +2839,21 @@ test.if(posix)(
     await off.daemon.stop();
 
     const on = { refresh: "A" };
+    // The start and each pass ask the logins read as signed out again; a failure doesn't.
+    const rechecked = spyOn(AccountManager.prototype, "recheckSignedOut");
     const passed = await run(on, null);
     await waitFor(
       () => hellos(passed.sockets).at(-1)?.claudeLoginMethods?.toString() === "setup_token,cli_login",
       8000,
     );
     expect(passed.daemon.accounts.claudeLoginMethods()).toEqual(["setup_token", "cli_login"]);
+    expect(rechecked).toHaveBeenCalledTimes(2);
     await passed.daemon.stop();
 
     const failed = await run(on, "The Claude CLI kept a tool of its own (Bash)");
     await waitFor(() => failed.checks() === 1 && hellos(failed.sockets).length >= 1);
+    expect(rechecked).toHaveBeenCalledTimes(3);
+    rechecked.mockRestore();
     expect(failed.daemon.accounts.claudeLoginMethods()).toEqual(["setup_token"]);
     failed.daemon.reconnect();
     await waitFor(() => hellos(failed.sockets).at(-1)?.claudeLoginBlocked !== undefined, 8000);
@@ -2878,6 +2890,42 @@ test.if(posix)(
   },
   20_000,
 );
+
+test("signed-out ChatGPT and Grok Build logins are asked again every 6 hours, with no Claude self-check at all", async () => {
+  const intervals: { fn: () => void; ms: number | undefined }[] = [];
+  const setInterval = spyOn(globalThis, "setInterval");
+  setInterval.mockImplementation(((fn: () => void, ms?: number) => {
+    intervals.push({ fn, ms });
+    return { unref() {} } as unknown as ReturnType<typeof globalThis.setInterval>;
+  }) as unknown as typeof globalThis.setInterval);
+  const rechecked = spyOn(AccountManager.prototype, "recheckSignedOut");
+  const daemon = new RunnerDaemon({
+    probeEgress: async () => null,
+    home: newHome(),
+    mode: "start",
+    log: () => {},
+    watch: false,
+    executors: () => ({}),
+    self: { command: ["/opt/agentes-runner/agentes-runner"], compiled: true },
+    caffeinate: false,
+    dial: (_url, handlers) => new FakeSocket(handlers),
+    workers: { user: userOf, start: (user) => new FakeWorker(user) },
+  });
+  try {
+    daemon.start();
+    setInterval.mockRestore();
+    expect(rechecked).toHaveBeenCalledTimes(1);
+    // Toolchains' look shares the period: the recheck is the timer that asks it.
+    const every = intervals.filter((t) => t.ms === SELF_CHECK_EVERY_MS && t.fn.toString().includes("recheckSignedOut"));
+    expect(every).toHaveLength(1);
+    every[0]?.fn();
+    expect(rechecked).toHaveBeenCalledTimes(2);
+  } finally {
+    setInterval.mockRestore();
+    rechecked.mockRestore();
+    await daemon.stop();
+  }
+});
 
 /** A system-mode daemon of Ana's with the login's switch on, its self-check answered by the test. */
 function sharedLoginDaemon(over: Partial<ConstructorParameters<typeof RunnerDaemon>[0]> = {}) {
@@ -3517,58 +3565,6 @@ test.if(posix)("system mode: a Vault key is made in the agent's worker, and its 
   )) as { stdout: string };
   expect(ran.stdout).toBe("ok [secret:STRIPE_KEY]\n");
 });
-
-test.if(posix && process.platform === "linux" && process.getuid?.() === 0)(
-  "upgrade retires old pending keys and boxes without following agent symlinks or losing active values",
-  async () => {
-    const base = path.join(tempDir("legacy-worker-homes-"), "agents");
-    dirs.push(path.dirname(base));
-    const me: AgentUser = { id: ANA.id, user: "ag-a1b2c3d4", uid: 0 };
-    const home = workerHome(base, me);
-    const own = path.join(home, "secrets", "a1b2c3d4");
-    mkdirSync(path.join(own, "keys"), { recursive: true });
-    mkdirSync(path.join(own, "staged"), { recursive: true });
-    writeFileSync(path.join(own, "keys", "legacy-0001"), "old-private-key");
-    writeFileSync(path.join(own, "staged", "legacy-0001"), "old-sealed-box");
-    writeFileSync(path.join(own, "store.json"), '{"secrets":[]}');
-    const outside = path.join(base, "sentinel");
-    mkdirSync(outside);
-    writeFileSync(path.join(outside, "keep"), "untouched");
-    linkSync(path.join(outside, "keep"), path.join(own, "keys", "linked"));
-    retireLegacyPending(base, home, me);
-    expect(existsSync(path.join(own, "keys"))).toBe(false);
-    expect(existsSync(path.join(own, "staged"))).toBe(false);
-    expect(readFileSync(path.join(own, "store.json"), "utf8")).toBe('{"secrets":[]}');
-    expect(readFileSync(path.join(outside, "keep"), "utf8")).toBe("untouched");
-    const broker = setup();
-    expect(
-      await errorCode(() =>
-        broker.sup.secret(
-          {
-            op: "secret",
-            agent: ANA,
-            action: "activate",
-            requestId: "legacy-0001",
-            order: "2026-10-29T00:00:00.000Z|legacy-0001",
-          },
-          scope().scope,
-        ),
-      ),
-    ).toBe("not_found");
-    symlinkSync(outside, path.join(own, "keys"));
-    expect(() => retireLegacyPending(base, home, me)).toThrow();
-    expect(readFileSync(path.join(outside, "keep"), "utf8")).toBe("untouched");
-    mkdirSync(path.join(own, "keys"));
-    writeFileSync(path.join(own, "keys", "replanted"), "old-key");
-    expect(() =>
-      retireLegacyPending(base, home, me, (name) => {
-        if (name !== "keys") return;
-        mkdirSync(path.join(own, "keys"));
-        writeFileSync(path.join(own, "keys", "replanted"), "old-key");
-      }),
-    ).toThrow("recreated");
-  },
-);
 
 test("lines: split across chunks, UTF-8 kept whole, and a line too long is skipped without being held", async () => {
   const stream = new PassThrough();
@@ -4767,7 +4763,7 @@ test.if(posix)(
     expect(lines.some((l) => l.includes('"type":"result"'))).toBe(true);
     expect(lines.some((l) => l.includes('"stream_event"'))).toBe(false);
     const start = JSON.parse(readFileSync(s.h.log, "utf8").trim().split("\n")[0] as string);
-    expect(start.args[start.args.indexOf("--tools") + 1]).toBe("ToolSearch");
+    expect(start.args[start.args.indexOf("--tools") + 1]).toBe("ToolSearch,WebSearch");
     expect(start.args).toContain("--strict-mcp-config");
     expect(start.args).toContain(HOSTED_SESSION);
     // The turn's id is the task's, for the server's tools; outside a mission only the prompt tool is there.

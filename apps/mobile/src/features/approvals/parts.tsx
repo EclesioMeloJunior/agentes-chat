@@ -7,14 +7,15 @@ import {
   useCustomServers,
   useDecideApproval,
   useDecideApprovals,
+  useRoutineZone,
   useRunApprovalNow,
 } from "@agenteschat/client";
 import { approveAllByAgent } from "@agenteschat/client/lib/approval-card";
 import { aheadPhase } from "@agenteschat/client/lib/approval-kind";
-import { approvalOriginShort, approvalOriginWords } from "@agenteschat/client/lib/approval-origin";
 import {
   type ApprovalChangeKind,
   type ApprovalWarning,
+  approvalDetail,
   approvalPlace,
   approvalWarning,
   whereOnCard,
@@ -36,7 +37,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useOrg } from "@/providers/org";
-import { Button, Chip, haptics, type IconName, LineIcon, Text, useReducedMotion, useToast } from "@/ui";
+import { Button, haptics, type IconName, LineIcon, Text, useReducedMotion, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { REVEAL } from "../chat/ClippedMessage";
 import { parseInline } from "../chat/logic";
@@ -49,7 +50,7 @@ import { useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { genderOf } from "../shared/logic";
 import { successHaptic } from "../shared/parts";
 import { ApprovalDecision } from "./ApprovalDecision";
-import { approvalRisk, approvalSaid, approvalTable, approvalTraits, approveAlwaysToast } from "./logic";
+import { approvalRisk, approvalTable, approveAlwaysToast } from "./logic";
 
 /**
  * The exact request, in reading order: the action in words, the action itself (an email as it will be,
@@ -83,15 +84,6 @@ export function approvalTitleText(
   a: Pick<Approval, "tool" | "title" | "params" | "email"> & Partial<Pick<Approval, "connector">>,
 ) {
   return approvalTitle(t, a);
-}
-
-/** "rotina «X»" / "sem ninguém acompanhando", for the card's top line; null when a person was there. */
-export function useOriginShort(a: Pick<Approval, "origin">) {
-  const { t } = useTranslation();
-  const origin = approvalOriginShort(a);
-  if (!origin) return null;
-  const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
-  return tt(origin.key, origin.values);
 }
 
 /**
@@ -157,6 +149,7 @@ export function useApproveNow(a: Approval, onApproved?: () => void) {
   const dir = useDirectory();
   const toast = useToast();
   const decide = useDecideApproval(orgId);
+  const zone = useRoutineZone(orgId, a.routineId);
   const name = dir.agentById.get(a.agentId)?.name ?? "";
   const g = genderOf(name);
   const high = approvalRisk(a) === "high";
@@ -173,7 +166,7 @@ export function useApproveNow(a: Approval, onApproved?: () => void) {
               : {
                   title: t("mobile.approval.approved"),
                   subtitle: a.runAt
-                    ? t("mobile.approval.approvedAhead", { when: nextLabel(i18n.language, a.runAt) })
+                    ? t("mobile.approval.approvedAhead", { when: nextLabel(i18n.language, a.runAt, zone) })
                     : t(`mobile.approval.approvedSub${g}`, { name }),
                 }),
             agentId: a.agentId,
@@ -183,6 +176,33 @@ export function useApproveNow(a: Approval, onApproved?: () => void) {
       },
     );
   return { approve, pending: decide.isPending, high };
+}
+
+/**
+ * "Aprovar sempre: <request>" on the ⋯ of a card of several (ADR 0273, addendum of 2026-12-16), as the web's: approves
+ * that request for good, then `also`, the card's others of its kind (`approveAlwaysKinds`), and says where to undo it.
+ * The card's other kinds keep waiting. `onApproved` with every id it approved, for the card's place.
+ */
+export function useApproveAlwaysWith(onApproved?: (ids: string[]) => void) {
+  const { t } = useTranslation();
+  const orgId = useOrgId();
+  const dir = useDirectory();
+  const toast = useToast();
+  const decide = useDecideApproval(orgId);
+  const others = useDecideApprovals(orgId);
+  const failed = () => toast({ title: t("mobile.app.failed"), icon: "x" });
+  const run = (a: Approval, also: string[]) => {
+    const name = dir.agentById.get(a.agentId)?.name ?? "";
+    // Not `mutate`'s own onSuccess: the decided event can take the card's foot away before the reply, and that
+    // callback would then never send `also`.
+    decide.mutateAsync({ id: a.id, decision: "approve", always: true }).then(() => {
+      successHaptic();
+      if (also.length > 0) others.mutate({ ids: also, decision: "approve" }, { onError: failed });
+      onApproved?.([a.id, ...also]);
+      toast({ ...approveAlwaysToast(t, name, alwaysRoutineName(t, a)), agentId: a.agentId });
+    }, failed);
+  };
+  return { run, pending: decide.isPending || others.isPending };
 }
 
 /**
@@ -300,6 +320,10 @@ export function ApprovalMark({
 export function useApprovalWhere(a: Approval, title = ""): { card: string | null; marked: boolean; target: string } {
   const { t } = useTranslation();
   const source = useApprovalSource(a);
+  if (a.tool === "request_public_link" || (a.tool === "request_permission" && a.status === "pending")) {
+    const detail = approvalDetail(a, { t, title });
+    return { card: detail, marked: false, target: detail };
+  }
   if (a.email) {
     const from = t("mobile.approval.fromMailbox", { from: a.email.from || a.email.mailbox });
     return { card: null, marked: false, target: from };
@@ -308,21 +332,21 @@ export function useApprovalWhere(a: Approval, title = ""): { card: string | null
   return { ...whereOnCard(place, title, source), target: place ?? source.name };
 }
 
-/** Each warning's mark: a revert's undo, what leaves the arrow out, the rest a flag. */
+/** Each warning's mark: a revert's undo, an arrow out, a computer for code, the rest a flag. */
 const WARNING_ICON: Record<ApprovalWarning, IconName> = {
   production: "flag",
   leaves: "out",
   noUndo: "flag",
   revert: "undo",
   unsent: "archive",
+  computer: "laptop",
 };
 
 /**
- * A request's one warning (`approvalWarning`, ADR 0273): its mark and its words, in amber for what can't be taken back
- * or goes to production, quiet otherwise; nothing when it has none. What leaves a personal workspace (ADR 0159) goes to
- * someone else, not out of a company. `large`: on the request's screen, a step up from the card's.
+ * A request's warning (`approvalWarning`, ADR 0273) on its sheet, its mark before it; never on the card in chat.
+ * What leaves a personal workspace (ADR 0159) goes to someone else.
  */
-export function ApprovalWarningLine({ approval: a, large = false }: { approval: Approval; large?: boolean }) {
+export function ApprovalWarningLine({ approval: a }: { approval: Approval }) {
   const { t } = useTranslation();
   const c = useColors();
   const personal = isPersonal(useOrg().org);
@@ -330,13 +354,13 @@ export function ApprovalWarningLine({ approval: a, large = false }: { approval: 
   if (!found) return null;
   const key = found.warning === "leaves" && personal ? "leavesPersonal" : found.warning;
   const color = found.tone === "warn" ? c.amberInk : c.muted;
-  const variant = large ? "subhead" : "footnote";
+  const words = t(`approval.warning.${key}`);
   return (
     // Its mark on the words' first line, also when they wrap.
     <View style={styles.warning}>
-      <LineIcon variant={variant} name={WARNING_ICON[found.warning]} size={large ? 16 : 15} color={color} />
-      <Text variant={variant} style={[styles.grow, { color }]}>
-        {t(`approval.warning.${key}`)}
+      <LineIcon variant="subhead" name={WARNING_ICON[found.warning]} size={16} color={color} />
+      <Text variant="subhead" style={[styles.grow, { color }]}>
+        {words}
       </Text>
     </View>
   );
@@ -514,45 +538,6 @@ export function ApprovalEmailLetter({
   );
 }
 
-/** What the agent said before asking, after the action: its face, "Lisa:" and its words. */
-export function ApprovalSaid({
-  approval: a,
-  name,
-}: {
-  approval: Pick<Approval, "agentId" | "why" | "trail">;
-  name: string;
-}) {
-  const { t } = useTranslation();
-  const said = approvalSaid(a);
-  if (!said) return null;
-  return (
-    <View style={styles.saidRow}>
-      <AgentFace agentId={a.agentId} size={20} />
-      <Text variant="small" tone="ink2" style={[styles.grow, styles.said]}>
-        <Text variant="small" tone="ink" style={styles.medium}>
-          {name}:{" "}
-        </Text>
-        {t("mobile.approval.saidText", { text: said })}
-      </Text>
-    </View>
-  );
-}
-
-/** "Para todos, em produção", "Dá para desfazer": only what the request itself says. */
-export function ApprovalTraits({ approval: a }: { approval: Approval }) {
-  const { t } = useTranslation();
-  const personal = isPersonal(useOrg().org);
-  const traits = approvalTraits(a);
-  if (traits.length === 0) return null;
-  return (
-    <View style={styles.chips}>
-      {traits.map((tr) => (
-        <Chip key={tr} icon={TRAIT_ICON[tr]} label={t(traitKey(tr, personal))} />
-      ))}
-    </View>
-  );
-}
-
 /**
  * Por onde, then the exact values (at most `max` rows; `long`: whole, every one), on a sunken plate.
  * `stacked`: each label above its value and no plate, for a request card where a label column squeezes the values.
@@ -606,52 +591,19 @@ export function ApprovalDetails({
   );
 }
 
-/**
- * Why it asks, read before the action (ADR 0053 §8): "Pedido pela rotina «X» enquanto ninguém
- * acompanhava" when nobody was watching, then "Theo disse: “…”" (its reason, else its last words).
- * The request itself, or its notification (only its origin and why).
- */
-export function ApprovalWhy({
-  approval: a,
-  name,
-}: {
-  approval: Pick<Approval, "origin" | "why" | "trail">;
-  name: string;
-}) {
-  const { t } = useTranslation();
-  const said = approvalSaid(a);
-  const origin = approvalOriginWords(a);
-  if (!said && !origin) return null;
-  const tt = t as unknown as (key: string, options?: Record<string, unknown>) => string;
-  return (
-    <View style={styles.why}>
-      {/* No icon before it: these words wrap, and an icon would set them in from the title and the quote. */}
-      {origin ? (
-        <Text variant="footnote" tone="muted">
-          {tt(origin.key, origin.values)}
-        </Text>
-      ) : null}
-      {said ? (
-        <Text variant="small" tone="ink2" style={styles.said}>
-          {t("mobile.approval.why", { name, text: said })}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-
 /** A request for an action prepared ahead: that approving covers a later run, and when, as on the web. */
 export function ApprovalAheadLine({
   approval: a,
 }: {
-  approval: Pick<Approval, "runAt" | "status" | "executedAt" | "decidedAt">;
+  approval: Pick<Approval, "runAt" | "routineId" | "status" | "executedAt" | "decidedAt">;
 }) {
   const { t, i18n } = useTranslation();
+  const zone = useRoutineZone(useOrgId(), a.routineId);
   if (aheadPhase(a) !== "asking" || !a.runAt) return null;
   // No icon before it: the sentence wraps, and an icon would set it in from the words around it.
   return (
     <Text variant="small" tone="ink" style={styles.medium}>
-      {t("approval.ahead.line", { when: nextLabel(i18n.language, a.runAt) })}
+      {t("approval.ahead.line", { when: nextLabel(i18n.language, a.runAt, zone) })}
     </Text>
   );
 }
@@ -722,7 +674,8 @@ export function HeldLine({ approval: a, waitsOn }: { approval: Approval; waitsOn
 
 /**
  * "Aprovar todos" / "Recusar todos" per agent over what waits on you, as the web's inbox: one row for each agent with
- * two or more requests you may decide (`approveAllByAgent`), deciding exactly those. Held when any is high risk.
+ * two or more requests you may decide (`approveAllByAgent`), deciding exactly those. Held when any is high risk. The
+ * decision of a request's screen: Approve, the kit's ink, and Refuse beside it, each as wide as its words.
  */
 export function ApproveAllByAgent() {
   const { t } = useTranslation();

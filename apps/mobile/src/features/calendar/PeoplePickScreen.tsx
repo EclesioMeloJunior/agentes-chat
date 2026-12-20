@@ -3,15 +3,15 @@ import { matchesWords } from "@agenteschat/ui/search";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, View } from "react-native";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SearchField } from "@/ui";
+import { GROUPED_ROW, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SearchField } from "@/ui";
 import { goBack } from "@/ui/navigation";
 import { Gap, SettingsPage } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { useDirectory, useMeId } from "../shared/hooks";
 import { sameActor, setPicked, usePeoplePick } from "./people-pick";
 
-/** A face in the rows' 36 pt leading column, as the other pickers'. */
-const FACE = 36;
+/** A face filling the rows' leading column (36 on iOS, Android's 40), as the other pickers'. */
+const FACE = GROUPED_ROW.lead;
 /** From this many people and agents together, a search over the list. */
 const SEARCH_FROM = 8;
 
@@ -20,23 +20,30 @@ const SEARCH_FROM = 8;
  * it": the people of the workspace and then its agents, each with its face and a quieter line (a person's @, an
  * agent's role), a check on each one picked. A tap adds one or takes one off and is written back at once; the bar's
  * "OK" (or back) goes back with them: on Android back alone, its arrow (Material 3 has no word that only goes back).
- * The person writing the event is always in it and isn't listed.
+ * The organizer is always in the event, even when someone else edits it.
  */
 export function PeoplePickScreen() {
   const { t } = useTranslation();
   const dir = useDirectory();
   const meId = useMeId();
   const pick = usePeoplePick();
+  const organizer = pick?.organizer;
+  const personId = organizer ? (organizer.type === "person" ? organizer.id : null) : meId;
+  const agentId = organizer?.type === "agent" ? organizer.id : null;
   const [query, setQuery] = useState("");
   // Opened with no form under it (its address on its own): nothing to pick for.
   useEffect(() => {
     if (!pick) goBack("/calendar");
   }, [pick]);
   const people = useMemo(
-    () => [...dir.memberById.values()].filter((m) => m.userId !== meId).sort((a, b) => a.name.localeCompare(b.name)),
-    [dir.memberById, meId],
+    () =>
+      [...dir.memberById.values()].filter((m) => m.userId !== personId).sort((a, b) => a.name.localeCompare(b.name)),
+    [dir.memberById, personId],
   );
-  const agents = useMemo(() => [...dir.agents].sort((a, b) => a.name.localeCompare(b.name)), [dir.agents]);
+  const agents = useMemo(
+    () => dir.agents.filter((a) => a.id !== agentId).sort((a, b) => a.name.localeCompare(b.name)),
+    [dir.agents, agentId],
+  );
   const q = query.trim();
   const shownPeople = q ? people.filter((p) => matchesWords(`${p.name} @${p.handle}`, q)) : people;
   const shownAgents = q ? agents.filter((a) => matchesWords(`${a.name} ${a.role ?? ""}`, q)) : agents;
@@ -50,6 +57,7 @@ export function PeoplePickScreen() {
       label={label}
       {...(sub ? { sub } : {})}
       checked={picked.some((p) => sameActor(p, who))}
+      many
       onPress={() => toggle(who)}
     />
   );

@@ -6,7 +6,10 @@
     "continue": "Weiter",
     "done": "Fertig",
     "retry": "Erneut versuchen",
+    "loadFailed": "Konnte nicht geladen werden. Prüf deine Verbindung.",
     "openSettings": "Einstellungen öffnen",
+    "loadFailedTitle": "Konnte nicht geladen werden",
+    "loadFailedHint": "Prüf deine Verbindung.",
     "loading": "Wird geladen",
     "or": "oder"
   },
@@ -14,7 +17,8 @@
     "skyLabel": "Himmel mit Agenten",
     "social": {
       "failed": "Die Anmeldung klappt gerade nicht. Versuch es noch einmal.",
-      "unfinished": "Die Anmeldung wurde nicht abgeschlossen. Versuch es noch einmal oder nutze deine E-Mail."
+      "unfinished": "Die Anmeldung wurde nicht abgeschlossen. Versuch es noch einmal oder nutze deine E-Mail.",
+      "scanLead": "Klicke auf einem Computer, auf dem du angemeldet bist, auf deinen Namen und wähle Auf einem anderen Gerät öffnen › Handy."
     },
     "errors": {
       "network": "Keine Verbindung. Prüf dein Internet und versuch es noch einmal.",
@@ -23,8 +27,16 @@
     },
     "flow": {
       "email": "Wie lautet deine E-Mail?",
-      "emailLead": "Um dich anzumelden oder dein Konto zu erstellen.",
-      "signUp": "Freut mich. Wie nennt dich das Team?"
+      "ownerElsewhere": "Hast du diesen Server auf deinem Computer eingerichtet? Klicke dort auf deinen Namen, wähle Auf einem anderen Gerät öffnen › Handy und scanne den Code.",
+      "noPasswordScan": "Klicke auf einem Computer, auf dem du angemeldet bist, auf deinen Namen, wähle Auf einem anderen Gerät öffnen › Handy und scanne den Code.",
+      "emailUp": "Erstelle dein Konto",
+      "emailUpLead": "Beginne mit deiner E-Mail.",
+      "signUp": "Wie nennt dich das Team?"
+    },
+    "cover": {
+      "title": "Arbeite mit Agenten",
+      "lead": "Personen und KI-Agenten, gemeinsam bei der Arbeit.",
+      "email": "Mit E-Mail anmelden"
     },
     "server": {
       "line": "Server: {{host}} ·",
@@ -37,13 +49,15 @@
       "checking": "Wird geprüft…",
       "scan": "QR-Code scannen",
       "backTo": "Zurück zu {{host}}",
-      "footChange": "Ändern",
-      "footChoose": "Server und Sprache",
-      "footServer": "Anderer Server",
-      "footLanguage": "Sprache",
       "footCloud": "Anmeldung bei agentes.chat Cloud",
       "footOn": "Anmeldung auf {{host}}",
-      "footSwitch": "Wechseln",
+      "menuCloud": "agentes.chat",
+      "menuTitle": "Wo ist dein Workspace?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Mein Server",
+      "menuOwnSub": "Adresse eingeben",
+      "menuGet": "Eigenen Server einrichten",
+      "menuGetSub": "Auf deinem Computer oder einem Server",
       "now": "Jetzt auf {{host}}",
       "invalid": "Prüf die Adresse, etwa agentes.example.com.",
       "unreachable": "Wir erreichen {{host}} nicht. Prüf die Adresse und deine Verbindung und versuch es noch einmal.",
@@ -80,13 +94,12 @@
       "cameraTitle": "Kamera nutzen",
       "cameraText": "Sie wird nur zum Lesen des QR-Codes verwendet.",
       "allow": "Kamera erlauben",
-      "settings": "Einstellungen öffnen"
+      "settings": "Einstellungen öffnen",
+      "deniedTitle": "Die Kamera ist für diese App aus.",
+      "deniedText": "Schalte sie in den Einstellungen ein, um den Code zu scannen."
     }
   },
   "org": {
-    "noneTitle": "Du bist noch in keinem Workspace",
-    "noneSubtitle": "Bitte jemanden aus deinem Team um eine Einladung oder erstelle den Workspace auf der Website.",
-    "openSite": "Website öffnen",
     "signOut": "Abmelden"
   },
   "account": {
@@ -108,7 +121,6 @@
     },
     "ask": {
       "title": "Wissen, wann ein Agent dich braucht",
-      "text": "Sie arbeiten, während du etwas anderes machst. Wir sagen dir Bescheid, wenn sie dein Okay brauchen, mit deinem Auftrag fertig sind oder dich rufen.",
       "on": "Benachrichtigungen einschalten",
       "later": "Nicht jetzt",
       "done": "Benachrichtigungen an",
@@ -138,7 +150,6 @@
     "person": "{{name}}",
     "loading": "Wird geladen",
     "grabber": "Zum Schließen nach unten ziehen",
-    "closeSheet": "Schließen",
     "send": "Senden",
     "attach": "Anhängen und mehr",
     "hold": "Zum Bestätigen gedrückt halten",

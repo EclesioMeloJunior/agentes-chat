@@ -199,3 +199,68 @@ page, away from the conversation and the video.
 - **Its header's mark.** The file's kind shows in the agents' pixel tile with a white icon (`KindMark` in
   `@agenteschat/ui`), one colour a kind (video violet, picture rose, document sky, table green, slides amber, canvas
   indigo, page and code teal, the rest graphite), instead of a grey square.
+
+## Addendum (2026-12-08): the viewer's header, and the comments open with the file
+
+On the web the viewer's header held a row of labelled buttons (Download, Share, Copy text, Upload a new version, Edit,
+Comments N, ⋯) that crowded the file's name, and a picture with no comments opened alone, so the way to comment was a
+button among many.
+
+- **The name is the menu.** The file's name opens the file's menu, as a channel's name opens the channel's: Share,
+  Copy link, where it was posted, then what the view adds (Copy text, Upload a new version, Edit), See versions and
+  Move to trash. The name keeps its accessible name (it names the dialog too) and shows whole on hover. Under it: who
+  sent it, where (a link to that conversation), when, the version when there is more than one, and the size. On the
+  header's right only what is used while looking: Comments (its icon and count, "Comments" its name) and Download.
+- **Versions on request.** See versions opens them as the right column, in the comments' place while they show, with
+  their own ×.
+- **The comments open with the file.** On a wide window a picture, a video or a PDF opens with its comments beside it,
+  even before the first one. Where they would cover the file (a narrow window), only a file that already has comments
+  opens with them, as before. Either way it is settled when the file is read, and after that it is the person's.
+- **Before the first comment** the column shows who can be called: the file's agent first, then the agents the person
+  may ask (at most four faces with their names), a line naming them ("Comment on the image or call Ada, Atlas or
+  another agent with @ to review it") and a start field drawn as the composer. Nothing is created until it is pressed:
+  the press makes the file's conversation (§1) and puts the cursor in its real composer, in the same place.
+- **The place in a set.** "2 of 4" sits under the file, between the arrows; on a phone-sized sheet it leads the line
+  under the name.
+- **Other files.** A sound gets the sound mark and a larger player in the middle. A file with nothing to draw (an
+  archive, one too big to preview) gets a card with its kind's mark, its name, type and size, why there is no preview,
+  and Download. Comments on code, tables, sounds and archives are still to come; pages have theirs (next addendum).
+
+## Addendum (2026-12-08): comments on a page
+
+A page (an HTML file, or an agent's page, ADR 0019) opened in the viewer with no way to say "this heading" or "this
+button": people described the element in words, and the agent had to guess which one they meant. A page has no fixed
+place to pin: it scrolls inside its frame, reflows with the window's width and may draw itself with its own scripts,
+so a point in fractions of it (§1) would land elsewhere the next time it opens.
+
+- **One of the files with comments.** A page is the fourth `MediaKind`, `page`: an upload whose type is `text/html`,
+  or an artifact of kind `html` (`mediaOfFile`). It gets the same conversation (§1), resolve (§3) and viewer (§5);
+  the root and the messages' `liveRef` say `page`.
+- **A comment keeps the element.** Its selection holds `element`, the element's CSS path in the page
+  (`main > section:nth-of-type(2) > h2`, from the nearest unique id when there is one), its words in `text` (at most
+  200 characters) and `snippet`, its markup as the browser had it (at most 1,000), never a point or an area. The
+  server keeps a path on one line with no rule or markup in it (no `{`, `}` or `<`), at most 300 characters, and the
+  markup only with an element; an element is a pin (`isPinned`).
+- **The page says where.** The frame stays an opaque origin (ADR 0019): nothing of ours reaches into it. The viewer's
+  page carries, after the shim, a small script of its own (`PageStage`) that answers over `postMessage` and is only
+  read when it comes from that frame: it tracks the boxes of the elements the viewer asks for (on scroll, on resize,
+  once a second) and sends them; while marking it takes the page's presses (its links, buttons and forms rest),
+  outlines the element under the pointer, and sends the one clicked. The viewer draws each pin on its element's box
+  (its top right corner), and none while the element is out of sight or missing (a newer version without it). A pin
+  pressed, or a message's line about it, scrolls the page to its element. "Mark" off gives the page its presses back.
+  The bar sits under the frame, never over what the page draws, and the frame takes the viewer's height. The app's
+  two pictures (§2) are not taken: the page draws only in its own frame.
+- **The agent.** A page's conversation has its own brief: read the HTML with `read_artifact`; a comment's line names
+  the element's path and words as outside text (`elementBlock`, `untrustedBlock`), since the page, not the server,
+  wrote them; `look_at_comment` adds the element's markup; `comment_on_file` takes `element`, a CSS selector from the
+  page's HTML, kept as a person's is (one refused is said back).
+- **The phone.** As a PDF's: the line under a posted page once it has comments ("3 comments on the page"), the page
+  on its own screen with its conversation under it, and a comment's line there says "Element 2" on the page. Marking
+  an element on the phone is still to come.
+- **Code.** Engine `live/media.ts` (`mediaOfFile`), `live/conversation.ts` (`cleanSelection`, `isPinned`,
+  `markWords`, `elementBlock`, `liveRefLine`, `pageBrief`), `live/comment-tools.ts`; server `routes/app/schemas.ts`
+  (`LiveSelection.element`, `snippet`); client `live/types.ts`, `lib/files.ts` (`mediaKindOfType`,
+  `mediaKindOfArtifact`); web `components/live/media/PageStage.tsx`, `ViewerComments.tsx` (`PageCommentStage`),
+  `components/artifacts/HtmlFrame.tsx` (`withShim`'s `extra`), `components/live/talk.ts`; phone
+  `features/files/DocumentViewer.tsx`, `features/files/MessageFiles.tsx`, `features/live-files/talk/logic.ts`,
+  `features/live-files/routes.ts`.

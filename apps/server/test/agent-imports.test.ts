@@ -552,7 +552,7 @@ describe("an imported agent's own files into the Drive", () => {
       uploadBytesPerDay: null,
       platformUsdPerMonth: null,
     });
-    // And 50 MB a file.
+    // And 256 MB a file.
     const big = await send(b, `${base}/imports/files`, {
       file: new File([new Uint8Array(ARTIFACT_LIMITS.fileBytes + 1)], "video.mp4"),
       agentId: scout,

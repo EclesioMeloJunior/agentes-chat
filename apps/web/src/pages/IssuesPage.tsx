@@ -19,11 +19,10 @@ import {
   useSetIssuesView,
   useTaskUnread,
 } from "@agenteschat/client";
-import { dueLabel, dueTone, joinNames, namesText, stoppedLine } from "@agenteschat/client/lib/format";
+import { dueLabel, dueTone, joinNames, stoppedLine } from "@agenteschat/client/lib/format";
 import { githubLinkLabel } from "@agenteschat/client/lib/github-link";
 import { NO_PROJECT, projectOfFilter } from "@agenteschat/client/lib/issue-projects";
 import {
-  clampColumnWidth,
   ISSUE_COLUMN_WIDTHS,
   ISSUES_VIEW_DEFAULT,
   type IssuesViewChange,
@@ -36,9 +35,7 @@ import {
 import { can } from "@agenteschat/client/lib/permissions";
 import { shownSteps } from "@agenteschat/client/lib/work";
 import {
-  AvatarStack,
   Button,
-  Chip,
   ColorDot,
   codeAndBold,
   cx,
@@ -56,18 +53,18 @@ import {
   MoreMenu,
   PageHeader,
   Refreshing,
+  ResizeHandle,
   ScrollArea,
   SearchField,
   Toolbar,
+  useScrollEdges,
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   type CSSProperties,
   memo,
-  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
-  type PointerEvent as ReactPointerEvent,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -93,6 +90,7 @@ import { entityMenu } from "@/lib/entity-menu";
 import {
   BOARD,
   boardStages,
+  cardKeeps,
   cardState,
   cardStateText,
   cardWaits,
@@ -109,12 +107,15 @@ import {
   useColumnTitle,
   useStageName,
   useStepText,
+  withoutOwnNumber,
 } from "@/lib/issues";
 import { lookOf } from "@/lib/look";
 import { inPlaceClick } from "@/lib/navigate";
 import { useOpenParam } from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
 import { publicOrigin } from "@/lib/public-origin";
 import { type ToastText, useToast } from "@/lib/toast";
+import { fitSplit } from "@/lib/work-area";
 import { AssigneeFaces } from "./IssueAssignees";
 import { AddColumnDialog, Board, type CardState, type IssueGroup, useMoveIssue, usePatchIssue } from "./IssueBoard";
 import { IssueDeleteProvider, useIssueDeleting } from "./IssueDelete";
@@ -126,11 +127,6 @@ import { NewIssueDialog } from "./NewIssueDialog";
 import "./issues.css";
 
 export { BOARD, PRIORITIES, STATUSES, splitCriteria } from "@/lib/issues";
-
-export function StatusChip({ status }: { status: IssueStatus }) {
-  const { t } = useTranslation();
-  return <Chip icon={STATUS_ICON[status]}>{t(`issues.status.${status}`)}</Chip>;
-}
 
 /**
  * The project whose board this is, in the URL (`?project=<id>`, `none` for the tasks with no project): a board of its
@@ -212,6 +208,16 @@ export function IssuesPage() {
   );
   const opened = listed ?? (projectParam && outside.data?.number === openNumber ? outside.data : null);
   const toggle = (n: number) => setOpenParam(openNumber === n ? null : n);
+  // The open task names the tab as its own page does, "#131 Corrigir o login · Tarefas · Acme": its dialog covers the
+  // board. Otherwise a project's board names the project first, "Site novo · Tarefas · Acme".
+  usePageTitle([
+    opened
+      ? `#${opened.number} ${opened.title}`
+      : projectParam === NO_PROJECT
+        ? t("issues.projects.none")
+        : projectParam && project?.name,
+    t("issues.title"),
+  ]);
   // The saved view decides the layout: until it comes, the skeleton (not the default board, then the list).
   const viewLoading = viewQuery.isLoading;
   // "N" opens "Nova issue", "/" the search (not while typing or in a dialog; the details dialog closes itself on Esc).
@@ -263,6 +269,7 @@ export function IssuesPage() {
                   </span>
                 )}
                 {project?.archived && <span> · {t("issues.projects.archivedMark")}</span>}
+                <StalledCount issues={all} onOpen={toggle} />
               </>
             }
             actions={
@@ -275,7 +282,6 @@ export function IssuesPage() {
               )
             }
           />
-          <StalledNow issues={all} onOpen={toggle} />
           <Toolbar
             label={t("issues.filters")}
             search={
@@ -336,7 +342,7 @@ export function IssuesPage() {
           {(issues.isLoading || viewLoading || (!columns && columnsQuery.isLoading)) &&
             (view.layout === "board" ? (
               // In the board's own frame and sideways scroller, so it loads where it will stay.
-              <div className="issues-boardframe page-split">
+              <div ref={fitSplit} className="issues-boardframe page-split">
                 <div className="issues-boardwrap">
                   <div className="issues-board">
                     {BOARD.map((status) => (
@@ -689,17 +695,44 @@ function IssuesBody({
 }
 
 /**
- * Above the board, only the stalled tasks (in progress, no run alive), as one line: an agent at work already shows on
- * its own card on the board, so the strip says only what needs a person, a nudge. Nothing stalled, no strip.
+ * The stalled tasks (in progress, no run alive) as one quiet count among the page's counts, never a strip over the
+ * board: it opens them, each with its own Continue and one Continue all. Nothing stalled, or every one asked until
+ * their agents start, no count.
  */
-function StalledNow({ issues, onOpen }: { issues: Issue[]; onOpen: (n: number) => void }) {
+function StalledCount({ issues, onOpen }: { issues: Issue[]; onOpen: (n: number) => void }) {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const resume = useResumeStalled();
   const stalled = issues.filter((i) => isOpen(i) && isStalled(i) && i.work);
+  const left = stalled.filter((i) => !resume.isAsked(i));
   if (stalled.length === 0) return null;
   return (
-    <section className="issues-now" aria-label={t("issues.now.stalledTitle")}>
-      <StalledLine issues={stalled} onOpen={onOpen} />
-    </section>
+    <>
+      {left.length > 0 && (
+        <span>
+          {" · "}
+          <Button
+            variant="bare"
+            className="issues-stalledcount"
+            title={t("issues.now.stalledText")}
+            onClick={() => setOpen(true)}
+          >
+            <Icon name="pause" size={14} inline tone="warn" />{" "}
+            <span>{t("issues.now.stalledCount", { count: left.length })}</span>
+          </Button>
+        </span>
+      )}
+      <StalledDialog
+        open={open}
+        onOpenChange={setOpen}
+        issues={stalled}
+        resume={resume}
+        onOpen={(n) => {
+          setOpen(false);
+          onOpen(n);
+        }}
+      />
+    </>
   );
 }
 
@@ -711,8 +744,7 @@ function useTaskStep() {
   const stepText = useStepText();
   return (i: Issue) => {
     const last = shownSteps(i.work?.steps ?? []).at(-1);
-    if (!last) return "";
-    return stepText(last.detail?.trim() === `#${i.number}` ? { ...last, detail: undefined } : last);
+    return last ? stepText(withoutOwnNumber(last, i.number)) : "";
   };
 }
 
@@ -787,72 +819,6 @@ function useResumeStalled() {
   };
 }
 
-/**
- * The stalled tasks as one quiet line: how many, whose (faces and names), "See stalled" for the list and "Continue
- * all". Once all are asked it says so until their agents start.
- */
-function StalledLine({ issues, onOpen }: { issues: Issue[]; onOpen: (n: number) => void }) {
-  const { t } = useTranslation();
-  const actors = useActors();
-  const [open, setOpen] = useState(false);
-  const resume = useResumeStalled();
-  const left = issues.filter((i) => !resume.isAsked(i));
-  const groups = stalledByAgent(left.length ? left : issues, actors.name);
-  const names = namesText(
-    t,
-    groups.map((g) => g.name),
-    4,
-  );
-  return (
-    <>
-      {left.length === 0 ? (
-        <div className="issues-stalled is-sent" role="status">
-          <Icon name="play" size={16} className="issues-stalled__icon" />
-          <span className="issues-stalled__text">{t("issues.now.sent", { count: groups.length, names })}</span>
-        </div>
-      ) : (
-        <div className="issues-stalled">
-          <Icon name="pause" size={16} className="issues-stalled__icon" />
-          <span className="issues-stalled__text">
-            <b>{t("issues.now.stalledCount", { count: left.length })}</b>
-            <span className="issues-stalled__who">
-              <AvatarStack>
-                {groups.slice(0, 4).map((g) => (
-                  <AgentAvatar key={g.agent.id} agentId={g.agent.id} name={g.name} size="sm" expression="closed" />
-                ))}
-              </AvatarStack>
-              {names}
-            </span>
-          </span>
-          <span className="issues-stalled__acts">
-            <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
-              {t("issues.now.viewStalled")}
-            </Button>
-            <Button
-              size="sm"
-              icon="play"
-              loading={left.length > 0 && left.every(resume.isBusy)}
-              onClick={() => resume.send(left)}
-            >
-              {t("issues.now.continueAll")}
-            </Button>
-          </span>
-        </div>
-      )}
-      <StalledDialog
-        open={open}
-        onOpenChange={setOpen}
-        issues={issues}
-        resume={resume}
-        onOpen={(n) => {
-          setOpen(false);
-          onOpen(n);
-        }}
-      />
-    </>
-  );
-}
-
 /** Every stalled task by agent: what it did last and when it stopped, "Continue" on each and "Continue all". */
 function StalledDialog({
   open,
@@ -877,10 +843,6 @@ function StalledDialog({
       open={open}
       onOpenChange={onOpenChange}
       title={t("issues.now.stalledTitle")}
-      subtitle={t("issues.now.stalledSub", {
-        tasks: t("issues.now.tasks", { count: issues.length }),
-        agents: t("issues.now.agents", { count: groups.length }),
-      })}
       description={t("issues.now.stalledText")}
       closeLabel={t("common.close")}
     >
@@ -911,7 +873,10 @@ function StalledDialog({
                     ) : (
                       <span className="issues-stalled__meta ac-iconline">
                         <Icon name="pause" size={14} />
-                        <span>{step ? `${when} · ${step}` : when}</span>
+                        <span className="issues-stalled__facts">
+                          <span>{when}</span>
+                          {step && <span>{step}</span>}
+                        </span>
                       </span>
                     )}
                   </span>
@@ -953,7 +918,7 @@ function StalledDialog({
   );
 }
 
-/** A state's mark: an agent at work in its color; what calls on a person, or stopped, in the attention one. */
+/** A state's mark: an agent at work in its color; what calls on a person in the attention one; stopped, quiet. */
 const STATE_ICON: Record<TaskState["kind"], IconName> = {
   approval: "shield",
   question: "question",
@@ -967,7 +932,10 @@ function StateWords({ state }: { state: TaskState }) {
   const { t } = useTranslation();
   const failed = state.kind === "blocked" && state.blocked.reason === "failed";
   return (
-    <span className="issue-card__state" data-tone={state.kind === "running" ? "agent" : "warn"}>
+    <span
+      className="issue-card__state"
+      data-tone={state.kind === "running" ? "agent" : state.kind === "stalled" ? "rest" : "warn"}
+    >
       <Icon name={failed ? "alert" : STATE_ICON[state.kind]} size={14} inline />
       {cardStateText(t, state)}
     </span>
@@ -1017,21 +985,25 @@ function CardWho({ issue: i, state, assignee }: { issue: Issue; state: TaskState
  * A card's and a row's one line of facts, each under its view toggle: the number, the project (its color's dot and
  * its name), the label (the line's one pill),
  * the priority, the due date (in the attention tone today, tomorrow and once late), the criteria, GitHub, and the
- * conversation's count (bold while unread, with the red count of mentions of me).
+ * conversation's count (bold while unread, with the red count of mentions of me). A board card (`light`) keeps only
+ * what `cardKeeps` says is news, and one label.
  */
 function CardFacts({
   issue: i,
   fields,
   handed = true,
+  light = false,
 }: {
   issue: Issue;
   fields: IssuesView["fields"];
   /** "handed by Lodi" among the facts (the list says it after the title instead). */
   handed?: boolean;
+  light?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const { unread, mentions } = useTaskUnread(org.id, i.id);
+  const keeps = light ? cardKeeps(i, unread, mentions) : { priority: true, criteria: true, talk: true };
   const facts: LineFact[] = [{ key: "number", text: `#${i.number}` }];
   const handedBy = handed ? i.backgroundWork?.handedBy : null;
   if (fields.project && i.project)
@@ -1044,10 +1016,10 @@ function CardFacts({
   const [label, ...labels] = i.labels;
   if (fields.label && label) {
     facts.push({ key: "label", text: label, tone: "label" });
-    if (labels.length > 0) facts.push({ key: "labels", text: `+${labels.length}`, title: labels.join(", ") });
+    if (labels.length > 0 && !light) facts.push({ key: "labels", text: `+${labels.length}`, title: labels.join(", ") });
   }
   if (handedBy) facts.push({ key: "handed", text: <HandedBy agentId={handedBy.agentId} /> });
-  if (fields.priority && i.priority !== "normal")
+  if (fields.priority && i.priority !== "normal" && keeps.priority)
     facts.push({
       key: "priority",
       icon: i.priority === "high" ? "arrowUp" : "arrowDown",
@@ -1064,7 +1036,7 @@ function CardFacts({
       title: t("issues.due"),
     });
   }
-  if (fields.criteria && i.criteria.length > 0) {
+  if (fields.criteria && i.criteria.length > 0 && keeps.criteria) {
     const done = i.criteria.filter((c) => c.done).length;
     const total = i.criteria.length;
     facts.push({
@@ -1080,7 +1052,7 @@ function CardFacts({
   if (fields.pullRequest && i.githubUrl)
     facts.push({ key: "github", icon: <GitHubMark />, text: githubLinkLabel(i.githubUrl), title: i.githubUrl });
   const talk = i.conversation?.count ?? 0;
-  if (talk > 0 || mentions > 0)
+  if ((talk > 0 || mentions > 0) && keeps.talk)
     facts.push({
       key: "talk",
       icon: "thread",
@@ -1121,15 +1093,18 @@ function CardResult({ issue: i }: { issue: Issue }) {
   );
 }
 
-/** The list's columns after the number and the title, in the row's order (issues.css names a grid line for each). */
+/**
+ * The list's columns after the number and the title, in the row's order (issues.css names a grid line for each): who
+ * has it and its one state first, so a table wider than the window keeps them in sight; the facts after.
+ */
 const LIST_COLUMNS: readonly IssueCardField[] = [
+  "assignee",
   "project",
   "label",
   "priority",
   "due",
   "criteria",
   "pullRequest",
-  "assignee",
 ];
 
 /**
@@ -1160,9 +1135,6 @@ function columnTracks(shown: readonly IssueCardField[], widths: IssuesView["widt
 /** The columns a click on their name orders the list by, and that order. */
 const COLUMN_SORT: Partial<Record<IssueCardField, IssuesView["sort"]>> = { priority: "priority", due: "due" };
 
-/** How far an arrow key moves a column's edge. */
-const WIDTH_STEP = 16;
-
 /**
  * A column's width while its edge moves: `show` draws it on the table without saving (`null` puts the saved one back),
  * `save` keeps it in the view (`null`: the column's own width again).
@@ -1173,10 +1145,11 @@ interface ColumnSizing {
 }
 
 /**
- * The handle at the end of a column's name: dragged (mouse, pen or finger), it changes that column's width, the table
- * following as it moves and the view keeping the width once it is let go; a double click gives the column its own
- * width back. With the keyboard: the arrows move it a step, Home and End take it to its least and most, Enter gives
- * the column its own width back.
+ * The handle at the end of a column's name (the kit's `ResizeHandle`): dragged (mouse, pen or finger), it changes that
+ * column's width, the table following as it moves and the view keeping the width once it is let go; a double click or
+ * a double tap gives the column its own width back. With the keyboard: the arrows move it a step (Shift, four), Home
+ * and End take it to its least and most, Enter keeps the width it has. Its press and its click are its own: the name
+ * beside it orders nothing.
  */
 function ColumnGrip({
   column,
@@ -1195,72 +1168,23 @@ function ColumnGrip({
 }) {
   const { t } = useTranslation();
   const { min, max } = ISSUE_COLUMN_WIDTHS[column];
-  const drag = useRef<{ pointer: number; x: number; from: number; to: number; rtl: boolean } | null>(null);
-  const now = () => clampColumnWidth(column, measure?.() ?? width);
-  const rtl = (el: Element) => getComputedStyle(el).direction === "rtl";
-  const onPointerDown = (e: ReactPointerEvent<HTMLSpanElement>) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    // The press is the handle's alone: it selects no text and starts nothing under it.
-    e.preventDefault();
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-    const from = now();
-    drag.current = { pointer: e.pointerId, x: e.clientX, from, to: from, rtl: rtl(e.currentTarget) };
-  };
-  const onPointerMove = (e: ReactPointerEvent<HTMLSpanElement>) => {
-    const d = drag.current;
-    if (!d || d.pointer !== e.pointerId) return;
-    const to = clampColumnWidth(column, d.from + (e.clientX - d.x) * (d.rtl ? -1 : 1));
-    if (to === d.to) return;
-    d.to = to;
-    e.currentTarget.setAttribute("aria-valuenow", String(to));
-    sizing.show(column, to);
-  };
-  const end = (e: ReactPointerEvent<HTMLSpanElement>, keep: boolean) => {
-    const d = drag.current;
-    if (!d || d.pointer !== e.pointerId) return;
-    drag.current = null;
-    e.currentTarget.releasePointerCapture?.(e.pointerId);
-    sizing.show(column, null);
-    if (keep && d.to !== d.from) sizing.save(column, d.to);
-    else e.currentTarget.setAttribute("aria-valuenow", String(d.from));
-  };
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLSpanElement>) => {
-    const grow = rtl(e.currentTarget) ? "ArrowLeft" : "ArrowRight";
-    const next =
-      e.key === "ArrowLeft" || e.key === "ArrowRight"
-        ? now() + (e.key === grow ? WIDTH_STEP : -WIDTH_STEP)
-        : e.key === "Home"
-          ? min
-          : e.key === "End"
-            ? max
-            : e.key === "Enter"
-              ? null
-              : undefined;
-    if (next === undefined) return;
-    e.preventDefault();
-    sizing.save(column, next);
-  };
   const label = t("issues.table.resize", { column: name });
+  // Drawn straight on the table while it moves; once it ends, the saved widths go back before React draws the new.
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a separator that moves is a control with a value, which `hr` is not.
-    <span
+    <ResizeHandle
+      axis="x"
+      variant="edge"
       className="issue-table__grip"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={label}
-      aria-valuenow={clampColumnWidth(column, width)}
-      aria-valuemin={min}
-      aria-valuemax={max}
+      value={width}
+      min={min}
+      max={max}
+      measure={measure}
+      onResize={(size) => sizing.show(column, size)}
+      onCommit={(size) => sizing.save(column, size)}
+      onEnd={() => sizing.show(column, null)}
+      onReset={() => sizing.save(column, null)}
+      label={label}
       title={label}
-      tabIndex={0}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={(e) => end(e, true)}
-      onPointerCancel={(e) => end(e, false)}
-      onClick={(e) => e.stopPropagation()}
-      onDoubleClick={() => sizing.save(column, null)}
-      onKeyDown={onKeyDown}
     />
   );
 }
@@ -1467,7 +1391,7 @@ const IssueCard = memo(function IssueCard({
     >
       {cardWaits(state) && <CardSky color={color(i) ?? "sky"} />}
       <span className="issue-card__title">{codeAndBold(i.title)}</span>
-      <CardFacts issue={i} fields={fields} />
+      <CardFacts issue={i} fields={fields} light />
       <CardResult issue={i} />
       <CardWho issue={i} state={state} assignee={fields.assignee} />
       {who}
@@ -1521,6 +1445,10 @@ function IssueList({
   const shown = listColumns(fields);
   const table = useRef<HTMLDivElement>(null);
   const guide = useRef<HTMLSpanElement>(null);
+  // Wider than the page (its columns at their widths, the title at its least), it slides sideways: issues.css fades
+  // the side with more to see, so a column cut at the edge reads as more to come.
+  const wrap = useRef<HTMLDivElement>(null);
+  useScrollEdges(wrap, [], "x");
   const tracks = columnTracks(shown, widths);
   const sizing: ColumnSizing = {
     // Straight on the table, so a drag redraws no row; the saved widths go back before a change is saved, so what
@@ -1540,8 +1468,8 @@ function IssueList({
   };
   /** The table: its column names, the hairline between two columns down its whole height, then the groups. */
   const frame = (body: ReactNode) => (
-    <div className="issue-tableframe page-split">
-      <div className="issue-tablewrap" data-scroll-restoration-id="issues-list">
+    <div ref={fitSplit} className="issue-tableframe page-split">
+      <div ref={wrap} className="issue-tablewrap" data-scroll-restoration-id="issues-list">
         <div ref={table} className="ac-groups issue-table" style={tracks as CSSProperties}>
           <ListHead columns={shown} sort={sort} onSort={onSort} widths={widths} sizing={sizing} />
           {shown.map((c) => (

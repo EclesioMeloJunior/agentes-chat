@@ -2,6 +2,7 @@ import type { ConnectorDef } from "@agenteschat/client";
 import {
   keys,
   useAgentProposal,
+  useAiChoice,
   useAllAgents,
   useCatalog,
   useChannels,
@@ -14,6 +15,7 @@ import {
   useSkills,
 } from "@agenteschat/client";
 import { type Level, saveLevels } from "@agenteschat/client/lib/access-levels";
+import { proposedAudience } from "@agenteschat/client/lib/action-cards";
 import type { AiChoice } from "@agenteschat/client/lib/ai-choice";
 import { personalServesAgents } from "@agenteschat/client/lib/connected";
 import { setDraftFor } from "@agenteschat/client/lib/drafts";
@@ -23,6 +25,7 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { useHeldWhile } from "@agenteschat/client/lib/hold";
 import { choiceOf, defaultPolicy, toMailLevel } from "@agenteschat/client/lib/mail";
 import { addsAgentsTo, can } from "@agenteschat/client/lib/permissions";
+import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { connectorName, scopeText } from "@agenteschat/client/lib/scopes";
 import { skillsToGive } from "@agenteschat/client/lib/skills";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
@@ -32,9 +35,12 @@ import {
   agentTones,
   Button,
   ChipButton,
+  cx,
   Dialog,
   DialogBody,
   DialogFooter,
+  Disclosure,
+  Field,
   Icon,
   LimitLine,
   limitShown,
@@ -47,6 +53,8 @@ import {
   randomAppearance,
   setGaze,
   spriteTone,
+  Textarea,
+  useAutoGrow,
   useScrollEdges,
 } from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -69,20 +77,23 @@ import { useApi } from "@/api/context";
 import { useConnectedById } from "@/components/AccessLevels";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { LookPicker } from "@/components/AgentFields";
-import { AiChoicePicker } from "@/components/ai/AiChoice";
+import { AiChoicePicker, rowMark, rowOfChoice } from "@/components/ai/AiChoice";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { useConnectAi } from "@/components/connect-ai-context";
 import { MailIcon } from "@/components/MailConnect";
 import { useMediaQuery } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
-import { agentCoverOptions, facePool } from "@/components/Sky";
+import { agentCoverGround, agentCoverOptions, facePool } from "@/components/Sky";
 import { useTextLimit } from "@/hooks/useTextLimit";
+import { fullLook, lookOf } from "@/lib/look";
 import {
   BLANK_LOOK,
   type CardLevel,
+  cardLevelFor,
   freeHandle,
   handleForName,
+  NAMED_CREATE,
   PERSONAL_STARTERS,
   type PersonalStarter,
   presetChannels,
@@ -96,8 +107,10 @@ import {
 } from "@/lib/new-agent";
 import { proposedRoutineWhen } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
+import { AgentStage } from "./AgentStage";
 import { AppsPickerDialog } from "./AppsPicker";
 import { ChannelDialog, type ProposalChange, type ProposalLater, ProposalSide, RoutineDialog } from "./ProposalReview";
+import { useStageTip } from "./stage-tips";
 import { useNewAgentBrain } from "./useNewAgentBrain";
 
 /** The one picker's target here: nothing is saved before the agent exists. */
@@ -121,13 +134,20 @@ export {
 const ImportAgentsDialog = lazy(() => import("./ImportAgentsDialog").then((m) => ({ default: m.ImportAgentsDialog })));
 
 /*
- * A new agent (ADR 0164): one dialog for every way in. On the left, from scratch first, then the ready-made starting
- * points (a personal workspace's starters, a team's roles by area); on the right, the agent's own card, edited in
- * place: it introduces itself in a speech bubble on its sky (its name and what it does, in its own voice), its look
- * (tried on by pointing), the connected apps it will use at their levels, its skills, where it works and how it works
- * (its instructions). Creating it flies it to its row in the sidebar and opens its chat, whose checklist asks only for
- * what is missing (first tasks and the apps still to connect included).
+ * A new agent (ADR 0164): one dialog for every way in, in three steps (its addendum of 2026-12-13), each beside the
+ * agent on its stage (`AgentStage`): the agent in the middle of its sky, introducing itself in a bubble over it, its
+ * badge under it with its AI and apps. First how it starts: a new agent of one's own, the first choice, or a
+ * ready-made starting point (a personal workspace's starters, a team's roles by area), each shown on the stage as it is
+ * pointed at. Then its AI and the apps it will use. Last the agent itself, in plain fields beside it: its name and role,
+ * what it does in its own voice (its bubble), how it works (its instructions), and its look, tried on by pointing.
+ * Creating it flies it to its row in the sidebar and opens its chat, whose checklist asks only for what is missing
+ * (first tasks and the apps still to connect included). An agent's proposal, reviewed with "Edit first", is one card
+ * beside the proposal, edited in place on it.
  */
+
+/** The new agent's steps: how it starts, its AI and apps, the agent itself. */
+type Stage = "start" | "setup" | "card";
+const STAGES: readonly Stage[] = ["start", "setup", "card"];
 
 type Look = Required<AgentAppearance>;
 type LookPatch = Partial<Look>;
@@ -137,6 +157,8 @@ export type Pick = "zero" | "proposal" | PersonalStarter["id"] | TeamRole;
 
 export interface Draft {
   name: string;
+  /** Its role (the cargo under its name); unset, its starting point's. */
+  role?: string;
   /** What it does, in its own voice: its bubble on the card, its first message, its setup's `hello`. */
   what: string;
   look: Look;
@@ -150,13 +172,6 @@ export interface Draft {
   channels?: string[];
   mail?: Record<string, CardLevel>;
   routine?: boolean;
-}
-
-/** The level an app comes onto the card at: write for a person's own agent, a team's at its role's (else read). */
-function cardLevelFor(personal: boolean, role: RoleId | null, appId: string): CardLevel | null {
-  if (personal) return "write";
-  const level = (ROLE_DEFAULTS[role ?? "custom"].levels as Record<string, Level>)[appId];
-  return level === "none" ? null : level === "write" ? "write" : "read";
 }
 
 /** The ready-made words of a starting point: a personal starter's (`teamTemplates.agents`) or a role's. */
@@ -185,15 +200,13 @@ const SKILL_SUGGESTIONS: Partial<Record<Pick, readonly string[]>> = {
   assistant: ["schedule"],
 };
 /**
- * Where the list and the card don't fit side by side, the dialog takes two steps (ADR 0164, narrow screens): the
- * dialog is the viewport less 32px (a sheet from 640 down), and side by side needs the list's 440, the gap and a card
- * of about 420, inside the dialog's 20px insets.
+ * Where two columns don't fit side by side (ADR 0164, narrow screens), one at a time: the agent over its step's
+ * fields, a proposal under its card. The dialog is the viewport less 32px (a sheet from 640 down), and side by side
+ * needs about 440 and 420 with the gap, inside the dialog's 20px insets.
  */
 export const NEW_AGENT_STEPS_QUERY = "(max-width: 959px)";
 /** The old form's helpers for instructions, reused on the card (`newAgent.tips.{tip}`). */
 const TIPS = ["do", "avoid", "help"] as const;
-/** About eight lines of instructions before they scroll. */
-const HOW_MAX_HEIGHT = 184;
 /** The apps a proposal says its agent needs and the workspace hasn't connected, for its chat's checklist (read). */
 const laterApps = (draft: { later?: string[] }): Record<string, CardLevel> =>
   Object.fromEntries((draft.later ?? []).map((id) => [id, "read" as const]));
@@ -259,6 +272,8 @@ export function NewAgentDialog({
     aiPick,
   );
   const connectAi = useConnectAi();
+  // The rows "Quem pensa" shows, for its choice's mark on the stage.
+  const aiChoice = useAiChoice(org.id, NEW_AGENT);
   const qc = useQueryClient();
 
   const picks: Pick[] = useMemo(
@@ -269,7 +284,8 @@ export function NewAgentDialog({
     [personal, review],
   );
   const back = request.resume && picks.includes(request.resume.sel) ? request.resume : null;
-  const [sel, setSel] = useState<Pick>(back?.sel ?? (review ? "proposal" : (picks[1] ?? "zero")));
+  // A new agent of one's own is the first choice, picked as the dialog opens.
+  const [sel, setSel] = useState<Pick>(back?.sel ?? (review ? "proposal" : "zero"));
   const [drafts, setDrafts] = useState<Partial<Record<Pick, Draft>>>(() => {
     // Back from connecting an app: the cards as they were, that app on the one being made.
     if (!back) return {};
@@ -282,11 +298,16 @@ export function NewAgentDialog({
     return all;
   });
   const [lookOpen, setLookOpen] = useState(false);
-  // Narrow: the list, then the card (back keeps the pick and every card's edits). Back from a provider's page, the card.
+  // Which way the person last went (a step, the look's fitting room and back): the column that comes in slides from
+  // that side. None as the dialog opens, which comes in by itself.
+  const [enter, setEnter] = useState<"forward" | "back" | null>(null);
+  // One column where two don't fit side by side.
   const steps = useMediaQuery(NEW_AGENT_STEPS_QUERY);
-  const [step, setStep] = useState<"list" | "card">(back || review ? "card" : "list");
-  const onCard = !steps || step === "card";
-  const onList = !steps || step === "list";
+  // A new agent's step (a proposal is one card); back from a provider's page, the apps' step it was connected from.
+  // Going back and forth keeps the pick and every card's edits.
+  const staged = review === null;
+  const [stage, setStage] = useState<Stage>(back ? "setup" : "start");
+  const onCard = !staged || stage === "card";
   const [preview, setPreview] = useState<LookPatch | null>(null);
   const [picking, setPicking] = useState(false);
   // An app being connected from the picker: it lands on the card once it shows as connected.
@@ -305,14 +326,16 @@ export function NewAgentDialog({
   // Name ideas for an agent from scratch: which three show, and the one pointed at (tried on in the bubble).
   const [nameRoll, setNameRoll] = useState(0);
   const [tryName, setTryName] = useState<string | null>(null);
+  // How it starts: the row pointed at, shown on the stage until the pointer leaves the list.
+  const [peek, setPeek] = useState<Pick | null>(null);
   const cover = useRef<HTMLDivElement>(null);
   const hero = useRef<HTMLSpanElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const nameInput = useRef<HTMLInputElement>(null);
+  const nameInput = useRef<HTMLTextAreaElement>(null);
   const whatInput = useRef<HTMLTextAreaElement>(null);
   const howInput = useRef<HTMLTextAreaElement>(null);
-  const backButton = useRef<HTMLButtonElement>(null);
+  const roleInput = useRef<HTMLTextAreaElement>(null);
   const body = useRef<HTMLDivElement>(null);
 
   // The catalog's apps by id, and the ones connected here (what a new agent may use at once).
@@ -390,13 +413,16 @@ export function NewAgentDialog({
   const role = roleOf(sel);
   const starter = starterOf(sel);
   const reviewing = sel === "proposal" && proposed !== undefined;
-  const roleName = reviewing
-    ? proposed.role
-    : role
-      ? tt(`newAgent.roles.${role}.name`)
-      : starter
-        ? tt(`teamTemplates.agents.${starter.id}.role`)
-        : "";
+  /** A starting point's role, as its card starts. */
+  const roleNameOf = (pick: Pick) => {
+    const r = roleOf(pick);
+    const s = starterOf(pick);
+    return r ? tt(`newAgent.roles.${r}.name`) : s ? tt(`teamTemplates.agents.${s.id}.role`) : "";
+  };
+  const roleName = reviewing ? proposed.role : roleNameOf(sel);
+  // Its role as the card says it: its starting point's until it is changed there.
+  const roleText = draft.role ?? roleName;
+  const roleShown = roleText.trim();
 
   // Its skills: what its starting point suggests that the library has, and the ones on for new agents; hidden where
   // the library is empty or this server has none.
@@ -478,14 +504,11 @@ export function NewAgentDialog({
     const s = starterOf(pick);
     return s ? s.name : pick === "zero" ? "" : tt(`newAgent.roles.${pick}.agent`);
   };
-  // How it works: its instructions grow with what's written, up to about eight lines, then scroll.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: on each change of the text or of the card
-  useLayoutEffect(() => {
-    const ta = howInput.current;
-    if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, HOW_MAX_HEIGHT)}px`;
-  }, [draft.instructions, sel, lookOpen]);
+  // A proposal's card: how it works grows with what's written, up to about eight lines (its CSS), then scrolls; its
+  // role is one line that wraps when it is long, never cut. The boxes are there only with its look closed: measured
+  // again each time they come back. The steps' fields are the kit's, which grow by themselves.
+  useAutoGrow(howInput, draft.instructions, !staged && !lookOpen);
+  useAutoGrow(roleInput, roleText, !staged && !lookOpen);
   /** One of the old form's helpers ("O que fazer"…): its line at the end, the cursor after it. */
   const addTip = (tip: (typeof TIPS)[number]) => {
     const line = t(`newAgent.tips.${tip}.text`, { name: me.user.name.split(/\s+/)[0] ?? me.user.name });
@@ -498,12 +521,21 @@ export function NewAgentDialog({
     });
   };
   // The list and the card's body fade at an edge only while there is more to scroll that way.
-  useScrollEdges(list, [picks.length, step, steps]);
-  useScrollEdges(body, [sel, lookOpen, draft, step, steps]);
+  useScrollEdges(list, [picks.length, stage, steps]);
+  useScrollEdges(body, [sel, lookOpen, draft, stage, steps]);
 
   const instructionsLimit = useTextLimit(FIELD_LIMITS.instructions);
   const tooLong = overLimit(draft.instructions, instructionsLimit);
-  const ready = name !== "" && handle !== "" && (sel !== "zero" || draft.what.trim() !== "") && !tooLong;
+  // How it works, a fold on the steps' card: closed on every starting point's card, open while its words are too long,
+  // so what holds Create back is in sight.
+  const [howOpen, setHowOpen] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new starting point's card starts with it closed
+  useEffect(() => setHowOpen(false), [sel]);
+  useEffect(() => {
+    if (tooLong) setHowOpen(true);
+  }, [tooLong]);
+  const ready =
+    name !== "" && handle !== "" && (sel !== "zero" || draft.what.trim() !== "") && !tooLong && roleShown.length <= 200;
   const react = () => playAgentReaction(REACTION, "up");
   const hopFrom = useRef<DOMRect | null>(null);
   // While words are typed into its bubble it looks at them.
@@ -519,23 +551,45 @@ export function NewAgentDialog({
     // Picked with the pointer, it hops from its row into its own sky.
     if (from && !prefersReducedMotion()) hopFrom.current = from.getBoundingClientRect();
   };
-  // Narrow, each step starts where the other left off: the card on its back arrow (no keyboard pops up on a phone,
-  // unless from scratch its words come first), the list on the row it had, in sight.
+  // Each step starts where the other left off: the list on the row it had, in sight; the next steps on their fields
+  // (no keyboard pops up on a phone, unless from scratch its words come first). Never as the dialog opens: the dialog
+  // itself has the focus then.
+  const shown = useRef(stage);
   // biome-ignore lint/correctness/useExhaustiveDependencies: on each step change
   useLayoutEffect(() => {
-    if (!steps) return;
-    if (step === "card") {
-      if (!(sel === "zero" && !drafts.zero?.what)) backButton.current?.focus();
+    if (!staged || shown.current === stage) return;
+    shown.current = stage;
+    if (stage === "start") {
+      const row = list.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+      row?.scrollIntoView?.({ block: "nearest" });
+      row?.focus();
       return;
     }
-    const row = list.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-    row?.scrollIntoView?.({ block: "nearest" });
-    row?.focus();
-  }, [step, steps]);
-  /** A row chosen (a tap, a click, Enter on it): picked, and on a narrow screen its card comes next. */
+    body.current?.scrollTo?.({ top: 0 });
+    if (!(stage === "card" && sel === "zero" && !drafts.zero?.what)) body.current?.focus({ preventScroll: true });
+  }, [stage]);
+  /** The next step, or the one before. */
+  const goTo = (to: Stage) => {
+    setLookOpen(false);
+    setPreview(null);
+    // The list it was pointed on is gone: the stage shows the one picked.
+    setPeek(null);
+    if (to !== stage) setEnter(STAGES.indexOf(to) > STAGES.indexOf(stage) ? "forward" : "back");
+    setStage(to);
+  };
+  /** The look's fitting room, in the fields' place: in from the right, the fields back from the left. */
+  const showLook = (open: boolean) => {
+    if (open !== lookOpen) setEnter(open ? "forward" : "back");
+    setLookOpen(open);
+    setPreview(null);
+  };
+  const stageAt = STAGES.indexOf(stage);
+  const forward = () => goTo(STAGES[Math.min(STAGES.length - 1, stageAt + 1)] ?? "card");
+  const backward = () => goTo(STAGES[Math.max(0, stageAt - 1)] ?? "start");
+  /** A row chosen (a tap, a click, Enter on it): picked, and its AI and apps come next. */
   const choose = (next: Pick, from?: HTMLElement | null) => {
     pick(next, from);
-    if (steps) setStep("card");
+    if (staged) goTo("setup");
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: after each pick
   useLayoutEffect(() => {
@@ -555,14 +609,14 @@ export function NewAgentDialog({
       ],
       { duration: 440, easing: "cubic-bezier(.3,.7,.2,1)" },
     ).finished.then(react, () => {});
-  }, [sel, step]);
-  // From scratch, the words come first (on a narrow screen, once its card is shown).
+  }, [sel, stage]);
+  // From scratch, the words come first, once its card is shown.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only when entering or selecting the card, not while editing
   useEffect(() => {
-    if (sel === "zero" && !drafts.zero?.what && document.activeElement !== nameInput.current) {
+    if (onCard && sel === "zero" && !drafts.zero?.what && document.activeElement !== nameInput.current) {
       whatInput.current?.focus();
     }
-  }, [sel, step]);
+  }, [sel, stage]);
 
   const setLook = (patch: LookPatch) => {
     update({ look: { ...draft.look, ...patch } });
@@ -616,7 +670,7 @@ export function NewAgentDialog({
       const agent = await create.mutateAsync({
         name,
         handle,
-        role: roleName,
+        role: roleShown,
         instructions,
         ...brain.input,
         // Its checklist suggests what its card said (ADR 0164).
@@ -627,8 +681,16 @@ export function NewAgentDialog({
           apps: setupApps,
         },
         ownerUserId: me.user.id,
-        // A personal workspace's agent answers only its owner (ADR 0159); a team's, everyone.
-        audience: { mode: personal ? "owner" : "everyone", userIds: [], roleIds: [], consultable: true },
+        // Who the proposal said may talk to it, from its first moment; else a personal workspace's agent answers only
+        // its owner (ADR 0159), a team's everyone.
+        audience: {
+          ...((reviewing && proposedAudience(proposed)) || {
+            mode: personal ? "owner" : "everyone",
+            userIds: [],
+            roleIds: [],
+          }),
+          consultable: true,
+        },
         appearance: draft.look,
         // Made from a proposal: its card is marked created (ADR 0081).
         ...(reviewing && review ? { proposal: review.messageId } : {}),
@@ -712,11 +774,14 @@ export function NewAgentDialog({
       const next = picks[Math.max(0, Math.min(picks.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))] ?? sel;
       pick(next);
       list.current?.querySelector<HTMLElement>(`[data-pick="${next}"]`)?.focus();
-    } else if (e.key === "Enter" && !e.shiftKey && !target.matches("button")) {
+    } else if (e.key === "Enter" && !e.shiftKey && !target.matches("button, summary")) {
+      // A button's Enter is its own, and a fold's head opens it.
       // In its instructions Enter is a new line; ⌘ or Ctrl with it still creates.
       if (target === howInput.current && !e.metaKey && !e.ctrlKey) return;
+      // A list of the AI's own (its search) keeps its Enter.
+      if (target.closest('[role="listbox"], [role="combobox"]') && !list.current?.contains(target)) return;
       e.preventDefault();
-      if (!onCard) setStep("card");
+      if (!onCard) forward();
       else if (target === whatInput.current && !name) nameInput.current?.focus();
       else void submit();
     }
@@ -796,6 +861,10 @@ export function NewAgentDialog({
     if (name !== was.name.trim())
       change("name", <Icon name="person" size={16} />, t("newAgentCard.name"), `${was.name} → ${name || "…"}`, {
         name: was.name,
+      });
+    if (roleShown !== roleName.trim())
+      change("role", <Icon name="flag" size={16} />, t("agent.roleLabel"), `${roleName} → ${roleShown || "…"}`, {
+        role: undefined,
       });
     if (draft.what.trim() !== was.what.trim())
       change("what", <Icon name="message" size={16} />, t("newAgentCard.what"), changed, { what: was.what });
@@ -898,16 +967,639 @@ export function NewAgentDialog({
   const createLabel =
     reviewing && task.trim()
       ? t("rightHand.card.createTest")
-      : name
+      : name && name.length <= NAMED_CREATE
         ? t("newAgentCard.create", { name })
         : t("newAgentCard.createBlank");
+
+  // The look's two buttons: what it wears (the fields give way to its fitting room) and a draw of one at random.
+  const lookActs = (
+    <>
+      <Button size="sm" icon={lookOpen ? "check" : "smile"} className="nac__glass" onClick={() => showLook(!lookOpen)}>
+        {lookOpen ? t("newAgentCard.lookDone") : t("newAgentCard.look")}
+      </Button>
+      <Button
+        size="sm"
+        iconOnly
+        icon="shuffle"
+        className="nac__glass"
+        aria-label={t("newAgentCard.shuffle")}
+        title={t("newAgentCard.shuffle")}
+        onClick={() => void shuffle()}
+      />
+    </>
+  );
+  // An agent's proposal: the agent on its sky, introducing itself, edited in place on its card.
+  const sky = (
+    <div className="nac__cover" ref={cover} data-look={lookOpen || undefined}>
+      <PixelSky
+        className="nac__sky"
+        options={agentCoverOptions(look.color as AgentColor, {
+          // It sits on the card's well: its last tone is the well's, in either theme.
+          surface: "--card-well",
+          clear: () => [hero.current, bubble.current, cover.current?.querySelector(".nac__acts") ?? null],
+          pool: facePool(cover, () => [hero.current]),
+        })}
+      />
+      <span className="nac__hero" ref={hero}>
+        <AgentAvatar
+          appearance={look}
+          name={name || t("newAgentCard.zero")}
+          size="xl"
+          framed={false}
+          ground={agentCoverGround(look.color as AgentColor)}
+          reactionKey={REACTION}
+        />
+      </span>
+      {!lookOpen && (
+        <div className="nac__bubble" ref={bubble}>
+          <p className="nac__hi">
+            <span>{name ? t("newAgentCard.hi", g) : t("newAgentCard.hiBlank")}</span>
+            {/* A field that wraps: a long name goes on over a second line instead of scrolling out of
+                sight. Enter creates (the form's keys), so it never holds a line break. */}
+            <textarea
+              ref={nameInput}
+              className="nac__name"
+              rows={1}
+              value={draft.name}
+              maxLength={40}
+              placeholder={t("newAgentCard.namePlaceholder")}
+              aria-label={t("newAgentCard.name")}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(e) => update({ name: e.target.value.replace(/\s*\n\s*/g, " ") })}
+              onFocus={() => gazeAt(bubble.current)}
+              onBlur={() => {
+                setGaze(null);
+                if (name) react();
+              }}
+            />
+          </p>
+          <textarea
+            ref={whatInput}
+            className="nac__what"
+            rows={1}
+            value={draft.what}
+            maxLength={500}
+            placeholder={t("newAgentCard.whatPlaceholder")}
+            aria-label={t("newAgentCard.what")}
+            onChange={(e) => update({ what: e.target.value })}
+            onFocus={() => gazeAt(bubble.current)}
+            onBlur={() => setGaze(null)}
+          />
+          <Icon name="edit" size={14} className="nac__pen" />
+        </div>
+      )}
+      <span className="nac__acts">{lookActs}</span>
+    </div>
+  );
+
+  // The steps' stage: the row pointed at on the list, else the agent being made, as its fields say it now.
+  const onStage = staged && stage === "start" && peek ? peek : sel;
+  const stageDraft = onStage === sel ? draft : (drafts[onStage] ?? fresh(onStage));
+  const stageName = onStage === sel ? name || tryName || "" : nameOf(onStage);
+  const stageRole = onStage === sel ? roleShown : (stageDraft.role ?? roleNameOf(onStage)).trim();
+  const stageBase = onStage === sel ? handle : handleForName(stageName);
+  const stageHandle = onStage === sel || !taken.has(stageBase) ? stageBase : freeHandle(stageBase, taken);
+  // Its AI's mark as "Quem pensa" shows it; nothing here that can think leaves its slot empty, and its sky at night.
+  const aiRow = rowOfChoice(aiChoice.rows, brain.choice);
+  const thinks = brain.hasAi || brain.loading;
+  // Nothing chosen yet (a new agent of one's own, nothing typed for it, no row pointed at): the workspace's right hand
+  // on the stage instead, a tip on making an agent at a time (ADR 0164, addendum of 2026-12-13).
+  const rightHand = rightHandOf(agents.data ?? []);
+  const tips =
+    staged && stage === "start" && onStage === "zero" && !drafts.zero?.name.trim() && !drafts.zero?.what.trim()
+      ? rightHand
+      : undefined;
+  const tip = useStageTip(tips !== undefined);
+  const stageEl = tips ? (
+    <AgentStage
+      look={fullLook(lookOf(tips))}
+      name={tips.name}
+      hello={t("newAgentCard.tipsHi")}
+      said={t(`newAgentCard.tips.${tip}`)}
+      role={t("rightHand.labelCapitalized")}
+      handle={tips.handle}
+      thinks={thinks}
+      ready={!brain.loading}
+      ai={null}
+      apps={[]}
+      kit={false}
+      sayKey={`tip-${tip}`}
+      who="tips"
+      refs={{ cover, hero, bubble }}
+      reactionKey={REACTION}
+    />
+  ) : (
+    <AgentStage
+      look={onStage === sel ? look : stageDraft.look}
+      name={stageName || t("newAgentCard.zero")}
+      hello={
+        stageName ? (
+          <>
+            {t("newAgentCard.hi", agentGrammar(stageName))} <b>{stageName}</b>
+          </>
+        ) : (
+          t("newAgentCard.hiNew")
+        )
+      }
+      said={stageDraft.what.trim()}
+      role={stageRole}
+      handle={stageHandle}
+      thinks={thinks}
+      ready={!brain.loading}
+      ai={brain.hasAi ? aiRow ? rowMark(aiRow, "sm") : <Icon name="bolt" size={16} /> : null}
+      apps={Object.keys(stageDraft.apps).map((id) => ({ key: id, icon: appIcon(id) }))}
+      trying={lookOpen}
+      sayKey={onStage}
+      refs={{ cover, hero, bubble }}
+      reactionKey={REACTION}
+    >
+      {stage === "card" && lookActs}
+    </AgentStage>
+  );
+
+  const lookPicker = (
+    <div className="nac__look">
+      <LookPicker look={draft.look} onPick={setLook} onPreview={setPreview} />
+    </div>
+  );
+  const handleLine = (
+    <span className="nac__handle">
+      {!name
+        ? roleShown || t("newAgentCard.handleBlank")
+        : isTaken
+          ? t("newAgentCard.handleTaken", { ...g, handle })
+          : roleShown
+            ? t("newAgentCard.handleRole", { handle, role: roleShown })
+            : t("newAgentCard.handle", { handle })}
+    </span>
+  );
+  const similarLine = similar && (
+    <span className="nac__similar">
+      <AgentAvatar
+        size="xs"
+        name={nameOf(similar)}
+        appearance={(starterOf(similar)?.look ?? ROLE_DEFAULTS[similar as TeamRole]?.look) as Look}
+      />
+      <span>{t("newAgentCard.similar", agentGrammar(nameOf(similar)))}</span>
+      <button type="button" className="ac-link" onClick={() => pick(similar)}>
+        {t("newAgentCard.similarAction", agentGrammar(nameOf(similar)))}
+      </button>
+    </span>
+  );
+  // Who thinks for it; while nothing here can think, it is made all the same and sleeps in its chat until it has an
+  // AI, which can be connected from here (over this dialog, the draft stays).
+  const brainSection =
+    brain.hasAi && brain.choice ? (
+      <section className="nac__sec" aria-label={t("aiHub.whoThinks")}>
+        <span className="nac__head">
+          <span className="nac__label">{t("aiHub.whoThinks")}</span>
+        </span>
+        <AiChoicePicker
+          orgId={org.id}
+          target={NEW_AGENT}
+          value={brain.choice}
+          onChange={setAiPick}
+          disabled={busy}
+          // Connect over this form: a plan connected there thinks for the agents the person creates.
+          {...(connectAi ? { onAdd: () => connectAi.open({ forNewAgent: true }) } : {})}
+        />
+      </section>
+    ) : staged && !brain.hasAi && !brain.loading ? (
+      <section className="nac__sec" aria-label={t("aiHub.whoThinks")}>
+        <span className="nac__label">{t("aiHub.whoThinks")}</span>
+        <span className="nac__noai ac-actline">
+          <span className="nac__none">{t("newAgentCard.band.asleep")}</span>
+          {connectAi && (
+            <Button size="sm" icon="bolt" onClick={() => connectAi.open({ forNewAgent: true })}>
+              {t("noAi.banner.orgAction")}
+            </Button>
+          )}
+        </span>
+      </section>
+    ) : null;
+  const appsSection = (
+    <section className="nac__sec" aria-label={t("newAgentCard.uses")}>
+      <span className="nac__head">
+        <span className="nac__label">{t("newAgentCard.uses")}</span>
+        {managesAgents && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="plus"
+            className="nac__plus"
+            aria-haspopup="dialog"
+            onClick={() => setPicking(true)}
+          >
+            {appIds.length ? t("newAgentCard.otherApp") : t("newAgentCard.chooseApps")}
+          </Button>
+        )}
+      </span>
+      <span className="nac__chips">
+        {appIds.length === 0 && mailIds.length === 0 && <span className="nac__none">{t("newAgentCard.usesNone")}</span>}
+        {appIds.map((id) => (
+          <ChipButton key={id} className="nac__app" lead={appIcon(id)} onClick={() => setAppOpen(id)}>
+            {appName(id)}
+            <span className="nac__level">{tt(`newAgentCard.level.${draft.apps[id] ?? "read"}`)}</span>
+          </ChipButton>
+        ))}
+        {mailIds.map((id) => (
+          <ChipButton key={id} className="nac__app" lead={mailIcon(id)} onClick={() => setMailOpen(id)}>
+            {mailName(id)}
+            <span className="nac__level">{tt(`newAgentCard.level.${draft.mail?.[id] ?? "read"}`)}</span>
+          </ChipButton>
+        ))}
+      </span>
+    </section>
+  );
+  const skillsSection = skillsShown && (
+    <section className="nac__sec" aria-label={t("newAgentCard.skills")}>
+      <span className="nac__head">
+        <span className="nac__label">
+          {t("newAgentCard.skills")}
+          <span className="nac__help">
+            {" · "}
+            {name ? t("newAgent.skillsHelp", g) : t("newAgentCard.skillsHelpBlank")}
+          </span>
+        </span>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={addingSkills ? "chevronUp" : "plus"}
+          className="nac__plus"
+          aria-expanded={addingSkills}
+          disabled={skillsLeft.length === 0 && !addingSkills}
+          onClick={() => setAddingSkills((a) => !a)}
+        >
+          {chosenSkills.length ? t("newAgentCard.otherSkill") : t("newAgentCard.chooseSkills")}
+        </Button>
+      </span>
+      <span className="nac__chips">
+        {chosenSkills.length === 0 && <span className="nac__none">{t("newAgentCard.usesNone")}</span>}
+        {chosenSkills.map((id) => (
+          <ChipButton key={id} className="nac__app" icon="book" onClick={() => setSkillOpen(id)}>
+            {skillName(id)}
+          </ChipButton>
+        ))}
+      </span>
+      {addingSkills && skillsLeft.length > 0 && (
+        <span className="nac__offer">
+          {skillsLeft.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className="ac-chip nac__add"
+              onClick={() => update({ skills: [...chosenSkills, s.id] })}
+            >
+              <Icon name="book" size={14} />
+              <span className="ac-chip__text">{s.name}</span>
+              <Icon name="plus" size={14} />
+            </button>
+          ))}
+        </span>
+      )}
+    </section>
+  );
+  // A proposal's channels change here: its own and mine, each opening what it means.
+  const proposalChannelsSection = reviewing && (!personal || inChannels.length > 0) && (
+    <section className="nac__sec" aria-label={t("newAgentCard.worksIn")}>
+      <span className="nac__head">
+        <span className="nac__label">{t("newAgentCard.worksIn")}</span>
+        {channelsLeft.length > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={addingChannels ? "chevronUp" : "plus"}
+            className="nac__plus"
+            aria-expanded={addingChannels}
+            onClick={() => setAddingChannels((a) => !a)}
+          >
+            {inChannels.length ? t("newAgentCard.proposal.otherChannel") : t("newAgentCard.proposal.chooseChannels")}
+          </Button>
+        )}
+      </span>
+      <span className="nac__chips">
+        {inChannels.length === 0 && <span className="nac__none">{t("newAgentCard.proposal.channelsNone")}</span>}
+        {inChannels.map((c) => (
+          <ChipButton key={c.id} className="nac__app" icon="channel" onClick={() => setChannelOpen(c.id)}>
+            #{c.name}
+          </ChipButton>
+        ))}
+      </span>
+      {addingChannels && channelsLeft.length > 0 && (
+        <span className="nac__offer">
+          {channelsLeft.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className="ac-chip nac__add"
+              onClick={() => update({ channels: [...(draft.channels ?? []), c.id] })}
+            >
+              <Icon name="channel" size={14} />
+              <span className="ac-chip__text">#{c.name}</span>
+              <Icon name="plus" size={14} />
+            </button>
+          ))}
+        </span>
+      )}
+    </section>
+  );
+  const routineSection = reviewing && proposed.routine && (
+    <section className="nac__sec" aria-label={t("newAgentCard.proposal.routine.label")}>
+      <span className="nac__label">{t("newAgentCard.proposal.routine.label")}</span>
+      <span className="nac__chips">
+        {draft.routine ? (
+          <ChipButton className="nac__app" icon="routines" onClick={() => setRoutineOpen(true)}>
+            {proposed.routine.name}
+            <span className="nac__level">{proposedRoutineWhen(t, i18n.language, proposed.routine)}</span>
+          </ChipButton>
+        ) : (
+          <button type="button" className="ac-chip nac__add" onClick={() => update({ routine: true })}>
+            <Icon name="routines" size={14} />
+            <span className="ac-chip__text">{proposed.routine.name}</span>
+            <Icon name="plus" size={14} />
+          </button>
+        )}
+      </span>
+    </section>
+  );
+  const joinsSection = !reviewing && !personal && joins.length > 0 && (
+    <section className="nac__sec" aria-label={t("newAgentCard.worksIn")}>
+      <span className="nac__label">{t("newAgentCard.worksIn")}</span>
+      <span className="nac__chips">
+        {joins.map((c) => (
+          <span key={c.id} className="ac-chip">
+            <Icon name="channel" size={14} />
+            <span className="ac-chip__text">#{c.name}</span>
+          </span>
+        ))}
+      </span>
+    </section>
+  );
+  // Its role (Função, as on its page: Cargos are people's roles, ADR 0085), the line under its name everywhere: its
+  // starting point's to begin with, changed here in place.
+  const roleSection = (
+    <section className="nac__sec" aria-label={t("agent.roleLabel")}>
+      <span className="nac__label">{t("agent.roleLabel")}</span>
+      <span className="nac__how">
+        <textarea
+          ref={roleInput}
+          className="nac__instr nac__role"
+          rows={1}
+          value={roleText}
+          maxLength={200}
+          placeholder={t("newAgentCard.rolePlaceholder")}
+          aria-label={t("agent.roleLabel")}
+          autoComplete="off"
+          onChange={(e) => update({ role: e.target.value.replace(/\s*\n\s*/g, " ") })}
+        />
+        <Icon name="edit" size={14} className="nac__pen" />
+      </span>
+    </section>
+  );
+  const howSection = (
+    <section className="nac__sec" aria-label={howLabel}>
+      <span className="nac__label">{howLabel}</span>
+      <span className="nac__how">
+        <textarea
+          ref={howInput}
+          className="nac__instr"
+          rows={3}
+          value={draft.instructions}
+          placeholder={t("newAgentCard.instructionsPlaceholder")}
+          aria-label={t("newAgent.instructions")}
+          aria-invalid={tooLong || undefined}
+          aria-describedby={limitShown(draft.instructions, instructionsLimit) ? "nac-instr-limit" : undefined}
+          onChange={(e) => update({ instructions: e.target.value })}
+        />
+        <Icon name="edit" size={14} className="nac__pen" />
+      </span>
+      <LimitLine id="nac-instr-limit" value={draft.instructions} limit={instructionsLimit} />
+      <span className="nac__tips">
+        {TIPS.map((tip) => (
+          <Button key={tip} size="sm" variant="ghost" icon="plus" onClick={() => addTip(tip)}>
+            {t(`newAgent.tips.${tip}.title`)}
+          </Button>
+        ))}
+      </span>
+    </section>
+  );
+  // The steps' card: plain fields of the kit beside the agent on its stage, which says them back as they are typed.
+  const handleText = !name
+    ? t("newAgentCard.handleBlank")
+    : isTaken
+      ? t("newAgentCard.handleTaken", { ...g, handle })
+      : t("newAgentCard.handle", { handle });
+  const nameField = (
+    <Field label={t("newAgentCard.name")} example={<span className="nac__handle">{handleText}</span>}>
+      {/* A field that wraps: a long name goes on over a second line instead of out of sight. Enter creates (the
+          form's keys), so it never holds a line break. */}
+      <Textarea
+        ref={nameInput}
+        rows={1}
+        autoGrow
+        value={draft.name}
+        maxLength={40}
+        placeholder={tryName ?? undefined}
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(e) => update({ name: e.target.value.replace(/\s*\n\s*/g, " ") })}
+        onFocus={(e) => gazeAt(e.currentTarget)}
+        onBlur={() => {
+          setGaze(null);
+          if (name) react();
+        }}
+      />
+    </Field>
+  );
+  // Its role (Função, as on its page), one line that wraps when it is long, never cut.
+  const roleField = (
+    <Field label={t("agent.roleLabel")}>
+      <Textarea
+        rows={1}
+        autoGrow
+        value={roleText}
+        maxLength={200}
+        placeholder={t("newAgentCard.rolePlaceholder")}
+        autoComplete="off"
+        onChange={(e) => update({ role: e.target.value.replace(/\s*\n\s*/g, " ") })}
+        onFocus={(e) => gazeAt(e.currentTarget)}
+        onBlur={() => setGaze(null)}
+      />
+    </Field>
+  );
+  // From scratch, while it has no name: three that fit what it will do, each tried on in its bubble when pointed at.
+  const ideasLine = ideas.length > 0 && (
+    <span className="nac__names">
+      <span>{t("newAgentCard.namesLead")}</span>
+      {ideas.map((idea) => (
+        <ChipButton
+          key={idea}
+          onPointerEnter={() => setTryName(idea)}
+          onPointerLeave={() => setTryName(null)}
+          onClick={() => {
+            setTryName(null);
+            update({ name: idea });
+            react();
+            burst(hero.current, look.color);
+          }}
+        >
+          {idea}
+        </ChipButton>
+      ))}
+      <Button
+        size="sm"
+        variant="ghost"
+        iconOnly
+        icon="shuffle"
+        aria-label={t("newAgentCard.namesRoll")}
+        title={t("newAgentCard.namesRoll")}
+        onClick={() => void rollNames()}
+      />
+    </span>
+  );
+  // What it does, in its own voice: its bubble on the stage, its first message in its chat.
+  const whatField = (
+    <Field label={t("newAgentCard.what")}>
+      <Textarea
+        ref={whatInput}
+        rows={2}
+        autoGrow
+        value={draft.what}
+        maxLength={500}
+        placeholder={t("newAgentCard.whatPlaceholder")}
+        onChange={(e) => update({ what: e.target.value })}
+        onFocus={(e) => gazeAt(e.currentTarget)}
+        onBlur={() => setGaze(null)}
+      />
+    </Field>
+  );
+  // How it works, folded (ADR 0164, addendum of 2026-12-13): what it does already says the job, and from scratch,
+  // with nothing written here, it is what the agent works by. A starting point's instructions wait inside, with the
+  // helpers that add a line.
+  const howField = (
+    <Disclosure summary={howLabel} open={howOpen} onOpenChange={setHowOpen} className="nac__fold">
+      <div className="nac__how-field">
+        <Textarea
+          ref={howInput}
+          rows={5}
+          autoGrow
+          value={draft.instructions}
+          limit={instructionsLimit}
+          aria-label={howLabel}
+          placeholder={t("newAgentCard.instructionsPlaceholder")}
+          onChange={(e) => update({ instructions: e.target.value })}
+        />
+        <span className="nac__tips">
+          {TIPS.map((tip) => (
+            <Button key={tip} size="sm" variant="ghost" icon="plus" onClick={() => addTip(tip)}>
+              {t(`newAgent.tips.${tip}.title`)}
+            </Button>
+          ))}
+        </span>
+      </div>
+    </Disclosure>
+  );
+  // How it starts: a new agent of one's own, the first and largest choice, then the ready-made starting points.
+  const startList = (
+    <div
+      key="list"
+      className="nac__list"
+      data-enter={enter ?? undefined}
+      role="listbox"
+      aria-label={t("newAgentCard.list")}
+      ref={list}
+      onPointerLeave={() => setPeek(null)}
+    >
+      <ListRow
+        pick="zero"
+        hero
+        on={sel === "zero"}
+        face={
+          drafts.zero?.name.trim() || drafts.zero?.what.trim() ? (
+            <AgentAvatar appearance={drafts.zero.look} name={nameOf("zero")} size="lg" />
+          ) : (
+            <span className="nac__blank">
+              <Icon name="plus" size={20} />
+            </span>
+          )
+        }
+        title={drafts.zero?.name.trim() || t("newAgentCard.zero")}
+        sub={drafts.zero?.what.trim() || t("newAgentCard.zeroSub")}
+        onPick={choose}
+        onPeek={setPeek}
+      />
+      <p className="nac__or">{t("newAgentCard.orTemplate")}</p>
+      {personal ? (
+        <>
+          <p className="nac__group">{t("newAgent.roleGroups.personal")}</p>
+          {PERSONAL_STARTERS.map((s) => (
+            <ListRow
+              key={s.id}
+              pick={s.id}
+              on={sel === s.id}
+              face={<AgentAvatar appearance={drafts[s.id]?.look ?? s.look} name={nameOf(s.id)} />}
+              title={nameOf(s.id)}
+              sub={tt(`teamTemplates.agents.${s.id}.role`)}
+              onPick={choose}
+              onPeek={setPeek}
+            />
+          ))}
+        </>
+      ) : (
+        ROLE_GROUPS.map((group) => (
+          <div key={group.id} className="nac__groupbox">
+            <p className="nac__group">
+              <Icon name={GROUP_ICON[group.id]} size={14} />
+              {tt(`newAgent.roleGroups.${group.id}`)}
+            </p>
+            {group.roles.map((id) => (
+              <ListRow
+                key={id}
+                pick={id}
+                on={sel === id}
+                face={
+                  <AgentAvatar appearance={(drafts[id]?.look ?? ROLE_DEFAULTS[id].look) as Look} name={nameOf(id)} />
+                }
+                title={nameOf(id)}
+                sub={tt(`newAgent.roles.${id}.name`)}
+                onPick={choose}
+                onPeek={setPeek}
+              />
+            ))}
+          </div>
+        ))
+      )}
+    </div>
+  );
+  const stepName: Record<Stage, string> = {
+    start: t("newAgentCard.steps.start"),
+    setup: t("newAgentCard.steps.setup"),
+    card: t("newAgentCard.steps.card"),
+  };
+  const importLink = (
+    <button type="button" className="ac-link nac__import" onClick={() => setImporting(true)}>
+      <Icon name="download" size={16} />
+      {t("newAgentCard.import")}
+    </button>
+  );
+  // ↵ beside the main button where there is a keyboard to press it.
+  const enterKey = steps ? {} : { kbd: ["↵"] };
 
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && !busy && onClose()}
-      // Narrow, the card's step is titled with its name, a back arrow before it; the list's needs no lead.
-      title={steps && step === "card" && name ? name : t("newAgentCard.title")}
+      // Narrow, a proposal's card is titled with its name.
+      title={!staged && steps && name ? name : t("newAgentCard.title")}
+      // The step it is on, said as it changes.
+      subtitle={
+        staged ? (
+          <span key={stage} className="nac__stepline" data-enter={enter ?? undefined}>
+            {t("newAgentCard.stepOf", { n: stageAt + 1, total: STAGES.length, step: stepName[stage] })}
+          </span>
+        ) : undefined
+      }
       description={
         review
           ? steps
@@ -916,26 +1608,7 @@ export function NewAgentDialog({
                 why: review.card.params.why,
               })
             : t("newAgentCard.proposal.lead", agentGrammar(review.proposerName))
-          : steps
-            ? undefined
-            : t("newAgentCard.lead")
-      }
-      leading={
-        steps && step === "card" && !review ? (
-          <Button
-            ref={backButton}
-            variant="ghost"
-            size="sm"
-            iconOnly
-            icon="chevronLeft"
-            aria-label={t("common.back")}
-            onClick={() => {
-              setLookOpen(false);
-              setPreview(null);
-              setStep("list");
-            }}
-          />
-        ) : undefined
+          : undefined
       }
       closeLabel={t("common.close")}
       size="lg"
@@ -944,485 +1617,124 @@ export function NewAgentDialog({
         // Esc closes the look first, then the dialog.
         if (lookOpen) {
           e.preventDefault();
-          setLookOpen(false);
-          setPreview(null);
+          showLook(false);
         }
       }}
     >
-      {/* The dialog's keys (arrows move the list, Enter creates) on a form: it holds the sections. */}
+      {/* The dialog's keys (arrows move the list, Enter goes on and creates) on a form: it holds the sections. */}
       <form
         className="nac__keys"
         data-steps={steps || undefined}
-        data-step={steps ? step : undefined}
+        data-step={steps ? (staged && stage === "start" ? "list" : "card") : undefined}
         onKeyDown={onKeyDown}
         onSubmit={(e) => e.preventDefault()}
       >
         <DialogBody>
-          <div className="nac__grid">
-            {!steps && side}
-            {onList && !review && (
-              <div className="nac__list" role="listbox" aria-label={t("newAgentCard.list")} ref={list}>
-                <ListRow
-                  pick="zero"
-                  on={sel === "zero"}
-                  face={
-                    drafts.zero?.name.trim() || drafts.zero?.what.trim() ? (
-                      <AgentAvatar appearance={drafts.zero.look} name={nameOf("zero")} />
-                    ) : (
-                      <span className="nac__blank">
-                        <Icon name="plus" size={16} />
-                      </span>
-                    )
-                  }
-                  title={drafts.zero?.name.trim() || t("newAgentCard.zero")}
-                  sub={drafts.zero?.what.trim() || t("newAgentCard.zeroSub")}
-                  onPick={choose}
-                />
-                {personal ? (
-                  <>
-                    <p className="nac__group">{t("newAgent.roleGroups.personal")}</p>
-                    {PERSONAL_STARTERS.map((s) => (
-                      <ListRow
-                        key={s.id}
-                        pick={s.id}
-                        on={sel === s.id}
-                        face={<AgentAvatar appearance={drafts[s.id]?.look ?? s.look} name={nameOf(s.id)} />}
-                        title={nameOf(s.id)}
-                        sub={tt(`teamTemplates.agents.${s.id}.role`)}
-                        onPick={choose}
-                      />
-                    ))}
-                  </>
-                ) : (
-                  ROLE_GROUPS.map((group) => (
-                    <div key={group.id} className="nac__groupbox">
-                      <p className="nac__group">
-                        <Icon name={GROUP_ICON[group.id]} size={14} />
-                        {tt(`newAgent.roleGroups.${group.id}`)}
-                      </p>
-                      {group.roles.map((id) => (
-                        <ListRow
-                          key={id}
-                          pick={id}
-                          on={sel === id}
-                          face={
-                            <AgentAvatar
-                              appearance={(drafts[id]?.look ?? ROLE_DEFAULTS[id].look) as Look}
-                              name={nameOf(id)}
-                            />
-                          }
-                          title={nameOf(id)}
-                          sub={tt(`newAgent.roles.${id}.name`)}
-                          onPick={choose}
-                        />
-                      ))}
-                    </div>
-                  ))
-                )}
-              </div>
-            )}
-
-            {onCard && (
+          {!staged ? (
+            // An agent's proposal: beside its card (under it where they don't fit), the card whole.
+            <div className="nac__grid">
+              {!steps && side}
               <div className="tp-gallery__preview nac__card">
-                <div className="nac__cover" ref={cover} data-look={lookOpen || undefined}>
-                  <PixelSky
-                    className="nac__sky"
-                    options={agentCoverOptions(look.color as AgentColor, {
-                      // It sits on the card's well: its last tone is the well's, in either theme.
-                      surface: "--card-well",
-                      clear: () => [hero.current, bubble.current, cover.current?.querySelector(".nac__acts") ?? null],
-                      pool: facePool(cover, () => [hero.current]),
-                    })}
-                  />
-                  <span className="nac__hero" ref={hero}>
-                    <AgentAvatar
-                      appearance={look}
-                      name={name || t("newAgentCard.zero")}
-                      size="xl"
-                      framed={false}
-                      reactionKey={REACTION}
-                    />
-                  </span>
-                  {!lookOpen && (
-                    <div className="nac__bubble" ref={bubble}>
-                      <p className="nac__hi">
-                        <span>
-                          {name
-                            ? t("newAgentCard.hi", g)
-                            : tryName
-                              ? t("newAgentCard.hi", agentGrammar(tryName))
-                              : t("newAgentCard.hiBlank")}
-                        </span>
-                        <input
-                          ref={nameInput}
-                          className="nac__name"
-                          value={draft.name}
-                          maxLength={40}
-                          placeholder={tryName ?? (sel === "zero" ? "…" : t("newAgentCard.namePlaceholder"))}
-                          aria-label={t("newAgentCard.name")}
-                          autoComplete="off"
-                          spellCheck={false}
-                          onChange={(e) => update({ name: e.target.value })}
-                          onFocus={() => gazeAt(bubble.current)}
-                          onBlur={() => {
-                            setGaze(null);
-                            if (name) react();
-                          }}
-                        />
-                        <span aria-hidden="true">.</span>
-                      </p>
-                      {ideas.length > 0 && (
-                        <span className="nac__names">
-                          <span>{t("newAgentCard.namesLead")}</span>
-                          {ideas.map((idea) => (
-                            <button
-                              key={idea}
-                              type="button"
-                              className="nac__idea"
-                              onPointerEnter={() => setTryName(idea)}
-                              onPointerLeave={() => setTryName(null)}
-                              onClick={() => {
-                                setTryName(null);
-                                update({ name: idea });
-                                react();
-                                burst(hero.current, look.color);
-                              }}
-                            >
-                              {idea}
-                            </button>
-                          ))}
-                          <button
-                            type="button"
-                            className="nac__dice"
-                            aria-label={t("newAgentCard.namesRoll")}
-                            title={t("newAgentCard.namesRoll")}
-                            onClick={() => void rollNames()}
-                          >
-                            <Icon name="shuffle" size={14} />
-                          </button>
-                        </span>
-                      )}
-                      <textarea
-                        ref={whatInput}
-                        className="nac__what"
-                        rows={1}
-                        value={draft.what}
-                        maxLength={500}
-                        placeholder={t("newAgentCard.whatPlaceholder")}
-                        aria-label={t("newAgentCard.what")}
-                        onChange={(e) => update({ what: e.target.value })}
-                        onFocus={() => gazeAt(bubble.current)}
-                        onBlur={() => setGaze(null)}
-                      />
-                      <Icon name="edit" size={14} className="nac__pen" />
-                    </div>
-                  )}
-                  <span className="nac__acts">
-                    <Button
-                      size="sm"
-                      icon={lookOpen ? "check" : "smile"}
-                      className="nac__glass"
-                      onClick={() => {
-                        setLookOpen((o) => !o);
-                        setPreview(null);
-                      }}
-                    >
-                      {lookOpen ? t("newAgentCard.lookDone") : t("newAgentCard.look")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      iconOnly
-                      icon="shuffle"
-                      className="nac__glass"
-                      aria-label={t("newAgentCard.shuffle")}
-                      title={t("newAgentCard.shuffle")}
-                      onClick={() => void shuffle()}
-                    />
-                  </span>
-                </div>
-
+                {sky}
                 <div className="nac__body" ref={body}>
                   {lookOpen ? (
-                    <div className="nac__look">
-                      <LookPicker look={draft.look} onPick={setLook} onPreview={setPreview} />
-                    </div>
+                    lookPicker
                   ) : (
                     <>
-                      <span className="nac__handle">
-                        {!name
-                          ? roleName || t("newAgentCard.handleBlank")
-                          : isTaken
-                            ? t("newAgentCard.handleTaken", { ...g, handle })
-                            : roleName
-                              ? t("newAgentCard.handleRole", { handle, role: roleName })
-                              : t("newAgentCard.handle", { handle })}
-                      </span>
-                      {similar && (
-                        <span className="nac__similar">
-                          <AgentAvatar
-                            size="xs"
-                            name={nameOf(similar)}
-                            appearance={(starterOf(similar)?.look ?? ROLE_DEFAULTS[similar as TeamRole]?.look) as Look}
-                          />
-                          <span>{t("newAgentCard.similar", agentGrammar(nameOf(similar)))}</span>
-                          <button type="button" className="ac-link" onClick={() => pick(similar)}>
-                            {t("newAgentCard.similarAction", agentGrammar(nameOf(similar)))}
-                          </button>
-                        </span>
-                      )}
-                      {brain.hasAi && brain.choice && (
-                        <section className="nac__sec" aria-label={t("aiHub.whoThinks")}>
-                          <span className="nac__head">
-                            <span className="nac__label">{t("aiHub.whoThinks")}</span>
-                          </span>
-                          <AiChoicePicker
-                            orgId={org.id}
-                            target={NEW_AGENT}
-                            value={brain.choice}
-                            onChange={setAiPick}
-                            disabled={busy}
-                            // Connect over this form: a plan connected there thinks for the agents the person creates.
-                            {...(connectAi ? { onAdd: () => connectAi.open({ forNewAgent: true }) } : {})}
-                          />
-                        </section>
-                      )}
-                      <section className="nac__sec" aria-label={t("newAgentCard.uses")}>
-                        <span className="nac__head">
-                          <span className="nac__label">{t("newAgentCard.uses")}</span>
-                          {managesAgents && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon="plus"
-                              className="nac__plus"
-                              aria-haspopup="dialog"
-                              onClick={() => setPicking(true)}
-                            >
-                              {appIds.length ? t("newAgentCard.otherApp") : t("newAgentCard.chooseApps")}
-                            </Button>
-                          )}
-                        </span>
-                        <span className="nac__chips">
-                          {appIds.length === 0 && mailIds.length === 0 && (
-                            <span className="nac__none">{t("newAgentCard.usesNone")}</span>
-                          )}
-                          {appIds.map((id) => (
-                            <ChipButton key={id} className="nac__app" lead={appIcon(id)} onClick={() => setAppOpen(id)}>
-                              {appName(id)}
-                              <span className="nac__level">{tt(`newAgentCard.level.${draft.apps[id] ?? "read"}`)}</span>
-                            </ChipButton>
-                          ))}
-                          {mailIds.map((id) => (
-                            <ChipButton
-                              key={id}
-                              className="nac__app"
-                              lead={mailIcon(id)}
-                              onClick={() => setMailOpen(id)}
-                            >
-                              {mailName(id)}
-                              <span className="nac__level">
-                                {tt(`newAgentCard.level.${draft.mail?.[id] ?? "read"}`)}
-                              </span>
-                            </ChipButton>
-                          ))}
-                        </span>
-                      </section>
-                      {skillsShown && (
-                        <section className="nac__sec" aria-label={t("newAgentCard.skills")}>
-                          <span className="nac__head">
-                            <span className="nac__label">
-                              {t("newAgentCard.skills")}
-                              <span className="nac__help">
-                                {" · "}
-                                {name ? t("newAgent.skillsHelp", g) : t("newAgentCard.skillsHelpBlank")}
-                              </span>
-                            </span>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              icon={addingSkills ? "chevronUp" : "plus"}
-                              className="nac__plus"
-                              aria-expanded={addingSkills}
-                              disabled={skillsLeft.length === 0 && !addingSkills}
-                              onClick={() => setAddingSkills((a) => !a)}
-                            >
-                              {chosenSkills.length ? t("newAgentCard.otherSkill") : t("newAgentCard.chooseSkills")}
-                            </Button>
-                          </span>
-                          <span className="nac__chips">
-                            {chosenSkills.length === 0 && (
-                              <span className="nac__none">{t("newAgentCard.usesNone")}</span>
-                            )}
-                            {chosenSkills.map((id) => (
-                              <ChipButton key={id} className="nac__app" icon="book" onClick={() => setSkillOpen(id)}>
-                                {skillName(id)}
-                              </ChipButton>
-                            ))}
-                          </span>
-                          {addingSkills && skillsLeft.length > 0 && (
-                            <span className="nac__offer">
-                              {skillsLeft.map((s) => (
-                                <button
-                                  key={s.id}
-                                  type="button"
-                                  className="ac-chip nac__add"
-                                  onClick={() => update({ skills: [...chosenSkills, s.id] })}
-                                >
-                                  <Icon name="book" size={14} />
-                                  <span className="ac-chip__text">{s.name}</span>
-                                  <Icon name="plus" size={14} />
-                                </button>
-                              ))}
-                            </span>
-                          )}
-                        </section>
-                      )}
-                      {reviewing && (!personal || inChannels.length > 0) && (
-                        // A proposal's channels change here: its own and mine, each opening what it means.
-                        <section className="nac__sec" aria-label={t("newAgentCard.worksIn")}>
-                          <span className="nac__head">
-                            <span className="nac__label">{t("newAgentCard.worksIn")}</span>
-                            {channelsLeft.length > 0 && (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                icon={addingChannels ? "chevronUp" : "plus"}
-                                className="nac__plus"
-                                aria-expanded={addingChannels}
-                                onClick={() => setAddingChannels((a) => !a)}
-                              >
-                                {inChannels.length
-                                  ? t("newAgentCard.proposal.otherChannel")
-                                  : t("newAgentCard.proposal.chooseChannels")}
-                              </Button>
-                            )}
-                          </span>
-                          <span className="nac__chips">
-                            {inChannels.length === 0 && (
-                              <span className="nac__none">{t("newAgentCard.proposal.channelsNone")}</span>
-                            )}
-                            {inChannels.map((c) => (
-                              <ChipButton
-                                key={c.id}
-                                className="nac__app"
-                                icon="channel"
-                                onClick={() => setChannelOpen(c.id)}
-                              >
-                                #{c.name}
-                              </ChipButton>
-                            ))}
-                          </span>
-                          {addingChannels && channelsLeft.length > 0 && (
-                            <span className="nac__offer">
-                              {channelsLeft.map((c) => (
-                                <button
-                                  key={c.id}
-                                  type="button"
-                                  className="ac-chip nac__add"
-                                  onClick={() => update({ channels: [...(draft.channels ?? []), c.id] })}
-                                >
-                                  <Icon name="channel" size={14} />
-                                  <span className="ac-chip__text">#{c.name}</span>
-                                  <Icon name="plus" size={14} />
-                                </button>
-                              ))}
-                            </span>
-                          )}
-                        </section>
-                      )}
-                      {reviewing && proposed.routine && (
-                        <section className="nac__sec" aria-label={t("newAgentCard.proposal.routine.label")}>
-                          <span className="nac__label">{t("newAgentCard.proposal.routine.label")}</span>
-                          <span className="nac__chips">
-                            {draft.routine ? (
-                              <ChipButton className="nac__app" icon="routines" onClick={() => setRoutineOpen(true)}>
-                                {proposed.routine.name}
-                                <span className="nac__level">
-                                  {proposedRoutineWhen(t, i18n.language, proposed.routine)}
-                                </span>
-                              </ChipButton>
-                            ) : (
-                              <button
-                                type="button"
-                                className="ac-chip nac__add"
-                                onClick={() => update({ routine: true })}
-                              >
-                                <Icon name="routines" size={14} />
-                                <span className="ac-chip__text">{proposed.routine.name}</span>
-                                <Icon name="plus" size={14} />
-                              </button>
-                            )}
-                          </span>
-                        </section>
-                      )}
-                      {!reviewing && !personal && joins.length > 0 && (
-                        <section className="nac__sec" aria-label={t("newAgentCard.worksIn")}>
-                          <span className="nac__label">{t("newAgentCard.worksIn")}</span>
-                          <span className="nac__chips">
-                            {joins.map((c) => (
-                              <span key={c.id} className="ac-chip">
-                                <Icon name="channel" size={14} />
-                                <span className="ac-chip__text">#{c.name}</span>
-                              </span>
-                            ))}
-                          </span>
-                        </section>
-                      )}
-                      <section className="nac__sec" aria-label={howLabel}>
-                        <span className="nac__label">{howLabel}</span>
-                        <span className="nac__how">
-                          <textarea
-                            ref={howInput}
-                            className="nac__instr"
-                            rows={3}
-                            value={draft.instructions}
-                            placeholder={t("newAgentCard.instructionsPlaceholder")}
-                            aria-label={t("newAgent.instructions")}
-                            aria-invalid={tooLong || undefined}
-                            aria-describedby={
-                              limitShown(draft.instructions, instructionsLimit) ? "nac-instr-limit" : undefined
-                            }
-                            onChange={(e) => update({ instructions: e.target.value })}
-                          />
-                          <Icon name="edit" size={14} className="nac__pen" />
-                        </span>
-                        <LimitLine id="nac-instr-limit" value={draft.instructions} limit={instructionsLimit} />
-                        <span className="nac__tips">
-                          {TIPS.map((tip) => (
-                            <Button key={tip} size="sm" variant="ghost" icon="plus" onClick={() => addTip(tip)}>
-                              {t(`newAgent.tips.${tip}.title`)}
-                            </Button>
-                          ))}
-                        </span>
-                      </section>
+                      {handleLine}
+                      {brainSection}
+                      {roleSection}
+                      {appsSection}
+                      {skillsSection}
+                      {proposalChannelsSection}
+                      {routineSection}
+                      {howSection}
                     </>
                   )}
                 </div>
               </div>
-            )}
-            {steps && side}
-          </div>
+              {steps && side}
+            </div>
+          ) : (
+            // Each step beside the agent on its stage; where two columns don't fit, the stage over the step's fields
+            // and the list alone.
+            <div className="nac__grid nac__grid--steps">
+              {stage === "start" ? (
+                startList
+              ) : (
+                <div
+                  key={lookOpen ? "look" : stage}
+                  className="nac__form"
+                  data-enter={enter ?? undefined}
+                  ref={body}
+                  tabIndex={-1}
+                >
+                  {stage === "setup" ? (
+                    <>
+                      {brainSection}
+                      {appsSection}
+                      {skillsSection}
+                      {joinsSection}
+                    </>
+                  ) : lookOpen ? (
+                    lookPicker
+                  ) : (
+                    // From scratch what it does comes first (the cursor is there, and the names' ideas come from
+                    // it); a starting point's name and role first.
+                    <>
+                      {sel === "zero" && whatField}
+                      <div className="nac__pair">
+                        {nameField}
+                        {roleField}
+                      </div>
+                      {ideasLine}
+                      {sel !== "zero" && whatField}
+                      {similarLine}
+                      {howField}
+                    </>
+                  )}
+                </div>
+              )}
+              {!(steps && stage === "start") && stageEl}
+            </div>
+          )}
         </DialogBody>
-        {steps && step === "card" ? (
-          // Narrow, the card's step ends on Create alone, the width of the sheet; a proposal's, Discard before it.
+        {staged ? (
+          // How it starts: the import at the footer's start, Cancel. Then Back, and Continue until Create.
+          <DialogFooter className="nac__foot" note={stage === "start" ? importLink : undefined}>
+            {stage === "start" ? (
+              <Button onClick={onClose} disabled={busy}>
+                {t("common.cancel")}
+              </Button>
+            ) : (
+              <Button onClick={backward} disabled={busy}>
+                {t("common.back")}
+              </Button>
+            )}
+            {stage === "card" ? (
+              <Button variant="primary" {...enterKey} loading={busy} disabled={!ready} onClick={() => void submit()}>
+                {createLabel}
+              </Button>
+            ) : (
+              <Button variant="primary" {...enterKey} onClick={forward}>
+                {t("common.continue")}
+              </Button>
+            )}
+          </DialogFooter>
+        ) : steps ? (
+          // Narrow, a proposal's card ends on Create alone, the width of the sheet, Discard before it.
           <DialogFooter className="nac__foot nac__foot--create" note={discardLink}>
             <Button variant="primary" block loading={busy} disabled={!ready} onClick={() => void submit()}>
               {createLabel}
             </Button>
           </DialogFooter>
         ) : (
-          // Left: the import, and while nothing here can think, Connect AI over this dialog (the draft stays). Narrow,
-          // the list's step has no Create: a row leads to its card.
+          // Left: Discard, and while nothing here can think, Connect AI over this dialog (the draft stays).
           <DialogFooter
             className="nac__foot"
             note={
               <span className="nac__foot-left">
-                {discardLink ?? (
-                  <button type="button" className="ac-link nac__import" onClick={() => setImporting(true)}>
-                    <Icon name="download" size={16} />
-                    {t("newAgentCard.import")}
-                  </button>
-                )}
+                {discardLink}
                 {!brain.hasAi && connectAi && (
                   <Button size="sm" icon="bolt" onClick={() => connectAi.open({ forNewAgent: true })}>
                     {t("noAi.banner.orgAction")}
@@ -1431,16 +1743,12 @@ export function NewAgentDialog({
               </span>
             }
           >
-            {!steps && (
-              <>
-                <Button onClick={onClose} disabled={busy}>
-                  {t("common.cancel")}
-                </Button>
-                <Button variant="primary" kbd={["↵"]} loading={busy} disabled={!ready} onClick={() => void submit()}>
-                  {createLabel}
-                </Button>
-              </>
-            )}
+            <Button onClick={onClose} disabled={busy}>
+              {t("common.cancel")}
+            </Button>
+            <Button variant="primary" kbd={["↵"]} loading={busy} disabled={!ready} onClick={() => void submit()}>
+              {createLabel}
+            </Button>
           </DialogFooter>
         )}
       </form>
@@ -1570,14 +1878,20 @@ function ListRow({
   face,
   title,
   sub,
+  hero,
   onPick,
+  onPeek,
 }: {
   pick: Pick;
   on: boolean;
   face: ReactNode;
   title: string;
   sub: string;
+  /** The first choice, a new agent of one's own: the whole width, a step ahead (›). */
+  hero?: boolean;
   onPick: (pick: Pick, from?: HTMLElement | null) => void;
+  /** Pointed at: shown on the stage beside the list. */
+  onPeek?: (pick: Pick) => void;
 }) {
   return (
     <button
@@ -1588,8 +1902,9 @@ function ListRow({
       data-pick={pick}
       // A face beside two lines: the name's capitals start at its top (`ac-faceline`), never centred on both lines;
       // an accessory drawn above the tile is ink, not layout, so it moves nothing.
-      className="tp-gallery__item ac-faceline nac__item"
+      className={cx("tp-gallery__item ac-faceline nac__item", hero && "nac__item--hero")}
       onClick={(e) => onPick(pick, pointerFace(e))}
+      onPointerEnter={() => onPeek?.(pick)}
     >
       <span className="tp-gallery__faces nac__face" aria-hidden="true">
         {face}
@@ -1598,6 +1913,7 @@ function ListRow({
         <b className="ac-captop">{title}</b>
         <small>{sub}</small>
       </span>
+      {hero && <Icon name="chevronRight" size={16} className="nac__go" />}
     </button>
   );
 }
@@ -1800,7 +2116,14 @@ export function AgentFlight({ flight, onDone }: { flight: Flight; onDone: () => 
       style={{ left: r.left, top: r.top, width: r.width, height: r.height }}
       aria-hidden="true"
     >
-      <AgentAvatar appearance={flight.look} name="" size="xl" framed={false} />
+      {/* It leaves the cover as it stood there: its ink changes once it lands, never as it takes off. */}
+      <AgentAvatar
+        appearance={flight.look}
+        name=""
+        size="xl"
+        framed={false}
+        ground={agentCoverGround(flight.look.color as AgentColor)}
+      />
     </div>,
     document.body,
   );

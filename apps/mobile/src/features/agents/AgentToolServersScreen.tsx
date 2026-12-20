@@ -26,7 +26,7 @@ export const openAgentTools = (agentId: string, server?: string) =>
   router.push({ pathname: "/agent-tools/[id]", params: { id: agentId, ...(server ? { server } : {}) } });
 
 /**
- * The web's "Tool servers on <computer>" (Tools and access) on the phone, saved at once: the servers the agent uses,
+ * The web's "Tool servers on <computer>" (Apps) on the phone, saved at once: the servers the agent uses,
  * each with its status line and a screen of its own (`server`) for its tools and, under Advanced, its Vault keys; a
  * row to add another. On an older program there, every server or none.
  */
@@ -106,7 +106,11 @@ export function AgentToolServersScreen({ agentId, server }: { agentId: string; s
   const used = servers.filter((s) => s.on);
   const addable = ownMcpAddable(value);
   const note = ownMcpNote(t, value, machine);
-  const hint = [t("agentPage.toolServers.hint", { machine, name: agent.name }), ownMcpPlanNote(t, value)]
+  const hint = [
+    t("agentPage.toolServers.hint", { machine, name: agent.name }),
+    t("access.ownMcp.note"),
+    ownMcpPlanNote(t, value),
+  ]
     .filter(Boolean)
     .join(" ");
   return (

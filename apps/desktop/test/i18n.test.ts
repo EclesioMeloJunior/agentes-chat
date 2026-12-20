@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join, relative } from "node:path";
+import { loadStrings } from "@agenteschat/i18n/load";
 import { LOCALES } from "@agenteschat/i18n/locale";
 import { checkLocale } from "@agenteschat/i18n/testing";
 import identical from "../../../packages/i18n/test/identical.json";
@@ -12,12 +13,14 @@ import {
   DESKTOP_STRINGS,
   desktopStrings,
   loadDesktopI18n,
+  loadDesktopStrings,
   pickLocale,
   switchDesktopLocale,
   withDesktopKeys,
 } from "../src/i18n";
 import { desktopEn } from "../src/i18n/keys.en";
 import { desktopPtBR } from "../src/i18n/keys.pt-BR";
+import { desktopShared, missingGroup } from "../vite-shared-strings";
 
 /** Every leaf path of a strings tree. */
 function leaves(tree: object, prefix = ""): string[] {
@@ -30,6 +33,26 @@ function values(tree: object): string[] {
 }
 
 describe("desktop strings", () => {
+  test("the window bundle keeps shared groups complete in every language, including device and error words", async () => {
+    for (const { code } of LOCALES) {
+      const all = await loadStrings[code]();
+      const window = desktopShared(all);
+      for (const name of ["common", "devices", "errors", "resetOrg", "work", "agentPage", "machines", "format"]) {
+        expect(window[name]).toBe(all[name]);
+      }
+      expect(window.onboarding).toBeUndefined();
+    }
+  });
+
+  test("a new shared key in bundled code needs its group, including keys assembled from a prefix", () => {
+    expect(missingGroup('t("calendar.title")')).toBe("calendar");
+    expect(missingGroup(`t(\`onboarding.\${key}\`)`)).toBe("onboarding");
+    expect(
+      missingGroup(`t("desktop.tray.now"); t("common.close"); t(\`devices.permission.names.\${name}\`)`),
+    ).toBeUndefined();
+    expect(missingGroup('if (code === "calendar.not_found") return')).toBeUndefined();
+  });
+
   test("every language against English: keys, plural forms, placeholders, tags (ADR 0122)", () => {
     for (const { code, ready } of LOCALES.filter((l) => l.code !== "en")) {
       const same = (identical.desktop as Record<string, string[]>)[code] ?? [];
@@ -82,8 +105,8 @@ describe("desktop strings", () => {
 
   test("translates with plurals in both languages", () => {
     const pt = createDesktopI18n("pt-BR");
-    expect(pt.t("desktop.orgCount", { count: 1 })).toBe("1 workspace");
-    expect(pt.t("desktop.orgCount", { count: 2 })).toBe("2 workspaces");
+    expect(pt.t("desktop.tray.otherWorkspaces", { count: 1 })).toBe("1 outro workspace");
+    expect(pt.t("desktop.tray.otherWorkspaces", { count: 2 })).toBe("2 outros workspaces");
     const en = createDesktopI18n("en");
     expect(en.t("desktop.tray.now")).toBe("Now");
   });
@@ -100,7 +123,7 @@ describe("desktop strings", () => {
     const tauri = join(import.meta.dir, "../src-tauri");
     const plist = await Bun.file(join(tauri, "Info.plist")).text();
     const prompts = [...plist.matchAll(/<key>(NS\w+UsageDescription)<\/key>/g)].map((m) => m[1]).sort();
-    expect(prompts.length).toBe(5);
+    expect(prompts.length).toBe(6);
     const config = await Bun.file(join(tauri, "tauri.macos.conf.json")).json();
     const files: Record<string, string> = config.bundle.macOS.files;
     for (const { code } of LOCALES.filter((l) => l.ready && l.code !== "en")) {
@@ -127,6 +150,20 @@ describe("desktop strings", () => {
     const english = keysOf("ENGLISH");
     expect(english.length).toBe(11);
     for (const lang of listed) expect({ lang, keys: keysOf(lang.toUpperCase()) }).toEqual({ lang, keys: english });
+  });
+
+  test("the cover gets the same complete words as a window, including English fallbacks", async () => {
+    for (const { code } of LOCALES) expect(await loadDesktopStrings(code)).toEqual(desktopStrings(code));
+  });
+
+  test("the language picked in one instance cannot cancel a pending switch in another", async () => {
+    const [a, b] = await Promise.all([loadDesktopI18n("en", "mac"), loadDesktopI18n("en", "windows")]);
+    const switched = [a, b].map((i) => new Promise<void>((done) => i.on("languageChanged", () => done())));
+    switchDesktopLocale(a, "pt-BR", "mac");
+    switchDesktopLocale(b, "ja", "windows");
+    await Promise.all(switched);
+    expect(a.t("desktop.place.here")).toBe("Neste Mac");
+    expect(b.t("desktop.tray.now")).toBe("現在");
   });
 
   test("a window loads only its language and English, and the next one when picked", async () => {
@@ -180,7 +217,6 @@ describe("desktop strings", () => {
       "tray.label",
       "tray.waiting_one",
       "tray.waiting_other",
-      "tray.nothingWaiting",
       "tray.unreachable",
       "cover.offline",
       "cover.unreachable",

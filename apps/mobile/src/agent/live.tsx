@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -26,21 +27,6 @@ export function LivePause({ paused, children }: { paused: boolean; children?: Re
 
 export const useLivePaused = () => useContext(PausedContext);
 
-/** What a list says is on its screen, by row (`createStickerStage` is one): rows it doesn't name are off screen. */
-export interface RowsOnScreen {
-  isLive(id: string): boolean;
-  subscribe(listener: () => void): () => void;
-}
-
-/**
- * A row of a list of many: its living things (faces, rings) hold still while the list says it is off screen (its
- * viewability, `RowsOnScreen`), as on a screen that isn't showing. Only this row redraws when its own answer changes.
- */
-export function LiveRow({ rows, id, children }: { rows: RowsOnScreen; id: string; children?: ReactNode }) {
-  const onScreen = useSyncExternalStore(rows.subscribe, () => rows.isLive(id));
-  return <LivePause paused={!onScreen}>{children}</LivePause>;
-}
-
 /**
  * On the UI thread: an agent at work holds still now (a screen sliding in, the app in the background; never a list
  * moving), as the shared frame clock's faces at work do. What moves on the UI thread's own clock (an agent's aura,
@@ -48,7 +34,8 @@ export function LiveRow({ rows, id, children }: { rows: RowsOnScreen; id: string
  */
 export const workStill = makeMutable(false);
 frameClock.watchStill((still) => {
-  if (workStill.value !== still) workStill.value = still;
+  // The clock already filters unchanged values. Reading a shared value here would wait on UIKit before a push.
+  workStill.value = still;
 });
 
 /**
@@ -111,7 +98,7 @@ export function useStillWhileScrolling() {
     },
     [],
   );
-  return { hold, settle };
+  return useMemo(() => ({ hold, settle }), [hold, settle]);
 }
 
 /** The longest a screen's slide holds the clock, in case its end is never told. */

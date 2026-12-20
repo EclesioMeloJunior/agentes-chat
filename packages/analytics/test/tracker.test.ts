@@ -232,6 +232,16 @@ describe("hidden and back", () => {
   });
 });
 
+test("signed out while an identify was on its way: its answer doesn't bring that person's visitor back", async () => {
+  const { server, kept, tracker } = setup();
+  server.answer = { visitorId: "visitor-of-who-left" };
+  tracker.identify();
+  tracker.reset();
+  const fresh = tracker.visitorId();
+  await settle();
+  expect([tracker.visitorId(), kept.visitor]).toEqual([fresh, fresh]);
+});
+
 test("reset: a new visitor, and its events wait for its first view", () => {
   const { clock, server, tracker } = setup();
   tracker.view("/a");

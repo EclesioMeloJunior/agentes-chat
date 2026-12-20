@@ -14,7 +14,8 @@ import {
   INSTALL_PAGE,
   isHelpSlug,
 } from "../src/help";
-import { en, ptBR, STRINGS } from "../src/index";
+import { en, ptBR, STRINGS, serverText } from "../src/index";
+import { LOCALE_CODES } from "../src/locale";
 import { bannedIn, CLOUD_BANNED, SELFHOST_BANNED, TECHNICAL } from "./edition-words";
 import { MAKER_WORDS, sourceFiles, withoutComments } from "./maker-words";
 
@@ -29,12 +30,22 @@ const linesOf = (doc: HelpDocument) => [
   doc.summary,
   ...doc.sections.flatMap((s) => [s.heading, ...s.blocks.flatMap(blockLines)]),
 ];
+/** Code is shown verbatim. A copyable Markdown file can contain its own fences and links. */
+const proseOf = (doc: HelpDocument) => [
+  doc.title,
+  doc.summary,
+  ...doc.sections.flatMap((s) => [
+    s.heading,
+    ...s.blocks.flatMap((b) => (typeof b === "string" ? [b] : "list" in b ? b.list : [])),
+  ]),
+];
 const pages = () =>
   SLUGS.flatMap((slug) => LOCALES.map((locale) => ({ slug, locale, doc: helpDocument(slug, locale) })));
 
 describe("help pages", () => {
   test("every page in both languages, with the same sections in the same order and blocks of the same shape", () => {
-    expect(SLUGS.length).toBe(14);
+    expect(SLUGS.length).toBe(15);
+    expect(HELP_PAGES["agent-packages"]).toBe("both");
     // Jev's key is a self-hosted server's own; who answers a message, every edition's.
     expect([HELP_PAGES.jev, HELP_PAGES["who-answers"]]).toEqual(["selfhost", "both"]);
     for (const slug of SLUGS) {
@@ -55,8 +66,9 @@ describe("help pages", () => {
     for (const { slug, locale, doc } of pages()) {
       for (const s of doc.sections)
         expect({ slug, locale, id: s.id, blocks: s.blocks.length > 0 }).toMatchObject({ blocks: true });
-      for (const line of linesOf(doc)) {
+      for (const line of linesOf(doc))
         expect({ slug, locale, line, empty: line.trim() === "" }).toMatchObject({ empty: false });
+      for (const line of proseOf(doc)) {
         // An unpaired ** would bold the rest of the line.
         const stars = line.replace(/`[^`]+`/g, "").split("**").length - 1;
         expect({ slug, locale, line, paired: stars % 2 === 0 }).toMatchObject({ paired: true });
@@ -65,6 +77,15 @@ describe("help pages", () => {
           expect({ slug, locale, piece: piece.text, left }).toMatchObject({ left: false });
         }
       }
+    }
+  });
+
+  test("the package skill shows the web and phone upload paths in every language", () => {
+    for (const locale of LOCALE_CODES) {
+      const path = (...parts: string[]) => parts.map((p) => serverText(locale, `skills.${p}`)).join(" › ");
+      const step = helpDocument("agent-packages", locale).sections[0]?.blocks[0];
+      expect(step).toContain(path("title", "page.teachNew", "teach.zip"));
+      expect(step).toContain(path("title", "install", "tab.zip"));
     }
   });
 
@@ -117,7 +138,7 @@ describe("help pages", () => {
 /** The links in these pages to a help page, or a section of one, that doesn't exist. */
 function deadHelpLinks(docs: HelpDocument[]): string[] {
   return docs
-    .flatMap(linesOf)
+    .flatMap(proseOf)
     .flatMap(helpInline)
     .flatMap((piece) => {
       if (piece.kind !== "link" || !piece.href.startsWith("/help/")) return [];

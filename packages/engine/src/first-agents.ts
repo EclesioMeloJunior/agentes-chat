@@ -22,6 +22,7 @@ import {
   keptFirstAgent,
   takeFirstDelivery,
 } from "./first-delivery";
+import { cutMarked } from "./format";
 import { handleFromName } from "./imports";
 import { can, getMembership, requireActiveMembership, updateOrganization } from "./organizations";
 import { settleWelcome } from "./right-hand-welcome";
@@ -69,21 +70,27 @@ const SAVE_LIMIT = { limit: 10, windowMs: 3600_000 };
 /** A pick that started this long ago without its agent (its process stopped) may start again. */
 const PICK_STALE_MS = 2 * 60_000;
 
-const line = (max: number) => z.string().trim().min(1).max(max);
+/**
+ * An AI's text or list past its limit is cut (text ends in "…"), not refused: the person can't edit the answer, only
+ * ask again, and the proposal is a suggestion they pick from. Both the paste and the MCP tool read through this.
+ */
+const fit = (max: number) =>
+  z
+    .string()
+    .trim()
+    .overwrite((v) => cutMarked(v, max));
+const line = (max: number) => fit(max).min(1);
+const upTo = <T extends z.ZodType>(item: T, max: number) => z.array(item).overwrite((list) => list.slice(0, max));
 
 const optionInput = z.object({
   name: line(FIRST_AGENT_LIMITS.name).describe("A short first name for the agent, as a person's: Caio"),
   handle: z.string().trim().max(32).nullish().describe("Its @handle; made from the name when left out"),
   role: line(FIRST_AGENT_LIMITS.role).describe("Its job title in one or two words, in the person's language"),
   why: line(FIRST_AGENT_LIMITS.why).describe("One sentence, from what you saw, on why this task"),
-  tasks: z
-    .array(line(FIRST_AGENT_LIMITS.task))
+  tasks: upTo(line(FIRST_AGENT_LIMITS.task), FIRST_AGENT_LIMITS.tasks)
     .min(1)
-    .max(FIRST_AGENT_LIMITS.tasks)
     .describe("Its responsibilities, as in a job description: what it does alone, when it runs, when it calls them"),
-  apps: z
-    .array(line(60))
-    .max(FIRST_AGENT_LIMITS.apps)
+  apps: upTo(line(60), FIRST_AGENT_LIMITS.apps)
     .nullish()
     .describe("The apps it needs, by name: Gmail, Stripe, Google Sheets"),
   routine: z
@@ -100,15 +107,10 @@ const optionInput = z.object({
     })
     .nullish()
     .describe("Its routine: the recurring job, with a day and a time"),
-  today: z
-    .array(line(200))
-    .max(FIRST_AGENT_LIMITS.today)
+  today: upTo(line(200), FIRST_AGENT_LIMITS.today)
     .nullish()
     .describe("What it can deliver on its first day, up to 3 items"),
-  instructions: z
-    .string()
-    .trim()
-    .max(FIRST_AGENT_LIMITS.instructions)
+  instructions: fit(FIRST_AGENT_LIMITS.instructions)
     .nullish()
     .describe("Its standing instructions: how it works, what waits for a person"),
 });
@@ -119,16 +121,11 @@ const optionInput = z.object({
  * `saveFirstAgents` reads them.
  */
 export const firstAgentsInput = z.object({
-  about: z
-    .string()
-    .trim()
-    .max(FIRST_AGENT_LIMITS.about)
+  about: fit(FIRST_AGENT_LIMITS.about)
     .nullish()
     .describe("Two or three sentences on what the workspace (or the person) does"),
-  options: z
-    .array(optionInput)
+  options: upTo(optionInput, FIRST_AGENT_LIMITS.options)
     .min(1)
-    .max(FIRST_AGENT_LIMITS.options)
     .describe("1 to 3 agents, the task that takes the most time first"),
 });
 export type FirstAgentsInput = z.input<typeof firstAgentsInput>;

@@ -70,6 +70,11 @@ const ANSWERS = new Map(
     return labels ? [[command, [...labels.matchAll(/"([\w-]+)"/g)].map(([, label = ""]) => label)] as const] : [];
   }),
 );
+/**
+ * The commands every page of the main window asks, the site's included: what each draws of the window itself, which
+ * the site gets no more of than the layer (Windows' minimize, maximize and close, ADR 0306).
+ */
+const WHOLE_WINDOW = ["window_button"];
 /** Why the window `label` can't call `command`: its capability, or the command itself; nothing when it can. */
 const refusal = (label: string, command: string) => {
   const answers = ANSWERS.get(command);
@@ -94,7 +99,7 @@ const SCREENS: Record<string, string> = {
 };
 /** The main window's own web views: the site (main.json, remote only) and the cover (its own bundle, tested below). */
 const NOT_SCREENS = ["main", "main-cover"];
-const ROUTER = "WindowView.tsx#WindowView";
+const ROUTER = "WindowView.tsx#windows";
 
 /** The windows' bundle, without the in-browser fake (`bun run dev`), the bridge itself, the strings and the cover. */
 const FILES = [...new Glob("**/*.{ts,tsx}").scanSync(SRC)].filter(
@@ -159,6 +164,10 @@ const linked = (unit: Unit) => [
     unit.imports.get(word) ?? "",
   ]),
   ...[...unit.text.matchAll(/\.\s*(\w+)/g)].flatMap(([, name = ""]) => members.get(name) ?? []),
+  // Follow lazy screens too, e.g. import("./sheets/IphoneSheet").then((m) => ({ default: m.IphoneSheet })).
+  ...[...unit.text.matchAll(/import\("([.][^"]+)"\)\.then\(\(\w+\) => \(\{ default: \w+\.(\w+)/g)].map(
+    ([, spec = "", name]) => `${resolve(unit.file, spec)}#${name}`,
+  ),
   // A class's name runs its constructor.
   `${unit.file}#${unit.name}.constructor`,
 ];
@@ -234,8 +243,11 @@ describe("each window may call every app command its code calls", () => {
     expect(layerGated.length).toBeGreaterThan(0);
     const byWindow = layerGated.filter((command) => /\bwindow\.label\(\)/.test(COMMANDS.get(command) ?? ""));
     expect(byWindow).toEqual([]);
-    // And none of them answers the site itself.
-    expect(layerGated.filter((command) => ANSWERS.get(command)?.includes("main"))).toEqual([]);
+    // And none of them answers the site itself, but the window's own buttons, the same for every page of it.
+    expect(
+      layerGated.filter((command) => ANSWERS.get(command)?.includes("main") && !WHOLE_WINDOW.includes(command)),
+    ).toEqual([]);
+    expect(WHOLE_WINDOW.map((command) => ANSWERS.get(command))).toEqual([["main", "main-cover", "main-app"]]);
   });
 
   test("the app layer still reaches the browser and the popover the layer", () => {

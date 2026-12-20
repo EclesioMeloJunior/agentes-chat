@@ -31,9 +31,12 @@ const text: PlanMeterText = {
   resets: (iso) => `renova ${iso.slice(11, 16)}`,
   almost: "Quase no limite",
   limited: (until) => (until ? `No limite até ${until.slice(11, 16)}` : "No limite"),
+  paid: (by) => (by === "credits" ? "Usando os créditos" : "Usando o uso extra"),
+  credits: (c) => (c.left ? { name: "Créditos", amount: c.unlimited ? "Ilimitados" : String(c.balance) } : null),
   updated: (iso) => `Atualizado ${iso.slice(11, 16)}`,
   ago: (iso) => `atualizado ${iso.slice(11, 16)}`,
   stale: (iso) => `números antigos, de ${iso.slice(11, 16)}`,
+  lastRead: (windows, iso) => `${windows}: última leitura ${iso.slice(11, 16)}`,
 };
 
 const rows = (el: HTMLElement) =>
@@ -250,8 +253,8 @@ test("compact says how old its numbers are from 10 minutes, and out of date past
   expect(old.dataset.stale).toBeUndefined();
   cleanup();
   const stale = read(7 * HOUR);
-  // Past 6 hours a number is no longer one to trust: only how old it is, and no bar.
-  expect(stale.querySelector(".ac-planmeter__line")?.textContent).toBe("5h atualizado 05:00");
+  // Past 6 hours a number is no longer one to trust: only when it was last read, and no bar.
+  expect(stale.querySelector(".ac-planmeter__line")?.textContent).toBe("5h: última leitura 05:00");
   expect(stale.dataset.stale).toBe("true");
   expect(stale.querySelector("[role=meter]")).toBeNull();
   expect(planLine({ windows: [{ kind: "five_hour", usedPercent: 30 }], at: at(-6 * HOUR) }, text, NOW)).toMatchObject({
@@ -479,9 +482,9 @@ test("a window whose own reading is out of date shows only its age, after the kn
     ["seven_day", true],
   ]);
   const line = planLine(usage, text, NOW);
-  expect(line).toMatchObject({ line: "5h 12% · semana atualizado 05:00", stale: true, age: null, state: "ok" });
+  expect(line).toMatchObject({ line: "5h 12% · semana: última leitura 05:00", stale: true, age: null, state: "ok" });
   expect(line?.top?.kind).toBe("five_hour");
-  expect(line?.title).toBe("5 horas 12% · renova 14:00\nSemana atualizado 05:00 · renova 12:00");
+  expect(line?.title).toBe("5 horas 12% · renova 14:00\nSemana: última leitura 05:00");
   // The full meter: its age in place of the percentage, no bar, no reset it may no longer have.
   const { container } = render(<PlanMeter usage={usage} text={text} now={NOW} />);
   expect(rows(container)).toEqual([
@@ -499,4 +502,40 @@ test("a window whose own reading is out of date shows only its age, after the kn
     used: 0,
     stale: false,
   });
+});
+
+test("a full week with credits left isn't at its limit: it says so and how many, except where the plan is lent", () => {
+  const usage: PlanMeterUsage = {
+    windows: [{ kind: "seven_day", usedPercent: 100, resetsAt: at(48 * HOUR) }],
+    credits: { left: true, balance: 1250 },
+    creditsOn: true,
+    at: at(-60_000),
+  };
+  const { container } = render(<PlanMeter usage={usage} text={text} now={NOW} />);
+  const el = container.querySelector(".ac-planmeter") as HTMLElement;
+  expect(el.dataset.level).toBe("almost");
+  expect(el.querySelector(".ac-planmeter__state")?.textContent).toBe("Usando os créditos");
+  expect(rows(el)).toEqual([
+    ["Semana", "100%", "renova 12:00"],
+    ["Créditos", "1250", null],
+  ]);
+  expect(planLine(usage, text, NOW)?.alert).toBe("Usando os créditos · 1250 · renova 12:00");
+  expect(planState(usage, NOW).state).toBe("almost");
+  expect(planState(usage, NOW, false)).toMatchObject({ state: "limited", until: at(48 * HOUR) });
+  // A refusal is a refusal, and no credits leaves the limit as it was.
+  expect(planState({ ...usage, limited: true }, NOW).state).toBe("limited");
+  expect(planState({ ...usage, credits: { left: false, ended: true } }, NOW).state).toBe("limited");
+});
+
+test("credits its owner didn't turn on are shown, never gone on into: the full week is the limit", () => {
+  const usage: PlanMeterUsage = {
+    windows: [{ kind: "seven_day", usedPercent: 100, resetsAt: at(48 * HOUR) }],
+    credits: { left: true, balance: 1250 },
+    at: at(-60_000),
+  };
+  expect(planState(usage, NOW)).toMatchObject({ state: "limited", until: at(48 * HOUR) });
+  const { container } = render(<PlanMeter usage={usage} text={text} now={NOW} />);
+  const el = container.querySelector(".ac-planmeter") as HTMLElement;
+  expect(el.dataset.level).toBe("limited");
+  expect(rows(el)).toContainEqual(["Créditos", "1250", null]);
 });

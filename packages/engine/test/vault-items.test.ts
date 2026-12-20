@@ -52,7 +52,7 @@ describe("saving", () => {
       ownerUserId: v.bruno.id,
       title: "github.com",
       website: "https://github.com",
-      match: "exact",
+      match: "site",
       username: "bruno-acme",
       hasSecret: true,
       contact: null,

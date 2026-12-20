@@ -1,0 +1,52 @@
+/*
+ * A code session's state in words and the size of its change (ADR 0215): shared by the Code page and the session's
+ * card in the conversation it was opened from (§11), which loads without the page's styles.
+ */
+
+.code-n {
+  padding-top: 2px;
+  color: var(--faint);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.code-add {
+  color: var(--ok);
+}
+.code-del {
+  color: var(--danger);
+}
+.code-n .code-add,
+.code-n .code-del {
+  color: inherit;
+}
+
+/* state in words, in its color (never a pill) */
+.code-st {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.code-st > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The room of a state's mark, for the states that have none. */
+.code-st__slot {
+  flex: none;
+  width: 14px;
+}
+.code-st--wait {
+  color: var(--warn);
+  font-weight: 600;
+}
+.code-st--ok {
+  color: var(--ok);
+}
+.code-st--fail {
+  color: var(--danger);
+}

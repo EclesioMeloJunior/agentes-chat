@@ -44,7 +44,7 @@ export function AgentTasksButton({
   const dir = useDirectory();
   const badge = tasksBadge(view);
   const name = dir.nameOf({ type: "agent", id: agentId }) || t("channel.unknownAgent");
-  const waiting = view.waiting > 0 ? t("taskManager.waiting", { count: view.waiting }) : null;
+  const waiting = view.you > 0 ? t("taskManager.waiting", { count: view.you }) : null;
   const label = [t("taskManager.strip.tasks", { name, count: badge.count }), waiting].filter(Boolean).join(", ");
   if (Platform.OS === "android")
     return (

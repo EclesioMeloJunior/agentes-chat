@@ -59,6 +59,8 @@ export interface ToastInput {
   agentId?: string;
   /** Or pass the look directly. */
   agent?: AgentLookInput;
+  /** A face drawn by the caller (a person's photo, an agent's), 24 points, in place of the icon. Not on Android's snackbar. */
+  face?: ReactNode;
   /**
    * One word at the toast's end that acts on what it reports ("Desfazer" after "Feito"): the toast stays longer
    * (`ACTION_MS`, Android's `SNACK_ACTION_MS`) and tapping the word runs it and puts the toast away.
@@ -434,7 +436,9 @@ function ToastView({ item, replaced, onGone }: { item: Shown; replaced: boolean;
       >
         {/* A calm capsule on the screen's glass: the tone is the icon's color alone, no plate behind it and no tint. */}
         <Glass intensity={70} style={styles.glass}>
-          {look ? (
+          {item.face ? (
+            item.face
+          ) : look ? (
             <AgentAvatar agent={look} size={24} />
           ) : (
             <Icon name={item.icon ?? "check"} size={18} color={toneColor(colors, tone)} />

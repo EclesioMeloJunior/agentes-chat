@@ -4,7 +4,7 @@ import { signInOneTime } from "@/lib/auth";
 import { newAccountPlace, orgValueName, placeKey, serverUrl, setServer, signedInServers } from "@/lib/server";
 import { connectPlan, serverOf } from "@/lib/server-choice";
 import { writeValue } from "@/lib/storage";
-import { router } from "@/ui/navigation";
+import { closeToHome } from "@/ui/navigation";
 
 /** Why a server can't be used, in the person's words (each takes `{ host }`). */
 export const PROBLEM_TEXT: Record<ServerProblem, string> = {
@@ -44,15 +44,7 @@ export async function connectToServer(target: { server: string; token?: string }
 export async function openWorkspace(server: string, orgId: string | null) {
   if (orgId) await writeValue(orgValueName(server), orgId);
   if (server === placeKey()) return;
-  let closing = false;
-  try {
-    if (router.canDismiss()) {
-      router.dismissTo("/");
-      closing = true;
-    }
-  } catch {
-    // Nothing pushed.
-  }
+  const closing = closeToHome();
   // The app's tree remounts for the new server: doing it while a sheet or a pushed screen is still closing leaves the
   // native stack half drawn (a bare header over an empty screen), so the close finishes first.
   if (closing) await new Promise((done) => setTimeout(done, 450));

@@ -5,7 +5,7 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { openChannelSettings, renderApp, screen, settle } from "./render";
 
 /** "Agentes respondem" (ADR 0214): in the channel or in a thread, from the channel's details, and the channel while they work. */
 
@@ -29,7 +29,7 @@ const rowOf = (text: string) =>
 
 test("the channel's details: both choices on screen, 'No canal' or 'Numa thread', saving replyInThreads", async () => {
   const { state } = await open();
-  await click(within(screen().getByRole("main")).getByRole("button", { name: "Configurações do canal" }));
+  await openChannelSettings();
   await settle(3);
   const dialog = screen().getByRole("dialog", { name: "#eng" });
   const choice = (name: string) => within(dialog).getByRole("radio", { name });
@@ -134,6 +134,7 @@ const reloaded = (replyInThread: boolean) => {
 test("a reload in a channel that answers in the channel itself: no line says the agent replies in a thread", async () => {
   await open(reloaded(false));
   await settle(4);
+  expect(document.querySelector(".working-tail__face .ac-aura")).toBeTruthy();
   expect(
     screen()
       .queryAllByRole("button", { name: /respondendo na thread/ })
@@ -144,6 +145,7 @@ test("a reload in a channel that answers in the channel itself: no line says the
 test("a reload while a run answers in the thread under its message: the line is still there", async () => {
   await open(reloaded(true));
   await settle(4);
+  expect(document.querySelector(".working-tail__face .ac-aura")).toBeNull();
   expect(
     within(rowOf("o login está devolvendo 401") as HTMLElement).getByRole("button", {
       name: /Ada está respondendo na thread/,

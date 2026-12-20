@@ -64,5 +64,5 @@ test("a pinned reply opens its thread in the panel; Ver em #eng closes it and hi
   expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
   expect(router.state.location.search).toEqual({});
   const root = document.querySelector('article[data-message-id="m-1"]') as HTMLElement;
-  expect(root.classList.contains("ac-msg--focus")).toBe(true);
+  expect(root.hasAttribute("data-message-focus")).toBe(true);
 });

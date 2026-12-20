@@ -1,4 +1,5 @@
 import type { HelpSlug } from "./index";
+import { packageGuide } from "./package-guide";
 import type { HelpDocument } from "./types";
 
 export const helpPtBR: Record<HelpSlug, HelpDocument> = {
@@ -249,7 +250,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
         heading: "Quando os agentes esperam na fila",
         blocks: [
           "Cada trabalho de um agente usa a memória do computador. Quando a memória livre fica curta, o próximo espera na fila até outro terminar. Pessoas vão primeiro. O número de CPUs não muda isso.",
-          "Um computador com 4 GB de memória roda dois ou três trabalhos ao mesmo tempo, um com 8 GB cerca de nove. Um Mac ou um PC roda até oito. Navegadores e áreas de trabalho que os agentes deixam abertos também usam memória. Para uma fila menor, use um computador com mais memória, ou conecte outro e divida os agentes entre eles em **Configurações\u00a0›\u00a0Dispositivos**. Workspaces que dividem um computador dividem a memória dele.",
+          "Um computador com 4 GB de memória roda dois ou três trabalhos ao mesmo tempo, um com 8 GB cerca de nove, 16 GB cerca de 22 e 32 GB cerca de 48. Um Mac ou um PC roda até oito. Navegadores e áreas de trabalho que os agentes deixam abertos também usam memória. Para uma fila menor, use um computador com mais memória, ou conecte outro e divida os agentes entre eles em **Configurações\u00a0›\u00a0Dispositivos**. Workspaces que dividem um computador dividem a memória dele.",
         ],
       },
       {
@@ -278,6 +279,48 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
       },
     ],
   },
+  "agent-packages": packageGuide({
+    title: "Como criar um arquivo .agentes",
+    summary:
+      "Monte uma equipe com um único arquivo. O Lodi mostra o que vai entrar no workspace e cada app que precisa da sua autorização.",
+    skill: "Ensine um agente a montar o pacote",
+    install:
+      "Copie o bloco abaixo para um arquivo chamado `SKILL.md`. Compacte só esse arquivo em `create-agent-package.zip`. Em **Skills › Ensinar algo novo › Arquivo .zip** na web ou **Skills › Instalar skill › Enviar .zip** no celular, escolha o ZIP, instale a skill e selecione o agente que vai usá-la.",
+    ask: "Peça ao agente, por exemplo, “Crie um .agentes para uma dupla de vídeo. Inclua um quadro de edição, um guia na wiki e acesso ao Notion só para quem escreve os roteiros.”",
+    description:
+      "Use para criar, revisar ou corrigir um pacote .agentes com agentes, skills, wiki, quadro, rotinas, solicitações de MCP e plugins para o Lodi.",
+    plan: "Defina a função e as entregas de cada agente com a pessoa. Confirme o fuso das rotinas e quem precisa de cada app. Use apenas arquivos fornecidos ou criados para esta equipe.",
+    optional:
+      "O exemplo na skill mostra os campos opcionais. Retire o que a pessoa não pediu. Use até 40 skills, 100 páginas wiki, 40 colunas, 100 tarefas e 20 rotinas. Os valores de stage são todo, in_progress, in_review, done e canceled. Use HH:mm e fuso IANA. Omita weekdays para rodar todo dia.",
+    files:
+      "Liste cada skill em skills e nos agentes que vão usá-la. O nome em skills/brief/SKILL.md precisa ser brief. Guarde os anexos ao lado dele. Crie wiki/studio.md com o texto da página. O campo folder indica onde ela aparece na wiki.",
+    validate:
+      "Confira os nomes únicos, a coluna de cada tarefa, os agentes citados e todos os caminhos. Exclua arquivos ocultos, links simbólicos e arquivos fora da lista. Limite de 3.000 arquivos e 256 MiB antes e depois da compactação.",
+    deliver:
+      "Use run_code ou um compactador disponível para criar um ZIP com manifest.json na raiz. Use o sufixo .agentes, reabra e teste o ZIP e confira o JSON. Entregue pelo upload_file ou anexe o pacote. Sem ferramenta para gerar arquivos, entregue os conteúdos e os passos para compactar. Avise que a pessoa confirma no Lodi e depois autoriza cada app.",
+    manifest: "Comece pelo manifest.json",
+    minimal:
+      "Crie uma pasta vazia chamada team e salve manifest.json em UTF-8. Use version 1, um name e de 1 a 20 agentes com name, handle e instructions. Cada handle deve ser único, ter de 2 a 32 letras minúsculas sem acento, números, hífens ou sublinhados e começar por letra ou número.",
+    instructions: "Leia a pauta e escreva uma lista de cenas para o vídeo.",
+    resources: "Inclua skills, wiki, quadro e rotinas",
+    connections: "Peça conexões MCP",
+    purpose: "Consultar as pautas aprovadas antes de escrever o roteiro.",
+    safety:
+      "Em mcps, peça até 10 conexões. Informe agents com os handles e why com o motivo. Use connector com o ID do catálogo ou url com um endereço HTTPS público sem parâmetros. Nunca inclua chaves, tokens, senhas, cabeçalhos ou comandos.",
+    signIn:
+      "Depois da instalação, escolha **Conectar** no card do Lodi e entre no serviço. Se ele pedir uma chave, digite só no formulário da conexão. Uma conta pessoal nova dá leitura e escrita aos agentes indicados. Para uma conta já conectada, escolha **Revisar acesso**. Você pode voltar ao card mais tarde.",
+    plugins: "Peça plugins",
+    pluginRule:
+      "Em plugins, peça até 10, cada um para um agente. Informe plugin com o ID (heygen, whatsapp, x-api, telegram, app-store-connect ou google-play), agent com o handle e why com o motivo. Nunca inclua chaves, contas, números de telefone ou comandos.",
+    pluginInstall:
+      "Depois da instalação, escolha **Instalar** ao lado de cada plugin no card do Lodi e siga os passos. Instalar um plugin liga **Rodar código** no agente.",
+    video: "Transformar os roteiros aprovados em vídeos com avatar.",
+    send: "Compacte e envie ao Lodi",
+    archive:
+      "Compacte o conteúdo da pasta team, deixando manifest.json no topo. Salve como `team.agentes`. Se preferir, execute este código com Python 3 na pasta que contém team.",
+    review:
+      "Anexe um arquivo por mensagem na conversa com o Lodi ou mencione @lodi no canal. Abra **Conferir conteúdo** para revisar cada item e seu texto, desmarcar o que não quiser e editar os agentes. Só quem enviou pode escolher **Instalar pacote**. As rotinas ficam ativas. Um agente cujo @ já está em uso recebe o próximo livre, como @luma-2. Se o nome de uma skill ou coluna estiver em uso, nada é instalado. Deixe esse item de fora ou corrija o pacote e envie de novo.",
+  }),
   import: {
     title: "Trazer os seus agentes",
     summary:
@@ -305,6 +348,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
         blocks: [
           "Chaves, senhas, logins e histórico de conversa nunca vêm: os agentes pensam com a IA do workspace. Algumas coisas ainda não têm equivalente aqui, ou nunca devem viajar num arquivo. Dá para recriar depois.",
           "Arquivos e pastas são lidos no seu navegador. Um link do GitHub passa pelo servidor do workspace. Arquivos de chaves e de login nunca são abertos, e nada muda até você confirmar.",
+          "Para criar uma equipe em um arquivo, veja [como montar um .agentes com uma skill](/help/agent-packages#skill).",
         ],
       },
       {
@@ -405,15 +449,13 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
       {
         id: "permissions",
         heading: "Memória não dá permissão",
-        blocks: [
-          "Nada na memória deixa um agente fazer mais. O que ele pode fazer continua em **Ferramentas e acesso**.",
-        ],
+        blocks: ["Nada na memória deixa um agente fazer mais. O que ele pode fazer continua em **Aplicativos**."],
       },
       {
         id: "proposals",
         heading: "Melhorias dos agentes",
         blocks: [
-          "Quando uma lição se repete, o agente pode propor mudar as próprias instruções ou o contexto do workspace. Uma revisão do agente aplica a mudança se ela fizer sentido, escrita como uma regra curta, ou deixa de fora e diz por quê. Toda mudança aparece em Melhorias dos agentes, e dá para desfazer. Uma mudança desfeita vira lição, para o agente não repetir.",
+          "Quando uma lição se repete, o agente pode propor mudar as próprias instruções ou o contexto do workspace. O agente avalia a proposta e explica por que aplicou a mudança ou a deixou de fora. Na **Caixa de entrada**, escolha o filtro **Melhorias dos agentes** para ver o histórico e desfazer mudanças que você pode editar. Uma mudança desfeita vira lição para o agente não a repetir.",
         ],
       },
     ],
@@ -426,7 +468,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
         id: "what",
         heading: "O que pede antes",
         blocks: [
-          "Quando um agente quiser fazer merge, deploy, rollback, mandar algo para fora ou apagar dados, ele pede antes. Esse é o nível **Só o arriscado**, em que todo agente começa. Na página do agente, em **Aprovações**, **Sempre perguntar** faz ele pedir antes de mudar qualquer coisa, e **Nunca perguntar** faz ele não pedir nada, nem em merge, deploy, pagamentos e rotinas. O pedido aparece em **Aprovações** e na conversa, com a ação exata e o porquê.",
+          "Quando um agente quiser fazer merge, deploy, rollback, mandar algo para fora ou apagar dados, ele pede antes. Esse é o nível **Só o arriscado**, em que todo agente começa. Na página do agente, em **Aprovações**, **Sempre perguntar** faz ele pedir antes de mudar qualquer coisa, e **Nunca perguntar** faz ele não pedir nada, nem em merge, deploy e pagamentos. A única exceção é o que chega de fora: numa execução iniciada pelo webhook de uma rotina ou pela mensagem de um app integrado, o agente não roda comandos no computador nem muda apps conectados além das ações da própria rotina. Se só sistemas da equipe chamam esse webhook, quem criou a rotina pode ligar **Vem de um sistema nosso** nos ajustes do webhook, e as execuções dela funcionam como as de qualquer rotina. O pedido aparece em **Aprovações** e na conversa, com a ação exata e o porquê.",
         ],
       },
       {
@@ -434,14 +476,14 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
         heading: "Uma vez, ou sempre",
         blocks: [
           "Aprovar vale para uma ação exata, com os valores dela. Se o agente mudar qualquer coisa, ele pede de novo.",
-          "**Aprovar sempre** deixa o agente fazer esse tipo de ação daqui em diante, com quaisquer valores, sem pedir. No pedido de uma rotina, **Sempre nesta rotina** faz o mesmo só para ela. **Aprovar sempre** aparece para qualquer tipo de ação, merge e deploy também, enquanto o agente estiver em **Só o arriscado**. **Sempre nesta rotina** não aparece para merge, deploy, rollback e afins. Para desfazer, vá em **Ferramentas e acesso** na página do agente, ou nos ajustes da rotina.",
+          "**Aprovar sempre** deixa o agente fazer esse tipo de ação daqui em diante, com quaisquer valores, sem pedir. No pedido de uma rotina, **Sempre nesta rotina** faz o mesmo só para ela. **Aprovar sempre** fica no menu **⋯** do pedido, e não no próprio cartão. Aparece só enquanto o agente estiver em **Só o arriscado**, para merge e deploy também, mas nunca em envios de uma caixa de e-mail (quem decide é o dono dela), em pedidos que o próprio agente escolheu fazer a alguém, nem quando algo de fora iniciou a execução, como o webhook de uma rotina. **Sempre nesta rotina** não aparece para merge, deploy, rollback e afins. Para desfazer, vá em **Aplicativos** na página do agente, ou nos ajustes da rotina.",
         ],
       },
       {
         id: "tool-levels",
         heading: "Cada ferramenta de um app conectado",
         blocks: [
-          "Cada ferramenta de um app conectado pelo endereço tem um nível próprio, escolhido em **Configurações\u00a0›\u00a0Conectores e MCPs**, nas ferramentas daquela conexão. Na página do agente, **Ferramentas e acesso** mostra quais apps e ferramentas ele pode usar.",
+          "Cada ferramenta de um app conectado pelo endereço tem um nível próprio, escolhido em **Configurações\u00a0›\u00a0Aplicativos**, nas ferramentas daquela conexão. Na página do agente, **Aplicativos** mostra quais apps e ferramentas ele pode usar.",
           {
             list: [
               "**Só consulta**: lê e não muda nada. Nunca pergunta.",
@@ -450,7 +492,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
               "**Desligada**: os agentes não recebem.",
             ],
           },
-          "**Nunca perguntar**, na página do agente, vem antes de tudo isso: um agente nesse nível não pede nada, nem numa ferramenta em **Pede sua aprovação**. Quando um nível muda com pedidos esperando, os que não perguntariam mais são cancelados, e o agente faz de novo, sem cartão.",
+          "**Nunca perguntar**, na página do agente, vem antes de tudo isso: um agente nesse nível não pede nada, nem numa ferramenta em **Pede sua aprovação**. Quando um nível muda com pedidos esperando, os que não perguntariam mais são cancelados, e o agente faz de novo, sem cartão. O que chega de fora, como descrito acima, é recusado em vez de feito.",
         ],
       },
       {
@@ -622,7 +664,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
               "A página ou a tela que um agente está usando, inclusive capturas",
             ],
           },
-          "A TypeSafe roda o Jev nos Estados Unidos e não treina os modelos dela com o que você envia. Ela guarda os dados pelo tempo necessário para operar o serviço. A TypeSafe oferece retenção zero nos planos enterprise.",
+          "A TypeSafe roda o Jev nos Estados Unidos e em outras regiões onde opera, e não treina os modelos dela com o que você envia. Ela guarda os dados pelo tempo necessário para operar o serviço. A TypeSafe oferece retenção zero nos planos enterprise.",
           "Política de privacidade da TypeSafe: https://typesafe.ai/legal/privacy-policy. Contrato de tratamento de dados: https://typesafe.ai/legal/data-processing.",
           "Com uma chave do OpenRouter, os mesmos pedidos passam pelo OpenRouter a caminho da TypeSafe, sob os termos do OpenRouter e as suas configurações de privacidade lá: https://openrouter.ai/privacy.",
         ],
@@ -861,7 +903,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
           {
             code: "docker compose stop agentes\ndocker compose exec -T postgres dropdb -U agentes --force agentes\ndocker compose exec -T postgres createdb -U agentes agentes\ndocker compose exec -T postgres pg_restore -U agentes -d agentes --exit-on-error < agentes.dump\ndocker compose start agentes",
           },
-          "Restaure na versão que fez a cópia ou numa mais nova.",
+          "Restaure na versão que fez a cópia ou numa mais nova. Para backups contínuos, que restauram para qualquer momento (`BACKUP_MODE=pitr`, com WAL-G), veja o guia completo abaixo.",
         ],
       },
       {
@@ -911,7 +953,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
         blocks: [
           {
             list: [
-              "Em **Configurações › Conectores e MCPs › Integrações**, clique em **Conectar um app**, dê um nome e escolha os canais.",
+              "Em **Configurações › Aplicativos › Integrações**, clique em **Conectar um app**, dê um nome e escolha os canais.",
               "Se quiser, adicione um endereço de webhook: cada resposta de agente nos canais dele vai para lá, assinada com [Standard Webhooks](https://www.standardwebhooks.com).",
               "Copie o token e o segredo do webhook. Eles aparecem uma vez só.",
               "Poste a primeira mensagem de cada conversa de fora sem `thread_id`, e o resto com o `id` dela como `thread_id`. Mande as respostas dessa conversa de volta para a pessoa.",
@@ -1007,10 +1049,9 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
           "A barra lateral tem os canais, os agentes e suas mensagens diretas, com as ferramentas que você deixa à vista no topo e o resto em **Mais**. **Ir para…** (⌘K, ou Ctrl+K) abre qualquer uma pelo nome.",
           {
             list: [
-              "**Caixa de entrada**: Tudo o que espera uma resposta sua",
+              "**Caixa de entrada**: Tudo o que espera uma resposta sua. Use o filtro **Melhorias dos agentes** para ver o que mudou e por quê.",
               "**Início**: O seu dia: o que espera você e o que os seus agentes estão fazendo",
               "**Aprovações**: O que os agentes pedem para você liberar",
-              "**Melhorias dos agentes**: O que os agentes mudaram, e por quê",
               "**Threads**: Conversas que seguem à parte, e as missões",
               "**Tarefas**: O trabalho da equipe, de pessoas e agentes",
               "**Wiki**: O que a equipe sabe, escrito para todos",
@@ -1035,6 +1076,23 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
         ],
       },
       {
+        id: "skills",
+        heading: "Skills pessoais e do time",
+        blocks: [
+          "Qualquer pessoa pode pedir a um agente que crie uma skill. Diga “Transforme isso numa skill para o time” ou “Guarde essa skill só para mim”. Em workspaces com mais de uma pessoa, se você não disser para quem é, o agente pergunta antes de salvar. Escolha **Só eu** ou **Todo o time**.",
+          "Para compartilhar uma skill pessoal, peça “Compartilhe minha skill relatorio-semanal com o time”. Se você criou uma skill do time, também pode pedir para torná-la pessoal. A skill mantém o link e os arquivos atuais. As versões anteriores e o histórico de uso ficam de fora.",
+          "Todos veem as skills do time em **Skills**. Só quem pode editar um agente pode ativá-las nele. O agente usa uma skill pessoal apenas para quem é dono dela.",
+        ],
+      },
+      {
+        id: "sectors",
+        heading: "Setores",
+        blocks: [
+          "Um setor agrupa agentes e canais por área, cliente ou o que fizer sentido, e não muda nenhuma permissão. **Equipe\u00a0›\u00a0Setores** lista todos, com quem lidera cada um, seus agentes e seus canais. O campo **Setor** de um canal ou de um agente termina com **Gerenciar setores**, que abre essa lista.",
+          "Quem gerencia agentes cria, edita, junta e exclui setores ali, pelo menu de cada cartão. Dois setores nunca têm o mesmo nome. Para juntar setores duplicados, escolha **Juntar com outro** em um deles: os agentes e canais dele passam para o outro, e ele é excluído. Excluir um setor não exclui agentes nem canais: eles vão para **Sem setor**.",
+        ],
+      },
+      {
         id: "settings",
         heading: "Configurações",
         blocks: [
@@ -1051,7 +1109,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
               "**Configurações\u00a0›\u00a0Cargos**: Cada cargo soma permissões, canais e agentes.",
               "**Configurações\u00a0›\u00a0Cofre**: Senhas, chaves e contatos dos agentes. Senhas eles nunca veem.",
               "**Configurações\u00a0›\u00a0Agentes e acesso**: O que cada agente pode usar: um nível por conector.",
-              "**Configurações\u00a0›\u00a0Conectores e MCPs**: Serviços e servidores MCP, conectados para a equipe ou só para você.",
+              "**Configurações\u00a0›\u00a0Aplicativos**: Serviços e servidores MCP, conectados para a equipe ou só para você.",
               "**Configurações\u00a0›\u00a0Skills**: Instruções em Markdown que os agentes abrem quando precisam.",
               "**Configurações\u00a0›\u00a0Armazenamento**: Onde ficam os arquivos do workspace.",
               "**Configurações\u00a0›\u00a0Dispositivos**: Computadores, servidores e celulares em que os agentes trabalham.",
@@ -1076,7 +1134,7 @@ export const helpPtBR: Record<HelpSlug, HelpDocument> = {
             list: [
               "Convidar alguém: **Convidar pessoas** no menu do workspace, ou **Configurações\u00a0›\u00a0Convites**.",
               "Dar uma IA aos agentes: **Configurações\u00a0›\u00a0IA e uso**, com um plano que você já paga ou uma chave de API ([planos e contas de IA](/help/ai-plans)).",
-              "Conectar um app como e-mail, agenda ou GitHub: **Configurações\u00a0›\u00a0Conectores e MCPs**, e depois escolha quais agentes o usam em **Configurações\u00a0›\u00a0Agentes e acesso**.",
+              "Conectar um app como e-mail, agenda ou GitHub: **Configurações\u00a0›\u00a0Aplicativos**, e depois escolha quais agentes o usam em **Configurações\u00a0›\u00a0Agentes e acesso**.",
               'Fazer algo com hora marcada: peça a um agente ("toda segunda às 9, …") e ele cria uma rotina. **Rotinas** lista todas.',
               "Dar a um agente um computador para trabalhar: **Configurações\u00a0›\u00a0Dispositivos** ([seus computadores e celulares](/help/computers)).",
               "Usar o workspace no computador ou no celular: **Configurações\u00a0›\u00a0Apps do agentes.chat**.",

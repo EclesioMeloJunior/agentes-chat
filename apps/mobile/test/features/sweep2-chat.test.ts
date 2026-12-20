@@ -25,7 +25,7 @@ describe("no screen or sheet of the conversation opens with the keyboard up", ()
     const search = src("features/search/ConversationSearch.tsx");
     expect(search).not.toContain("autoFocus");
     // Picking an operator still puts the caret back in the field: that is an answer to a tap in the sheet.
-    expect(search).toContain("field.current?.focus();");
+    expect(search).toContain("focusSearchField(field.current);");
   });
 });
 
@@ -58,11 +58,12 @@ describe("a channel's members", () => {
     return file.slice(at, next < 0 ? undefined : next);
   };
 
-  test("the list is a pushed list under the large title, read again on a pull, the search first under the title", () => {
+  test("the list is a pushed list under the large title, read again on a pull, the search first, no caption", () => {
     const list = screen("ChannelMembersScreen");
     expect(list).toMatch(/<PushedLargeTitle\s+title=\{t\("shell\.members"\)\}\s+grouped\s+keyboard\s+refreshControl=/);
     expect(list).toContain("const pull = usePullRefresh(roster.refetch);");
-    expect(list.indexOf("<SearchField")).toBeLessThan(list.indexOf('t("channelMembers.caption")'));
+    expect(list.indexOf("<SearchField")).toBeGreaterThan(-1);
+    expect(list).not.toContain('t("channelMembers.caption")');
     expect(list).toContain("<Locked when={removal.pending}");
   });
 
@@ -126,8 +127,6 @@ describe("the kit's presses and rulers", () => {
 describe("a field's return key goes on", () => {
   test("a secret request's field, its only one, sends on the return key", () => {
     const card = src("features/chat/SecretCard.tsx");
-    // No username field on the card any more (ADR 0273): the secret's own field is the last one.
-    expect(card).not.toContain("value={username}");
     expect(card).toMatch(/returnKeyType="send"/);
   });
 });

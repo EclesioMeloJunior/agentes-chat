@@ -22,7 +22,7 @@ describe("the keyboard comes up only for a tap", () => {
     const create = src("features/new/NewScreen.tsx");
     expect(create).not.toContain("compose: true");
     expect(create).toContain("openDm({ agentId }, { replace: true })");
-    expect(create).toContain("openDm({ userId: p.userId }, { replace: true })");
+    expect(create).toContain("openDm({ userId }, { replace: true })");
   });
 
   test("the wiki editor's tools ride on the keys, never a bar's height behind them", () => {
@@ -67,9 +67,8 @@ describe("New and Chat with…", () => {
   });
 
   test("a search that found nobody offers to clear it", () => {
-    for (const file of ["features/new/NewScreen.tsx", "features/new/ChatTargets.tsx"]) {
-      expect({ file, clear: src(file).includes('label={t("filters.clearSearch")}') }).toEqual({ file, clear: true });
-    }
+    expect(src("features/new/ChatTargets.tsx")).toContain('label={t("filters.clearSearch")}');
+    expect(src("features/new/NewScreen.tsx")).toContain('onClear={() => setQ("")}');
     expect(src("features/new/NewChatPicker.tsx")).toContain('onClear={() => setQ("")}');
   });
 
@@ -83,9 +82,9 @@ describe("New and Chat with…", () => {
 describe("headers", () => {
   test("the wiki's graph: a clear bar on both platforms, its title, back and status bar white over the night", () => {
     const map = src("features/wiki/WikiMap.tsx");
-    expect(map).toContain('<PushedHeader title={t("wiki.graph")} plate />');
+    expect(map).toMatch(/<PushedHeader\s+title=\{t\("wiki\.graph"\)\}\s+plate\s/);
     // White in the bar's own type: Material 3's Title Large on Android, the system's title on iOS.
-    expect(map).toContain('headerTintColor: "#ffffff", headerTitleStyle: barTitleStyle("#ffffff")');
+    expect(map).toMatch(/headerTintColor: "#ffffff",\s+headerTitleStyle: barTitleStyle\("#ffffff"\)/);
     expect(map).toContain('{focused ? <StatusBar style="light" /> : null}');
     // Under a clear bar the filters' `headerHeight + 8` is right on both platforms (an opaque one doubled it).
     const layout = readFileSync(join(import.meta.dir, "../../app/(app)/(main,sheet)/_layout.tsx"), "utf8");

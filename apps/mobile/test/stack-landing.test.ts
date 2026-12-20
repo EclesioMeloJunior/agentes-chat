@@ -29,8 +29,8 @@ describe("the app's stack: every screen pushed with its bar and a way back, unle
       const file = name === "(tabs)" ? join(MAIN, "(tabs)", "_layout.tsx") : join(MAIN, `${name}.tsx`);
       expect({ name, exists: existsSync(file) }).toEqual({ name, exists: true });
     }
-    // A conversation keeps its opaque bar (its list lays out below it); the tabs keep none of their own.
-    expect(ownOptionsOf("chat/[channelId]")).toBe("solid,");
+    // Conversations set their own bar before the first layout. The tabs keep none of their own.
+    expect(ownOptionsOf("chat/[channelId]")).toBe("chat,");
     expect(ownOptionsOf("(tabs)")).toBe("base,");
   });
 });

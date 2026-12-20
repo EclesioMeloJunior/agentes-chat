@@ -8,6 +8,7 @@ import {
   AppMark,
   Button,
   Card,
+  CardHeader,
   Dialog,
   DialogBody,
   DialogFooter,
@@ -60,12 +61,13 @@ export function IntegrationAppsSection() {
   return (
     <>
       <Card aria-labelledby="integrations-api" className="apps-server">
-        <span className="list-col apps-server__text">
-          <h2 id="integrations-api" className="ac-card__title">
-            {t("integrations.api")}
-          </h2>
-          <span className="small muted">{t("integrations.apiHelp")}</span>
-        </span>
+        <div className="apps-server__text">
+          <CardHeader
+            id="integrations-api"
+            title={t("integrations.api")}
+            hint={{ name: t("common.about", { label: t("integrations.api") }), text: t("integrations.apiHelp") }}
+          />
+        </div>
         <div className="apps-server__address">
           <CommandBlock command={addresses.api} copied={t("integrations.apiCopied")} />
           <CommandBlock command={addresses.mcp} copied={t("integrations.apiCopied")} />

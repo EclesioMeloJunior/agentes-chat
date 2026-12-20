@@ -88,4 +88,7 @@ test("a run waiting on its limit can be canceled: its note names the run, and sa
   const canceled = { ...note, usageWait: { ...note.usageWait, canceled: true } };
   expect(usageWaitOf(canceled)?.canceled).toBe(true);
   expect(serverBody(t, "x", canceled, "en")).toContain("chat.body.usage_wait_canceled");
+  // It failed meanwhile: its note says it won't run, and why.
+  const failed = { ...note, usageWait: { ...note.usageWait, canceled: true, reason: "failed" } };
+  expect(serverBody(t, "x", failed, "en")).toContain("chat.body.usage_wait_failed");
 });

@@ -1,5 +1,4 @@
-import { type SearchHit, useSearch } from "@agenteschat/client";
-import { hitText } from "@agenteschat/client/lib/media";
+import type { SearchHit } from "@agenteschat/client";
 import {
   groupHitsByPlace,
   SEARCH_HAS,
@@ -37,16 +36,15 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Face } from "../shared/Face";
-import { LoadFailed } from "../shared/FirstUse";
-import { useOrgId, useWhen } from "../shared/hooks";
+import { LoadFailed, NoResults } from "../shared/FirstUse";
+import { useOrgId } from "../shared/hooks";
 import { previewOf } from "../shared/logic";
 import { ActionList, Tile } from "../shared/parts";
-import { hitHref } from "./logic";
+import { useSearchHits } from "./hooks";
+import { hitHref, searchPreview } from "./logic";
+import { ResultGroup } from "./ResultGroup";
 
-/**
- * One size for every result's face or tile, in the search tab and in a conversation's search: as large as an avatar,
- * so on Android its row keeps Material's avatar column for it (`ActionItem.avatar`).
- */
+/** Faces and tiles in the operator picker use Material's avatar column (`ActionItem.avatar`). */
 export const RESULT_LEAD = 32;
 
 const CHIP_OUT = FadeOut.duration(120);
@@ -194,7 +192,7 @@ export function OperatorPicker({
     op === "from" || op === "mentions"
       ? suggestActors(typing.value, directory.actors).map((a) => ({
           key: `${a.type}:${a.id}`,
-          leading: <Face who={a} size={30} live={false} />,
+          leading: <Face who={a} size={RESULT_LEAD} live={false} />,
           avatar: true,
           label: a.name,
           ...(a.handle ? { hint: `@${a.handle}` } : {}),
@@ -204,7 +202,7 @@ export function OperatorPicker({
       : op === "in"
         ? suggestPlaces(typing.value, directory.places).map((p) => ({
             key: p.id,
-            leading: <Tile icon={p.dm ? "chat" : "hash"} size={30} />,
+            leading: <Tile icon={p.dm ? "chat" : "hash"} size={RESULT_LEAD} />,
             avatar: true,
             label: p.dm ? t("searchPage.dm", { name: p.name }) : p.name,
             oneLine: true,
@@ -279,20 +277,32 @@ export function FilteredResults({
   onPick?: (hit: SearchHit) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const when = useWhen();
-  const hits = useSearch(useOrgId(), text, ["message"], searchFilterInput(chips, sort));
+  const filters = searchFilterInput(chips, sort);
+  const hits = useSearchHits(useOrgId(), text, ["message"], filters);
   const list = hits.data ?? [];
+  const empty = hits.isSuccess && !hits.isPlaceholderData && list.length === 0;
+  const emptyTitle = empty
+    ? t("mobile.find.nothing", { q: text.trim() || chips.map((c) => searchChipLabel(t, i18n.language, c)).join(" ") })
+    : "";
   const place = (id: string) => directory.places.find((p) => p.id === id);
   const placeName = (id: string) => {
     const p = place(id);
-    return p ? (p.dm ? t("searchPage.dm", { name: p.name }) : `#${p.name}`) : "";
-  };
-  // A thread's group: its title, and in a channel "thread in #channel" (a DM's needs no where).
-  const threadName = (title: string, channelId: string) => {
-    const p = place(channelId);
-    return [title, p && !p.dm ? t("searchPage.panel.threadIn", { channel: p.name }) : null].filter(Boolean).join(" · ");
+    return p ? (p.dm ? t("searchPage.dm", { name: p.name }) : `#${p.name}`) : t("mobile.find.messages");
   };
   const terms = searchTerms(text);
+  const query = JSON.stringify([text, filters]);
+  // Without a thread title, its first message can be a whole paragraph.
+  const threadName = (title: string, channelId: string) => {
+    const p = place(channelId);
+    const name = searchPreview(previewOf(title), terms).text;
+    const where = p && !p.dm ? t("searchPage.panel.threadIn", { channel: p.name }) : null;
+    return [name, where].filter(Boolean).join(" · ") || t("mobile.chat.thread");
+  };
+  const open = (hit: SearchHit) => {
+    onOpen();
+    if (onPick) onPick(hit);
+    else router.push(hitHref(hit));
+  };
   return (
     <View>
       <Filters
@@ -301,66 +311,51 @@ export function FilteredResults({
         onChange={(s) => onSort(s as SearchSort)}
       />
       <View style={styles.res}>
-        <View style={styles.bar}>
-          <Text tone="faint" accessibilityRole="text">
-            {list.length >= 100
-              ? t("searchPage.countMore", { count: 100 })
-              : list.length > 0
-                ? t("searchPage.count", { count: list.length })
-                : ""}
-          </Text>
-          {onClear && chips.length > 0 ? (
-            // The kit's quiet button (its press, its tap, its 44-point target): × takes every filter off.
-            <Button
-              variant="ghost"
-              size="sm"
-              icon="x"
-              label={t("searchPage.filtersApplied", { count: chips.length })}
-              onPress={onClear}
-            />
-          ) : null}
-        </View>
+        {!empty ? (
+          <View style={styles.bar}>
+            <Text tone="faint" accessibilityRole="text">
+              {hits.isPlaceholderData
+                ? ""
+                : list.length >= 100
+                  ? t("searchPage.countMore", { count: 100 })
+                  : list.length > 0
+                    ? t("searchPage.count", { count: list.length })
+                    : ""}
+            </Text>
+            {onClear && chips.length > 0 ? (
+              // The kit's quiet button (its press, its tap, its 44-point target): × takes every filter off.
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="x"
+                label={t("searchPage.filtersApplied", { count: chips.length })}
+                onPress={onClear}
+              />
+            ) : null}
+          </View>
+        ) : null}
         {/* The results' own shape while they come, never a spinner. */}
         {hits.isLoading ? <SkeletonList rows={3} /> : null}
         {hits.isError && !hits.data ? <LoadFailed onRetry={() => void hits.refetch()} /> : null}
         <Refreshing busy={hits.isPlaceholderData} label={t("common.loading")}>
-          {groupHitsByPlace(list).map((g) => (
-            <View key={g.key}>
-              <SectionHeader title={g.thread ? threadName(g.thread.title, g.channelId) : placeName(g.channelId)} />
-              <View style={styles.list}>
-                <ActionList
-                  items={g.hits.map((h) => ({
-                    key: h.sourceId,
-                    leading: h.author ? (
-                      <Face who={h.author} size={RESULT_LEAD} live={false} />
-                    ) : (
-                      <Tile icon="chat" size={RESULT_LEAD} />
-                    ),
-                    avatar: true,
-                    label: previewOf(hitText(t, h)),
-                    marks: terms,
-                    hint: [h.author?.name, when.short(h.createdAt)].filter(Boolean).join(" · "),
-                    onPress: () => {
-                      onOpen();
-                      if (onPick) onPick(h);
-                      else router.push(hitHref(h));
-                    },
-                  }))}
-                />
-              </View>
-            </View>
-          ))}
-          {hits.isSuccess && list.length === 0 ? (
-            <EmptyState
-              size="inline"
-              title={t("mobile.find.nothing", {
-                q: text.trim() || chips.map((c) => searchChipLabel(t, i18n.language, c)).join(" "),
-              })}
-              {...(onClear && chips.length > 0
-                ? { action: <Button variant="secondary" size="sm" label={t("filters.clearAll")} onPress={onClear} /> }
-                : {})}
-            />
-          ) : null}
+          <View pointerEvents={hits.isPlaceholderData ? "none" : "auto"} aria-hidden={hits.isPlaceholderData}>
+            {groupHitsByPlace(list).map((g) => (
+              <ResultGroup
+                key={g.key}
+                title={g.thread ? threadName(g.thread.title, g.channelId) : placeName(g.channelId)}
+                query={query}
+                items={g.hits.map((hit) => ({ hit, onPress: () => open(hit) }))}
+                terms={terms}
+              />
+            ))}
+            {empty ? (
+              onClear && chips.length > 0 ? (
+                <NoResults icon="filter" title={emptyTitle} label={t("filters.clearAll")} onPress={onClear} />
+              ) : (
+                <EmptyState size="inline" title={emptyTitle} />
+              )
+            ) : null}
+          </View>
         </Refreshing>
       </View>
     </View>

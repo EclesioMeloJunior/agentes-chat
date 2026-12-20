@@ -1,14 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { and, eq, isNull, like, rowsOf, schema, sql } from "@agenteschat/db";
 import {
+  createDriveLink,
   createFileArtifact,
   drainOutbox,
   enqueue,
   enqueueWaitingResets,
   insertMessage,
+  inspectDriveLink,
   listMachineRequests,
   ORG_RESET_JOB,
   type OutboxJob,
+  openPublicDrive,
   postPersonMessage,
   RESET_ERASES,
   RESET_KEEPS,
@@ -20,7 +23,7 @@ import {
   scheduleDeletion,
   setDeletionHold,
 } from "../src";
-import { addMember, type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, SECRET, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(() => f?.close());
@@ -51,9 +54,7 @@ describe("workspace reset", () => {
         where c.table_schema = 'public' and c.column_name = 'org_id' and t.table_type = 'BASE TABLE'
           and c.table_name not like 'messages\\_%'`),
     ).map((r) => r.name);
-    // Empty since 0216 removed the forum; nothing reads them, so the next migration can drop them.
-    const dropped = ["forum_participants", "forum_topics", "forum_turns"];
-    const listed: string[] = [...RESET_KEEPS, ...RESET_TOMBSTONES, ...RESET_ERASES, ...dropped];
+    const listed: string[] = [...RESET_KEEPS, ...RESET_TOMBSTONES, ...RESET_ERASES];
     expect(new Set(listed).size).toBe(listed.length);
     expect([...listed].sort()).toEqual([...tables].sort());
   });
@@ -222,6 +223,11 @@ describe("workspace reset", () => {
       contentType: "text/plain",
       channelId: null,
     });
+    const links = { ...f.artifactDeps, secret: SECRET, publicUrl: "https://example.com" };
+    const { snapshot } = await inspectDriveLink(links, f.owner.id, f.org.id, { artifactId: file.id });
+    const { url } = await createDriveLink(links, f.owner.id, f.org.id, { artifactId: file.id, snapshot, minutes: 60 });
+    const token = new URL(url).pathname.slice("/s/".length);
+    expect((await openPublicDrive(links, token)).files.map((entry) => entry.title)).toEqual([file.title]);
     await f.db.insert(schema.usageRecords).values({
       orgId: f.org.id,
       agentId: f.agent.id,
@@ -250,6 +256,9 @@ describe("workspace reset", () => {
     expect(await count("usage_records")).toBe(1);
     expect(await count("artifacts")).toBe(0);
     expect(await count("artifact_versions")).toBe(0);
+    expect(await count("drive_public_items")).toBe(0);
+    expect(await count("drive_public_links")).toBe(0);
+    await expect(openPublicDrive(links, token)).rejects.toMatchObject({ code: "drive.link_unavailable" });
     for (const key of stored) expect(f.platformBlobs.objects.has(key)).toBe(false);
     expect(file.id).toBeTruthy();
 

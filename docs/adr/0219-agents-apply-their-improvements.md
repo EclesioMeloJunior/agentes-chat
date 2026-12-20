@@ -14,11 +14,11 @@
   `setup-tools.ts`, `team-week.ts`, `team-map.ts`, `sidebar-items.ts`; server `routes/app/memory.ts`
   (`POST …/proposals/{id}/undo`, the view's `decidedByAgent`, `review`, `reviewed`, `undoable`, `undoneBy`); client
   `api/queries.ts` (`useUndoProposal`), `lib/notifications.ts`, `lib/errors.ts`; web `components/ChatCards.tsx`
-  (`proposalOutcome`, `ProposalUndo`), `RightHandCards.tsx`, `TeamWeekCard.tsx`, `pages/ProposalsPage.tsx`,
+  (`proposalOutcome`, `ProposalAction`), `RightHandCards.tsx`, `TeamWeekCard.tsx`, `pages/InboxImprovements.tsx`,
   `NotificationsPage.tsx`, `NotificationParts.tsx`, `pages/agent/MemoryTab.tsx`, `pages/MemoryPage.tsx`; phone
-  `features/agents/logic.ts` (`proposalOutcome`), `InstructionProposalCard.tsx` (`UndoProposal`), `ProposalsScreen.tsx`,
-  `features/right-hand/SettingsCard.tsx`, `TeamWeekCard.tsx`, `features/activity/noticeTitle.ts`,
-  `features/memory/MemoryScreen.tsx`
+  `features/agents/logic.ts` (`proposalOutcome`), `InstructionProposalCard.tsx` (`UndoProposal`),
+  `features/activity/InboxImprovements.tsx`, `features/right-hand/SettingsCard.tsx`, `TeamWeekCard.tsx`,
+  `features/activity/noticeTitle.ts`, `features/memory/MemoryScreen.tsx`
 
 ## Context
 
@@ -154,6 +154,15 @@ lesson's rule refused, nobody may make it, the editors refused it) are written i
 was written in (`context_proposals.review_locale`, the view's `reviewLocale`). The apps show a line only through
 `reviewWords`: one written for people, or one from before on a text change (it took the text's language), or one of the
 server's own lines from before, said in the reader's language, and never one that names how the app stores things
-(`namesInternals`); every other line from before shows nothing but how the change ended, with "Apply anyway" or Undo.
+(`namesInternals`); every other line from before shows nothing but how the change ended, with "Make the change" or Undo.
 On the phone and the web a reviewed row's line stops at three lines (the whole of it where the change shows alone, in
 Agent improvements) and its action starts the line under the words, never beside them, where it took half the row.
+
+## Amendment (2026-12-07): the review is for what the person didn't decide
+
+What a person may change and asked for no longer comes here: it is made, or they get one question (ADR 0092, amendment
+of 2026-12-07). The review keeps the lessons of memory, an agent's own fixes, the weekly card and what the person who
+asked can't make. With no key and no judge it runs on the plan of the person who asked, or the one their agent thinks
+with; when that can't answer either, a change they can't make is sent to who can. The line that told people to add an
+API key is gone, and kept rows that still hold it don't show it. A row that deletes an agent is never reviewed: it waits
+for a click. "Apply anyway" is now "Make the change", under a question.

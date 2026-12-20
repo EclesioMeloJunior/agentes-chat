@@ -27,6 +27,7 @@ import {
   hostKey,
   listMachineOutages,
   listMachines,
+  MACHINE_TOOLS,
   machineCliInstall,
   moveAgentsFromMachine,
   NotFoundError,
@@ -85,19 +86,7 @@ const MachinePause = z
   .openapi("MachinePause");
 
 /** A tool a computer turns on or off (`RunnerTools`' keys). */
-const MachineTool = z.enum([
-  "claude",
-  "codex",
-  "cursor",
-  "opencode",
-  "grok",
-  "antigravity",
-  "devin",
-  "commands",
-  "browser",
-  "desktop",
-  "terminal",
-]);
+const MachineTool = z.enum(MACHINE_TOOLS);
 
 export const MachineAccess = z
   .object({
@@ -278,6 +267,19 @@ export const Machine = z
         description:
           "Whether the agent browser can run there (protocol 12, ADR 0040); null when its runner doesn't report it. Turned on by the person at the computer (`access.tools.browser`).",
       }),
+    desktop: z
+      .object({
+        available: z.boolean(),
+        reason: z.string().nullable().openapi({ description: "Why it can't, from the runner (what to install)." }),
+        code: z.string().nullable().openapi({
+          description: "That reason as a code the apps word (`desktop_install`…); null from older runners.",
+        }),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "Whether the agents' desktops can run there (protocol 18, ADR 0058). Null when its runner doesn't report it.",
+      }),
     desktopUse: z
       .object({
         available: z.boolean(),
@@ -305,12 +307,22 @@ export const Machine = z
           "A computer that borrows (the workspace's own, or on a self-hosted server this server's own or one marked the workspace's that doesn't lend): the person's computer whose internet its agents' web traffic uses now (ADR 0237), and who connected it. Null: its usual way out.",
       }),
     egressOffline: z
-      .object({ machineId: z.string(), name: z.string(), userName: z.string().nullable() })
+      .object({
+        machineId: z.string(),
+        name: z.string(),
+        userName: z.string().nullable(),
+        stalled: z.boolean().optional().openapi({
+          description: "Online, but its lent connections fail: it passes nothing on. Absent from an older server.",
+        }),
+        userId: z.string().nullable().optional().openapi({
+          description: 'Who connected it: they and who configures the workspace may turn "use only" off.',
+        }),
+      })
       .nullable()
       .optional()
       .openapi({
         description:
-          "The workspace's own computer: its agents use only this person's computer's internet (ADR 0237, \"Use only this computer's internet\"), and it is offline or paused, so they have none now. Null: they have internet.",
+          "The workspace's own computer: its agents use only this person's computer's internet (ADR 0237, \"Use only this computer's internet\"), and it is offline, paused or passing nothing on (`stalled`), so they have none now. Null: they have internet.",
       }),
     moving: z.boolean().optional().openapi({
       description:
@@ -320,6 +332,10 @@ export const Machine = z
     egressWaiting: z.boolean().optional().openapi({
       description:
         "The workspace's own computer, online, has its agents waiting for their way out: its network sends them only through a proxy and none works now, so their connections are refused for a while. A change comes as `machine.updated`.",
+    }),
+    noInternet: z.enum(["own", "ours"]).nullable().optional().openapi({
+      description:
+        "Its agents wait for its internet now: `own` its own connection is down (a person's computer or a server), `ours` our side reconnects the workspace's computer. Null: nothing waits on it. Absent from an older server.",
     }),
 
     disk: z
@@ -587,9 +603,14 @@ const ComputerQueue = z
           description:
             "Who it waits for: for the head, the running turn expected to end first; behind it, the agents ahead in line.",
         }),
+        since: z.string().nullable().openapi({ description: "When it started waiting for room; null: not known." }),
         ...QueueAccess,
       }),
     ),
+    full: z.boolean().openapi({
+      description:
+        "A provider's computer, not away, where a run waits because its memory is short: a bigger computer would shorten the wait. Never for a sign-in's limit, the spacing between agents' asks, or a line held by either.",
+    }),
   })
   .openapi("ComputerQueue");
 
@@ -1188,7 +1209,24 @@ export function machineAppRoutes(deps: AppDeps) {
         "Changes come as `machine.status` and `machine.agents_moved` org events; clients also poll while an outage is shown.",
       request: { params: OrgParams },
       responses: {
-        200: json(z.object({ outages: z.array(MachineOutage), targets: z.array(OutageTarget) })),
+        200: json(
+          z.object({
+            outages: z.array(MachineOutage),
+            targets: z.array(OutageTarget),
+            noInternet: z
+              .array(
+                z.object({
+                  machineId: z.string(),
+                  cause: z.enum(["lent_offline", "lent_stalled", "ours", "own"]),
+                  agentIds: z.array(z.string()),
+                }),
+              )
+              .openapi({
+                description:
+                  'Computers online whose agents wait for the internet (the one lent "only", or their own), with those agents: never outages, so the apps show no banner for them, only the agents\' presence.',
+              }),
+          }),
+        ),
         ...errors,
       },
     }),

@@ -1,0 +1,146 @@
+/*
+ * A change in a conversation (`ChangeInChat`, ADR 0092 §5): one of the agent's bubbles, as wide as its words up to the
+ * cards' width, with no title, mark or face (the message is the agent's already). Its sentence in ink; under it,
+ * quieter, what changes (the new words, two lines at most, or the new role, or the apps); then one quiet line: the one
+ * button when the viewer may make it, how it stands, "See the change" and Undo.
+ */
+.ag-chgs {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+/* A card's gap from the words above it, as every card in a message has (the kit's `--msg-card-gap`). */
+.ac-msg.ac-msg .ac-msg__body > :is(.ac-msg__text, .ac-msg-media) ~ .ag-chgs {
+  margin-top: var(--msg-card-gap);
+}
+/* Its own room outside a message (an inbox's open item): in one, the conversation's rhythm sets it. */
+:where(:not(.ac-msg__body)) > .ag-chgs {
+  margin-top: var(--space-2);
+}
+/* The agent's bubble, as a request in a message is (`.rq`): the bubbles' fill and cut corner, no hairline. */
+.ag-chg {
+  padding: var(--msg-card-pad);
+  font-size: var(--text-base);
+  line-height: 22px;
+  color: var(--ink);
+}
+.ag-chg > p {
+  margin: 0;
+}
+.ag-chg__sentence {
+  overflow-wrap: anywhere;
+}
+.ag-chg__sentence b {
+  font-weight: 600;
+}
+.ag-chg.is-undone .ag-chg__sentence {
+  color: var(--muted);
+}
+/* What the text says now, in one quiet paragraph that stops at its second line: the whole is behind "See the change". */
+.ag-chg__words {
+  margin-top: var(--space-1);
+  font-size: var(--text-md);
+  line-height: 20px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* A change that only takes words out shows them struck. */
+.ag-chg__words.is-gone {
+  text-decoration: line-through;
+}
+.ag-chg__set {
+  margin-top: var(--space-1);
+}
+/* A row per agent when they ended apart: its name in ink, how it ended, Undo where it applies. */
+.ag-chg__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--muted);
+}
+/* "Atlas · Aplicado pela Ada · Desfazer": one "·" between the parts. */
+.ag-chg__row-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-1);
+}
+.ag-chg__row-line > b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.ag-chg__row-state {
+  overflow-wrap: anywhere;
+}
+.ag-chg__row.is-made .ag-chg__row-state {
+  color: var(--ok);
+}
+/* The quiet line: the one button first, then how it stands, "See the change" and Undo, wrapping in a narrow bubble. */
+.ag-chg__foot {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--muted);
+}
+.ag-chg__foot:empty {
+  display: none;
+}
+/* The button stands clear of the words over it. */
+.ag-chg__foot:has(> .ac-btn--primary) {
+  margin-top: var(--space-3);
+}
+.ag-chg__state {
+  overflow-wrap: anywhere;
+}
+/*
+ * "See the change ›" and Undo read as one kind of thing: the line's words in its size, muted and bold, with no plate,
+ * so they sit on the sentence's edge and the line is as tall as its text, ink on hover.
+ */
+.ag-chg__foot > .rq__more {
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+}
+.ag-chg .ag-chg__undo {
+  color: var(--muted);
+  text-decoration: none;
+}
+.ag-chg .ag-chg__undo:hover {
+  color: var(--ink);
+}
+.ag-chg__diff {
+  margin-top: var(--space-3);
+}
+/*
+ * Waiting for the viewer's click where requests dock over the composer: a request card there (`RequestCard`), its
+ * sentence the card's words and, under them, what changes as its bubble says it.
+ */
+.ag-chg__what {
+  margin-top: var(--space-1);
+}
+.ag-chg__what > p {
+  margin: 0;
+}
+/* "See the change" on the words' edge, its plate reaching out by its padding, as a request's own "See …". */
+.ag-chg__what > .rq__more {
+  margin: var(--space-1) 0 0 calc(-1 * var(--space-2));
+}
+/* "Ver" in the bar: the question lights up for a moment where it landed, as every request does. */
+@media (prefers-reduced-motion: no-preference) {
+  .ag-chg.rq--flash {
+    animation: rq-flash 1.4s var(--out);
+  }
+}

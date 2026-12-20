@@ -5,7 +5,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import type { CommandProfile } from "@agenteschat/adapters/command-policy";
 import type { AgentScope } from "@agenteschat/adapters/machine-protocol";
-import { isAccountId } from "@agenteschat/adapters/machine-protocol";
+import { freshPromptOf, isAccountId } from "@agenteschat/adapters/machine-protocol";
 import { redactSecrets } from "@agenteschat/adapters/secret-box";
 import { ACCOUNT_MISSING_MESSAGE, accountEnv, cursorKeyOf, withoutContainers, withoutSignIns } from "./accounts";
 import {
@@ -89,6 +89,8 @@ export interface CursorBrainTurnRequest {
   model?: string;
   system: string;
   prompt: string;
+  /** `FRESH_PROMPT_PROTOCOL`: the turn as a new session reads it (`freshPromptOf`). */
+  promptFresh?: string;
   mcp: { token: string; url?: string; tools?: string };
   agent?: AgentScope;
   account?: string;
@@ -431,6 +433,8 @@ export interface CursorTurnInput {
   model?: string;
   system: string;
   prompt: string;
+  /** The whole conversation (`freshPromptOf`): what a new session reads instead of `prompt`, when resume was asked. */
+  promptFresh?: string;
   mcp: { token: string; url?: string };
   /** The account (its chats are its own): its folder, and its key when it was made with one. */
   account?: { id: string; home: string; key?: string };
@@ -473,9 +477,11 @@ export async function runCursorTurn(input: CursorTurnInput, opts: CursorTurnOpti
   }
   const chatKey = codexThreadKey(input.sessionId, input.account?.id);
   const chat = opts.chats.get(chatKey);
+  const fresh = chat ? undefined : input.promptFresh;
+  if (fresh) opts.emit({ type: "session_fresh" });
   const args = cursorTurnArgs({
     cwd: input.cwd,
-    prompt: cursorPrompt(input.system, input.prompt, !chat, promptMaxOn(platform)),
+    prompt: cursorPrompt(input.system, fresh ?? input.prompt, !chat, promptMaxOn(platform)),
     ...(chat ? { chat } : {}),
     ...(input.model ? { model: input.model } : {}),
     profile: input.profile ?? "work",
@@ -650,6 +656,7 @@ export async function handleCursorBrainTurn(
       ...(typeof req.model === "string" && req.model ? { model: req.model } : {}),
       system: typeof req.system === "string" ? req.system : "",
       prompt: typeof req.prompt === "string" ? req.prompt : "",
+      promptFresh: freshPromptOf(req),
       mcp: { token: req.mcp.token, ...(typeof req.mcp.url === "string" && req.mcp.url ? { url: req.mcp.url } : {}) },
       ...(account ? { account } : {}),
       profile: codexProfileOf(req),

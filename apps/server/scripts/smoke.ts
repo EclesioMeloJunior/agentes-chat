@@ -82,7 +82,6 @@ async function modelSmoke(db: Database) {
     presence: createMemoryPresence(),
     rateLimiter: createMemoryRateLimiter(),
     keyWrapper,
-    legacyKeyWrappers: [],
     email: createLogEmailSender(() => {}),
     platformBlobs: createPostgresBlobStore(db),
     platformCredentials: envPlatformCredentials({

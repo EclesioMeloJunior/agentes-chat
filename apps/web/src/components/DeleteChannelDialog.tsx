@@ -2,7 +2,7 @@ import type { Channel } from "@agenteschat/client";
 import { useDeleteChannel } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { matchesName } from "@agenteschat/client/lib/text";
-import { AffixInput, Button, Dialog, DialogBody, DialogFooter, Field, Icon, Locked } from "@agenteschat/ui";
+import { AffixInput, Button, Dialog, DialogBody, DialogFooter, Field, Locked } from "@agenteschat/ui";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -67,22 +67,10 @@ export function DeleteChannelDialog({
       >
         <Locked when={remove.isPending}>
           <DialogBody>
-            <ul className="agp-delete">
-              <li className="ac-iconline">
-                <Icon name="trash" size={16} />
-                <span>{t("channel.deleteGoes")}</span>
-              </li>
-              {channel?.visibility === "private" && (
-                <li className="ac-iconline">
-                  <Icon name="issues" size={16} />
-                  <span>{t("channel.deleteIssues")}</span>
-                </li>
-              )}
-              <li className="ac-iconline">
-                <Icon name="archive" size={16} />
-                <span>{t("channel.deleteOrArchive")}</span>
-              </li>
-            </ul>
+            <p>
+              {t("channel.deleteGoes")}
+              {channel?.visibility === "private" && ` ${t("channel.deleteIssues")}`}
+            </p>
             <Field
               label={t("channel.deleteTypeName", { channel: name })}
               id="channel-delete-name"

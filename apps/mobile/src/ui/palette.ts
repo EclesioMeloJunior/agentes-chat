@@ -37,6 +37,11 @@ export interface AppColors extends ThemeColors {
   badge: string;
   /** A sheet's grabber where we draw it (Android; iOS draws its own), the system's tone for it. */
   grabber: string;
+  /**
+   * A field's edge where one is drawn (Android: Material 3's Outline, around a text field) and a mark that says a
+   * state (an open step's ring): 3:1 on the page and on a sheet, as a control's boundary needs.
+   */
+  outline: string;
   /** The hairline between a list's rows, the system's own (`separator`): a step darker than `line2`. */
   separator: string;
   /**
@@ -87,13 +92,32 @@ const NATIVE_LIGHT: Partial<ThemeColors> = {
 /**
  * The app's colors in `scheme` on `os`. On Android, Material 3's roles where iOS's system colors stood
  * (ColorLightTokens, ColorDarkTokens): secondary words and a row's marks in the muted ink (OnSurfaceVariant; iOS's
- * secondary label is 3.4:1 on white, under the 4.5:1 small words need), and a badge in the theme's danger (Error) for
- * the system red.
+ * secondary label is 3.4:1 on white, under the 4.5:1 small words need), a badge in the theme's danger (Error) for
+ * the system red, and in light a tonal fill that stands apart from the white page and the gray sheet (Material 3's
+ * containers): iOS's whisper of gray lies inside its white grouped cards, Android's rows lie flat on the page.
  */
 export function appColors(scheme: Scheme, os: OS = "ios"): AppColors {
   const colors = systemColors(scheme);
-  return os === "android" ? { ...colors, label2: colors.muted, label3: colors.muted, badge: colors.danger } : colors;
+  if (os !== "android") return colors;
+  return {
+    ...colors,
+    label2: colors.muted,
+    label3: colors.muted,
+    badge: colors.danger,
+    ...(scheme === "light" ? { tonal: ANDROID_LIGHT_TONAL } : null),
+  };
 }
+
+/**
+ * Disabled filled actions use a quiet face and solid words. Fading the whole button fades text and fill separately
+ * on Android. A busy button keeps its normal colors under the spinner, even when its form is locked.
+ */
+export function disabledButton(colors: Pick<AppColors, "muted" | "plate">, disabled: boolean, loading = false) {
+  return disabled && !loading ? { fill: colors.plate, text: colors.muted } : null;
+}
+
+/** Android's tonal fill in light: the system gray at 28%, about 1.4:1 on white and on the grouped gray. */
+const ANDROID_LIGHT_TONAL = "rgba(120, 120, 128, 0.28)";
 
 function systemColors(scheme: Scheme): AppColors {
   if (scheme === "dark") {
@@ -104,9 +128,11 @@ function systemColors(scheme: Scheme): AppColors {
       bubble: darkTokens.raised,
       amber: "#e8ac4c",
       amberInk: "#e8ac4c",
-      chip: darkTokens.sunken,
+      // The web's tray (the ink at 10%): dark's sunken tone is darker than the page, where a chip read as a hole.
+      chip: withAlpha(darkTokens.ink, 0.1),
       badge: "#ff453a",
       grabber: "rgba(235, 235, 245, 0.3)",
+      outline: "#7c7c80",
       separator: "rgba(84, 84, 88, 0.65)",
       label2: "rgba(235, 235, 245, 0.6)",
       label3: "rgba(235, 235, 245, 0.3)",
@@ -120,13 +146,15 @@ function systemColors(scheme: Scheme): AppColors {
   return {
     ...base,
     grouped: "#f2f2f7",
-    // The web's own bubble on white: the ink at 6%, no tint.
-    bubble: "#efefee",
-    amber: "#b26a00",
+    // My gray bubble in the comfortable look.
+    bubble: "#f1f1f0",
+    // 4.5:1 on the white page and on the grouped gray, as small words need (#b26a00 came to 4.2 on white).
+    amber: "#a05f00",
     amberInk: "#8a5200",
     chip: "rgba(120, 120, 128, 0.1)",
     badge: "#ff3b30",
     grabber: "rgba(60, 60, 67, 0.3)",
+    outline: "#86868b",
     separator: "rgba(60, 60, 67, 0.29)",
     label2: "rgba(60, 60, 67, 0.6)",
     label3: "rgba(60, 60, 67, 0.3)",
@@ -171,6 +199,8 @@ export function sheetColors(colors: AppColors, scheme: Scheme): AppColors {
     raised: DARK_SHEET_CARD,
     raised2: DARK_SHEET_CARD,
     surfaceRaised: DARK_SHEET_CARD,
+    // Someone else's bubble is the page's raised gray: on the lifted sheet it was the sheet's own color.
+    bubble: DARK_SHEET_CARD,
     // Android's "glass" plates (round buttons) are opaque: a card's tone, so they don't vanish into the sheet.
     glassSolid: DARK_SHEET_CARD,
   };

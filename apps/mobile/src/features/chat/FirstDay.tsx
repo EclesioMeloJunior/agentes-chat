@@ -2,7 +2,6 @@ import { type Agent, useMe } from "@agenteschat/client";
 import { firstName } from "@agenteschat/client/lib/format";
 import { playSound } from "@agenteschat/client/lib/sounds";
 import { modeKey } from "@agenteschat/client/lib/workspace-mode";
-import { WALLPAPER_LIFT } from "@agenteschat/ui/sky/wallpaper";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -22,8 +21,8 @@ import { agentLook } from "../shared/logic";
 import { tapHaptic } from "../shared/parts";
 import { agentIntro, firstAskKind, firstAsks, isNewAgent } from "./intent";
 import { useKeyboardRoom } from "./keyboard-room";
-import { CHAT_TEXT_MAX_SCALE, chatNameOf, chatTimeOf, MSG_AVATAR, MSG_GAP, MSG_INSET } from "./logic";
-import { lookRows, useConversationLook } from "./look";
+import { CHAT_TEXT_MAX_SCALE, chatNameOf, chatTimeOf, incomingFill, MSG_AVATAR, MSG_GAP, MSG_INSET } from "./logic";
+import { liftedEdge, lookRows, useConversationLook } from "./look";
 
 /** The agents whose first message already arrived while the app runs: it wakes and lands once, then just is. */
 const ARRIVED = new Set<string>();
@@ -81,7 +80,7 @@ export function FirstDay({
 }) {
   const { t } = useTranslation();
   const c = useColors();
-  const { scheme, shadows } = useTheme();
+  const { scheme } = useTheme();
   const me = useMe();
   const { org } = useOrg();
   const reduced = useReducedMotion();
@@ -166,50 +165,53 @@ export function FirstDay({
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
       >
-        <View style={styles.row}>
-          <View style={styles.avatar}>
-            <AgentFace agentId={agent.id} size={MSG_AVATAR} mode={awake ? "idle" : "sleep"} />
-          </View>
+        <View style={[styles.row, bubbled && lookRows.bubblesRow]}>
+          {!bubbled && (
+            <View style={styles.avatar}>
+              <AgentFace agentId={agent.id} size={MSG_AVATAR} mode={awake ? "idle" : "sleep"} />
+            </View>
+          )}
           <View style={styles.body}>
             <Animated.View style={wordsIn}>
               {/* Name, what it does and when, on the face's top line, as every message's. */}
-              <View style={styles.who}>
-                <Text
-                  variant="footnote"
-                  tone="ink2"
-                  style={[styles.name, nameSize]}
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={nameSize ? CHAT_TEXT_MAX_SCALE : undefined}
-                >
-                  {agent.name}
-                </Text>
-                {agent.role ? (
+              {!bubbled && (
+                <View style={styles.who}>
+                  <Text
+                    variant="footnote"
+                    tone="ink2"
+                    style={[styles.name, nameSize]}
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={nameSize ? CHAT_TEXT_MAX_SCALE : undefined}
+                  >
+                    {agent.name}
+                  </Text>
+                  {agent.role ? (
+                    <Text
+                      variant="footnote"
+                      tone="faint"
+                      style={[styles.shrink, timeSize]}
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={timeSize ? CHAT_TEXT_MAX_SCALE : undefined}
+                    >
+                      {agent.role}
+                    </Text>
+                  ) : null}
                   <Text
                     variant="footnote"
                     tone="faint"
-                    style={[styles.shrink, timeSize]}
-                    numberOfLines={1}
+                    style={[styles.time, timeSize]}
                     maxFontSizeMultiplier={timeSize ? CHAT_TEXT_MAX_SCALE : undefined}
                   >
-                    {agent.role}
+                    {t("mobile.chat.intent.now")}
                   </Text>
-                ) : null}
-                <Text
-                  variant="footnote"
-                  tone="faint"
-                  style={[styles.time, timeSize]}
-                  maxFontSizeMultiplier={timeSize ? CHAT_TEXT_MAX_SCALE : undefined}
-                >
-                  {t("mobile.chat.intent.now")}
-                </Text>
-              </View>
+                </View>
+              )}
               {bubbled ? (
                 <View
                   style={[
                     lookRows.bubble,
-                    look.wallpaper
-                      ? { backgroundColor: WALLPAPER_LIFT[scheme], boxShadow: shadows.e1 }
-                      : { backgroundColor: c.bubble },
+                    { backgroundColor: incomingFill(c, scheme, look.wallpaper) },
+                    look.wallpaper && liftedEdge(scheme),
                   ]}
                 >
                   {body}

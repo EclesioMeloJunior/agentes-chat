@@ -123,8 +123,8 @@ describe("Configurações → Auditoria", () => {
   test("in German and Japanese the toolbar and the days' headings keep their places", async () => {
     const { r } = await go();
     for (const [lang, problems] of [
-      ["de", "Abgelehnt und fehlgeschlagen"],
-      ["ja", "却下と失敗"],
+      ["de", "Probleme"],
+      ["ja", "問題"],
     ] as const) {
       await showIn(r.services, lang);
       const audit = document.querySelector(".audit") as HTMLElement;
@@ -149,13 +149,13 @@ describe("Configurações → Auditoria", () => {
 
   test("the shortcuts: what went wrong, what waits, people's changes", async () => {
     await go();
-    await click(within(section()).getByRole("radio", { name: "Recusadas e falhas" }));
+    await click(within(section()).getByRole("radio", { name: "Problemas" }));
     await settle(4);
     expect(titles()).toEqual(["Ada usou a ferramenta drive delete"]);
     await click(within(section()).getByRole("radio", { name: "Esperando" }));
     await settle(4);
     expect(titles()).toEqual(["Atlas usou o Railway"]);
-    await click(within(section()).getByRole("radio", { name: "Mudanças de pessoas" }));
+    await click(within(section()).getByRole("radio", { name: "Por pessoas" }));
     await settle(4);
     expect(titles()).toEqual(["Walter criou uma rotina"]);
   });
@@ -168,7 +168,7 @@ describe("Configurações → Auditoria", () => {
       new Promise((done) => {
         land = () => done(load(...args));
       });
-    await click(within(section()).getByRole("radio", { name: "Recusadas e falhas" }));
+    await click(within(section()).getByRole("radio", { name: "Problemas" }));
     await act(() => new Promise((r) => setTimeout(r, 200)));
     const kept = section().querySelector(".ac-refreshing") as HTMLElement;
     expect(kept.getAttribute("aria-busy")).toBe("true");
@@ -333,9 +333,8 @@ describe("Configurações → Auditoria", () => {
     // own mark.
     await click(section().querySelector(".audit-row") as HTMLElement);
     const panel = screen().getByRole("complementary", { name: "Detalhe da auditoria" });
-    expect(panel.querySelector(".audit-panel__lead")?.textContent).toBe(
-      "Quem cuida deste servidor respondeu por e-mail",
-    );
+    // The title says it already: no sentence repeating it under it.
+    expect(panel.querySelector(".audit-panel__lead")).toBeNull();
     expect(panel.querySelector(".audit-panel__reason")?.textContent).toBe(
       `Motivo: pedido de suporte de ${longName} · com um assistente de IA`,
     );
@@ -470,16 +469,17 @@ describe("Configurações → Auditoria", () => {
       ]);
       expect(subs()).toEqual(said[lang].under(short, formatInt(lang, 10000)));
     }
-    // The panel says it whole once: the sentence, then the count and the days where a reason goes, under no heading
+    // The panel says it whole once: the sentence as its title, then the count and the days where a reason goes, under no heading
     // (they are no reason). The three values are not listed again under Detalhes.
     await click(document.querySelector(".audit-row") as HTMLElement);
     const panel = () => document.querySelector(".audit-panel") as HTMLElement;
     const line = () => panel().querySelector(".audit-panel__reason");
-    expect(panel().querySelector(".audit-panel__lead")?.textContent).toBe(said.de.who[0]);
+    expect(panel().querySelector(".thread-title__text")?.textContent).toBe(said.de.who[0]);
+    expect(panel().querySelector(".audit-panel__lead")).toBeNull();
     expect(line()?.textContent).toBe(said.de.under(german, formatInt("de", 10000))[0]);
     expect(line()?.querySelector("strong")).toBeNull();
     await showIn(r.services, "pt-BR");
-    expect(panel().querySelector(".audit-panel__lead")?.textContent).toBe(own);
+    expect(panel().querySelector(".thread-title__text")?.textContent).toBe(own);
     expect(line()?.textContent).toBe(`10.000 itens · 28 dez ${year - 1} a 3 jan ${year}`);
     expect(panel().textContent).not.toMatch(/Motivo|10000|T12:00|cloud/);
     expect(panel().querySelector(".audit-panel__sent")).toBeNull();

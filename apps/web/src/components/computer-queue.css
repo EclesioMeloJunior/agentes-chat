@@ -19,6 +19,11 @@
   color: var(--agent);
   opacity: 0.6;
 }
+/* A second, lesser choice beside a link ("Not now"). */
+.cq-link--quiet {
+  font-weight: 400;
+  color: var(--ink-muted);
+}
 html:not([data-pointer]) .cq-link:focus-visible {
   outline: none;
   border-radius: 4px;
@@ -156,12 +161,15 @@ html:not([data-pointer]) .cq__open:focus-visible {
 .cq__row[data-mine] .cq__l2 {
   color: var(--ink2);
 }
-/* A row's or a waiting note's actions, words only: "Ver conversa", "Não rodar", "Responder mesmo assim", "Ver fila". */
+/*
+ * A row's or a waiting note's actions: words ("Ver conversa", "Não rodar", "Responder mesmo assim", "Ver fila"), led by
+ * the wait's way out as a small button where there is one. Wrapped, the button keeps 8 from the words under it.
+ */
 .cq__acts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px var(--space-2);
+  gap: var(--space-2);
   font-size: 13px;
   line-height: 18px;
 }
@@ -197,18 +205,20 @@ html:not([data-pointer]) .cq__open:focus-visible {
 .cq-turn__acts:empty {
   display: none;
 }
+/* Keep the offer's touch targets inside the conversation when the queue is its last message. */
+@media (pointer: coarse) {
+  .cq-turn__acts:has(> .cq-link--quiet) {
+    padding-bottom: var(--space-1);
+  }
+}
 
 /* Under a message that called several agents. */
 .cq-fan {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-width: var(--msg-card-w);
   margin-top: 4px;
   padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  box-shadow: var(--card-shadow);
 }
 .cq-fan__head {
   display: flex;
@@ -375,7 +385,7 @@ html:not([data-pointer]) .cq__open:focus-visible {
   line-height: 20px;
 }
 .uq__row:has(.uq__open:hover) {
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
 }
 .uq__open {
   display: grid;
@@ -432,12 +442,9 @@ html:not([data-pointer]) .uq__open:focus-visible {
 .uq__act:empty {
   display: none;
 }
+/* What the first row is doing: a state, in the quiet words of one, never the actions' color beside "Don't run it". */
 .uq__now {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  color: var(--agent);
+  color: var(--ink-muted);
 }
 .uq__done {
   color: var(--ink-muted);

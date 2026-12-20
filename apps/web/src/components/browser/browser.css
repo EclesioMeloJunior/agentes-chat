@@ -64,7 +64,7 @@
   height: var(--control-h-sm);
   padding: 0 6px 0 10px;
   border-radius: var(--control-r-sm);
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   box-shadow: inset 0 0 0 1px var(--line);
   font-size: 13px;
   font-weight: 550;
@@ -126,6 +126,7 @@ html:not([data-pointer]) .brw-site button:focus-visible {
   flex: 1;
   min-width: 0;
   font: 400 12px / 1 var(--font-mono);
+  font-variant-ligatures: none;
   color: var(--ink2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -205,7 +206,7 @@ html:not([data-pointer]) .brw-site button:focus-visible {
   bottom: 0;
   height: 3px;
   border-radius: 3px 3px 0 0;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   overflow: hidden;
 }
 .brw-fuse > i {
@@ -279,8 +280,33 @@ html:not([data-pointer]) .brw-site button:focus-visible {
   width: 100%;
   height: 100%;
 }
-.brw-dim--sky .brw-dim__box {
+.brw-dim--sky :is(.brw-dim__box, .brw-dim__act) {
   position: relative;
+}
+/* The last picture of the agent's computer behind a cover: whole while it opens, dimmed where it can't be reached. */
+.brw-dim__last {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+}
+.brw-dim__last.is-dim {
+  filter: grayscale(1);
+  opacity: 0.35;
+}
+/* Take control on the picture of an agent that is idle: the rest of the picture takes its own clicks. */
+.cmp-over {
+  position: absolute;
+  inset: auto 0 var(--space-6);
+  z-index: 4;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.cmp-over > * {
+  pointer-events: auto;
 }
 .brw-typer {
   flex: 1 1 320px;
@@ -412,17 +438,39 @@ html:not([data-pointer]) .brw-key:focus-visible {
   color: var(--ink);
   font-weight: 600;
 }
-.brw-log li.is-now > .ac-icon {
+/* An automatic verification under the page: its words, and while it solves Cancel and Take over, which go under the
+   words when the card is too narrow for both. */
+.brw-captcha {
+  display: flex;
+  /* As tall solving (with its buttons) as ended (words alone): the card doesn't shrink when it ends. */
+  min-height: calc(var(--control-h-sm) + 2 * var(--space-2));
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--ink2);
+}
+.brw-captcha__line {
+  flex: 1 1 16em;
+  min-width: 0;
+}
+.brw-captcha__line.is-now {
   color: var(--ink);
+  font-weight: 600;
+}
+.brw-captcha__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  margin-left: auto;
 }
 
 /* ---------- the agent's browser in its card ---------- */
 .brw-ac {
   position: relative;
-  max-width: var(--msg-card-w);
-  border-radius: 18px;
-  background: var(--raised);
-  box-shadow: var(--e1), var(--top);
   overflow: hidden;
   animation: brw-grow-in 0.24s var(--out);
 }
@@ -524,9 +572,6 @@ html:not([data-pointer]) .brw-ac__tt:focus-visible {
   gap: var(--space-2);
   flex: none;
 }
-.brw-ac__acts .ac-btn--icon:not(.ac-btn--ghost) {
-  background: var(--raised);
-}
 .brw-ac__chev .ac-icon {
   transition: transform 0.22s var(--spring, ease);
 }
@@ -543,7 +588,7 @@ html:not([data-pointer]) .brw-ac__tt:focus-visible {
   border-radius: 5px;
   display: grid;
   place-items: center;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   box-shadow: inset 0 0 0 1px var(--line2);
   color: var(--ink2);
   font-size: 9.5px;
@@ -579,7 +624,8 @@ html:not([data-pointer]) .brw-ac__tt:focus-visible {
 /* Concentric with the card: its 18 less the stage's 10. */
 .brw-ac__page {
   position: relative;
-  border-radius: 8px;
+  /* Concentric with the card (`--msg-card-r`) round the stage's 10px padding. */
+  border-radius: calc(var(--msg-card-r) - 10px);
   overflow: hidden;
   box-shadow: var(--e2);
   background: var(--site-paper);
@@ -811,6 +857,14 @@ html:not([data-pointer]) .brw-ac__stage[tabindex]:focus-visible {
 .brw-ac__add {
   font-size: 13px;
 }
+/* The title and the note's link one group, on one baseline, wrapping together before the buttons go under them. */
+.brw-ac__say {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-2);
+  min-width: 0;
+}
 /* The note takes the title's place, and a line of its own where the row is narrow: the buttons stay together, ending
    the title's line or starting their own under it (`.ac-tailrow`). */
 .brw-ac__ways {
@@ -913,7 +967,7 @@ html:not([data-pointer]) .brw-ac__stage[tabindex]:focus-visible {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   box-shadow: inset 0 -1px 0 var(--line2);
 }
 .brw-kc:hover {
@@ -1233,10 +1287,6 @@ html:not([data-pointer]) .brw-kc:focus-visible {
   border-radius: 4px;
   background: var(--plate);
 }
-.brw-trail__shot .ac-page-silhouette {
-  flex: 1;
-  min-height: 0;
-}
 .brw-ac.brw-trail .brw-trail__log {
   max-height: none;
   padding: 6px 14px 10px;
@@ -1313,9 +1363,6 @@ html:not([data-pointer]) .brw-trail__ext:focus-visible {
 /* The steps as pixel columns in the header, one column marking each line. */
 .brw-ac__tx small.brw-trail__sum {
   gap: 8px;
-}
-.brw-trail__sum .ac-run-strip {
-  flex: none;
 }
 .brw-trail .brw-ac__hint {
   display: inline-flex;
@@ -1470,9 +1517,12 @@ html:not([data-pointer]) .brw-trail__ext:focus-visible {
 /* The page always in view; the frame's top says where it is and what it does now (its steps on hover);
    Assumir, Parar and full screen show over the page on hover. In control, the frame turns graphite. */
 .brw-ac.brw-mf {
+  /* The message cards' width and corners (`.ac-msgcard`), its own colour: the frame's gradient, no hairline. Without
+     the width the page filled a wide window's column, the screen in it taller than the window. */
   max-width: var(--msg-card-w);
   padding: 0 5px 5px;
-  border-radius: 18px 18px 18px 6px;
+  border-radius: var(--msg-card-r);
+  border-start-start-radius: var(--msg-card-cut);
   overflow: visible;
   box-shadow: none;
   background: linear-gradient(135deg, var(--mf-a), var(--mf-b));
@@ -1517,32 +1567,6 @@ html:not([data-pointer]) .brw-trail__ext:focus-visible {
 .brw-mf__site .brw-ac__path {
   color: rgba(255, 255, 255, 0.72);
 }
-/* A site's icon (or its letter): one 18px tile, centered on the line by its box, not by the glyph. */
-.brw-site-icon {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  background: var(--site-paper);
-  box-shadow: inset 0 0 0 1px var(--line);
-}
-.brw-site-icon img {
-  display: block;
-  width: 14px;
-  height: 14px;
-  object-fit: contain;
-}
-.brw-site-icon--letter {
-  color: var(--site-ink);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-  text-transform: uppercase;
-}
 .brw-mf__top .ac-pixspin {
   filter: brightness(0) invert(1);
 }
@@ -1582,14 +1606,14 @@ html:not([data-pointer]) .brw-mf__now:focus-visible {
   background: var(--raised);
 }
 .brw-mf > .brw-mf__top + * {
-  border-top-left-radius: 13px;
-  border-top-right-radius: 13px;
+  border-top-left-radius: calc(var(--msg-card-r) - 5px);
+  border-top-right-radius: calc(var(--msg-card-r) - 5px);
   overflow: hidden;
 }
-/* Concentric with the frame (its radius minus the 5px inset): round bottom right, the cut corner bottom left. */
+/* Concentric with the frame (its radius minus the 5px inset), at both bottom corners. */
 .brw-mf > :last-child:not(.brw-mf__top) {
-  border-bottom-left-radius: 2px;
-  border-bottom-right-radius: 13px;
+  border-bottom-left-radius: calc(var(--msg-card-r) - 5px);
+  border-bottom-right-radius: calc(var(--msg-card-r) - 5px);
   overflow: hidden;
 }
 .brw-mf .brw-ac__stage {
@@ -1747,10 +1771,10 @@ html:not([data-pointer]) .brw-mf__now:focus-visible .brw-mf__hist {
 
 /* After the run: the frame closed into its top, a light band of the agent's color that opens to the steps. */
 /* The same size as the tools block under it ("Ver o que ele fez": .ac-tools), so the two bars line up. */
-.brw-ac.brw-trail.brw-mf-end,
-.brw-ac.brw-trail.brw-mf-end.is-open {
+.brw-ac.brw-trail.brw-mf-end {
   max-width: var(--msg-card-w);
-  border-radius: var(--radius-item) var(--radius-item) var(--radius-item) 4px;
+  border-radius: var(--msg-card-r);
+  border-start-start-radius: var(--msg-card-cut);
   background: color-mix(in srgb, var(--mf-a) 14%, var(--raised));
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--mf-a) 25%, transparent);
 }
@@ -1762,8 +1786,8 @@ html:not([data-pointer]) .brw-mf__now:focus-visible .brw-mf__hist {
   min-height: 40px;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 0 10px 0 12px;
+  gap: 10px;
+  padding: 0 var(--space-3);
   font-size: 13px;
   color: var(--ink2);
 }
@@ -1806,7 +1830,7 @@ html:not([data-pointer]) .brw-mf-end__row:focus-visible {
 .brw-ac.brw-mf-end .brw-mf-end__log {
   margin: 0 5px 5px;
   border-top: 0;
-  border-radius: calc(var(--radius-item) - 5px) calc(var(--radius-item) - 5px) calc(var(--radius-item) - 5px) 2px;
+  border-radius: var(--radius-xs) var(--radius-xs) calc(var(--msg-card-r) - 5px) calc(var(--msg-card-r) - 5px);
   background: var(--raised);
 }
 

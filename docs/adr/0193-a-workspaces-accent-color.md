@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-17
-- Extends: the design system's tokens (`docs/design/design-system/tokens.css`), the workspace logo, ADR 0056 (the
+- Extends: the design system's tokens (`packages/ui/src/styles/tokens.css`), the workspace logo, ADR 0056 (the
   operator API)
 - Code: palette `packages/tokens/src/accent.ts` (`accentPalette`), re-exported by `@agenteschat/ui`; schema
   `packages/db/src/schema/tenancy.ts` (`organizations.accent`, migration 0287); engine `packages/engine/src/avatars.ts`

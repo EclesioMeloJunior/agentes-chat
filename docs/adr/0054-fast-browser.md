@@ -87,7 +87,7 @@ Then it looks once, at the whole tree (`snapshot`, not `-c`: on a page of plain 
 - **on a new page:** what can be acted on, meaning lines with a ref plus headings, dialogs and alerts (up to 6,000 characters);
 - **in both cases:** the address.
 
-Page text stays inside the untrusted `page_content` block. `browser_open` answers with the new page's controls, so the agent acts at once. `browser_read` is for reading text. With `find` it returns only the lines that answer a question ("the order total"), with three lines of context. The page goes in windows of at most 200 lines and 20,000 characters. Each window is its own request, with a Choice over its lines and a Noul for whether they answer the question, and all of them are asked at once. Jev reads at most 32k tokens per question and 64k per request, so a long page in one request fails. Past 6 windows, the 6 with the most of the question's words are asked (a word counts less the more windows have it), and the answer says how much of the page was searched.
+Page text stays inside the untrusted `page_content` block. `browser_open` answers with the new page's controls, so the agent acts at once. `browser_read` is for reading text. With `find` it returns only the lines that answer a question ("the order total"), with three lines of context. The page goes in windows of at most 200 lines and 20,000 characters. Each window is its own request, with a Choice over its lines and a Noul for whether they answer the question. On a page of several windows, the one with the most of the question's words is asked first, alone: when it answers, the others are never asked (each window costs a few thousand judge tokens); else the rest are asked at once. No window with the question's words: all of them at once. Jev reads at most 32k tokens per question and 64k per request, so a long page in one request fails. Past 6 windows, the 6 with the most of the question's words are asked (a word counts less the more windows have it), and the answer says how much of the page was searched.
 
 ### 4. Plans: `browser_do`
 
@@ -107,7 +107,9 @@ A person taking over the browser stops the plan before its next step, and the ru
 
 ### 5. A banner in the way
 
-When a click fails because something covers its target, the plan looks once. The judge picks the control that only closes it: Close, ×, Not now, Reject optional cookies. Never one that buys, subscribes, accepts terms or grants anything. The pick is taken at ≥ 0.7; then the step runs again. This happens once per plan, and the report says what was closed.
+Cookie and consent walls never reach the agent: after every action that waits for the page (and on every page `web_search` reads in the browser), a script in the page (`browser/consent.ts`) accepts them, since agents accept cookies as a person in a hurry does. It clicks Google's and YouTube's own consent (the form that saves `set_eom=false`, the dialog's "Accept all") in any language, the common consent platforms' accept buttons, then any button whose whole label is an "accept" word in one of many languages inside a banner over the page (fixed, sticky or a dialog, under 1,500 characters) that is about cookies and says nothing of permissions, terms, payment, a subscription or an install. A full page of its own (an app's permissions screen, a checkout) is never a banner, whatever its footer says about cookies. Right after a page opens it also closes a pop-up dialog about a newsletter, notifications or an app ("No thanks", "Not now", "Close"); later, a dialog may be the agent's own. Each control is clicked once, and when a click sends the page elsewhere the load wait and a settle after it wait for the new page. The step's report says what was cleared ("accepted a cookie banner"), in fixed words. It runs in the person's shared profiles too (product decision: agents accept cookies everywhere by default; a wall left there stalls the agent the same way, and a profile signed into Google has already answered Google's consent). A consent form inside a cross-origin frame is out of its reach: the judge below handles it when it covers a click.
+
+When a click fails because something covers its target, the plan looks once. The judge picks the control that only closes it: Close, ×, Not now, or a cookie banner's Accept all. Never one that buys, subscribes, accepts terms or grants anything. The pick is taken at ≥ 0.7; then the step runs again. This happens once per plan, and the report says what was closed.
 
 ### 6. One round trip per action (protocol 17)
 
@@ -120,12 +122,12 @@ Older runners get the same commands one `browser.act` at a time, and no images. 
 
 `JudgeRequest.images` (placeholder → JPEG or PNG) and Box questions go to Jev's vision model, with the images header:
 
-- **Model:** `JEV_VISION_MODEL`, default `jev-preview`. The release can change without code; 1.14 takes images.
+- **Model:** `JEV_VISION_MODEL`, default the pinned `DEFAULT_JEV_MODEL` (ADR 0028). 1.14 or later takes images.
 - **Timeout:** 6 s.
 - **Size limits:** the runner's 1280×800 window fits Jev's limits (each side 280–1568 px). An image outside them isn't sent.
 - **Fallback:** the org's cheap model refuses images and boxes. A target the text lacks is then reported as not found.
 
-Text questions keep `jev-latest`, with the cheap model as fallback.
+Text questions use `JEV_MODEL` (the same pin by default), with the cheap model as fallback.
 
 ### 8. Safety
 

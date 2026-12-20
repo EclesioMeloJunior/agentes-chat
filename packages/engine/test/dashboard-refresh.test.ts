@@ -35,6 +35,7 @@ import {
 } from "../src";
 import { holdWidgetForAi, widgetFailureCode } from "../src/dashboards/refresh-ledger";
 import { widgetViews } from "../src/dashboards/service";
+import { REFUSALS, widgetRefreshCantUse } from "../src/tools/run-policy";
 import { monthStartUtc } from "../src/usage";
 import { addMember, type Fixture, setup } from "./fixtures";
 import {
@@ -256,7 +257,7 @@ describe("the refresh run", () => {
     expect(prompt).toContain("Quanto vendemos hoje, contra ontem");
     expect(prompt).toContain("This is its first build");
     // Quick by instruction: arithmetic never in a shell, no sleeping on an asynchronous query, answer at once.
-    expect(prompt).toContain("in your head or inside one query, never in a shell");
+    expect(prompt).toContain("in your head or inside the one query or command that reads the data, never in a shell");
     expect(prompt).toContain("Never sleep or wait in a shell");
     expect(prompt).toContain("call its status once more instead");
     expect(prompt).toContain("Call update_widget as soon as the numbers are in hand");
@@ -371,6 +372,24 @@ describe("the refresh run", () => {
     expect((await notificationsOf(f, "widget_failed"))[0]?.doneAt).not.toBeNull();
     expect((await routineRow(f, failedRow.routineId ?? "")).failuresInRow).toBe(0);
     expect((await historyOf(w.id)).map((h) => h.status)).toEqual(["failed", "failed", "ok"]);
+  });
+
+  test("a tool's error passed on as-is is held once: the widget shows the agent's own words in the person's language", async () => {
+    const OWN = "Não tenho acesso ao relatório de vendas: peça a quem o vê para compartilhá-lo comigo.";
+    await setupWidgets((req) => {
+      const s = seen(req);
+      if (s.includes("Recorded:")) return { chunks: ["Ok."] };
+      if (s.includes("word for word"))
+        return { chunks: [], toolUses: [{ name: "update_widget", input: { failed: OWN } }] };
+      const error = /Give the widget's[^"]*/.exec(s)?.[0];
+      if (error) return { chunks: [], toolUses: [{ name: "update_widget", input: { failed: error } }] };
+      return { chunks: [], toolUses: [{ name: "update_widget", input: { summary: "?" } }] };
+    });
+    const b = await board();
+    const w = await shownWidget(b.id);
+    await refreshWidgetNow(dash(), f.owner.id, f.org.id, w.id);
+    await drainOutbox(f.db, f.handlers);
+    expect(await widgetOf(w.id)).toMatchObject({ status: "failed", failureCode: "agent_reported", failureDetail: OWN });
   });
 
   test("a failed run says its coded reason in the widget's words", async () => {
@@ -848,9 +867,11 @@ describe("alerts", () => {
     expect(prompt).toContain("cair 20% abaixo de ontem");
     const alerts = await notificationsOf(f, "widget_alert");
     expect(alerts).toHaveLength(1);
+    // Nothing to decide: an unread notice, never "Waiting on you".
     expect(alerts[0]).toMatchObject({
       userId: f.owner.id,
-      waiting: true,
+      waiting: false,
+      readAt: null,
       source: { widgetId: on.id, dashboardId: b.id, agentId: f.agent.id, label: "Vendas hoje" },
     });
     expect(String(alerts[0]?.latest.text)).toContain("caíram 25%");
@@ -1034,6 +1055,36 @@ describe("changes, Resolve and the routine's life", () => {
         "refuse",
       );
     }
+    // A widget fed by a command (a query over SSH) runs it as a routine's run would, asking where the agent always asks.
+    const runCode = { name: "run_code", scope: "sandbox:run" };
+    expect(toolPolicy(widgetRun, runCode).action).toBe("allow");
+    expect(toolPolicy(widgetRun, { name: "run_skill_script", scope: "sandbox:run" }).action).toBe("allow");
+    expect(toolPolicy(widgetRun, runCode, "always").action).toBe("approve");
+    expect(toolPolicy(widgetRun, { name: "desktop_read", scope: "desktop:use" }).action).toBe("allow");
+    // No background task, no driving the screen, no files written, no app's write.
+    for (const held of [
+      { name: "start_task", scope: "sandbox:run" },
+      { name: "desktop_do", scope: "desktop:use" },
+      { name: "write_file", scope: "sandbox:files" },
+      { name: "run_code", scope: "sandbox:run", connectionId: "x" },
+      // Other internal tools that only look elsewhere still change something or put a card before a person.
+      { name: "propose_instruction_change", scope: "memory:write" },
+      { name: "git_clone", scope: "github:git.read", connectionId: "x" },
+    ]) {
+      expect(toolPolicy(widgetRun, held).action).toBe("refuse");
+    }
+    expect(REFUSALS.widgetOnly).toContain("run_code");
+    // What create_widget warns about: a source its updates can't read with, never what they can.
+    expect(widgetRefreshCantUse({ name: "crm_export", scope: "crm:write", connectionId: "x" })).toBe(true);
+    expect(widgetRefreshCantUse({ name: "fetch_ledger", scope: "" })).toBe(true);
+    expect(widgetRefreshCantUse({ name: "ask_agent", scope: "" })).toBe(true);
+    for (const fine of [
+      runCode,
+      appRead,
+      { name: "web_fetch", scope: "web:read" },
+      { name: "post_message", scope: "" },
+    ])
+      expect(widgetRefreshCantUse(fine)).toBe(false);
     expect(toolPolicy(plain, { name: "update_widget", scope: "" }).action).toBe("refuse");
     expect(toolPolicy(person, { name: "update_widget", scope: "" }).action).toBe("refuse");
     expect(toolPolicy(person, { name: "create_dashboard", scope: "" }).action).toBe("allow");
@@ -1048,6 +1099,7 @@ describe("changes, Resolve and the routine's life", () => {
     expect(widgetUpFront(appRead)).toBe(true);
     expect(widgetUpFront({ name: "web_search", scope: "web:read" })).toBe(true);
     expect(widgetUpFront({ name: "web_fetch", scope: "web:read" })).toBe(true);
+    expect(widgetUpFront({ name: "run_code", scope: "sandbox:run" })).toBe(true);
     for (const held of [
       appWrite,
       appSensitiveRead,
@@ -1070,7 +1122,7 @@ describe("changes, Resolve and the routine's life", () => {
     const upFront = listed.filter((t) => t.upFront).map((t) => t.name);
     expect(upFront).toContain("update_widget");
     expect(upFront.length).toBeLessThanOrEqual(WIDGET_UP_FRONT_MAX);
-    for (const name of upFront) expect(["update_widget", "web_search", "web_fetch"]).toContain(name);
+    for (const name of upFront) expect(["update_widget", "web_search", "web_fetch", "run_code"]).toContain(name);
   });
 
   test("a widget being built says the call its run is in, only to who sees it", async () => {

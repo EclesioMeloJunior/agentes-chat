@@ -29,7 +29,7 @@
   background: var(--plate);
 }
 .apk-row[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--sunken) 80%, transparent);
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 80%, transparent);
 }
 html:not([data-pointer]) .apk-row:focus-visible {
   outline: none;
@@ -46,6 +46,13 @@ html:not([data-pointer]) .apk-row:focus-visible {
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+  font-size: var(--text-md);
+  line-height: 20px;
+}
+/* With its connectors under its name, two lines: the name's capitals start at the face's top (the name and the check
+   take `.ac-captop`). A name alone stays centred on the face. */
+.apk-row:has(> .apk-row__text > .apk-row__conns) {
+  align-items: start;
 }
 .apk-row__name b {
   flex: none;
@@ -66,7 +73,6 @@ html:not([data-pointer]) .apk-row:focus-visible {
   align-items: center;
   gap: 4px 6px;
 }
-.apk-row__none,
 .apk-row__more {
   font-size: 12.5px;
   color: var(--muted);
@@ -74,5 +80,8 @@ html:not([data-pointer]) .apk-row:focus-visible {
 .apk-row__check {
   display: grid;
   place-items: center;
+  height: 20px;
+  font-size: var(--text-md);
+  line-height: 20px;
   color: var(--ink);
 }

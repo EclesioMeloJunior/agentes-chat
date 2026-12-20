@@ -5,6 +5,7 @@ import {
   handoffScreen,
   screenSteps,
   useBrowserHandoffActions,
+  useDesktopPicture,
 } from "@agenteschat/client";
 import { cantShow, cantShowLine, liveSubLine } from "@agenteschat/client/lib/agent-computer";
 import { managesAgent } from "@agenteschat/client/lib/audience";
@@ -31,6 +32,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ComputerPortrait } from "@/computer/ComputerPortrait";
 import { useOrg } from "@/providers/org";
 import { type IconName, LineIcon, Text, useToast } from "@/ui";
+import { openAgentView } from "../agents/AgentProfileScreen";
 import { BrowserCard } from "../browser/BrowserCard";
 import { HeaderPill, LEAD_AURA, LEAD_RADIUS } from "../chat/HeaderPill";
 import { useDevices } from "../devices/queries";
@@ -43,7 +45,7 @@ import { ownsIn } from "../shared/owner";
 import { PushedHeader } from "../shared/parts";
 import { SheetHostProvider } from "../shared/SheetHost";
 import { AgentScreen } from "./AgentScreen";
-import { Cover } from "./Cover";
+import { Cover, LastPictureContext } from "./Cover";
 import { DockText } from "./EdgeDock";
 import { useKeptRunningAction } from "./KeptRunning";
 import { LiveTrail } from "./LiveTrail";
@@ -119,10 +121,10 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
   const { org } = useOrg();
   const dir = useDirectory();
   const navigation = useNavigation();
-  // Whether the agent's browser is closed, as the page says (its sub-line is "Ao vivo" alone then).
-  const [pageClosed, setPageClosed] = useState(false);
+  // Whether the page shows now: "Live" only then.
+  const [pageLive, setPageLive] = useState(false);
   const [poll, setPoll] = useState<number | false>(POLL_MS);
-  const view = useAgentComputer(agentId, poll);
+  const view = useAgentComputer(agentId, poll, true);
   const run = useAgentRun(agentId);
   const f = view.facts;
   const stage = f ? phoneStage(f) : null;
@@ -157,6 +159,12 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
     const off = navigation.addListener("removed", () => leaving.current());
     return () => queueMicrotask(off);
   }, [navigation]);
+  // What the covers stand on while nothing is live; someone else's turn shows nothing of it.
+  const picture = useDesktopPicture(org?.id ?? "", agentId, {
+    enabled: Boolean(org) && view.ready && !view.forbidden,
+    once: true,
+  });
+  const last = f?.handoff?.status === "active" && !mine ? null : (picture?.data ?? null);
   const pausedUntil = f?.edition === "selfhost" && machine && isPaused(machine, now) ? machine.paused : null;
 
   const pauseBanner = f?.held ? (
@@ -206,17 +214,19 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
   // The agent's screen takes the whole view: there is no page to scroll.
   if (f && view.ready && !view.forbidden && !flashing && stage === "screen") {
     return (
-      <View style={[styles.screen, { backgroundColor: c.bg }]}>
-        <AgentScreen
-          agentId={agentId}
-          view={view}
-          run={run}
-          canTakeOver={!f.held && !pausedUntil}
-          banner={pauseBanner}
-          top={top}
-        />
-        {kept.sheet}
-      </View>
+      <LastPictureContext.Provider value={last}>
+        <View style={[styles.screen, { backgroundColor: c.bg }]}>
+          <AgentScreen
+            agentId={agentId}
+            view={view}
+            run={run}
+            canTakeOver={!f.held && !pausedUntil}
+            banner={pauseBanner}
+            top={top}
+          />
+          {kept.sheet}
+        </View>
+      </LastPictureContext.Provider>
     );
   }
 
@@ -241,8 +251,7 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
     body = <SetupWait view={f.setup} said />;
   } else if (stage === "page") {
     const controlled = f.handoff?.status === "active" && Boolean(f.handoff.controllerUserId);
-    // A closed browser shows nothing live to watch: "Ao vivo" alone, as on the web.
-    sub = pageClosed && !controlled ? t("browser.watch.live") : liveSubLine(t, f, { name, person, nowMs: now });
+    sub = pageLive || controlled ? liveSubLine(t, f, { name, person, nowMs: now }) : "";
     body = (
       <>
         {pauseBanner}
@@ -255,7 +264,9 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
           handoff={f.handoff && handoffScreen(f.handoff) === "browser" ? f.handoff : null}
           canTakeOver={!f.held && !pausedUntil}
           surface
-          onClosed={setPageClosed}
+          opens={!f.held && !pausedUntil}
+          working={f.working}
+          onLive={setPageLive}
           style={styles.flush}
         />
       </>
@@ -310,13 +321,11 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
     // The workspace's computer is ready and this agent gets it at its first hello, or it wakes: a moment more.
     body = <Cover sky spinner color={agentLook(agent).color} text={t("agentComputer.state.opening", g)} />;
   } else if (stage === "noComputer") {
-    sub = t("agentComputer.status.noComputer");
-    // Who may choose one does it here, on the screen's own capsule, never sent to the website.
+    // The cover says it (no sub-line saying it again). Who may choose one does it here, on the screen's own capsule, never sent to the website.
     body = (
       <Cover
         art={<AgentFace agentId={agentId} size={44} framed={false} live={false} mode="rest" />}
         text={t("agentComputer.state.noComputer", g)}
-        {...(pickComputer ? { help: t("mobile.computer.pickHelp") } : {})}
         action={pickComputer ? <DockText label={t("mobile.computer.pick")} onPress={pickComputer} /> : null}
       />
     );
@@ -325,7 +334,13 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
       <Cover
         icon="eyeoff"
         text={t("agentComputer.state.noScreen", g)}
-        help={manages ? t("agentComputer.state.noScreenHelp") : undefined}
+        // Who manages it allows its screen on its Access page: said, with the way there.
+        help={manages ? t("mobile.computer.noScreenHelp") : undefined}
+        action={
+          manages ? (
+            <DockText label={t("mobile.computer.openAccess")} onPress={() => openAgentView(agentId, "access")} />
+          ) : null
+        }
       />
     );
   } else {
@@ -347,21 +362,23 @@ function ComputerView({ agentId, onLeave }: { agentId: string; onLeave: (held: B
   }
 
   return (
-    <View style={[styles.screen, { backgroundColor: c.bg }]}>
-      {/* The bar and the edge swipe back, whatever the agent's screen left them as (sideways, in control). */}
-      <Stack.Screen options={BAR_SHOWN} />
-      {top(sub)}
-      {kept.sheet}
-      <ScrollView
-        style={styles.fill}
-        contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 24 }]}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        automaticallyAdjustKeyboardInsets
-      >
-        {body}
-      </ScrollView>
-    </View>
+    <LastPictureContext.Provider value={last}>
+      <View style={[styles.screen, { backgroundColor: c.bg }]}>
+        {/* The bar and the edge swipe back, whatever the agent's screen left them as (sideways, in control). */}
+        <Stack.Screen options={BAR_SHOWN} />
+        {top(sub)}
+        {kept.sheet}
+        <ScrollView
+          style={styles.fill}
+          contentContainerStyle={[styles.body, { paddingBottom: insets.bottom + 24 }]}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          automaticallyAdjustKeyboardInsets
+        >
+          {body}
+        </ScrollView>
+      </View>
+    </LastPictureContext.Provider>
   );
 }
 

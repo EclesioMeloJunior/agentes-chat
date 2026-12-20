@@ -1,19 +1,21 @@
-import { isTerminalSize, STREAM_CLOSE, type StreamRequest } from "@agenteschat/adapters";
+import { isTerminalSize, OWN_TERMINAL_GROUP, STREAM_CLOSE, type StreamRequest } from "@agenteschat/adapters";
 import type { Config } from "@agenteschat/config";
 import type { Database } from "@agenteschat/db";
 import {
   ForbiddenError,
   NotFoundError,
   type RunnerLink,
+  recorderAgentViewer,
   requireCodeSession,
   SHARED_SEAT,
   type Stream,
   type StreamBroker,
   type StreamInput,
   type StreamSocket,
+  surfaceViewSession,
 } from "@agenteschat/engine";
 import type { Auth } from "../auth";
-import { allowedOrigins } from "../routes/app/context";
+import { allowedOrigins, requestOriginAllowed } from "../routes/app/context";
 import { personUpgrade, UUID } from "./ws";
 
 /**
@@ -26,14 +28,20 @@ import { personUpgrade, UUID } from "./ws";
  *   switched, ADR 0058 §7) and
  *   `GET /api/terminal?orgId&agentId&cols&rows` (the shell's bytes; text
  *   frames: `resize` out, `exit` in; `session`: a code session of that agent,
- *   whose worktree it starts in, ADR 0215) and
+ *   whose worktree it starts in and whose terminals it counts among, ADR 0215
+ *   §4; without it, among the agent's own folder's) and
  *   `GET /api/phone-screen?orgId&phoneId&mode=watch|control` (a phone's screen: its pictures, binary or with
- *   `text=1` base64 text for the phone app; text frames: `ack`, and in control `tap`, `swipe`, `text`, `key`)
+ *   `text=1` base64 text for the phone app; text frames: `ack`, and in control `tap`, `swipe`, `text`, `key`;
+ *   `session`: a code session the person reads, whose consent may let them watch the phone, ADR 0215 §18)
  *   are a person's sockets (`seat=shared` on the first two: the right hand's shared place instead of the person's
  *   own, ADR 0175), refused before
  *   the upgrade like `/api/ws` (401 without a session, 403 for a foreign
  *   Origin or a non-member, 400 for bad parameters). After it, a refusal is a
  *   close code the panel turns into a state (`STREAM_CLOSE`).
+ *   A page opened from an outside chat (ADR 0187 §12) has no session: it names `agentes.view` as the socket's first
+ *   subprotocol and its secret as the second, and gets its own agent's desktop alone, as the linked person.
+ *   A call's recording view names `agentes.recorder` and the recording's secret the same way, and gets the desktop of
+ *   an agent in that call, watch only, as the person who started the recording.
  * - `GET /api/machines/stream` is the runner's data socket for one stream: a
  *   request with an Origin is refused, so no web page opens one. Its first
  *   frame, `stream.hello`, carries the machine's token and the stream's id.
@@ -51,6 +59,10 @@ export const STREAM_PATHS = {
 export interface ViewerSocketData {
   kind: "stream.viewer";
   input: StreamInput & { sessionToken: string };
+  /** A page opened from an outside chat: its secret stands where a session would, and is checked the same way. */
+  viewSecret?: string;
+  /** A call's recording view: the recording's secret, checked again as a session would be. */
+  recorderToken?: string;
   stream: Stream | null;
   sessionValidatedAt: number;
   sessionCheckInFlight: Promise<boolean> | null;
@@ -82,6 +94,24 @@ const upgraded = (ok: boolean) => (ok ? undefined : new Response("WebSocket upgr
 const SESSION_RECHECK_MS = 15_000;
 const SESSION_FRAME_RECHECK_MS = 2_000;
 
+/** The subprotocol a page opened from an outside chat names first; its secret is the second. */
+export const VIEW_PROTOCOL = "agentes.view";
+
+/** The secret of a view page's socket, from its subprotocols (a browser's socket sends no header of its own). */
+export function viewSocketSecret(headers: Headers): string | null {
+  const [first, secret] = (headers.get("sec-websocket-protocol") ?? "").split(",").map((p) => p.trim());
+  return first === VIEW_PROTOCOL && secret && /^[A-Za-z0-9_-]{20,200}$/.test(secret) ? secret : null;
+}
+
+/** The subprotocol a call's recording view names first; the recording's secret is the second. */
+export const RECORDER_PROTOCOL = "agentes.recorder";
+
+/** The recording's secret of a recording view's socket, from its subprotocols. */
+export function recorderSocketToken(headers: Headers): string | null {
+  const [first, token] = (headers.get("sec-websocket-protocol") ?? "").split(",").map((p) => p.trim());
+  return first === RECORDER_PROTOCOL && token && /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{20,200}$/i.test(token) ? token : null;
+}
+
 /** What a viewer's address asks for; null when it is malformed. */
 function viewerRequest(path: string, q: URLSearchParams): StreamRequest | null {
   const mode = q.get("mode");
@@ -96,25 +126,34 @@ function viewerRequest(path: string, q: URLSearchParams): StreamRequest | null {
 }
 
 /**
- * A code session's terminal (ADR 0215, `session=`): the folder it starts in, the session's worktree relative to the
- * agent's folder, for whoever reads the session, of that agent, once its worktree is ready; or why not, before the
- * upgrade like the rest of the address. Who may open the terminal at all is the stream's own check after it.
+ * The code session an address names (`session=`), for whoever reads its conversation; or why not, before the upgrade
+ * like the rest of the address.
  */
-async function sessionFolder(db: Database, userId: string, orgId: string, agentId: string, sessionId: string) {
+async function readCodeSession(db: Database, userId: string, orgId: string, sessionId: string) {
   if (!UUID.test(sessionId)) return new Response("session is a code session's id", { status: 400 });
-  let row: Awaited<ReturnType<typeof requireCodeSession>>;
   try {
-    row = await requireCodeSession(db, userId, orgId, sessionId);
+    return await requireCodeSession(db, userId, orgId, sessionId);
   } catch (error) {
     if (error instanceof NotFoundError) return new Response("No such code session", { status: 404 });
     if (error instanceof ForbiddenError) return new Response("You can't read this code session", { status: 403 });
     throw error;
   }
+}
+
+/**
+ * A code session's terminal (ADR 0215, `session=`): the session, whose terminals it counts among (its group, ADR 0215
+ * §4), and the folder it starts in, the session's worktree relative to the agent's folder, for whoever reads the
+ * session, of that agent, once its worktree is ready; or why not, before the upgrade like the rest of the address. Who
+ * may open the terminal at all is the stream's own check after it.
+ */
+async function sessionFolder(db: Database, userId: string, orgId: string, agentId: string, sessionId: string) {
+  const row = await readCodeSession(db, userId, orgId, sessionId);
+  if (row instanceof Response) return row;
   if (row.agentId !== agentId) return new Response("The code session is another agent's", { status: 400 });
   if (row.worktreeState !== "ready" || !row.worktreePath) {
     return new Response("The code session's worktree isn't ready", { status: 409 });
   }
-  return row.worktreePath;
+  return { sessionId: row.id, cwd: row.worktreePath };
 }
 
 export function createStreamSockets(deps: { db: Database; auth: Auth; config: Config; broker: StreamBroker }) {
@@ -126,6 +165,24 @@ export function createStreamSockets(deps: { db: Database; auth: Auth; config: Co
     if (ws.data.stream) broker.close(ws.data.stream, code, reason);
     if (ws.readyState === 1) ws.close(code, reason);
   };
+
+  /**
+   * The person behind a view page's secret, for a socket to the screen that page shows and nothing else: that
+   * agent's desktop, watched, or controlled once the person took control on the page. Null for anything else.
+   */
+  async function viewPerson(secret: string, orgId: string, agentId: string, request: StreamRequest | null) {
+    const view = await surfaceViewSession(deps.db, secret).catch(() => null);
+    if (view?.kind !== "screen" || view.orgId !== orgId || view.targetId !== agentId) return null;
+    if (request?.kind !== "desktop" || (request.mode === "control" && !view.control)) return null;
+    return { id: view.userId, control: view.control === true };
+  }
+
+  /** The person a recording view watches an agent's desktop as; null for anything else. */
+  async function recorderViewer(token: string, orgId: string, agentId: string, request: StreamRequest | null) {
+    if (request?.kind !== "desktop" || request.mode !== "watch") return null;
+    const viewer = await recorderAgentViewer({ db: deps.db }, token, agentId).catch(() => null);
+    return viewer?.orgId === orgId ? viewer : null;
+  }
 
   async function liveViewerSession(ws: Socket, force = false): Promise<boolean> {
     const data = ws.data;
@@ -141,6 +198,24 @@ export function createStreamSockets(deps: { db: Database; auth: Auth; config: Co
     data.sessionCheckStartedAt = Date.now();
     const check = (async () => {
       try {
+        if (data.recorderToken) {
+          const { orgId, agentId, request } = data.input;
+          if (!(await recorderViewer(data.recorderToken, orgId, agentId, request))) {
+            closeViewer(ws, STREAM_CLOSE.forbidden, "recording over");
+            return false;
+          }
+          data.sessionValidatedAt = Date.now();
+          return true;
+        }
+        if (data.viewSecret) {
+          const { orgId, agentId, request } = data.input;
+          if (!(await viewPerson(data.viewSecret, orgId, agentId, request))) {
+            closeViewer(ws, STREAM_CLOSE.forbidden, "view closed");
+            return false;
+          }
+          data.sessionValidatedAt = Date.now();
+          return true;
+        }
         const { internalAdapter } = await deps.auth.$context;
         const found = await internalAdapter.findSession(data.input.sessionToken);
         if (!found || found.session.userId !== data.input.userId || found.session.expiresAt <= new Date()) {
@@ -174,6 +249,57 @@ export function createStreamSockets(deps: { db: Database; auth: Auth; config: Co
       }
       const q = url.searchParams;
       const orgId = q.get("orgId") ?? "";
+      const recorderToken = recorderSocketToken(req.headers);
+      if (recorderToken) {
+        if (!(await requestOriginAllowed(deps.db, origins, req.headers))) {
+          return new Response("Cross-origin WebSocket refused", { status: 403 });
+        }
+        const agentId = q.get("agentId") ?? "";
+        const request = viewerRequest(url.pathname, q);
+        const viewer = await recorderViewer(recorderToken, orgId, agentId, request);
+        if (!viewer || !request) return new Response("This recording can't open that", { status: 403 });
+        const data: ViewerSocketData = {
+          kind: "stream.viewer",
+          input: { userId: viewer.userId, orgId, agentId, request, sessionToken: "", preview: true },
+          recorderToken,
+          stream: null,
+          sessionValidatedAt: 0,
+          sessionCheckInFlight: null,
+          sessionCheckStartedAt: 0,
+          sessionTimer: null,
+        };
+        return upgraded(server.upgrade(req, { data, headers: { "Sec-WebSocket-Protocol": RECORDER_PROTOCOL } }));
+      }
+      const viewSecret = viewSocketSecret(req.headers);
+      if (viewSecret) {
+        if (!(await requestOriginAllowed(deps.db, origins, req.headers))) {
+          return new Response("Cross-origin WebSocket refused", { status: 403 });
+        }
+        const agentId = q.get("agentId") ?? "";
+        const request = viewerRequest(url.pathname, q);
+        const person = await viewPerson(viewSecret, orgId, agentId, request);
+        if (!person || !request) return new Response("This page can't open that", { status: 403 });
+        const data: ViewerSocketData = {
+          kind: "stream.viewer",
+          // Watching, the stream never changes mode in place: control is a socket the page opens once it took it.
+          input: {
+            userId: person.id,
+            orgId,
+            agentId,
+            request,
+            sessionToken: "",
+            ...(person.control ? { switches: true } : {}),
+          },
+          viewSecret,
+          stream: null,
+          sessionValidatedAt: 0,
+          sessionCheckInFlight: null,
+          sessionCheckStartedAt: 0,
+          sessionTimer: null,
+        };
+        // A browser drops a socket whose server picked none of the subprotocols it named.
+        return upgraded(server.upgrade(req, { data, headers: { "Sec-WebSocket-Protocol": VIEW_PROTOCOL } }));
+      }
       const user = await personUpgrade(deps, origins, req, orgId);
       if (user instanceof Response) return user;
       const request = viewerRequest(url.pathname, q);
@@ -184,12 +310,24 @@ export function createStreamSockets(deps: { db: Database; auth: Auth; config: Co
           status: 400,
         });
       }
-      // A code session's terminal starts in the session's worktree (ADR 0215).
+      // A code session's terminal starts in the session's worktree (ADR 0215) and counts among the session's terminals;
+      // any other among the agent's own folder's (ADR 0215 §4). The group is the session's id as stored, not as the
+      // address spelled it: the computer matches groups exactly.
       const session = q.get("session");
-      if (request.kind === "terminal" && session !== null) {
-        const cwd = await sessionFolder(deps.db, user.id, orgId, agentId, session);
-        if (cwd instanceof Response) return cwd;
-        request.cwd = cwd;
+      if (request.kind === "terminal") {
+        const folder = session === null ? null : await sessionFolder(deps.db, user.id, orgId, agentId, session);
+        if (folder instanceof Response) return folder;
+        if (folder) request.cwd = folder.cwd;
+        request.group = folder?.sessionId ?? OWN_TERMINAL_GROUP;
+      }
+      // A phone's screen watched in a code session (ADR 0215 §18): only someone who reads the session names it, with
+      // no agent or worktree condition. Whether the session's consent lets them watch is the stream's own check, made
+      // again at every recheck.
+      let codeSessionId: string | null = null;
+      if (request.kind === "phone" && session !== null) {
+        const row = await readCodeSession(deps.db, user.id, orgId, session);
+        if (row instanceof Response) return row;
+        codeSessionId = row.id;
       }
       // A terminal the app named keeps its shell (`TERMINAL_KEEP_PROTOCOL`): the person's id in front, so a name
       // reaches only that person's own.
@@ -214,6 +352,7 @@ export function createStreamSockets(deps: { db: Database; auth: Auth; config: Co
           ...(preview ? { preview } : {}),
           ...(request.kind === "phone" && q.get("text") === "1" ? { text: true } : {}),
           ...(request.kind !== "phone" && q.get("seat") === SHARED_SEAT ? { shared: true } : {}),
+          ...(codeSessionId ? { codeSessionId } : {}),
         },
         stream: null,
         sessionValidatedAt: 0,

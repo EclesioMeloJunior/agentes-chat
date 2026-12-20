@@ -1,0 +1,4 @@
+{
+  "extends": ["../../packages/ui/tsconfig.json", "./tsconfig.json"],
+  "include": ["../../packages/ui/stories"]
+}

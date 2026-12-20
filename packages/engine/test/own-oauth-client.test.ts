@@ -159,7 +159,8 @@ test("a server that takes only apps it approved signs in with the admin's own ap
   await revokeConnection(f.db, f.owner.id, f.org.id, connection.id);
   const again = await signIn(deps, ads.seen);
   expect(again.url.searchParams.get("client_id")).toBe("1234567890");
-  expect(ads.seen.registrations).toBe(1);
+  // The one refusal: asked with every return address, then the https one alone.
+  expect(ads.seen.registrations).toBe(2);
   expect(await f.db.select().from(schema.oauthClients)).toHaveLength(1);
 
   // The same client id again keeps the secret; another one while an account signs in with it is refused.

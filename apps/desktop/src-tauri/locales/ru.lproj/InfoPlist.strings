@@ -1,4 +1,5 @@
-"NSMicrophoneUsageDescription" = "agentes.chat использует микрофон для записи голосовых сообщений.";
+"NSMicrophoneUsageDescription" = "agentes.chat использует микрофон для звонков и голосовых сообщений.";
+"NSCameraUsageDescription" = "agentes.chat использует камеру, когда вы включаете её во время звонка.";
 "NSDesktopFolderUsageDescription" = "Позволяет агентам, работающим на этом Mac, открывать файлы на Рабочем столе.";
 "NSDocumentsFolderUsageDescription" = "Позволяет агентам, работающим на этом Mac, открывать файлы в папке «Документы».";
 "NSDownloadsFolderUsageDescription" = "Позволяет агентам, работающим на этом Mac, открывать файлы в папке «Загрузки».";

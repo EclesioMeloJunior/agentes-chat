@@ -121,6 +121,9 @@ export class TtlCache<V> {
 
 const TTL_MS = 30_000;
 
+/** How long an org's standing is kept per process (`caches.standing`): a change bites everywhere within it. */
+export const STANDING_CACHE_MS = 5_000;
+
 /** The engine's caches, keyed `orgId:id`. Invalidated by the functions that write them. */
 export const caches = {
   agents: new TtlCache<unknown>(TTL_MS),
@@ -142,6 +145,12 @@ export const caches = {
    */
   membership: new TtlCache<unknown>(5_000),
   /**
+   * Channel read authorization (`requireChannelAccess`, `orgId:userId:channelId`) for normal channels and DMs.
+   * Opening a conversation fires 6–7 channel-scoped reads in parallel; caching for 5s (invalidated immediately on
+   * any channel, channel-member, membership or standing change) collapses 7 heavy joins into 1.
+   */
+  channelAccess: new TtlCache<unknown>(5_000, 20_000),
+  /**
    * A signed-in request's session and person, by its signed session cookie (the server's `sessionOf`): a tab's polls
    * and lists read them once every few seconds instead of a session and a user row each. A session that ends or
    * changes is forgotten here and in every process at once: by its token (`${token}.`) from Better Auth's hooks, all
@@ -149,7 +158,7 @@ export const caches = {
    */
   sessions: new TtlCache<unknown>(5_000, 50_000),
   /** An org's standing (`standing.ts`), read before every model and computer call: a hold bites within 5 s everywhere. */
-  standing: new TtlCache<unknown>(5_000),
+  standing: new TtlCache<unknown>(STANDING_CACHE_MS),
   /** Whether an org spent its platform AI for the month (`limits.ts`), read before every Jev call and route. */
   platformSpend: new TtlCache<unknown>(60_000),
   /**
@@ -191,6 +200,20 @@ const followOrgReads = (op: CacheOp, key: string) =>
   caches.orgReads.apply(op === "clear" ? "clear" : "deletePrefix", key.slice(0, key.indexOf(":") + 1));
 caches.agents.followers.push(followOrgReads);
 caches.channels.followers.push(followOrgReads);
+/**
+ * A thread's range from another channel is used only while everyone in the thread is in its source (ADR 0029,
+ * `rangeStillVisible`): any change of a conversation's members, made here or in another process, forgets the org's
+ * answers at once instead of after their TTL.
+ */
+caches.channelMembers.followers.push((op, key) =>
+  caches.rangeVisible.apply(op === "clear" ? "clear" : "deletePrefix", key.slice(0, key.indexOf(":") + 1)),
+);
+const followChannelAccess = (op: CacheOp, key: string) =>
+  caches.channelAccess.apply(op === "clear" ? "clear" : "deletePrefix", key.slice(0, key.indexOf(":") + 1));
+caches.channels.followers.push(followChannelAccess);
+caches.channelMembers.followers.push(followChannelAccess);
+caches.membership.followers.push(followChannelAccess);
+caches.standing.followers.push(followChannelAccess);
 
 /**
  * Forgets an org's reads (`caches.orgReads`) here at once, and in every process through `pubsub` ahead of what is

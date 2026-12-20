@@ -2,7 +2,6 @@ import { useDms, useSetChatPrefs, useSetConversationWallpaper, useUploadWallpape
 import { chatLookOf, textSizeOf } from "@agenteschat/client/lib/chat-look";
 import { dayLabel, formatPercent } from "@agenteschat/client/lib/format";
 import { DEFAULT_PHOTO_DIM, MAX_PHOTO_DIM, type Wallpaper } from "@agenteschat/client/lib/wallpaper";
-import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { WALLPAPER_PAGE, wallpaperStrength } from "@agenteschat/ui/sky/wallpaper";
 import { Canvas, Fill, Image } from "@shopify/react-native-skia";
@@ -166,7 +165,7 @@ function PhotoPreview({ photo }: { photo: PickedPhoto }) {
   const dm = one ? Boolean(dmRow) : true;
   const agent = dmRow?.with.type === "agent" ? dir.agentById.get(dmRow.with.id) : undefined;
   const color: AgentColorName = agent ? agentLook(agent).color : SAMPLE_HUE;
-  const { style, tone } = chatLookOf(prefs, dm, isPersonal(org), "phone");
+  const { style, tone } = chatLookOf(prefs, dm);
   const strength = wallpaperStrength(style === "bubbles");
   const [box, setBox] = useState({ width: 0, height: 0 });
   const [dockHeight, setDockHeight] = useState(0);

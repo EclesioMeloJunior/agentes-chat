@@ -74,7 +74,11 @@ export const SURFACES: Record<string, Surface> = {
 };
 
 /** Keys whose text must fit a narrow place: at most this many characters. */
-const MAX_CHARS: Record<string, number> = { "database.urlPlaceholder": 36 };
+const MAX_CHARS: Record<string, number> = {
+  "database.urlPlaceholder": 36,
+  "widgets.panel.askPlaceholder": 30,
+  "codeSessions.home.repoSearch": 36,
+};
 
 /**
  * The notes above each key of a Biome-formatted strings file (`/** … *\/` on the lines before `key:`), by key path.

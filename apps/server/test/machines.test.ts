@@ -127,7 +127,9 @@ test("where each workspace gets its own computer the agents read so, and one wit
   await t.drain();
   const request = asked.at(-1);
   if (!request) throw new Error("no model call");
-  expect(systemText(request.system)).toContain("a bigger plan may bring a bigger one (Settings › Plan and billing)");
+  expect(systemText(request.system)).toContain(
+    "a bigger plan may bring a bigger one (Settings › AI and usage › Plan and billing)",
+  );
   // Paid, nothing reported by the provisioner yet: never "connect one".
   const runCode = request.tools?.find((tool) => tool.name === "run_code");
   expect(runCode?.description).toContain("still being prepared");
@@ -498,10 +500,11 @@ test("the runner's WebSocket: no Origin, hello → welcome, online in the list",
     ws.onopen = () => resolve();
   });
   const desktopUse = { available: false, reason: "Install what desktop use needs: …", code: "desktop_use_install" };
-  ws.send(JSON.stringify({ type: "hello", token, ...RUNNER, exec: true, desktopUse }));
+  const desktop = { available: false, reason: "Install the agents' desktops: …", code: "desktop_install" };
+  ws.send(JSON.stringify({ type: "hello", token, ...RUNNER, exec: true, desktop, desktopUse }));
   expect(await welcome).toMatchObject({ type: "welcome", machineId });
   const list = (await (await api("/machines")).json()) as { machines: { online: boolean }[] };
-  expect(list.machines[0]).toMatchObject({ online: true, desktopUse });
+  expect(list.machines[0]).toMatchObject({ online: true, desktop, desktopUse });
   ws.onclose = null;
   ws.close();
 });

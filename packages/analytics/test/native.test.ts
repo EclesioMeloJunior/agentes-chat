@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createNativeTracker, type NativeKey, type NativeStorage } from "../src/native";
+import { createNativeTracker, forgetNativeVisitor, type NativeKey, type NativeStorage } from "../src/native";
 import { settle, testClock, testServer } from "./helpers";
 
 function phone() {
@@ -28,7 +28,7 @@ function phone() {
       ...clock,
     });
   const queue = () => JSON.parse(map.get("queue") ?? "[]") as { call: string; tries: number }[];
-  return { map, clock, server, make, queue };
+  return { map, storage, clock, server, make, queue };
 }
 
 test("a screen view says the phone and the app, and keeps its visitor across launches", () => {
@@ -105,4 +105,15 @@ test("reset and stop drop what waited", async () => {
   expect(queue()).toHaveLength(1);
   tracker.stop();
   expect(queue()).toEqual([]);
+});
+
+test("forgotten: nothing of the visitor stays on the phone", () => {
+  const { clock, make, map, storage } = phone();
+  const tracker = make();
+  tracker.view("/home");
+  clock.advance(300);
+  expect(map.get("visitor")).toBeString();
+  tracker.stop();
+  forgetNativeVisitor(storage);
+  expect(map.size).toBe(0);
 });

@@ -926,6 +926,7 @@ describe("input in bursts, not one message per event", () => {
 
 describe("the agent is in its browser", () => {
   test("its current tool, or its latest call, is a browser tool (also through the computer's bridge)", () => {
+    expect(usesBrowser({ tool: "personal_browser" })).toBe(false);
     expect(usesBrowser({ tool: "browser_click" })).toBe(true);
     expect(usesBrowser({ tool: "mcp__agentes__browser_read" })).toBe(true);
     const call = (id: string, tool: string) => ({ kind: "call", id, tool, detail: null, running: false });
@@ -938,6 +939,8 @@ describe("the agent is in its browser", () => {
 
   test("the bar says 'usando o navegador', not 'consultando o browser'", () => {
     expect(toolActivity("browser_open")).toEqual({ kind: "browsing" });
+    expect(toolActivity("personal_browser")).toEqual({ kind: "browsing" });
+    expect(toolActivity("mcp__agentes__personal_browser")).toEqual({ kind: "browsing" });
     expect(toolActivity("mcp__agentes__browser_click")).toEqual({ kind: "browsing" });
   });
 });

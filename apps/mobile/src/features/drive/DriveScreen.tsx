@@ -9,8 +9,6 @@ import { useOrg } from "@/providers/org";
 import {
   Button,
   EmptyState,
-  FAB_ROOM,
-  Fab,
   Filters,
   type HeaderAction,
   type HeaderMenuItem,
@@ -28,21 +26,24 @@ import { noteCardsScrolled } from "../files/pdf-preview";
 import { LIVE_ICON, LIVE_KINDS_MADE, LIVE_SF } from "../live-files/routes";
 import { useCreateLive } from "../live-files/shared/useCreateLive";
 import { chooseAction } from "../settings/parts";
-import { FirstUse, LoadFailed } from "../shared/FirstUse";
+import { FirstUse, LoadFailed, NoResults } from "../shared/FirstUse";
 import { useOrgId, usePullRefresh, useWhen } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { useLatest } from "../shared/parts";
 import { SheetHostProvider } from "../shared/SheetHost";
-import { FAB_HERE, openNew, useTabHeader } from "../shared/tabHeader";
-import { DriveCard, driveRef, UploadingCard } from "./DriveCard";
+import { useTabHeader } from "../shared/tabHeader";
+import { tabCreateAction } from "../tabs/logic";
+import { DriveCard, driveRef, UploadingCard, useDriveGrid } from "./DriveCard";
 import { FolderPath, FolderRows, useFolderActions } from "./folders";
 import {
   DRIVE_TYPES,
   type DriveDaySection,
   type DriveType,
+  driveBare,
   driveListFilters,
   driveSections,
   driveView,
+  GRID_GAP,
   gridRows,
   keepsLooking,
   matchesType,
@@ -66,10 +67,9 @@ const monthFormat = (locale: string, withYear: boolean) => {
 
 /**
  * Drive: the search, the type chips (Tudo, Documentos, Planilhas, Apresentações, Quadros, Imagens, Tabelas, Diffs), and
- * everything the person can see grouped by day (Hoje, Esta semana, then by month) in a two-column grid of real
+ * everything the person can see grouped by day (Hoje, Esta semana, then by month) in a responsive grid of real
  * previews, with the faces of who is in each live file now, and a file sent from the phone. "+" makes a spreadsheet, a
- * presentation or a canvas (ADR 0196 §9), a folder, or sends a file (at the top level on Android, the FAB over the
- * list instead of the bar's "+"). A card opens the file as every file opens.
+ * presentation or a canvas (ADR 0196 §9), a folder, or sends a file. A card opens the file as every file opens.
  * `highlightId`: the item "Ver no Drive" came from, outlined.
  *
  * The top level is a tab's root (ADR 0035, addendum of 2026-11-29): under the tab's large title with the workspace's
@@ -97,6 +97,7 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
   const { t } = useTranslation();
   const orgId = useOrgId();
   const when = useWhen();
+  const { columns } = useDriveGrid();
   const [q, setQ] = useState("");
   const [type, setType] = useState<DriveType>("all");
   const [shown, setShown] = useState(PAGE);
@@ -147,7 +148,8 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
           .format(new Date(s.label.year, s.label.month, 1))
           .replace(/^./, (x) => x.toLocaleUpperCase())
       : t(`mobile.drive.section.${s.label.kind}`);
-  const mayUpload = can(useOrg().org, "upload_files");
+  const { org } = useOrg();
+  const mayUpload = can(org, "upload_files");
   // One long press for every card, reading the menu as of this render: a new one each render would draw every card
   // again (they are memoized) at each letter typed in the search.
   const fileMenu = useLatest((x: Artifact, open: () => void) => arrange.fileMenu(x, open, mayUpload));
@@ -184,23 +186,20 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
   const fade = reduced ? {} : { entering: FadeIn.duration(160), exiting: FadeOut.duration(120) };
   const header = useTabHeader();
   const add: HeaderAction | null = mayUpload
-    ? {
-        icon: "plus",
-        sf: "plus",
+    ? tabCreateAction({
         label: t("live.kinds.newMenu"),
         disabled: uploader.busy || maker.busy !== null,
         menu: newItems,
-        // Android: the same choices in the app's list (iOS opens the menu from the button itself), from the bar's "+"
-        // in a folder and from the FAB at the top level.
         onPress: () => chooseAction(t("live.kinds.newMenu"), newItems, t("mobile.common.cancel")),
-      }
+      })
     : null;
   const toolbarSearch = useContext(SearchSlot) !== null;
+  const bare = driveBare(view, subfolders.length);
   const content = (
     <>
       {here ? <FolderPath trail={trail} /> : null}
       {/* At the root on the iPhone's toolbar its search field is the toolbar's (`SearchSlot`): no second field here. */}
-      {toolbarSearch ? null : (
+      {toolbarSearch || bare ? null : (
         <View style={styles.search}>
           <SearchField
             value={q}
@@ -211,34 +210,40 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
           />
         </View>
       )}
-      <Filters
-        items={DRIVE_TYPES.map((k) => ({ key: k, label: t(`mobile.drive.type.${k}`) }))}
-        value={type}
-        onChange={(k) => {
-          setType(k as DriveType);
-          setShown(PAGE);
-        }}
-      />
+      {bare ? null : (
+        <Filters
+          items={DRIVE_TYPES.map((k) => ({ key: k, label: t(`mobile.drive.type.${k}`) }))}
+          value={type}
+          onChange={(k) => {
+            setType(k as DriveType);
+            setShown(PAGE);
+          }}
+        />
+      )}
       <FolderRows folders={subfolders} onMenu={(f) => arrange.folderMenu(f, mayUpload)} more={mayUpload} />
       {view === "loading" ? (
         // Loading, or still looking for files of the type: the rows' own shape, never a spinner.
         <SkeletonList rows={4} />
       ) : view === "failed" ? (
-        <LoadFailed onRetry={() => void (list.isFetchNextPageError ? fetchNextPage() : list.refetch())} />
+        <LoadFailed onRetry={() => void (list.isFetchNextPageError ? fetchNextPage() : list.refetch())} size="panel" />
       ) : view === "noMatch" ? (
-        <EmptyState
-          size="inline"
-          title={t("mobile.drive.noResults")}
-          action={<Button variant="secondary" size="sm" label={t("filters.clearAll")} onPress={clear} />}
+        <NoResults
+          size={search ? "panel" : "page"}
+          icon={search ? "search" : "filter"}
+          title={t("drive.noResults")}
+          subtitle={t("drive.noResultsHint")}
+          label={t("filters.clearAll")}
+          onPress={clear}
         />
       ) : view === "empty" && (folderId || subfolders.length > 0) ? (
         subfolders.length > 0 ? null : (
+          // The Drive's own empty state, a folder's quiet mark over it: its one way in is the same primary.
           <EmptyState
-            size="inline"
+            icon="drive"
             title={t("drive.folderEmptyTitle")}
             action={
               mayUpload ? (
-                <Button variant="secondary" size="sm" label={t("files.upload")} onPress={uploader.pick} />
+                <Button variant="primary" label={t("files.upload")} loading={uploader.busy} onPress={uploader.pick} />
               ) : undefined
             }
           />
@@ -259,26 +264,27 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
               {uploader.uploading !== null ? (
                 <Animated.View {...fade} style={[styles.row, styles.uploading]}>
                   <UploadingCard name={uploader.uploading} />
-                  <View style={styles.spacer} />
+                  {columns === 2 ? <View style={styles.spacer} /> : null}
                 </Animated.View>
               ) : null}
               {sections.map((s) => (
                 <Animated.View key={s.key} {...fade}>
                   <SectionHeader title={label(s)} count={s.items.length} />
                   <View style={styles.grid}>
-                    {gridRows(s.items).map((row) => (
+                    {gridRows(s.items, columns).map((row) => (
                       <View key={row.map((a) => a.id).join(":")} style={styles.row}>
                         {row.map((a) => (
                           <DriveCard
                             key={a.id}
                             artifact={a}
+                            wide={columns === 1}
                             highlighted={a.id === highlightId}
                             siblings={shownRefs}
                             onLongPress={fileMenu}
                             present={presence.data?.[a.id]}
                           />
                         ))}
-                        {row.length === 1 ? <View style={styles.spacer} /> : null}
+                        {row.length < columns ? <View style={styles.spacer} /> : null}
                       </View>
                     ))}
                   </View>
@@ -312,7 +318,8 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
     return (
       <PushedLargeTitle
         title={here?.name ?? t("mobile.drive.title")}
-        {...(add ? { actions: [add] } : {})}
+        keyboard
+        actions={add ? [add] : []}
         refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
         onScrollEnd={noteCardsScrolled}
       >
@@ -323,24 +330,9 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
     <LargeTitleScreen
       title={t("mobile.drive.title")}
       left={header.left}
-      actions={add && !FAB_HERE ? [add] : header.actions}
+      actions={add ? [add] : header.actions}
       pull={pull}
-      // Android: the workspace's mark ends the bar, where Material 3 puts a bar's avatar (`useTabHeader`).
-      trail={header.trail}
       onScrollEnd={noteCardsScrolled}
-      // Android: the FAB over the list's foot creates (the Drive's own choices, else the tabs' "Novo"), in the screen's
-      // fixed layer over its foot; the grid keeps its room at its end.
-      {...(FAB_HERE
-        ? {
-            bottomInset: FAB_ROOM,
-            pastEnd: () =>
-              add ? (
-                <Fab icon="plus" label={add.label} disabled={add.disabled} onPress={add.onPress} />
-              ) : (
-                <Fab icon="plus" label={t("mobile.new.title")} onPress={openNew} />
-              ),
-          }
-        : {})}
     >
       {content}
     </LargeTitleScreen>
@@ -350,7 +342,7 @@ function DriveBody({ highlightId = null, folderId = null }: { highlightId?: stri
 const styles = StyleSheet.create({
   search: { paddingHorizontal: SCREEN_X, paddingBottom: 10 },
   grid: { paddingHorizontal: SCREEN_X, gap: 16 },
-  row: { flexDirection: "row", gap: 12 },
+  row: { flexDirection: "row", gap: GRID_GAP },
   uploading: { paddingHorizontal: SCREEN_X, paddingTop: 8, paddingBottom: 4 },
   spacer: { flex: 1 },
   more: { flexDirection: "row", justifyContent: "center", paddingHorizontal: SCREEN_X, paddingTop: 20 },

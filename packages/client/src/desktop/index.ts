@@ -62,13 +62,14 @@ export const DESKTOP_CLOSE = {
 /**
  * What a viewer socket's close means for the panel; `reason` is the server's (4502: the computer's error code).
  * `preview`: a browser card's view (ADR 0058 §7), which never waits on the screen by itself: only a dropped socket
- * opens it again, anything else puts the card back on its browser's frames.
+ * opens it again, anything else puts the card back on its browser's frames. `full`: busy because as many people watch
+ * as the screen takes (`too_many_streams`), not for too many opens in a minute or a card giving its room.
  */
 export function desktopCloseState(
   code: number,
   reason = "",
   o: { preview?: boolean } = {},
-): { state: DesktopViewState; retry: DesktopRetry } {
+): { state: DesktopViewState; retry: DesktopRetry; full?: true } {
   const next = closeState(code, reason);
   if (!o.preview) return next;
   // The screen isn't running, and a card never starts it.
@@ -76,7 +77,7 @@ export function desktopCloseState(
   return next.state === "connecting" ? next : { ...next, retry: "never" };
 }
 
-function closeState(code: number, reason: string): { state: DesktopViewState; retry: DesktopRetry } {
+function closeState(code: number, reason: string): { state: DesktopViewState; retry: DesktopRetry; full?: true } {
   switch (code) {
     // Control isn't this person's (any more): open again, now as a watcher.
     case DESKTOP_CLOSE.controlEnded:
@@ -88,6 +89,7 @@ function closeState(code: number, reason: string): { state: DesktopViewState; re
     case DESKTOP_CLOSE.notFound:
       return { state: "unavailable", retry: "never" };
     case DESKTOP_CLOSE.tooMany:
+      if (reason === "too_many_streams") return { state: "busy", retry: "later", full: true };
       return { state: "busy", retry: "later" };
     case DESKTOP_CLOSE.unreachable:
       return { state: "offline", retry: "later" };
@@ -262,17 +264,22 @@ export function desktopModeFrame(text: string): DesktopMode | null {
   }
 }
 
-/** The agent's screen as this person sees it; `poll`: ask again this often (nothing else says when it is handed back). */
+/**
+ * The agent's screen as this person sees it; `poll`: ask again this often (nothing else says when it is handed back).
+ * `wake`: a view that opens the computer, which wakes one in standby, so it asks afresh as it opens. Everything else (a
+ * card, a header, a profile) only peeks.
+ */
 export const useDesktopStatus = (
   orgId: string,
   agentId: string,
-  options: { enabled?: boolean; poll?: number | false } = {},
+  options: { enabled?: boolean; poll?: number | false; wake?: boolean } = {},
 ) => {
   const api = useApi();
   const seat = useSeat(agentId);
   return useQuery({
     queryKey: keys.agentDesktop(orgId, screenId(agentId, seat)),
-    queryFn: () => api.desktop.status(orgId, agentId, seat),
+    queryFn: () => api.desktop.status(orgId, agentId, seat, !options.wake),
+    ...(options.wake ? { refetchOnMount: "always" as const } : {}),
     enabled: options.enabled ?? true,
     retry: false,
     refetchInterval: options.poll ?? false,
@@ -313,32 +320,36 @@ export function useStopHold(orgId: string, agentId: string) {
   });
 }
 
-/** How often the picture of an agent's screen is asked again while it works there. */
+/** How often the picture of an agent's computer is asked again while it works there. */
 export const PICTURE_WORKING_MS = 5_000;
-/** While nothing moves there, or there is no picture to show. */
+/** While nothing moves there, there is no picture to show, or it is the last one kept. */
 export const PICTURE_IDLE_MS = 30_000;
 
-/**
- * Whether the picture is asked at all: only while it is on the person's screen, and of a screen that runs, so nobody
- * looking at a DM ever starts a stopped one.
- */
-export const asksPicture = (shown: boolean, status: Pick<DesktopStatus, "available" | "running"> | null) =>
-  shown && status?.available === true && status.running;
-
 export const pictureRefreshMs = (working: boolean, last: DesktopPictureView | undefined) =>
-  working && last?.picture ? PICTURE_WORKING_MS : PICTURE_IDLE_MS;
+  working && last?.picture && !last.picture.kept ? PICTURE_WORKING_MS : PICTURE_IDLE_MS;
 
-/** A recent picture of the agent's screen, never a stream: see `asksPicture` for `enabled`. */
-export const useDesktopPicture = (orgId: string, agentId: string, options: { enabled: boolean; working: boolean }) => {
+/**
+ * The last picture of the agent's computer, never a stream: its screen now where one runs, else the last one kept of
+ * its browser. Asking starts and wakes nothing. Null for a person who may no longer watch it. `once`: as a view opens,
+ * not again.
+ */
+export const useDesktopPicture = (
+  orgId: string,
+  agentId: string,
+  options: { enabled: boolean; working?: boolean; once?: boolean },
+): DesktopPictureView["picture"] => {
   const api = useApi();
   const seat = useSeat(agentId);
-  return useQuery({
+  const q = useQuery({
     queryKey: keys.agentDesktopPicture(orgId, screenId(agentId, seat)),
     queryFn: () => api.desktop.picture(orgId, agentId, seat),
     enabled: options.enabled,
     retry: false,
-    refetchInterval: (q) => pictureRefreshMs(options.working, q.state.data),
+    refetchInterval: (q) => (options.once ? false : pictureRefreshMs(options.working === true, q.state.data)),
   });
+  // React Query keeps the last good answer past a refusal.
+  const lost = q.error instanceof ApiError && (q.error.status === 403 || q.error.status === 404);
+  return lost ? null : (q.data?.picture ?? null);
 };
 
 /**
@@ -541,7 +552,9 @@ export function terminalSocketUrl(
  * What a terminal shows once its socket closed. `ended`: its shell ended (or was ended); `screening`: this server opens
  * no terminal (ADR 0076 §7); `forbidden`: only who may drive the computer opens one; `outdated`: the app on the computer
  * is too old; `unavailable`: no terminal for this agent there (its switch off, a computer that can't run one, no
- * computer); `failed`: anything else, a dropped connection among them.
+ * computer); `sessionFull`, `ownFull` and `machineFull`: a cap the computer met (ADR 0215 §4), the session's
+ * terminals, the agent's own folder's, or every terminal on the computer (`TERMINAL_CAPS`); `failed`: anything else, a
+ * dropped connection among them.
  */
 export type TerminalEnd =
   | "ended"
@@ -551,8 +564,26 @@ export type TerminalEnd =
   | "outdated"
   | "unavailable"
   | "busy"
+  | "sessionFull"
+  | "ownFull"
+  | "machineFull"
   | "paused"
   | "failed";
+
+/**
+ * The terminal caps the computer keeps (mirror of `STREAM_LIMITS.terminalsPerSession`, `.terminalsPerAgent` and
+ * `.terminalsPerMachine` in `@agenteschat/adapters`, from protocol 107), for the words only: the computer counts, and
+ * a close's reason says which cap it met (ADR 0215 §4).
+ */
+export const TERMINAL_CAPS = { session: 3, own: 3, computer: 10 } as const;
+
+/** The values a terminal's end words take (`{{max}}`: the cap it met); none for any other state. */
+export function terminalEndParams(end: string): { max?: number } {
+  if (end === "sessionFull") return { max: TERMINAL_CAPS.session };
+  if (end === "ownFull") return { max: TERMINAL_CAPS.own };
+  if (end === "machineFull") return { max: TERMINAL_CAPS.computer };
+  return {};
+}
 
 /** What a terminal socket's close means (`reason`: the server's, or the computer's error code). */
 export function terminalCloseState(code: number, reason = ""): TerminalEnd {
@@ -565,6 +596,11 @@ export function terminalCloseState(code: number, reason = ""): TerminalEnd {
     case DESKTOP_CLOSE.notFound:
       return reason === "no_terminal" ? "screening" : "unavailable";
     case DESKTOP_CLOSE.tooMany:
+      // Which of a computer's caps a terminal counted by group met (ADR 0215 §4); an older computer's, or too many
+      // opens in a minute, stays busy.
+      if (reason === "terminals_session_full") return "sessionFull";
+      if (reason === "terminals_own_full") return "ownFull";
+      if (reason === "terminals_machine_full") return "machineFull";
       return "busy";
     case DESKTOP_CLOSE.unreachable:
       return "offline";

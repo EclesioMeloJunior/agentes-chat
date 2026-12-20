@@ -14,6 +14,7 @@ import {
   ne,
   schema,
   sql,
+  untimedTransaction,
 } from "@agenteschat/db";
 import { enqueueAccountContact, enqueueMemberContacts } from "./account-contacts";
 import { recordAudit } from "./audit";
@@ -539,7 +540,8 @@ export async function purgeWorkspace(deps: PurgeDeps, orgId: string, options: { 
     deps.log?.warn("workspace deletion went on with grants not revoked", { orgId, ids: left });
   }
 
-  const gone = await db.transaction(async (tx) => {
+  // Untimed: the cascading delete takes every row the workspace has.
+  const gone = await untimedTransaction(db, async (tx) => {
     await lockOrgMembers(tx, orgId);
     const [row] = await tx
       .select({

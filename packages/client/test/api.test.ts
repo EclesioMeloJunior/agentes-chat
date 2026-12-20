@@ -241,9 +241,9 @@ describe("HTTP client: approvals, connectors, scopes (phases 2 and 3)", () => {
     expect((await api.connectors.catalog()).connectors).toEqual([{ id: "github" }] as never);
     expect(await api.connectors.list("o1")).toEqual([{ id: "c1" }] as never);
     await api.connectors.connectWithKey("o1", { connector: "sentry", apiKey: "sntrys_123456" });
-    expect(await api.connectors.startOAuth("o1", "github", { returnTo: "/org/o1/settings" })).toBe(
-      "https://gh/authorize",
-    );
+    expect(await api.connectors.startOAuth("o1", "github", { returnTo: "/org/o1/settings" })).toEqual({
+      authorizeUrl: "https://gh/authorize",
+    });
     await api.connectors.disconnect("o1", "c1");
     expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual([
       "GET /api/app/connectors/catalog",
@@ -380,7 +380,7 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       [`POST ${org}/artifacts/files`]: { status: 201, body: detail },
       [`POST ${org}/artifacts/a1/files`]: {
         status: 413,
-        body: { error: { code: "artifact.file_too_large", message: "The file is too large (max 50 MB)" } },
+        body: { error: { code: "artifact.file_too_large", message: "The file is too large (max 256 MB)" } },
       },
       [`GET ${org}/artifacts/a1/file?version=1`]: { status: 200, body: { raw: true } },
     });
@@ -539,7 +539,6 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       [`POST ${org}/issues/i1/comments`]: { status: 201, body: { id: "x" } },
       [`POST ${org}/issues/i1/ask-agent`]: { status: 200, body: issue },
       [`${org}/routines`]: { status: 200, body: { routines: [] } },
-      [`POST ${org}/routines/parse-schedule`]: { status: 200, body: { ok: false, error: "?" } },
       [`PATCH ${org}/routines/r1`]: { status: 200, body: { id: "r1" } },
       [`POST ${org}/routines/r1/run`]: { status: 200, body: { id: "r1" } },
       [`POST ${org}/routines/r1/stop`]: { status: 200, body: { id: "r1" } },
@@ -555,7 +554,6 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
     await api.issues.comment("o1", "i1", "oi");
     await api.issues.askAgent("o1", "i1", "ag");
     expect(await api.routines.list("o1")).toEqual([]);
-    expect(await api.routines.parseSchedule("o1", "quando der")).toEqual({ ok: false, error: "?" });
     await api.routines.setActive("o1", "r1", false);
     await api.routines.runNow("o1", "r1");
     // ADR 0053: Parar, and "Assumir rotina".
@@ -568,7 +566,6 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       '{"done":true}',
       '{"text":"oi"}',
       '{"agentId":"ag"}',
-      '{"phrase":"quando der"}',
       '{"active":false}',
       "{}",
       "{}",
@@ -586,6 +583,7 @@ describe("HTTP client: drive, storage, issues, routines, calendar, custom MCP, i
       signed: true,
       methods: ["POST" as const],
       groupBy: null,
+      trusted: false,
       calls: [],
     };
     const { fetch, calls } = fakeFetch({
@@ -678,7 +676,6 @@ describe("phone app endpoints", () => {
       [`DELETE ${o}/threads/t1/follow`]: { status: 200, body: { threadId: "t1", channelId: "c1", following: false } },
       [`GET ${o}/active-runs`]: { status: 200, body: { runs: [{ runId: "r" }] } },
       [`POST ${o}/reminders`]: { status: 201, body: reminder },
-      [`GET ${o}/reminders`]: { status: 200, body: { reminders: [reminder] } },
       [`DELETE ${o}/reminders/r1`]: { status: 200, body: { ...reminder, done: true } },
     });
     const api = createHttpApi({ fetch });
@@ -694,7 +691,6 @@ describe("phone app endpoints", () => {
       messageId: "m1",
       at: "2030-01-01T09:00:00Z",
     });
-    expect((await api.reminders?.list("o1"))?.length).toBe(1);
     expect((await api.reminders?.cancel("o1", "r1"))?.done).toBe(true);
     expect(calls.map((c) => c.init.method)).toEqual([
       "GET",
@@ -704,7 +700,6 @@ describe("phone app endpoints", () => {
       "DELETE",
       "GET",
       "POST",
-      "GET",
       "DELETE",
     ]);
   });

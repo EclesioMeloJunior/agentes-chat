@@ -2,14 +2,14 @@ import { decodeEntities, htmlToText } from "@agenteschat/adapters";
 import { bytesToBase64, type ToolImage } from "@agenteschat/providers";
 import { type ArtifactActor, type ArtifactDeps, createFileArtifact } from "./artifacts";
 import { MODEL_IMAGE_BYTES } from "./avatars";
-import { cutText } from "./format";
+import { cutText, escapeRegExp, foldAccentsInPlace } from "./format";
 import { pictureSize } from "./image-size";
 import { rasterPicture, SVG_TYPE, sanitizeSvg } from "./live/svg";
 import { fetchWebPicture } from "./live/web-pictures";
 import { assertPublicHttpsUrl, outboundFetch, type ResolveHost } from "./net-guard";
 import { outboundRefusal } from "./outbound";
 import { replyThreadOf } from "./runs";
-import type { ToolContext, ToolDefinition, ToolSource } from "./tools/types";
+import { SCRIPT_RESULT_CHARS, type ToolContext, type ToolDefinition, type ToolSource } from "./tools/types";
 import { withoutTrailingSlashes } from "./url-text";
 
 /** The usage rows of web calls (no tokens, no model): readers of model calls leave them out. */
@@ -21,8 +21,9 @@ export const WEB_USAGE_PROVIDER = "web";
  * still take one away from an agent (`deny:web_fetch`). Both only read: search asks a provider, fetch is one GET
  * through the public-URL guard. Every call is a run step (the Tool Gateway's) and a usage row.
  *
- * Search providers, first that answers: Brave (`BRAVE_SEARCH_API_KEY`), SearXNG (`SEARXNG_URL`), the agent's own
- * browser when it may use one (Google, then Bing or DuckDuckGo on a captcha or a block), DuckDuckGo's HTML page.
+ * Search providers, first that answers: Brave (`BRAVE_SEARCH_API_KEY`), SearXNG (`SEARXNG_URL`), DuckDuckGo's HTML
+ * page, and last the agent's own browser when it may use one (Google, then Bing, then DuckDuckGo on a captcha, a block
+ * or a page with no results): people watch that browser, so it opens only when nothing else answered.
  */
 export const WEB_SEARCH_TOOL = "web_search";
 export const WEB_FETCH_TOOL = "web_fetch";
@@ -105,7 +106,14 @@ export interface WebToolDeps {
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_BYTES = 2 * 1024 * 1024;
 const MAX_PAGE_CHARS = 20_000;
+/** `find`: characters kept on each side of a match, and passages one call returns. */
+const FIND_CONTEXT = 300;
+const FIND_PASSAGES = 6;
 const MAX_REDIRECTS = 5;
+const RECENT_PAGES = 8;
+const RECENT_PAGE_MS = 5 * 60_000;
+
+type Page = { ok: true; text: string; url: string; status: number; partial: boolean };
 const USER_AGENT = "Mozilla/5.0 (compatible; agentes.chat; +https://agentes.chat)";
 
 /** A page that is a wall, not content: a captcha, a bot check, a sign-in gate. */
@@ -113,6 +121,19 @@ const BLOCKED_PAGE =
   /captcha|unusual traffic|not a robot|are you a robot|verify you are human|access denied|enable javascript and cookies|anomaly-modal|\/sorry\/index/i;
 
 export const blockedPage = (text: string) => BLOCKED_PAGE.test(text.slice(0, 5000));
+
+/**
+ * Whether a search engine's page read in the browser lists results: another site's address in its text (a result's
+ * `https://site.example › path` or `www.site.example/…`). An engine that suspects a bot can answer with its own frame
+ * alone (search box, menus, footer) and no captcha, which is no results page.
+ */
+function listsResults(text: string, engineUrl: string): boolean {
+  const engine = new URL(engineUrl).hostname.split(".").at(-2) ?? "";
+  for (const m of text.matchAll(/(?:https?:\/\/|\bwww\.)([^\s/›"'<>()[\]]+)/gi)) {
+    if (!(m[1] ?? "").toLowerCase().includes(engine)) return true;
+  }
+  return false;
+}
 
 /** DuckDuckGo's HTML results: a link `result__a` (through its `/l/?uddg=` redirect) and a `result__snippet`. */
 export function parseDuckDuckGoHtml(html: string): SearchResult[] {
@@ -197,6 +218,134 @@ function resultSnippet(block: string): string | null {
   return close < 0 ? null : block.slice(gt + 1, close);
 }
 
+/**
+ * What `web_fetch` shows of a page's text: `MAX_PAGE_CHARS` from `offset`, or with `find` the passages around its
+ * words. Offsets count characters of the same text, so a cut's or a passage's offset reads on from there. A cut always
+ * says what is left: a model that isn't told the page goes on takes the part for the whole.
+ */
+function pageExcerpt(text: string, offset: number, find: string): string {
+  const total = text.length;
+  if (offset >= total) return `(the text has ${total} characters: offset ${offset} is past its end)`;
+  if (find) return findPassages(text, offset, find);
+  const start = /[\uDC00-\uDFFF]/.test(text.charAt(offset)) ? offset + 1 : offset;
+  const shown = cutText(text.slice(start), MAX_PAGE_CHARS);
+  const end = start + shown.length;
+  const from = start > 0 ? `(characters ${start} to ${end} of ${total})\n` : "";
+  const rest =
+    end < total
+      ? `\n\n[page continues: ${total - end} characters more; call again with offset ${end} to read on, or with find: <words> for the passages that mention them]`
+      : "";
+  return `${from}${shown}${rest}`;
+}
+
+/**
+ * A search excerpt can be fuzzy, cut off, or show the same line twice. For a widget, keep the one short line
+ * containing the literal label, if it is unique in the entire source. The normal text still goes to the agent.
+ */
+function uniquePageLine(text: string, label: string): string | null {
+  const at = text.indexOf(label);
+  if (at < 0 || text.indexOf(label, at + 1) >= 0 || label.includes("\n")) return null;
+  const start = text.lastIndexOf("\n", at) + 1;
+  const end = text.indexOf("\n", at);
+  const line = text.slice(start, end < 0 ? text.length : end).trim();
+  return line.length <= 240 ? line : null;
+}
+
+const LETTER_BEFORE = "(?<![\\p{L}\\p{N}])";
+const LETTER_AFTER = "(?![\\p{L}\\p{N}])";
+/** `words` one after the other, as whole words: "pro" never matches inside "process". */
+const wholeWords = (words: string[]) =>
+  `${/^[\p{L}\p{N}]/u.test(words[0] ?? "") ? LETTER_BEFORE : ""}${words.map(escapeRegExp).join("\\s+")}${/[\p{L}\p{N}]$/u.test(words.at(-1) ?? "") ? LETTER_AFTER : ""}`;
+
+type Passage = { start: number; end: number };
+
+/**
+ * `find` in the text from `offset`, whole words in any case, with or without accents: the exact phrase's matches in
+ * page order, up to `FIND_PASSAGES` passages and where the next ones start; else the places where most of its words
+ * meet (`bestPlaces`).
+ */
+function findPassages(text: string, offset: number, find: string): string {
+  const folded = foldAccentsInPlace(text);
+  const words = foldAccentsInPlace(find).toLowerCase().split(/\s+/).filter(Boolean);
+  const pattern = new RegExp(wholeWords(words), "giu");
+  pattern.lastIndex = offset;
+  let passages: Passage[] = [];
+  let more = "";
+  for (let m = pattern.exec(folded); m; m = pattern.exec(folded)) {
+    // A match the last passage already shows adds nothing; passages never grow past one match's width, so a word
+    // on every line still returns a few short passages.
+    const shownTo = passages.at(-1)?.end ?? offset;
+    if (m.index + m[0].length <= shownTo) continue;
+    if (passages.length === FIND_PASSAGES) {
+      more = `\n\n[more matches from offset ${m.index}: call again with the same find and offset ${m.index}]`;
+      break;
+    }
+    passages.push({
+      start: Math.max(shownTo, m.index - FIND_CONTEXT),
+      end: Math.min(text.length, m.index + m[0].length + FIND_CONTEXT),
+    });
+  }
+  let title = "Passages that match";
+  if (passages.length === 0 && words.length > 1) {
+    const best = bestPlaces(folded, offset, [...new Set(words)]);
+    passages = best.passages;
+    title = "Those words are not together anywhere; where most of them meet, best first";
+    if (best.more) more = "\n\n[other places have fewer of the words: change find, or read on from a passage's offset]";
+  }
+  const where = `${text.length} characters${offset > 0 ? `, from offset ${offset}` : ""}`;
+  if (passages.length === 0) {
+    return `Nothing in the text (${where}) matches those words. Try other words, or read it with offset.`;
+  }
+  const shown = passages.map(({ start, end }) => {
+    const body = text
+      .slice(start, end)
+      .replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return `[offset ${start}] ${start > 0 ? "…" : ""}${body}${end < text.length ? "…" : ""}`;
+  });
+  return `${title} (${where}):\n\n${shown.join("\n\n")}${more}`;
+}
+
+/**
+ * The passages around `words` from `offset` that hold most of them, best first. A word weighs less the more often
+ * the text has it, so "the", "of" or "de" all over the page never crowd out the one place with the rare words; a
+ * passage under a quarter of the best one's weight is left out.
+ */
+function bestPlaces(folded: string, offset: number, words: string[]): { passages: Passage[]; more: boolean } {
+  const hits: { at: number; end: number; word: number }[] = [];
+  const times = words.map(() => 0);
+  words.forEach((word, i) => {
+    const pattern = new RegExp(wholeWords([word]), "giu");
+    pattern.lastIndex = offset;
+    for (let m = pattern.exec(folded); m; m = pattern.exec(folded)) {
+      hits.push({ at: m.index, end: m.index + m[0].length, word: i });
+      times[i] = (times[i] ?? 0) + 1;
+    }
+  });
+  hits.sort((a, b) => a.at - b.at);
+  const places = hits.map((hit, h) => {
+    const start = Math.max(offset, hit.at - FIND_CONTEXT);
+    const end = Math.min(folded.length, hit.end + FIND_CONTEXT);
+    const present = new Set<number>();
+    for (let j = h; j >= 0 && (hits[j]?.at ?? -1) >= start; j--) present.add(hits[j]?.word ?? 0);
+    for (let j = h + 1; j < hits.length && (hits[j]?.at ?? end) < end; j++) present.add(hits[j]?.word ?? 0);
+    let weight = 0;
+    for (const w of present) weight += 1 / (times[w] ?? 1);
+    // Among equal places, the one centered on its rarest word shows the most around it.
+    return { start, end, weight, own: 1 / (times[hit.word] ?? 1) };
+  });
+  places.sort((a, b) => b.weight - a.weight || b.own - a.own || a.start - b.start);
+  const floor = (places[0]?.weight ?? 0) / 4;
+  const passages: Passage[] = [];
+  for (const place of places) {
+    if (passages.some((p) => place.start < p.end && place.end > p.start)) continue;
+    if (place.weight < floor || passages.length === FIND_PASSAGES) return { passages, more: true };
+    passages.push({ start: place.start, end: place.end });
+  }
+  return { passages, more: false };
+}
+
 type Found = { results: SearchResult[] } | { page: string; url: string | null };
 type Provider = { id: string; search(query: string, limit: number, ctx: ToolContext): Promise<Found> };
 
@@ -239,27 +388,6 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
       },
     });
   }
-  const browser = deps.browser;
-  if (browser) {
-    providers.push({
-      id: "browser",
-      async search(query, _limit, ctx) {
-        const q = encodeURIComponent(query);
-        for (const engine of [
-          `https://www.google.com/search?q=${q}`,
-          `https://www.bing.com/search?q=${q}`,
-          `https://html.duckduckgo.com/html/?q=${q}`,
-        ]) {
-          const page = await browser(ctx, engine);
-          if (!page) throw new Error("no browser for this agent");
-          if (page.text.trim() && !blockedPage(page.text) && !/\/sorry\//.test(page.url ?? "")) {
-            return { page: page.text, url: page.url ?? engine };
-          }
-        }
-        throw new Error("no search engine opened in the browser without a captcha or a block");
-      },
-    });
-  }
   providers.push({
     id: "duckduckgo",
     async search(query, _limit, ctx) {
@@ -274,6 +402,28 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
     },
   });
 
+  const browser = deps.browser;
+  if (browser) {
+    providers.push({
+      id: "browser",
+      async search(query, _limit, ctx) {
+        const q = encodeURIComponent(query);
+        for (const engine of [
+          `https://www.google.com/search?q=${q}`,
+          `https://www.bing.com/search?q=${q}`,
+          `https://html.duckduckgo.com/html/?q=${q}`,
+        ]) {
+          const page = await browser(ctx, engine);
+          if (!page) throw new Error("no browser for this agent");
+          const wall = blockedPage(page.text) || /\/sorry\/|\/\/consent\./.test(page.url ?? "");
+          if (!wall && listsResults(page.text, engine)) {
+            return { page: page.text, url: page.url ?? engine };
+          }
+        }
+        throw new Error("no search engine showed results in the browser (a captcha, a block or an empty page)");
+      },
+    });
+  }
   const record = (ctx: ToolContext, model: string) =>
     deps.usage
       ?.recordExternalUsage({
@@ -294,7 +444,7 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
     scope: "",
     external: true,
     description:
-      "Search the public web: titles, links and snippets. Read a result with web_fetch (or your browser). When it finds nothing useful, change the words (shorter, other terms, another language) or the source before concluding.",
+      "Search the public web: titles, links and snippets. When you have a web search of your own (WebSearch, web_search built into your model), use that first; this one is for when it fails. Read a result with web_fetch. When it finds nothing useful, change the words (shorter, other terms, another language) or the source before concluding.",
     inputSchema: {
       type: "object",
       properties: {
@@ -319,7 +469,7 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
         await record(ctx, p.id);
         if ("page" in found) {
           return {
-            content: `Results page (${found.url}), read in your browser:\n${cutText(found.page.trim(), 12_000)}`,
+            content: `Results page (${found.url}):\n${cutText(found.page.trim(), 12_000)}`,
             data: { provider: p.id, url: found.url },
           };
         }
@@ -332,25 +482,45 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
           content: results
             .map((r, i) => `${i + 1}. ${r.title || r.url}\n   ${r.url}${r.snippet ? `\n   ${r.snippet}` : ""}`)
             .join("\n"),
-          data: { provider: p.id, results: results.length },
+          // `urls`: the results' own addresses, never their text, which may repeat the query (`mayPreviewLink`).
+          data: { provider: p.id, results: results.length, urls: results.map((r) => r.url) },
         };
       }
       return {
-        content: `Nothing found for "${query}" (${failed.join("; ")}). Change the words or the language, open a site you know with web_fetch, or search in your browser if you have one.`,
+        content: `Nothing found for "${query}" (${failed.join("; ")}). Change the words or the language, or open a site you know with web_fetch.`,
         data: { provider: null, failed },
       };
     },
   };
 
+  /**
+   * The text a run last read at an address, for its `offset` and `find` calls: offsets count characters of one
+   * download, which a page that changes between requests (ads, times) would shift, and a long page read in parts
+   * would otherwise be fetched once a part.
+   */
+  const recentPages = new Map<string, { at: number; page: Page }>();
   const fetchTool: ToolDefinition = {
     name: WEB_FETCH_TOOL,
     scope: "",
     external: true,
     description:
-      "Read a public web page or file by its address (GET only): its text. When a site blocks you or shows a captcha, try another source, a search, or your browser.",
+      "Read a public web page or file by its address (GET only): its text, 20,000 characters a call. For a long page, `find` is cheaper than reading it all. When a site blocks you or shows a captcha, try another source or a search.",
     inputSchema: {
       type: "object",
-      properties: { url: { type: "string", minLength: 1, maxLength: 2048, description: "Full address (https://…)." } },
+      properties: {
+        url: { type: "string", minLength: 1, maxLength: 2048, description: "Full address (https://…)." },
+        offset: {
+          type: "integer",
+          minimum: 0,
+          description: "Character of the text to start from, as a cut or passage named.",
+        },
+        find: {
+          type: "string",
+          minLength: 1,
+          maxLength: 200,
+          description: "Words to look for: returns only the passages that mention them, with their offsets.",
+        },
+      },
       required: ["url"],
       additionalProperties: false,
     },
@@ -360,21 +530,48 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
         .replace(/^http:\/\//i, "https://");
       const refused = await outboundRefusal(ctx, asked);
       if (refused) return refused;
-      const page = await getPage(asked, ctx);
-      await record(ctx, "fetch");
-      if (!page.ok) return { content: page.text, isError: true, data: { url: asked } };
-      return { content: page.text, data: { url: page.url, status: page.status } };
+      const offset = typeof input.offset === "number" && input.offset > 0 ? Math.floor(input.offset) : 0;
+      const find = typeof input.find === "string" ? input.find.trim() : "";
+      const key = `${ctx.runId} ${asked}`;
+      const kept = recentPages.get(key);
+      let page: Page;
+      if ((offset || find) && kept && Date.now() - kept.at < RECENT_PAGE_MS) page = kept.page;
+      else {
+        const got = await getPage(asked, ctx);
+        await record(ctx, "fetch");
+        if (!got.ok) return { content: got.text, isError: true, data: { url: asked } };
+        page = got;
+        recentPages.delete(key);
+        recentPages.set(key, { at: Date.now(), page });
+        // ponytail: bounded by count, not size (8 pages of at most 2 MB of text); weigh by length if memory matters.
+        for (const old of recentPages.keys()) if (recentPages.size > RECENT_PAGES) recentPages.delete(old);
+      }
+      const line = ctx.background && find && !offset && !page.partial ? uniquePageLine(page.text, find) : null;
+      // A routine's script reads the whole text, a JSON answer whole for its `json()` (ADR 0317); a model an excerpt.
+      const whole = ctx.byScript === true && !offset && !find;
+      return {
+        content: whole ? page.text : `Page: ${page.url}\n${pageExcerpt(page.text, offset, find)}`,
+        data: {
+          url: page.url,
+          status: page.status,
+          urls: [asked, page.url],
+          ...(page.partial || (!find && page.text.length > (whole ? SCRIPT_RESULT_CHARS : MAX_PAGE_CHARS))
+            ? { partial: true }
+            : {}),
+          ...(line ? { widgetLine: line } : {}),
+        },
+      };
     },
   };
 
   /**
-   * One GET through the public-URL guard on every hop, at most `MAX_BYTES`, as text. A redirect's target needs no
-   * outbound check: the site chose it, and its `Page:` line makes it seen for the rest of the run.
+   * One GET through the public-URL guard on every hop, at most `MAX_BYTES`, as its whole text. A redirect's target
+   * needs no outbound check: the site chose it, and its `Page:` line makes it seen for the rest of the run.
    */
   async function getPage(
     raw: string,
     ctx: Pick<ToolContext, "signal" | "orgId">,
-  ): Promise<{ ok: true; text: string; url: string; status: number } | { ok: false; text: string }> {
+  ): Promise<Page | { ok: false; text: string }> {
     let next = raw;
     const wait = timeout(ctx.signal);
     // Not `http`: that one also reaches the search service the operator set, which may be on this server's network.
@@ -411,7 +608,7 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
       if (res.status === 401 || res.status === 403 || res.status === 429 || res.status === 503 || blockedPage(text)) {
         return {
           ok: false,
-          text: `${at.host} answered ${res.status}${blockedPage(text) ? " with a captcha or a bot check" : ""}: it blocks this server. Try another source, a search, or open it in your browser if you have one.`,
+          text: `${at.host} answered ${res.status}${blockedPage(text) ? " with a captcha or a bot check" : ""}: it blocks this server. Try another source or a search.`,
         };
       }
       if (!res.ok) return { ok: false, text: `${at.host} answered ${res.status} for ${at.pathname}.` };
@@ -419,7 +616,8 @@ export function createWebToolSource(deps: WebToolDeps = {}): ToolSource {
         ok: true,
         status: res.status,
         url: at.toString(),
-        text: `Page: ${at.toString()}\n${cutText(text.trim() || "(the page is empty)", MAX_PAGE_CHARS)}`,
+        text: text.trim() || "(the page is empty)",
+        partial: Buffer.byteLength(body) >= MAX_BYTES,
       };
     }
   }

@@ -17,8 +17,17 @@
   "common.retry": {
     "value": "Try again"
   },
+  "common.loadFailed": {
+    "value": "Couldn't load this. Check your connection."
+  },
   "common.openSettings": {
     "value": "Open Settings"
+  },
+  "common.loadFailedTitle": {
+    "value": "Couldn't load this"
+  },
+  "common.loadFailedHint": {
+    "value": "Check your connection."
   },
   "common.loading": {
     "value": "Loading"
@@ -35,6 +44,9 @@
   "auth.social.unfinished": {
     "value": "Sign-in didn't finish. Try again or use your email."
   },
+  "auth.social.scanLead": {
+    "value": "On a computer where you're signed in, click your name and choose Open on another device › Phone."
+  },
   "auth.errors.network": {
     "value": "No connection. Check the internet and try again."
   },
@@ -45,13 +57,31 @@
     "value": "No internet right now. I'll go on as soon as it's back."
   },
   "auth.flow.email": {
-    "value": "What's your e-mail?"
+    "value": "What's your email?"
   },
-  "auth.flow.emailLead": {
-    "value": "To sign in or create your account."
+  "auth.flow.ownerElsewhere": {
+    "value": "Set up this server on your computer? There, click your name and choose Open on another device › Phone, then scan the code."
+  },
+  "auth.flow.noPasswordScan": {
+    "value": "On a computer where you're signed in, click your name and choose Open on another device › Phone, then scan the code."
+  },
+  "auth.flow.emailUp": {
+    "value": "Create your account"
+  },
+  "auth.flow.emailUpLead": {
+    "value": "Start with your email."
   },
   "auth.flow.signUp": {
-    "value": "Nice to meet you. What does the team call you?"
+    "value": "What does the team call you?"
+  },
+  "auth.cover.title": {
+    "value": "Work with agents"
+  },
+  "auth.cover.lead": {
+    "value": "People and AI agents, working together."
+  },
+  "auth.cover.email": {
+    "value": "Sign in with email"
   },
   "auth.server.line": {
     "value": "Server: {{host}} ·"
@@ -83,26 +113,32 @@
   "auth.server.backTo": {
     "value": "Back to {{host}}"
   },
-  "auth.server.footChange": {
-    "value": "Change"
-  },
-  "auth.server.footChoose": {
-    "value": "Server and language"
-  },
-  "auth.server.footServer": {
-    "value": "Another server"
-  },
-  "auth.server.footLanguage": {
-    "value": "Language"
-  },
   "auth.server.footCloud": {
     "value": "Signing in to agentes.chat Cloud"
   },
   "auth.server.footOn": {
     "value": "Signing in on {{host}}"
   },
-  "auth.server.footSwitch": {
-    "value": "Change"
+  "auth.server.menuCloud": {
+    "value": "agentes.chat"
+  },
+  "auth.server.menuTitle": {
+    "value": "Where is your workspace?"
+  },
+  "auth.server.menuCloudRow": {
+    "value": "agentes.chat Cloud"
+  },
+  "auth.server.menuOwn": {
+    "value": "My server"
+  },
+  "auth.server.menuOwnSub": {
+    "value": "Type its address"
+  },
+  "auth.server.menuGet": {
+    "value": "Get your own server"
+  },
+  "auth.server.menuGetSub": {
+    "value": "On your computer or on a server"
   },
   "auth.server.now": {
     "value": "Now on {{host}}"
@@ -197,14 +233,11 @@
   "auth.scan.settings": {
     "value": "Open Settings"
   },
-  "org.noneTitle": {
-    "value": "You're not in a workspace yet"
+  "auth.scan.deniedTitle": {
+    "value": "The camera is off for this app."
   },
-  "org.noneSubtitle": {
-    "value": "Ask someone on your team for an invitation, or create the workspace on the website."
-  },
-  "org.openSite": {
-    "value": "Open the website"
+  "auth.scan.deniedText": {
+    "value": "Turn it on in Settings to scan the code."
   },
   "org.signOut": {
     "value": "Sign out"
@@ -241,9 +274,6 @@
   },
   "push.ask.title": {
     "value": "Know when an agent needs you"
-  },
-  "push.ask.text": {
-    "value": "They work while you do something else. We'll tell you when they need your ok, finish what you asked or call you."
   },
   "push.ask.on": {
     "value": "Turn on notifications"
@@ -304,9 +334,6 @@
   },
   "a11y.grabber": {
     "value": "Drag down to close"
-  },
-  "a11y.closeSheet": {
-    "value": "Close"
   },
   "a11y.send": {
     "value": "Send"

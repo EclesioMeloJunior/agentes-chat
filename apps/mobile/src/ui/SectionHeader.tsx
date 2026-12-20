@@ -5,8 +5,9 @@ import { Icon } from "./Icon";
 import { SCREEN_X } from "./rhythm";
 import { rippleOf } from "./ripple";
 import { Text } from "./Text";
+import { useFontScale } from "./text-scale";
 import { useTheme } from "./theme";
-import { weights } from "./type-scale";
+import { CHROME_MAX_SCALE, weights } from "./type-scale";
 
 const ANDROID = Platform.OS === "android";
 
@@ -23,7 +24,7 @@ export interface SectionHeaderProps {
    * A way on at the header's right ("Gerenciador de tarefas ›"), as Meu Início's "Ver todos ›". `chevron: false`
    * for an act done in place (the recent searches' "Clear"): it goes nowhere, so it has no chevron.
    */
-  action?: { label: string; onPress: () => void; chevron?: boolean } | null;
+  action?: { label: string; onPress: () => void; chevron?: boolean; expanded?: boolean } | null;
 }
 
 /**
@@ -34,13 +35,19 @@ export interface SectionHeaderProps {
  */
 export function SectionHeader({ title, count, action }: SectionHeaderProps) {
   const { colors } = useTheme();
+  const stacked = useFontScale() > CHROME_MAX_SCALE && Boolean(action);
+  // Several sections can have the same "See more" action. Name the section and announce its state too.
+  const disclosure =
+    action?.expanded === undefined
+      ? { accessibilityLabel: action?.label }
+      : { accessibilityLabel: `${title}, ${action.label}`, accessibilityState: { expanded: action.expanded } };
   return (
-    <View style={[ACT_LINE.row, styles.h, ANDROID ? m3.h : null]}>
+    <View style={[ACT_LINE.row, styles.h, ANDROID ? m3.h : null, stacked && styles.stacked]}>
       <Text
         variant="small"
         tone="ink"
         accessibilityRole="header"
-        style={[ACT_LINE.text, styles.title, ANDROID ? m3.title : null]}
+        style={[ACT_LINE.text, styles.title, ANDROID ? m3.title : null, stacked && styles.full]}
       >
         {title}
         {/* In the title's words, so a wrapped title keeps it on its last line; an en space, the row's 8. */}
@@ -56,7 +63,7 @@ export function SectionHeader({ title, count, action }: SectionHeaderProps) {
           <Pressable
             onPress={action.onPress}
             accessibilityRole="button"
-            accessibilityLabel={action.label}
+            {...disclosure}
             android_ripple={rippleOf(colors.ripple)}
             hitSlop={{ top: TEXT_BUTTON.slop, bottom: TEXT_BUTTON.slop }}
             style={m3.action}
@@ -69,7 +76,7 @@ export function SectionHeader({ title, count, action }: SectionHeaderProps) {
           <Pressable
             onPress={action.onPress}
             accessibilityRole="button"
-            accessibilityLabel={action.label}
+            {...disclosure}
             hitSlop={12}
             style={({ pressed }) => [styles.action, pressed && styles.pressed]}
           >
@@ -96,8 +103,10 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   title: { fontWeight: "600" },
-  action: { flexDirection: "row", alignItems: "baseline", gap: 2 },
-  actionText: { fontWeight: weights.medium },
+  stacked: { flexDirection: "column", flexWrap: "nowrap", alignItems: "flex-start" },
+  full: { alignSelf: "stretch", flexGrow: 0, flexShrink: 0 },
+  action: { flexDirection: "row", alignItems: "baseline", gap: 2, maxWidth: "100%" },
+  actionText: { fontWeight: weights.medium, flexShrink: 1 },
   pressed: { opacity: 0.6 },
 });
 

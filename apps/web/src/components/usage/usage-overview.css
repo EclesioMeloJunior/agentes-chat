@@ -1,0 +1,682 @@
+/*
+ * Configurações › IA e uso › Uso (ADR 0296): the account and the period in a toolbar, then the answer (one account's
+ * with its window's chart and its limits), then how much was used. Sections grouped by space; the charts' own lines
+ * are the only lines.
+ */
+.uso {
+  --uso-ground: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+/* The kit's Refreshing takes its parent's gap: under the toolbar the parts keep their own space instead. */
+.uso > .uso-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+/*
+ * The page's parts: the answer or an account's note, its limits, how much was used, what bills per use. The first
+ * starts at the toolbar's 16, a note as the answer does (the kit's 12 over a note is for one under a list), each next
+ * one a part's space below the one before, over the kit's space between two sections. Only a part before it makes that
+ * space, so the kit's loading bar, laid over the top as the first child, moves nothing.
+ */
+.uso .uso-body > :is(.uso-note, .uso-sec, .uso-more) {
+  margin-top: 0;
+}
+.uso .uso-body > :is(.uso-top, .uso-note, .uso-sec) ~ :is(.uso-sec, .uso-more) {
+  margin-top: var(--space-8);
+}
+
+/* ---- the answer ---- */
+.uso-top {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.uso-state {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-sm);
+  line-height: 20px;
+  font-weight: 600;
+}
+.uso-state[data-tone="warn"] {
+  color: var(--warn);
+}
+.uso-state[data-tone="ok"] {
+  color: var(--ok);
+}
+.uso-state[data-tone="danger"] {
+  color: var(--danger);
+}
+.uso-verdict {
+  margin: 0;
+  max-width: 760px;
+  font-size: var(--text-h2);
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.uso-why {
+  margin: var(--space-1) 0 0;
+  max-width: 760px;
+  font-size: var(--text-base);
+  line-height: 22px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+/* "Conectar outra conta" and "Ver detalhes" (`ac-acts`), the second under the first on a narrow phone. */
+.uso-act {
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+.uso-top .uso-burn {
+  margin-top: var(--space-8);
+}
+
+/* ---- the window's chart ---- */
+.uso-burn__plot {
+  position: relative;
+  outline: none;
+  touch-action: pan-y;
+}
+.uso-burn__area {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+.uso-burn__plot svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+/*
+ * Each day's use (each week's, past a week) under the line, in its agents' colours: how far the line rose then, on the
+ * line's own scale. The biggest agent at the foot of every bar, the agents out of sight on top; stripes as the day
+ * chart's columns, lighter while the day goes on.
+ */
+.uso-burn__bars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.uso-burn__bar {
+  position: absolute;
+  bottom: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  border-radius: 3px 3px 0 0;
+  overflow: hidden;
+  transition: opacity 0.15s;
+}
+.uso-burn__bar[data-dim] {
+  opacity: 0.45;
+}
+.uso-burn__bar > i {
+  flex: none;
+  display: block;
+  background: repeating-linear-gradient(
+    180deg,
+    var(--c) 0 2px,
+    color-mix(in srgb, var(--c) 60%, var(--raised)) 2px 3px
+  );
+  transition: opacity 0.15s;
+}
+/* A hair of the ground between one agent and the next. */
+.uso-burn__bar > i + i {
+  border-bottom: 1px solid var(--uso-ground);
+}
+.uso-burn__bar > i[data-dim] {
+  opacity: 0.18;
+}
+.uso-burn__bar[data-now] > i {
+  background: repeating-linear-gradient(
+    180deg,
+    var(--c) 0 1px,
+    color-mix(in srgb, var(--c) 30%, var(--raised)) 1px 3px
+  );
+}
+.uso-burn__bar > .uso-burn__others {
+  --c: var(--line-strong);
+}
+/* From when it reached its limit (or reaches it at this pace) to when it renews: nothing more fits in it. */
+.uso-burn__stop {
+  position: absolute;
+  bottom: 0;
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+  pointer-events: none;
+}
+.uso-burn__day,
+.uso-burn__base {
+  stroke: var(--line);
+}
+.uso-burn__limit {
+  stroke: var(--faint);
+  stroke-dasharray: 4 4;
+  opacity: 0.8;
+}
+.uso-burn__limit[data-near="true"] {
+  stroke: var(--danger);
+  opacity: 0.75;
+}
+.uso-burn__ahead {
+  fill: none;
+  stroke: color-mix(in srgb, var(--ink) 55%, transparent);
+  stroke-width: 1.5;
+  stroke-dasharray: 3 4;
+  stroke-linecap: round;
+}
+.uso-burn__end {
+  fill: var(--ink2);
+  stroke: var(--bg);
+  stroke-width: 2px;
+  paint-order: stroke;
+}
+.uso-burn__end[data-full="true"] {
+  fill: var(--danger);
+}
+/* Now and the cursor's point: the line's ink, with a ring of the page around it. */
+.uso-burn__on {
+  stroke: var(--bg);
+  stroke-width: 2px;
+  paint-order: stroke;
+}
+.uso-burn__tag {
+  position: absolute;
+  left: 4px;
+  transform: translateY(calc(-100% - 3px));
+  font-size: var(--text-xs);
+  line-height: 14px;
+  color: var(--faint);
+  pointer-events: none;
+}
+.uso-burn__tag[data-near="true"] {
+  color: var(--danger);
+}
+/* Placed by `burnMarks`: beside their points, never over each other, the limit's tag or the plot's edges. */
+.uso-burn__mark {
+  position: absolute;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.uso-burn__mark--end {
+  color: var(--ink2);
+}
+.uso-burn__mark--end[data-full] {
+  color: var(--danger);
+}
+.uso-burn__axis {
+  position: relative;
+  height: 24px;
+}
+.uso-burn__axis > span {
+  position: absolute;
+  top: 7px;
+  transform: translateX(-50%);
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--faint);
+  white-space: nowrap;
+}
+.uso-burn__axis > span[data-align="start"] {
+  transform: none;
+}
+.uso-burn__axis > span[data-align="end"] {
+  transform: translateX(-100%);
+}
+.uso-burn__axis > span[data-today] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Who used the window so far: a face, a name and a part of the limit each, as many on a line as fit. */
+.uso-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  min-width: 0;
+}
+.uso-burn .uso-who {
+  margin-top: var(--space-2);
+}
+.uso-who__title {
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--muted);
+}
+.uso-who ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  row-gap: var(--space-1);
+  min-width: 0;
+}
+/* A face and a name as a line of text (`AgentWho`), so the title beside them shares their baseline. */
+.uso-who li {
+  min-width: 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--ink2);
+  transition: opacity 0.15s;
+}
+.uso-who li[data-dim] {
+  opacity: 0.45;
+}
+.uso-who__percent {
+  font-weight: 600;
+  color: var(--ink);
+}
+.uso-who__rest {
+  color: var(--muted);
+}
+
+/* ---- every account by its share of the period ---- */
+.uso-accounts {
+  margin-top: var(--space-6);
+}
+/* The chart's tone and the account's logo, on the name's line, as the lists below lead theirs. */
+.uso-acc__lead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+}
+.uso-acc__lead i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-cut);
+}
+/* Where it stands now, in its bar's colours: amber near the limit, red at it. A block of its own, so its last line
+   never holds one word alone ("min", "mês") on a phone. */
+.uso-acc__state {
+  display: block;
+  text-wrap: pretty;
+}
+.uso-acc__state[data-level="almost"] {
+  color: var(--warn);
+}
+.uso-acc__state:is([data-level="critical"], [data-level="limited"]) {
+  color: var(--danger);
+}
+/* Its limits now, a bar per window, then its share of the period in words. */
+.uso-acc__use {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.uso-acc__use small {
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+/* ---- how much was used ---- */
+.uso-total {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.uso-total__value {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+  font-size: var(--text-display);
+  line-height: 40px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.uso-total__value small {
+  font-size: var(--text-base);
+  line-height: 22px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.uso-total__line {
+  margin: 0;
+  font-size: var(--text-md);
+  line-height: 22px;
+  color: var(--ink2);
+}
+.uso-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
+.uso-chart__note {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-end;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--faint);
+}
+
+/* the days */
+.uso-days {
+  position: relative;
+}
+.uso-days__plot {
+  position: relative;
+  margin-top: var(--space-3);
+}
+/* The plot's floor, the zero of its lines. */
+.uso-days__plot::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: var(--line);
+}
+.uso-days__grid,
+.uso-days__avg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed var(--line);
+  pointer-events: none;
+}
+.uso-days__grid:first-child {
+  border-top: 0;
+}
+.uso-days__grid small,
+.uso-days__avg small {
+  position: absolute;
+  right: 0;
+  bottom: 3px;
+  padding-left: var(--space-2);
+  font-size: var(--text-xs);
+  line-height: 14px;
+  color: var(--faint);
+  background: var(--uso-ground);
+}
+.uso-days__avg {
+  z-index: 1;
+  border-top: 1px dashed color-mix(in srgb, var(--ink) 45%, transparent);
+}
+.uso-days__avg small {
+  color: var(--ink2);
+}
+/* One band per day; each column takes most of its band, so the room between them grows and shrinks with the width. */
+.uso-days__cols,
+.uso-days__axis {
+  display: grid;
+  grid-template-columns: repeat(var(--days, 31), minmax(0, 1fr));
+}
+.uso-days__cols {
+  position: absolute;
+  inset: 0;
+  align-items: end;
+}
+.uso-days__col {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 100%;
+  transition: opacity 0.15s;
+}
+.uso-days__col[data-dim] {
+  opacity: 0.45;
+}
+.uso-days__stack {
+  display: flex;
+  flex-direction: column-reverse;
+  width: 76%;
+  max-width: 40px;
+  border-radius: 3px 3px 0 0;
+  overflow: hidden;
+}
+/* The usage chart's stripes: a row of the color, a lighter row. */
+.uso-days__stack > i {
+  flex: none;
+  display: block;
+  background: repeating-linear-gradient(
+    180deg,
+    var(--c) 0 2px,
+    color-mix(in srgb, var(--c) 60%, var(--raised)) 2px 3px
+  );
+  transition: opacity 0.15s;
+}
+/* A hair of the ground between one model and the next. */
+.uso-days__stack > i + i {
+  border-bottom: 1px solid var(--uso-ground);
+}
+.uso-days__stack > i[data-dim] {
+  opacity: 0.18;
+}
+/* Today is still going: lighter rows, so it never reads as a slow day. */
+.uso-days__col[data-today] .uso-days__stack > i {
+  background: repeating-linear-gradient(
+    180deg,
+    var(--c) 0 1px,
+    color-mix(in srgb, var(--c) 30%, var(--raised)) 1px 3px
+  );
+}
+/* Days ahead: dots up to where today's pace takes them. */
+.uso-days__ghost,
+.uso-dots {
+  --dot: color-mix(in srgb, var(--line-strong) 38%, transparent);
+  background-image: radial-gradient(circle, var(--dot) 0.75px, transparent 0.9px);
+  background-size: 3px 3px;
+}
+.uso-days__ghost {
+  width: 76%;
+  max-width: 40px;
+  border-radius: 3px 3px 0 0;
+}
+.uso-dots {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-cut);
+}
+.uso-days__axis {
+  padding-top: var(--space-2);
+}
+.uso-days__axis span {
+  overflow: visible;
+  white-space: nowrap;
+  text-align: center;
+  font-size: var(--text-xs);
+  line-height: 16px;
+  color: var(--faint);
+}
+.uso-days__axis span:first-child {
+  text-align: left;
+}
+.uso-days__axis span[data-today] {
+  color: var(--ink);
+}
+.uso-tip {
+  display: flex;
+  flex-direction: column;
+}
+.uso-tip > span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: 500;
+  opacity: 0.85;
+}
+.uso-tip i {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-cut);
+}
+/* Under the point's reading, what its day (or week) added and by whom. */
+.uso-tip > .uso-tip__added {
+  margin-top: var(--space-1);
+  opacity: 1;
+}
+
+/* the parts: by model (the chart's legend) and by agent, side by side */
+.uso-lists {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--form-gap);
+  margin-top: var(--space-6);
+}
+.uso-list:only-child {
+  grid-column: 1 / -1;
+}
+/* Keep the search field still as results change. On a wide screen the dialog is at most as tall as it is wide. */
+.uso-searchable {
+  height: min(80dvh, var(--dialog-md));
+}
+/* Share row heights across the two cards, even when a name wraps on just one side. */
+@media (min-width: 761px) {
+  .uso-lists {
+    grid-template-rows: auto repeat(var(--uso-rows), auto);
+  }
+  .uso-lists > .uso-list {
+    grid-row: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
+  }
+  .uso-list > .uso-parts {
+    grid-row: 2 / -1;
+    grid-template-rows: subgrid;
+  }
+}
+/*
+ * A row: its bar the list's full width, the lead, the name and the tokens inside it, its share in its tone from the
+ * start; under it at the end, the share and the cost in words. Rows apart by space.
+ */
+.uso-parts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--space-3);
+}
+.uso-parts li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  transition: opacity 0.15s;
+}
+.uso-parts li[data-dim] {
+  opacity: 0.4;
+}
+/*
+ * The lead and the name are one line of words: a name too long for the bar (a model's raw id) goes on under the lead,
+ * across the bar's whole width, never leaving the lead alone on a line or in a column of its own. The lead is one
+ * line tall at the first line's top, its middle on that line's capitals (as an `.ac-iconline` lead's).
+ */
+.uso-parts__line {
+  min-width: 0;
+}
+.uso-parts__lead {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  /* Browsers without the lh unit: the bar's 20px line. */
+  height: 20px;
+  margin-inline-end: var(--space-2);
+  vertical-align: top;
+  translate: 0 calc(var(--cap-mid) * -1);
+}
+/* Behind @supports, as `.ac-iconline`'s lead: where lh is unknown, the px line above stays. */
+@supports (top: 1lh) {
+  .uso-parts__lead {
+    height: 1lh;
+  }
+}
+.uso-parts__lead i {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-cut);
+}
+.uso-parts__name {
+  overflow-wrap: anywhere;
+}
+/* A name with no space (a model's raw id) is not words: it fills each line, never leaving its first part alone. */
+.uso-parts__name[data-raw] {
+  word-break: break-all;
+}
+.uso-parts small {
+  align-self: flex-end;
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--muted);
+  text-align: right;
+}
+
+/* the period's tokens by kind */
+.uso-kinds {
+  margin: var(--space-6) 0 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+.uso-kinds > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.uso-kinds dt {
+  font-size: var(--text-sm);
+  line-height: 18px;
+  color: var(--muted);
+}
+.uso-kinds dd {
+  margin: 0;
+  font-size: var(--text-h2);
+  line-height: 28px;
+  font-weight: 600;
+}
+.uso-kinds dd.uso-kinds__hint {
+  font-size: var(--text-xs);
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--faint);
+}
+
+@media (max-width: 760px) {
+  .uso-lists {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .uso-kinds {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--space-4);
+  }
+  .uso-days__stack,
+  .uso-days__ghost {
+    width: 80%;
+  }
+}
+
+/* What bills per use (the API per agent, the default budget) and Composio's calls, under the overview. */
+/* The API's cards under the overview, spaced as the tab's panel spaces its own (`.ac-tabpanel`). */
+.uso-more {
+  display: flex;
+  flex-direction: column;
+  gap: var(--form-gap);
+}

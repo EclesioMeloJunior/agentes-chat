@@ -27,6 +27,11 @@ test("a note about a plan's limit or the budget says when, in the reader's zone"
   expect(serverBody(t, "x", { bodyCode: "plan_limit_wait_unknown", bodyParams: { plan: "Kimi" } }, "en")).toBe(
     'chat.body.plan_limit_wait_unknown {"plan":"Kimi","when":""}',
   );
+  // A ChatGPT plan whose credits ran out too says so after it.
+  const wait = { code: "plan_limit", resetsAt: soon, creditsEnded: true };
+  expect(
+    serverBody(t, "x", { bodyCode: "plan_limit_wait", bodyParams: { plan: "ChatGPT" }, usageWait: wait }, "en"),
+  ).toEndWith(' chat.body.usage_credits_ended {"plan":"ChatGPT"}');
   // An older note about the limit, sent as the computer being unavailable, says the plan's words.
   expect(
     serverBody(t, "x", {
@@ -130,7 +135,7 @@ test("a model's own limit: the note names the model and the way out, the brain c
   ).toEqual({ machineId: "m1", account: "a1", model: "glm-5.3", to: "GLM-5.3" });
 });
 
-test("a wait's way out: another model for its owner or an admin, a higher budget for an admin, none for a plan's limit", () => {
+test("a wait's way out: another model or another account for its owner or an admin, a higher budget for an admin", () => {
   const anyone = { admin: false, owner: false };
   const owner = { admin: false, owner: true };
   const admin = { admin: true, owner: false };
@@ -146,7 +151,14 @@ test("a wait's way out: another model for its owner or an admin, a higher budget
   }
   expect(usageWaitFix({ bodyCode: "budget_wait" }, admin)).toBe("raiseBudget");
   expect(usageWaitFix({ bodyCode: "budget_wait" }, owner)).toBeNull();
-  expect(usageWaitFix({ bodyCode: "plan_limit_wait" }, admin)).toBeNull();
+  // A whole plan's limit: one more account of its AI thinks for it at once.
+  for (const bodyCode of ["plan_limit_wait", "plan_limit_wait_unknown", "plan_limit_all_wait"]) {
+    expect(usageWaitFix({ bodyCode }, owner)).toBe("addAccount");
+    expect(usageWaitFix({ bodyCode }, admin)).toBe("addAccount");
+    expect(usageWaitFix({ bodyCode }, anyone)).toBeNull();
+  }
+  // A turn the plan cut after it worked waits for its own account: another one couldn't finish it.
+  expect(usageWaitFix({ bodyCode: "plan_limit_cut" }, admin)).toBeNull();
 });
 
 test("a plan limit's note says when the plan was last checked; no other note does", () => {

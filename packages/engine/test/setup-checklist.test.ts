@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { type Database, eq, schema, sql } from "@agenteschat/db";
 import { createTestDatabase } from "@agenteschat/db/testing";
 import {
@@ -159,23 +157,6 @@ describe("setup checklist", () => {
     expect(await stored(w.db, old.id)).toBeNull();
   });
 
-  test("the migration gives the checklist to the right hand of workspaces with no agent besides it", async () => {
-    const w = await workspace();
-    const other = await createOrganization(w.db, w.owner.id, { name: "Beta" });
-    await createAgent(w.db, w.owner.id, other.organization.id, { name: "Leo", handle: "leo" }, MODEL);
-    await w.db.update(schema.agents).set({ setup: null }).where(eq(schema.agents.builtin, "right_hand"));
-    const file = readFileSync(join(import.meta.dir, "../../db/migrations/0241_agent_setup.sql"), "utf8");
-    const backfill = file.split("--> statement-breakpoint")[1] ?? "";
-    await w.db.execute(sql.raw(backfill));
-    const rows = await w.db
-      .select({ orgId: schema.agents.orgId, setup: schema.agents.setup })
-      .from(schema.agents)
-      .where(eq(schema.agents.builtin, "right_hand"));
-    const of = (orgId: string) => rows.find((r) => r.orgId === orgId)?.setup ?? null;
-    expect(of(w.org.id)).toEqual({ role: null, done: [] });
-    expect(of(other.organization.id)).toBeNull();
-  });
-
   /** A run of the agent in #general, at `status`. */
   async function runOf(w: Awaited<ReturnType<typeof workspace>>, agentId: string, status: "running" | "done") {
     const [general] = await w.db
@@ -223,21 +204,6 @@ describe("setup checklist", () => {
     await w.db.update(schema.agents).set({ setup: null }).where(eq(schema.agents.id, old.id));
     await markSetupUsed(w.db, w.org.id, old.id);
     expect(await stored(w.db, old.id)).toBeNull();
-  });
-
-  test("the migration marks in use the agents that already finished a run, not the right hand", async () => {
-    const w = await workspace();
-    const leo = await createAgent(w.db, w.owner.id, w.org.id, { name: "Leo", handle: "leo" }, MODEL);
-    const bia = await createAgent(w.db, w.owner.id, w.org.id, { name: "Bia", handle: "bia" }, MODEL);
-    await runOf(w, leo.id, "done");
-    await runOf(w, bia.id, "running");
-    const [rightHand] = await w.db.select().from(schema.agents).where(eq(schema.agents.builtin, "right_hand"));
-    await runOf(w, rightHand?.id ?? "", "done");
-    const file = readFileSync(join(import.meta.dir, "../../db/migrations/0382_agents_setup_used.sql"), "utf8");
-    await w.db.execute(sql.raw(file));
-    expect(await stored(w.db, leo.id)).toEqual({ role: null, done: ["who", "how"], used: true });
-    expect(await stored(w.db, bia.id)).toEqual({ role: null, done: ["who", "how"] });
-    expect(await stored(w.db, rightHand?.id ?? "")).toEqual({ role: null, done: [] });
   });
 
   test("reading it drops what isn't a step or a role", () => {

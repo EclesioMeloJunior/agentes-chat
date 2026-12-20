@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 import { useHost } from "../../app";
 import { allDone, type Grants, MAC_PERMISSIONS, type MacPermission, viaSettings } from "../../control/permissions";
 import { useMacGrants } from "../../ui/permissions";
-import { PrefRow } from "../../ui/settings";
+import { hintFor, PrefRow } from "../../ui/settings";
 import { Sheet, SheetIcon, SheetWaiting } from "./SheetFrame";
 
 const ICONS: Record<MacPermission, IconName> = { notifications: "bell", screen: "eye", disk: "drive" };
@@ -72,15 +72,12 @@ export function PrepareSheet({
       screen="prepare"
       step={t("desktop.sheets.step", { at: 2, total: 2 })}
       title={t("desktop.sheets.prepare.title")}
-      lead={t("desktop.sheets.prepare.lead")}
       help={
-        tookEffect ? (
+        tookEffect && (
           <span className="dk-sh__took ac-iconline" aria-live="polite">
             <Icon name="check" size={16} />
             <span>{t("desktop.prepare.tookEffect")}</span>
           </span>
-        ) : (
-          t("desktop.sheets.prepare.help")
         )
       }
       acts={
@@ -105,7 +102,8 @@ export function PrepareSheet({
               key={p}
               lead={<SheetIcon icon={ICONS[p]} />}
               title={title}
-              desc={t(`desktop.sheets.prepare.${p}Desc`)}
+              // Why it's asked, behind its ⓘ; on, it needs no line.
+              hint={grant === "on" ? undefined : hintFor(t, title, t(`desktop.sheets.prepare.${p}Desc`))}
               end={
                 grant === "on" ? (
                   <span className="dk-sh__on">

@@ -10,6 +10,7 @@ import { IconButton } from "./IconButton";
 import type { IconName } from "./icons.data";
 import type { SFSymbolName } from "./icons.sf";
 import { HeaderSlot, useHeaderSlot } from "./navigation";
+import { PressScale } from "./PressScale";
 import { Text } from "./Text";
 import { useTheme } from "./theme";
 import { CHROME_MAX_SCALE } from "./type-scale";
@@ -29,11 +30,14 @@ export interface HeaderMenuItem {
   checked?: boolean;
   /** While what it does is under way (a switch being saved): shown, not pickable (iOS). */
   disabled?: boolean | undefined;
-  /** A second line under the label (iOS: the system's menu row's subtitle): what the choice holds now ("4 in line"). */
+  /**
+   * A second line under the label (iOS: the system's menu row's subtitle; Android: Body Small under the words): what the
+   * choice holds now ("4 in line").
+   */
   sub?: string | undefined;
   /**
    * The group it stands in: consecutive choices of one group form a section, with the system's line between sections
-   * (iOS: inline submenus). No choice in a group: one list, as before.
+   * (iOS: inline submenus; Android: Material 3's divider). No choice in a group: one list, as before.
    */
   section?: string | undefined;
 }
@@ -70,6 +74,12 @@ export interface HeaderAction {
   id?: string | undefined;
   /** What a screen reader says, when it is more than the label (the counts on it); the label otherwise. */
   accessibilityLabel?: string | undefined;
+  /**
+   * The label as the button's words instead of its icon: a choice that names where the screen stands ("Cloud" over the
+   * sign-in, its menu the other places). iOS: the system's bar button with a title; Android: Material 3's text
+   * button in the bar, its menu's chevron after the words.
+   */
+  text?: boolean | undefined;
 }
 
 const IOS = Platform.OS === "ios";
@@ -183,8 +193,7 @@ export const SheetClose = createContext<HeaderAction | null>(null);
  * Início), shown without the shared glass behind it; on a sheet's first screen its close stands there instead
  * (`SheetClose`), the system's buttons on the left. On Android both are React views in the bar, the right ones
  * (`lead` first) Material 3's top app bar actions: icon buttons side by side with no container around them
- * (`HeaderCapsule`), a `menu` opening Material 3's menu from its button (`BarMenu`), and `trail` after them, the bar's
- * last (the tab roots' workspace mark, where Material 3 puts a bar's avatar).
+ * (`HeaderCapsule`), a `menu` opening Material 3's menu from its button (`BarMenu`).
  * The options only change when what the actions show changes (their icons, labels, counts, menus' words); presses
  * always reach the latest handlers. Each change sets the bar again, and react-native-screens 4.30 then drops its items
  * and makes new ones, which may close a menu open from one: a bar's words should change when someone acts, not with
@@ -197,19 +206,16 @@ export function useHeaderActionOptions({
   lead,
   left,
   leftActions,
-  trail,
 }: {
   right?: HeaderAction[] | undefined;
   /** Our own view first among the right actions, in their group (see above). */
   lead?: ReactNode;
   left?: ReactNode;
-  /** Native buttons on the left (iOS): unlike a custom `left` view, they keep the large title collapsing. */
-  leftActions?: HeaderAction[] | undefined;
   /**
-   * Our own view after the right actions, the bar's last on Android: the tab roots' workspace mark, where Material 3
-   * puts a bar's avatar. iOS ignores it.
+   * Buttons on the left: on iOS native ones (unlike a custom `left` view, they keep the large title collapsing), on
+   * Android the bar's own.
    */
-  trail?: ReactNode;
+  leftActions?: HeaderAction[] | undefined;
 }): NativeStackNavigationOptions {
   const { i18n } = useTranslation();
   const { colors } = useTheme();
@@ -227,13 +233,12 @@ export function useHeaderActionOptions({
   const hasLeft = left != null && !close;
   const leadSlot = useHeaderSlot(lead ?? null);
   const hasLead = lead != null;
-  const trailSlot = useHeaderSlot(trail ?? null);
-  const hasTrail = trail != null;
   const describe = (list: HeaderAction[] | undefined): Described[] =>
-    (list ?? []).map(({ icon, sf, label, disabled, menu, menuTitle, badge, id, accessibilityLabel }) => ({
+    (list ?? []).map(({ icon, sf, label, disabled, menu, menuTitle, badge, id, accessibilityLabel, text }) => ({
       icon,
       sf,
       label,
+      text,
       disabled,
       menuTitle,
       id,
@@ -289,7 +294,7 @@ export function useHeaderActionOptions({
                       type: "menu" as const,
                       label: a.label,
                       accessibilityLabel: a.accessibilityLabel ?? a.label,
-                      icon: barIcon(a),
+                      ...(a.text ? {} : { icon: barIcon(a) }),
                       ...itemExtras(a),
                       menu: {
                         ...(a.menuTitle ? { title: a.menuTitle } : {}),
@@ -317,7 +322,7 @@ export function useHeaderActionOptions({
                       type: "button" as const,
                       label: a.label,
                       accessibilityLabel: a.accessibilityLabel ?? a.label,
-                      icon: barIcon(a),
+                      ...(a.text ? {} : { icon: barIcon(a) }),
                       ...itemExtras(a),
                       disabled: a.disabled,
                       onPress: press(i),
@@ -331,7 +336,7 @@ export function useHeaderActionOptions({
               type: "button" as const,
               label: a.label,
               accessibilityLabel: a.accessibilityLabel ?? a.label,
-              icon: barIcon(a),
+              ...(a.text ? {} : { icon: barIcon(a) }),
               ...itemExtras(a),
               onPress: pressLeft(i),
             }))
@@ -350,13 +355,21 @@ export function useHeaderActionOptions({
           : undefined;
     } else {
       options.headerRight =
-        actions.length || hasLead || hasTrail
+        actions.length || hasLead
           ? () => (
               <HeaderCapsule>
                 {hasLead ? <HeaderSlot slot={leadSlot} /> : null}
                 {actions.map((a, i) => {
                   const button = a.menu ? (
                     <BarMenu key={`${a.icon}:${a.label}`} action={a} onPick={(j) => pick(i, j)()} />
+                  ) : a.text ? (
+                    <BarTextButton
+                      key={`${a.icon}:${a.label}`}
+                      label={a.label}
+                      accessibilityLabel={a.accessibilityLabel ?? a.label}
+                      disabled={a.disabled ?? false}
+                      onPress={press(i)}
+                    />
                   ) : (
                     <IconButton
                       key={`${a.icon}:${a.label}`}
@@ -380,14 +393,47 @@ export function useHeaderActionOptions({
                     button
                   );
                 })}
-                {hasTrail ? <HeaderSlot slot={trailSlot} /> : null}
               </HeaderCapsule>
             )
           : undefined;
-      options.headerLeft = hasLeft ? () => <HeaderSlot slot={leftSlot} /> : undefined;
+      // Native buttons on the left: their words (`text`) or their icons, in the bar's leading place. That is Material 3's
+      // navigation icon's, where the system's back stands (its 48 target 4 from the edge, in the ink): the bar holds a
+      // view 16 in, so they are pulled 12 back to it, and a text button's words then start on the title's 16. That view
+      // takes touches past its box too (patches/react-native-screens: it no longer clips its children), so the whole 48
+      // answers the finger.
+      options.headerLeft = lefts.length
+        ? () => (
+            <View style={styles.navigation}>
+              <HeaderCapsule>
+                {lefts.map((a, i) =>
+                  a.text ? (
+                    <BarTextButton
+                      key={`${a.icon}:${a.label}`}
+                      label={a.label}
+                      accessibilityLabel={a.accessibilityLabel ?? a.label}
+                      disabled={a.disabled ?? false}
+                      onPress={pressLeft(i)}
+                    />
+                  ) : (
+                    <IconButton
+                      key={`${a.icon}:${a.label}`}
+                      icon={a.icon}
+                      mark={<Icon name={a.icon} size={24} color={colors.ink} />}
+                      label={a.accessibilityLabel ?? a.label}
+                      disabled={a.disabled ?? false}
+                      onPress={pressLeft(i)}
+                    />
+                  ),
+                )}
+              </HeaderCapsule>
+            </View>
+          )
+        : hasLeft
+          ? () => <HeaderSlot slot={leftSlot} />
+          : undefined;
     }
     return options;
-  }, [signature, hasLeft, leftSlot, hasLead, leadSlot, hasTrail, trailSlot]);
+  }, [signature, hasLeft, leftSlot, hasLead, leadSlot, colors.ink]);
 }
 
 /** A menu row's icon: Material 3's list item leading icon (ListTokens.ItemLeadingIconSize). */
@@ -406,18 +452,34 @@ export function BarMenu({ action, onPick }: { action: Described; onPick: (index:
   const { colors, scheme } = useTheme();
   const [open, setOpen] = useState(false);
   if (!compose) return null;
-  const { DropdownMenu, DropdownMenuItem, Host, RNHostView, SelectableDropdownMenuItem, Text: Label } = compose;
+  const { Column, DropdownMenu, DropdownMenuItem, Host, HorizontalDivider, RNHostView, SelectableDropdownMenuItem } =
+    compose;
+  const { Text: Label } = compose;
+  const menu = action.menu ?? [];
   const choose = (j: number) => () => {
     setOpen(false);
     onPick(j);
   };
   // A row's words, in the row's Label Large (Compose's text takes no style from the row: it is set here), in ink or,
-  // destructive, the danger color.
-  const words = (m: Omit<HeaderMenuItem, "onPress">) => (
+  // destructive, the danger color; its second line (`sub`) under them in Body Small, in the menu's icon color.
+  const label = (m: Omit<HeaderMenuItem, "onPress">) => (
     <Label color={m.destructive ? colors.danger : colors.ink} style={{ typography: "labelLarge" }}>
       {m.label}
     </Label>
   );
+  const words = (m: Omit<HeaderMenuItem, "onPress">) =>
+    m.sub ? (
+      <Column>
+        {label(m)}
+        <Label color={colors.muted} style={{ typography: "bodySmall" }}>
+          {m.sub}
+        </Label>
+      </Column>
+    ) : (
+      label(m)
+    );
+  // A new group (`section`) starts under Material 3's divider, 8 above and below it.
+  const startsGroup = (j: number) => j > 0 && menu[j]?.section !== menu[j - 1]?.section;
   // Our icon in the row: React Native's drawing hosted in the Compose row (it is the app's own on Android), in the
   // menu's icon color or, destructive, the danger color.
   const glyph = (name: IconName, color: string) => (
@@ -437,11 +499,21 @@ export function BarMenu({ action, onPick }: { action: Described; onPick: (index:
             modifiers={ANCHOR}
           >
             <DropdownMenu.Items>
-              {(action.menu ?? []).map((m, j) =>
+              {menu.flatMap((m, j) => [
+                ...(startsGroup(j) && composeModifiers
+                  ? [
+                      <HorizontalDivider
+                        key={`divider:${m.label}`}
+                        color={colors.separator}
+                        modifiers={[composeModifiers.padding(0, 8, 0, 8)]}
+                      />,
+                    ]
+                  : []),
                 m.checked !== undefined ? (
                   <SelectableDropdownMenuItem
                     key={m.label}
                     selected={m.checked}
+                    enabled={!m.disabled}
                     onClick={choose(j)}
                     colors={{ containerColor: colors.chrome, selectedContainerColor: colors.tonal }}
                   >
@@ -454,25 +526,76 @@ export function BarMenu({ action, onPick }: { action: Described; onPick: (index:
                     <SelectableDropdownMenuItem.Text>{words(m)}</SelectableDropdownMenuItem.Text>
                   </SelectableDropdownMenuItem>
                 ) : (
-                  <DropdownMenuItem key={m.label} onClick={choose(j)}>
+                  <DropdownMenuItem key={m.label} enabled={!m.disabled} onClick={choose(j)}>
                     <DropdownMenuItem.LeadingIcon>{glyph(m.icon, tint(m))}</DropdownMenuItem.LeadingIcon>
                     <DropdownMenuItem.Text>{words(m)}</DropdownMenuItem.Text>
                   </DropdownMenuItem>
                 ),
-              )}
+              ])}
             </DropdownMenu.Items>
           </DropdownMenu>
         </Host>
       </View>
-      <IconButton
-        icon={action.icon}
-        label={action.label}
-        disabled={action.disabled ?? false}
-        onPress={() => setOpen(true)}
-      />
+      {action.text ? (
+        <BarTextButton
+          label={action.label}
+          accessibilityLabel={action.accessibilityLabel ?? action.label}
+          disabled={action.disabled ?? false}
+          menu
+          onPress={() => setOpen(true)}
+        />
+      ) : (
+        <IconButton
+          icon={action.icon}
+          label={action.label}
+          disabled={action.disabled ?? false}
+          onPress={() => setOpen(true)}
+        />
+      )}
     </View>
   );
 }
+
+/**
+ * A bar's text button on Android (`HeaderAction.text`): Material 3's text button (ButtonTokens: 40 tall in its 48
+ * target, 12 on each side, Label Large in the primary's place, the page's ink here) with, for a menu, its chevron after
+ * the words; the press a ripple across the pill.
+ */
+function BarTextButton({
+  label,
+  accessibilityLabel,
+  disabled,
+  menu = false,
+  onPress,
+}: {
+  label: string;
+  accessibilityLabel: string;
+  disabled: boolean;
+  menu?: boolean;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <PressScale
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={menu ? { expanded: false } : undefined}
+      ripple={{ borderless: false, radius: TEXT_BUTTON_H / 2 }}
+      style={styles.textTarget}
+      contentStyle={[styles.textButton, disabled ? styles.off : null]}
+    >
+      <Text variant="label" maxFontSizeMultiplier={CHROME_MAX_SCALE} numberOfLines={1} style={{ color: colors.ink }}>
+        {label}
+      </Text>
+      {menu ? <Icon name="chev" size={18} color={colors.muted} /> : null}
+    </PressScale>
+  );
+}
+
+/** Material 3's text button: 40 tall (ButtonTokens.ContainerHeight) in the 48 target. */
+const TEXT_BUTTON_H = 40;
 
 /**
  * Our own pressable views in a native bar (its buttons, the conversation's pill, Início's avatar). On iPadOS 26 and
@@ -541,6 +664,19 @@ export function BadgedBarButton({
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center" },
+  // The toolbar holds a view 16 in; Material 3's navigation icon stands 4 in.
+  navigation: { marginStart: -12 },
+  // Its 48 target around the 40 pill (`TEXT_BUTTON_H`), as an icon button's: 4 above and below.
+  textTarget: { paddingVertical: 4 },
+  textButton: {
+    height: TEXT_BUTTON_H,
+    borderRadius: TEXT_BUTTON_H / 2,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  off: { opacity: 0.38 },
   badge: {
     position: "absolute",
     left: "50%",

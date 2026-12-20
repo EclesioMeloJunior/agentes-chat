@@ -33,6 +33,7 @@ import {
   CARD_PAD,
   Card,
   Disclosure,
+  GROUPED_ROW,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
@@ -539,11 +540,14 @@ export function ImportPreview({ imp, orgId }: { imp: AgentImport; orgId: string 
           return (
             <GroupedRow
               key={a.id}
-              leading={<AgentAvatar agent={fullLook(a.appearance)} size={36} name={a.name} live={false} />}
+              leading={
+                <AgentAvatar agent={fullLook(a.appearance)} size={GROUPED_ROW.lead} name={a.name} live={false} />
+              }
               label={a.name}
               {...(sub ? { sub, subLines: 2 } : {})}
               {...(note ? { belowText: note } : {})}
               checked={a.free && a.on}
+              many
               faint={!a.free}
               disabled={!a.free || applying}
               onPress={() => {

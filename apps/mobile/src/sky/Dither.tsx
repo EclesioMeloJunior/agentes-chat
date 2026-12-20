@@ -39,6 +39,8 @@ export interface DitherProps {
   fade?: number;
   /** Come in from nothing, in dither steps, down to this height share (0 = none): a band that doesn't start at the top. */
   fadeTop?: number;
+  /** Come in from nothing, in dither steps, from the first width share to the second: the left stays clear. */
+  fadeLeft?: readonly [number, number];
   /** The first tone is see-through (a drawing over glass). */
   clear?: boolean;
   /** The drawing's width, from the UI thread, when it changes faster than a layout should (the canvas stays). */
@@ -62,6 +64,7 @@ export function Dither({
   animated = true,
   fade = 2,
   fadeTop = 0,
+  fadeLeft,
   clear = false,
   liveWidth,
   liveWork,
@@ -87,6 +90,9 @@ export function Dither({
     () => (extraKey ? JSON.parse(extraKey) : {}),
     [extraKey],
   );
+  // By value too: a pair written in place is a new array on every draw.
+  const leftFrom = fadeLeft?.[0] ?? 0;
+  const leftTo = fadeLeft?.[1] ?? 0;
   const timed = animated && !reduced;
   const clock = useDrawingClock(timed && !paused, drawingFps(kind));
   const base = useMemo(
@@ -96,11 +102,12 @@ export function Dither({
       last,
       fade,
       fadeTop,
+      fadeLeft: [leftFrom, leftTo],
       clear: clear ? 1 : 0,
       pal,
       ...extraUniforms,
     }),
-    [size.width, size.height, pixel, last, fade, fadeTop, clear, pal, extraUniforms],
+    [size.width, size.height, pixel, last, fade, fadeTop, leftFrom, leftTo, clear, pal, extraUniforms],
   );
   const uniforms = useDerivedValue(() => ({
     ...base,

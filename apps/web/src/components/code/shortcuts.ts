@@ -3,9 +3,11 @@ import { useEffect, useRef } from "react";
 
 /**
  * The Code page's keys (ADR 0215), with ⌘ on Apple platforms and Ctrl elsewhere: ⌘P finds a file of the open session,
- * ⌘J shows or hides its terminal, ⌥⌘N starts a new session, ⌥⌘↑ and ⌥⌘↓ open the session above or below in the list.
- * None is a key the browser keeps for itself. The page listens (`useCodeKeys`); each piece answers its own key
- * (`useCodeKey`), and one that shows only after the key went down asks whether it was for it (`takeCodeKey`).
+ * ⌘J goes to its terminal, ⌥⌘N starts a new session, ⌥⌘↑ and ⌥⌘↓ open the session above or below in the list.
+ * None is a key the browser keeps for itself: ⌘W and ⌘T stay the browser's (a tab of the session closes with its ×,
+ * Delete or its menu). Off Apple, Ctrl+P and Ctrl+J typed in a terminal or on a screen the person controls stay there
+ * (`keyStaysThere`). The page listens (`useCodeKeys`); each piece answers its own key (`useCodeKey`), and one that
+ * shows only after the key went down asks whether it was for it (`takeCodeKey`).
  */
 export type CodeKey = "files" | "terminal" | "newSession" | "prevSession" | "nextSession";
 
@@ -74,6 +76,19 @@ export function useCodeKey(key: CodeKey, handler: () => void) {
   }, [key]);
 }
 
+/** Where Ctrl is someone else's: a shell (`.xterm`) and a screen this person controls (`[data-control]`). */
+const OWN_CTRL = ".xterm, [data-control]";
+
+/**
+ * Whether a key of the page's is left where it was typed: off Apple only, Ctrl+P and Ctrl+J in a terminal (its
+ * history, a new line) or on a screen the person controls, which sends them on. On Apple ⌘ is no shell's, and ⌘P let
+ * through would open the browser's print dialog: the page keeps both everywhere.
+ */
+export function keyStaysThere(key: CodeKey, target: EventTarget | null, apple = isApple()) {
+  if (apple || (key !== "files" && key !== "terminal")) return false;
+  return target instanceof Element && target.closest(OWN_CTRL) !== null;
+}
+
 /**
  * The page's listener: a key of its own goes to its pieces and nowhere else. Caught on its way down, before the focused
  * control's own keys (a picker would open on ⌥⌘↓) and the browser's (⌘P would print).
@@ -83,7 +98,7 @@ export function useCodeKeys() {
     const on = (e: KeyboardEvent) => {
       if (e.isComposing) return;
       const key = codeKeyOf(e);
-      if (!key) return;
+      if (!key || keyStaysThere(key, e.target)) return;
       e.preventDefault();
       e.stopPropagation();
       emitCodeKey(key);

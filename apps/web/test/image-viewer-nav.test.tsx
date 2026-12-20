@@ -12,7 +12,7 @@ import { fileSaver } from "@/components/artifacts/fileSaver";
 import { ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
-// A message's pictures in the viewer: ‹ › on the stage's sides, ← →, "2 de 4" in the head, the head following.
+// A message's pictures in the viewer: ‹ › on the stage's sides, ← →, "2 de 4" under it, the head following.
 
 const STAGE = { w: 1200, h: 700 };
 const saved: { url: string; name: string }[] = [];
@@ -105,7 +105,7 @@ const openThumb = async (name: string) => {
   return screen().getByRole("dialog", { name });
 };
 const dialog = () => screen().getByRole("dialog");
-const place = () => dialog().querySelector(".artifact-sheet__place")?.textContent ?? null;
+const place = () => dialog().querySelector(".artifact-viewer__place")?.textContent ?? null;
 const nav = (name: "Imagem anterior" | "Próxima imagem") => within(dialog()).queryByRole("button", { name });
 const title = () => dialog().querySelector(".ac-details__title")?.textContent;
 /** The picture shown has loaded at `w`×`h`: it is fitted to the 1200×700 stage. */
@@ -120,7 +120,7 @@ const load = async (w = 3600, h = 600) => {
 const scaleOf = (img: HTMLImageElement) => Number(/scale\(([\d.]+)\)/.exec(img.style.transform)?.[1]);
 
 describe("moving through a message's pictures in the viewer", () => {
-  test("the second of four opens with ‹ ›, 2 de 4 in the head; the zip between them is not one of them", async () => {
+  test("the second of four opens with ‹ ›, 2 de 4 under it; the zip between them is not one of them", async () => {
     await channelWith(FOUR());
     await openThumb("tela-2.png");
     expect(place()).toBe("2 de 4");
@@ -246,7 +246,9 @@ describe("moving through a message's pictures in the viewer", () => {
       await channelWith(FOUR());
       await openThumb("tela-2.png");
       expect(place()).toBeNull();
-      expect(dialog().querySelector(".ac-details__subtitle")?.textContent).toStartWith("2 de 4 · Arquivo · ");
+      const by = dialog().querySelector(".ac-details__subtitle .artifact-sheet__by");
+      expect(by?.firstElementChild?.className).toContain("artifact-sheet__place");
+      expect(by?.firstElementChild?.textContent).toBe("2 de 4");
       expect(nav("Próxima imagem")).toBeTruthy();
     } finally {
       media.mockRestore();

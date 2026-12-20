@@ -28,7 +28,18 @@ const NO_CHANNELS: Channel[] = [];
  * (topic, counts, Join or Open). A channel the viewer can't see stays the text as written; an archived one is
  * struck through and says so.
  */
-export function ChannelRefText({ name, text, refs }: { name: string; text: string; refs?: Record<string, string> }) {
+export function ChannelRefText({
+  name,
+  text,
+  refs,
+  ink,
+}: {
+  name: string;
+  text: string;
+  refs?: Record<string, string>;
+  /** Over a solid bubble of mine: the bubble's words' color, in place of the page's ink that vanished there. */
+  ink?: string | undefined;
+}) {
   const { t } = useRowEnv();
   const c = useColors();
   const toast = useToast();
@@ -62,7 +73,7 @@ export function ChannelRefText({ name, text, refs }: { name: string; text: strin
         accessibilityLabel={t("mobile.channelRef.archivedA11y", { name: shown })}
         onPress={() => toast({ title: t("mobile.channelRef.archived", { name: shown }), icon: "archive" })}
         {...card}
-        style={[styles.ref, styles.archived, { color: c.muted }]}
+        style={[styles.ref, styles.archived, { color: ink ?? c.muted }]}
       >
         #{shown}
       </RNText>
@@ -74,7 +85,7 @@ export function ChannelRefText({ name, text, refs }: { name: string; text: strin
       accessibilityLabel={t("mobile.channelRef.a11y", { name: shown })}
       onPress={() => router.push(chatHref(id))}
       {...card}
-      style={[styles.ref, { color: c.ink }]}
+      style={[styles.ref, { color: ink ?? c.ink }]}
     >
       #{shown}
     </RNText>
@@ -116,7 +127,7 @@ function ChannelCardSheet({
       <>
         <SheetTitle
           leading={<Icon name={archivedHere ? "archive" : "hash"} size={20} />}
-          title={`#${name}`}
+          title={name}
           {...(card.isError ? { subtitle: t("channelRefs.gone") } : {})}
         />
         {card.isError || archivedHere ? null : (
@@ -131,7 +142,7 @@ function ChannelCardSheet({
     <>
       <SheetTitle
         leading={<Icon name={c.archived ? "archive" : c.visibility === "private" ? "lock" : "hash"} size={20} />}
-        title={`#${c.name}`}
+        title={c.name}
         subtitle={c.archived ? `${t("channelRefs.archived")} · ${channelCardFacts(t, c)}` : channelCardFacts(t, c)}
       />
       {c.topic ? <Text variant="body">{c.topic}</Text> : null}

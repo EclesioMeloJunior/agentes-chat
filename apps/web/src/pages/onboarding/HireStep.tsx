@@ -1,7 +1,18 @@
 import type { PlanDiscount, PlanOffer } from "@agenteschat/client/lib/billing";
 import { type FirstArea, nextAreas } from "@agenteschat/client/lib/first-areas";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, Chip, Dialog, DialogFooter, HintLine, Icon, PixelSky, Spinner, teamSky } from "@agenteschat/ui";
+import {
+  Button,
+  Chip,
+  Dialog,
+  DialogFooter,
+  HintLine,
+  Icon,
+  PixelSky,
+  Spinner,
+  teamGround,
+  teamSky,
+} from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
@@ -48,7 +59,14 @@ function HireBand({ who, next }: { who: ShellFace; next: readonly FirstArea[] })
           {place(next[1], false)}
           {next[1] && dots}
           <span className="team-scene__agent" data-lead="" style={{ "--i": 0 } as CSSProperties}>
-            <AgentAvatar name={who.name} appearance={who.look} size="lg" framed={false} state="sleeping" />
+            <AgentAvatar
+              name={who.name}
+              appearance={who.look}
+              size="lg"
+              framed={false}
+              ground={teamGround(0)}
+              state="sleeping"
+            />
           </span>
           {next[2] && dots}
           {place(next[2], false)}
@@ -78,7 +96,7 @@ export function HireTeam({
   org: string;
   /** The first agent. */
   agent: ShellFace;
-  /** The work it was made for, when it was made from one: its first delivery in the lead. */
+  /** The work it was made for, when it was made from one: the next places on the sky follow it. */
   area: FirstArea | null;
   offer: PlanOffer | null;
   /** What the billing service takes off that plan for this workspace: its price then follows the plan's own, struck. */
@@ -107,9 +125,6 @@ export function HireTeam({
   const title = personal
     ? t("onboarding.hire.titlePersonal", { agent: the })
     : t("onboarding.hire.title", { org, agent: the });
-  const lead = area
-    ? t("onboarding.hire.lead", { ...who, today: t(`onboarding.areas.list.${area}.today`, { org }) })
-    : t("onboarding.hire.leadAny", who);
   // The people it includes only where people are invited: a personal workspace is its owner's alone.
   const fine = personal
     ? t("onboarding.hire.finePersonal")
@@ -124,7 +139,6 @@ export function HireTeam({
       cover={<HireBand who={agent} next={next} />}
       eyebrow={eyebrow}
       title={title}
-      lead={lead}
       note={
         confirming ? (
           // Back from paying: the billing service lifts the hold on its next pass, and the next step opens then.
@@ -132,7 +146,10 @@ export function HireTeam({
             <Spinner size={14} />
             <span>{t("standing.billing.paid")}</span>
           </span>
-        ) : (
+        ) : undefined
+      }
+      wayOut={
+        confirming ? undefined : (
           <button
             type="button"
             className="onbx__back onbx__back--text"

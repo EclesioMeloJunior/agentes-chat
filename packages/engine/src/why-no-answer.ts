@@ -90,7 +90,7 @@ export function whyNoAnswerText(
     );
     if (routing.strategy === "none" && !routing.error)
       lines.push(
-        "Nothing in this workspace reads messages that mention nobody: no TypeSafe or OpenRouter key, no API key with a small model, and no plan picks for this person. So agents answer only mentions, replies, follow-ups and, in a channel with a responsible agent, what is said to the room. Way out: mention the agent, set a responsible agent for the channel (set_channel_lead), or add one of those keys (offer_connect_ai).",
+        "Nothing in this workspace reads messages that mention nobody: no TypeSafe or OpenRouter key, no API key with a small model, and no plan picks for this person. So agents answer mentions, replies, follow-ups and what is said to the room (by the channel's responsible agent, else its oldest agent, up to the hour's default picks), but not an ok, what names a person or another agent, or people talking among themselves. Way out: mention the agent, set a responsible agent for the channel (set_channel_lead), or add one of those keys (offer_connect_ai).",
       );
     else if (routing.strategy === "none")
       lines.push("Every router step failed on it. Way out: mention the agent, and try again later.");

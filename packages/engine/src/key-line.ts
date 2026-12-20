@@ -1,4 +1,4 @@
-import { and, type Database, type Executor, eq, inArray, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, inArray, schema, sql, tryXactLock } from "@agenteschat/db";
 import { modelProvider, ProviderError, parseCustomModel } from "@agenteschat/providers";
 import type { Agent } from "./agents";
 import { enqueue } from "./outbox";
@@ -80,7 +80,8 @@ export async function keyLineGate(
   now = Date.now(),
 ): Promise<{ retryAt: number } | null> {
   return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`key-line:${run.orgId}:${line}`}))`);
+    // Another run of the line is at the gate now: look again once the spacing is over, holding no connection meanwhile.
+    if (!(await tryXactLock(tx, `key-line:${run.orgId}:${line}`))) return { retryAt: now + KEY_LINE_SPACING_MS };
     const [own] = await tx.select({ rank: rankSql, since: sinceSql }).from(agentRuns).where(eq(agentRuns.id, run.id));
     if (!own) return null;
     const person = Number(own.rank) === 0;

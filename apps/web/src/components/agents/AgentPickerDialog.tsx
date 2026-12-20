@@ -1,7 +1,7 @@
 import type { Agent, AgentAccess } from "@agenteschat/client";
 import { levelOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
 import { type ConnectedItem, itemName } from "@agenteschat/client/lib/connected";
-import { Chip, Dialog, DialogSearchList, Icon } from "@agenteschat/ui";
+import { Chip, cx, Dialog, DialogSearchList, Icon } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -134,39 +134,33 @@ function PickerRow({
 }) {
   const { t } = useTranslation();
   const connectors = useMemo(() => (access ? connectorsOf(t, access, items) : null), [t, access, items]);
+  // Two lines (its connectors under its name): the name's capitals start at the face's top.
+  const rise = connectors && connectors.length > 0 ? "ac-captop" : undefined;
   return (
     <button type="button" className="apk-row" aria-pressed={current} onClick={onPick}>
       <AgentAvatar agentId={agent.id} name={agent.name} size="md" />
       <span className="apk-row__text">
-        <span className="apk-row__name">
+        <span className={cx("apk-row__name", rise)}>
           <b>{agent.name}</b>
           {agent.role && <small>{agent.role}</small>}
         </span>
-        {connectors && (
+        {/* Its connectors, when it has any: an empty line says nothing. */}
+        {connectors && connectors.length > 0 && (
           <span className="apk-row__conns">
-            {connectors.length === 0 ? (
-              <span className="apk-row__none">{t("agentPicker.noConnectors")}</span>
-            ) : (
-              <>
-                {connectors.slice(0, CONNECTORS_SHOWN).map((c) => (
-                  <Chip
-                    key={c.id}
-                    lead={<ConnectorIcon def={c.item?.def ?? null} image={c.item?.image} label={c.name} />}
-                  >
-                    {c.name}
-                  </Chip>
-                ))}
-                {connectors.length > CONNECTORS_SHOWN && (
-                  <span className="apk-row__more">
-                    {t("agentPicker.more", { count: connectors.length - CONNECTORS_SHOWN })}
-                  </span>
-                )}
-              </>
+            {connectors.slice(0, CONNECTORS_SHOWN).map((c) => (
+              <Chip key={c.id} lead={<ConnectorIcon def={c.item?.def ?? null} image={c.item?.image} label={c.name} />}>
+                {c.name}
+              </Chip>
+            ))}
+            {connectors.length > CONNECTORS_SHOWN && (
+              <span className="apk-row__more">
+                {t("agentPicker.more", { count: connectors.length - CONNECTORS_SHOWN })}
+              </span>
             )}
           </span>
         )}
       </span>
-      <span className="apk-row__check" aria-hidden="true">
+      <span className={cx("apk-row__check", rise)} aria-hidden="true">
         {current && <Icon name="check" size={18} />}
       </span>
     </button>

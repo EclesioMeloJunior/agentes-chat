@@ -12,7 +12,6 @@ import {
   Dialog,
   DialogBody,
   DialogFooter,
-  InfoHint,
   MenuItem,
   MoreMenu,
   PixelSpinner,
@@ -45,24 +44,17 @@ import { useToast } from "../../ui/Toast";
  * from the web app, not here yet.
  */
 type DesktopKind = Exclude<AccountKind, "cursor" | "opencode" | "grok" | "antigravity" | "devin">;
-const KINDS: Record<
-  DesktopKind,
-  { title: string; tool: string; product: string; signIn: string; signInLead: string; site: string }
-> = {
+const KINDS: Record<DesktopKind, { title: string; tool: string; signIn: string; site: string }> = {
   claude_code: {
     title: "desktop.prefs.accounts.titleClaude",
     tool: "desktop.tools.claudeName",
-    product: "Claude",
     signIn: "desktop.prefs.accounts.signInClaude",
-    signInLead: "desktop.prefs.accounts.signInClaudeLead",
     site: "claude.ai",
   },
   codex: {
     title: "desktop.prefs.accounts.titleCodex",
     tool: "desktop.tools.codexName",
-    product: "ChatGPT",
     signIn: "desktop.prefs.accounts.signInCodex",
-    signInLead: "desktop.prefs.accounts.signInCodexLead",
     site: "chatgpt.com",
   },
 };
@@ -161,7 +153,12 @@ export function ToolAccounts({ homes, executors }: { homes: Home[]; executors: C
         </div>
       )}
       {kinds.map((kind) => (
-        <div key={kind} className="dk-group" aria-busy={loaded.state === "loading" || undefined}>
+        <div
+          key={kind}
+          className="dk-group"
+          data-focus={kind === "codex" ? "accounts-codex" : "accounts-claude"}
+          aria-busy={loaded.state === "loading" || undefined}
+        >
           <Section
             title={t(KINDS[kind].title)}
             info={hintFor(
@@ -371,18 +368,7 @@ function AddAccountDialog({
 
   const waiting = view.phase === "waiting" ? view : null;
   return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t(k.signIn)}
-      description={t(k.signInLead)}
-      descriptionAside={
-        <InfoHint name={t("desktop.prefs.accounts.wrongAccountAbout")}>
-          {t("desktop.prefs.accounts.wrongAccount", { product: k.product })}
-        </InfoHint>
-      }
-      size="sm"
-    >
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t(k.signIn)} size="sm">
       <DialogBody>
         {waiting?.userCode && (
           <div className="dk-acct-code">

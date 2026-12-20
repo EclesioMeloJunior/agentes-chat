@@ -13,12 +13,14 @@ import {
   rowsOf,
   schema,
   sql,
+  tryXactLock,
 } from "@agenteschat/db";
 import { audienceSql } from "./audience";
-import { feedingBrief, messageRoot, personOfMessage, routinePostRun, runAuthorityById } from "./authority";
+import { personOfMessage, routinePostRun, runAuthorityById, samePrincipal } from "./authority";
 import { agentLineRank, frontOfLine } from "./computer-queue";
 import { dmAgents, isAgentOnlyDm } from "./dms";
 import { getMessage, type Message } from "./messages";
+import { isSelfWake, selfWakeOf } from "./notices";
 import { enqueue } from "./outbox";
 import { routineCreatorOf } from "./requester";
 import { rightHandReaches } from "./right-hand";
@@ -68,7 +70,9 @@ export interface DispatchResult {
 type Trigger = Pick<
   Message,
   "id" | "orgId" | "channelId" | "threadId" | "hop" | "stretchId" | "authorAgentId" | "authorUserId" | "agentRunId"
->;
+> &
+  /** Its files: a message of one picture, video, PDF or page is never answered in a thread under it (ADR 0214). */
+  Partial<Pick<Message, "meta">>;
 
 /**
  * Creates one `agent_run` per agent for a trigger message and enqueues its
@@ -97,7 +101,7 @@ export async function createAgentRuns(
 export interface StartRunOptions {
   /**
    * A person's new message in the channel (the router picked the agent): it also joins the agent's
-   * run that answers in the channel itself (ADR 0029), so two people calling one agent get one answer.
+   * run that answers in the channel itself (ADR 0029) when that run serves the same person (`mayJoin`).
    * Routines, agents' messages and consultations keep one run per message.
    */
   joinChannelRun?: boolean;
@@ -220,7 +224,7 @@ export async function startOrJoinRun(
         // An agent's message keeps its depth: the run's replies carry its hop, so the hop limit still holds.
         await tx
           .update(agentRuns)
-          .set({ hop: sql`greatest(${agentRuns.hop}, ${message.hop + 1})` })
+          .set({ hop: sql`greatest(${agentRuns.hop}, ${wakeHop(message, agentId)})` })
           .where(eq(agentRuns.id, run.id));
       }
       // A person's message the router or a hand-on brought here (no steering after it): a person waits on it now.
@@ -252,7 +256,14 @@ export async function startOrJoinRun(
   // Agents started it (its trigger is an agent's, hop 1 or more): within its stretch's limits. A routine's background
   // run keeps its own.
   if (!options.granted && !options.background && message.hop >= 1) {
-    const stop = await stretchStop(tx, message.orgId, stretchOf(message), agentId, message.id);
+    const stop = await stretchStop(
+      tx,
+      message.orgId,
+      stretchOf(message),
+      agentId,
+      message.id,
+      selfWakeOf(message, agentId),
+    );
     if (stop) {
       await pauseStretch(tx, message.orgId, await holdOf(tx, message, agentId, trigger, stop, options.after));
       return null;
@@ -266,9 +277,9 @@ export async function startOrJoinRun(
       channelId: message.channelId,
       threadRootId,
       triggerMessageId: message.id,
-      replyInThread: place?.replyInThread ?? repliesInThreadSql(message.channelId, message.threadId),
+      replyInThread: place?.replyInThread ?? repliesInThreadSql(message.channelId, message.threadId, message.meta),
       trigger,
-      hop: options.granted ? 1 : message.hop + 1,
+      hop: options.granted ? 1 : wakeHop(message, agentId),
       stretchId: options.granted ?? stretchOf(message),
       ...(options.background ? { background: true } : {}),
     })
@@ -291,14 +302,15 @@ export async function startOrJoinRun(
 
 /**
  * A parked wake looks again (`INBOX_JOB`): it starts or joins its agent's run in its conversation, or, the agent still
- * in line, waits for the next look. One agent's looks go one at a time, so wakes for one conversation share a run. A
- * note or question waiting so is answered by that run, and doesn't expire while it waits.
+ * in line, waits for the next look. One agent's looks go one at a time, so wakes for one conversation share a run; a
+ * look that finds another one under way waits for the next look too (its `retryAt`), holding no connection meanwhile.
+ * A note or question waiting so is answered by that run, and doesn't expire while it waits.
  */
 export async function deliverParked(
   db: Database,
   orgId: string,
   input: { messageId: string; agentId: string; trigger: RunTrigger; look: number; since?: number },
-) {
+): Promise<{ retryAt: number } | undefined> {
   const message = await getMessage(db, orgId, input.messageId);
   if (!message || message.deletedAt) return;
   // Archived, out of the conversation or, for a mention, out of the reach of whom it acts for since it parked: the
@@ -311,8 +323,20 @@ export async function deliverParked(
     input.trigger === "mention" ? { requesterUserId: await mentionRequester(db, message) } : {},
   );
   if (!still) return;
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`inbox:${input.agentId}`}))`);
+  return db.transaction(async (tx) => {
+    if (!(await tryXactLock(tx, `inbox:${input.agentId}`))) {
+      const retryAt = Date.now() + INBOX_LOOK_MS;
+      const look = input.look + 1;
+      await enqueue(tx, {
+        orgId,
+        kind: INBOX_JOB,
+        payload: { ...input, look, since: input.since ?? Date.now() },
+        dedupeKey: `${INBOX_JOB}:${input.agentId}:${message.id}:${look}`,
+        runAt: new Date(retryAt),
+      });
+      await takeConsultation(tx, { orgId, messageId: message.id, agentId: input.agentId }, null);
+      return { retryAt };
+    }
     const out = await startOrJoinRun(tx, message, input.agentId, input.trigger, {
       park: input.look + 1,
       parkedSince: input.since ?? Date.now(),
@@ -322,6 +346,7 @@ export async function deliverParked(
       { orgId, messageId: message.id, agentId: input.agentId },
       out ? ("created" in out ? out.created.id : out.joined) : null,
     );
+    return undefined;
   });
 }
 
@@ -506,6 +531,14 @@ export async function reportMentionReplies(
   return dispatchMentions(db, { orgId, messageId: last.id }, { ...options, onlyAgentIds: [input.agentId] });
 }
 
+/**
+ * The depth of a run `message` starts for `agentId`: one deeper, but a timer the agent set for itself (its follow-up)
+ * goes on at the depth of the run that set it, since no other agent woke it. Never hop 1: the executor reads hop 1 as
+ * a person waiting on the turn (their reserved computer slot, ahead of other turns), and nobody waits on a timer.
+ */
+const wakeHop = (message: Parameters<typeof isSelfWake>[0] & { hop: number }, agentId: string) =>
+  isSelfWake(message, agentId) ? Math.max(2, message.hop) : message.hop + 1;
+
 const byPerson = async (tx: Executor, message: Pick<Message, "id" | "orgId">) => {
   const [row] = await tx
     .select({ authorType: messages.authorType })
@@ -515,47 +548,37 @@ const byPerson = async (tx: Executor, message: Pick<Message, "id" | "orgId">) =>
 };
 
 /**
- * Whether a message may join a run active in its conversation (ADR 0053 §4, §9). A person's own words
- * steer the agent's run there (and put them behind an unattended one), except in the agents' DM, where a
- * run works for one person, and background work, which only its asker's join (ADR 0121). Another agent's message for a person, and work coming back to a person's run (a
- * note's reply, a task that ended, a folder decision), joins only a run working for that same person. A
- * routine's report joins only a run news of that same routine woke: never one working for a person, the agent's own
- * work (a mission's), nor another routine's (each works within its own routine's brief and access); it starts a run
- * of its own. What nobody is behind still goes to whatever run works there.
+ * Whether a message may join a run active in its conversation (ADR 0053 §4, §9, addendum of 2026-12-10): only a run
+ * that serves the same principal (`samePrincipal`): the same person, the same routine and webhook group, the same
+ * app's conversation, or the agent's own work. Anything else (another person, another routine or group, a chain that
+ * can't be read) starts a run of its own, so the agent works on both at once and neither reads the other's. Background
+ * work also takes only its asker's own words (ADR 0121, `steerWork`), and a routine's own run takes nothing. In the
+ * agents' DM, where one consulted run answers every question it read, a person's question joins only a run for a
+ * question from the same conversation (`origin`): what a private channel's run asked never answers a public one's.
  */
 export async function mayJoin(
   tx: Executor,
   message: Pick<Message, "id" | "orgId" | "channelId">,
   runId: string,
 ): Promise<boolean> {
+  const [run] = await tx
+    .select({ background: agentRuns.background, asker: agentWorks.requestedByUserId, workId: agentRuns.workId })
+    .from(agentRuns)
+    .leftJoin(agentWorks, eq(agentWorks.id, agentRuns.workId))
+    .where(and(eq(agentRuns.orgId, message.orgId), eq(agentRuns.id, runId)));
+  if (!run || run.background) return false;
+  if (run.workId) {
+    const [author] = await tx
+      .select({ type: messages.authorType, userId: messages.authorUserId })
+      .from(messages)
+      .where(and(eq(messages.orgId, message.orgId), eq(messages.id, message.id)));
+    if (author?.type === "person" && author.userId !== run.asker) return false;
+  }
   const [channel] = await tx
     .select({ kind: channels.kind, dmKey: channels.dmKey })
     .from(channels)
     .where(and(eq(channels.orgId, message.orgId), eq(channels.id, message.channelId)));
-  const agentsDm = !!channel && isAgentOnlyDm(channel);
-  const [author] = await tx
-    .select({ type: messages.authorType, userId: messages.authorUserId })
-    .from(messages)
-    .where(and(eq(messages.orgId, message.orgId), eq(messages.id, message.id)));
-  if (!agentsDm && author?.type === "person") {
-    // Background work acts on its asker's access: another person's own words never join it (`steerWork`).
-    const [work] = await tx
-      .select({ asker: agentWorks.requestedByUserId })
-      .from(agentRuns)
-      .innerJoin(agentWorks, eq(agentWorks.id, agentRuns.workId))
-      .where(eq(agentRuns.id, runId));
-    return !work || work.asker === author.userId;
-  }
-  const root = await messageRoot(tx, message.orgId, message.id);
-  if (root.kind === "agent" && !agentsDm) return true;
-  const behind = await runAuthorityById(tx, message.orgId, runId);
-  if (root.kind === "person") return behind.personId === root.personId;
-  if (root.kind === "agent") return behind.personId === null;
-  // An integration app's message joins only a run that answers that same app (ADR 0251).
-  if (root.kind === "app") return behind.kind === "unattended" && behind.appId === root.appId;
-  if (behind.kind !== "unattended" || behind.reason === "agent" || behind.reason === "app") return false;
-  const brief = await feedingBrief(tx, message.orgId, root);
-  return !brief || !behind.brief || brief.routineId === behind.brief.routineId;
+  return samePrincipal(tx, message.orgId, message.id, runId, { origin: !!channel && isAgentOnlyDm(channel) });
 }
 
 /** Active agents among `agentIds` that are members of the channel, or the right hand there (re-checked at dispatch time). */

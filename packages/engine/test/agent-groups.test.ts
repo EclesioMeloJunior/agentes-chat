@@ -5,12 +5,14 @@ import { createTestDatabase } from "@agenteschat/db/testing";
 import {
   type AgentGroupView,
   archiveAgent,
+  ConflictError,
   createAgent,
   createAgentGroup,
   createOrganization,
   deleteAgentGroup,
   ForbiddenError,
   listAgentGroups,
+  mergeAgentGroups,
   moveAgentToGroup,
   NotFoundError,
   updateAgentGroup,
@@ -69,6 +71,51 @@ describe("agent groups", () => {
     groups = await updateAgentGroup(w.deps, w.owner.id, w.org.id, produto, { index: 9 });
     expect(groups.map((g) => g.name)).toEqual(["Integrations", "Produto e marketing"]);
     expect(await listAgentGroups(w.db, w.member.id, w.org.id)).toEqual(groups);
+  });
+
+  test("a second sector of the same name, in any case or spacing, is refused; so is renaming onto one", async () => {
+    const w = await workspace();
+    const [financeiro] = await createAgentGroup(w.deps, w.owner.id, w.org.id, { name: "Financeiro" });
+    const taken = {
+      name: "ConflictError",
+      code: "agent_group.name_taken",
+      params: { name: "Financeiro", id: financeiro?.id },
+    };
+    await expect(createAgentGroup(w.deps, w.owner.id, w.org.id, { name: " financeiro  " })).rejects.toMatchObject(
+      taken,
+    );
+    const groups = await createAgentGroup(w.deps, w.owner.id, w.org.id, { name: "Vendas" });
+    const vendas = groups[1]?.id ?? "";
+    await expect(updateAgentGroup(w.deps, w.owner.id, w.org.id, vendas, { name: "FINANCEIRO" })).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    // Its own name in another case is a rename, not a clash.
+    const renamed = await updateAgentGroup(w.deps, w.owner.id, w.org.id, financeiro?.id ?? "", { name: "financeiro" });
+    expect(renamed.map((g) => g.name)).toEqual(["financeiro", "Vendas"]);
+  });
+
+  test("merging: agents and channels go to the end of the other sector, its empty lead is filled, the first is gone", async () => {
+    const w = await workspace();
+    const names = { [w.ada.id]: "Ada", [w.bia.id]: "Bia", [w.caio.id]: "Caio" };
+    await createAgentGroup(w.deps, w.owner.id, w.org.id, { name: "Financeiro", agentIds: [w.ada.id] });
+    let groups = await createAgentGroup(w.deps, w.owner.id, w.org.id, {
+      name: "Financeiro Norte",
+      agentIds: [w.caio.id, w.bia.id],
+    });
+    const [into, from] = groups;
+    await updateAgentGroup(w.deps, w.owner.id, w.org.id, from?.id ?? "", { leadUserId: w.member.id });
+    await expect(
+      mergeAgentGroups(w.deps, w.member.id, w.org.id, from?.id ?? "", into?.id ?? ""),
+    ).rejects.toBeInstanceOf(ForbiddenError);
+    await expect(mergeAgentGroups(w.deps, w.owner.id, w.org.id, from?.id ?? "", from?.id ?? "")).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+    groups = await mergeAgentGroups(w.deps, w.owner.id, w.org.id, from?.id ?? "", into?.id ?? "");
+    expect(shape(groups, names)).toEqual([["Financeiro", ["Ada", "Caio", "Bia"]]]);
+    expect(groups[0]?.leadUserId).toBe(w.member.id);
+    await expect(mergeAgentGroups(w.deps, w.owner.id, w.org.id, from?.id ?? "", into?.id ?? "")).rejects.toMatchObject(
+      GONE,
+    );
   });
 
   test("moving an agent: to a place in a group, to another group, out of any; one group at most", async () => {

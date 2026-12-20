@@ -31,7 +31,7 @@ const click = async (el: Element) => {
 /** A row's ⋯ (a kit menu opens on the pointer's press). */
 const openMenu = async (row: HTMLElement) => {
   await act(async () =>
-    fireEvent.pointerDown(row.querySelector(".agora-row__more") as HTMLElement, { button: 0, ctrlKey: false }),
+    fireEvent.pointerDown(row.querySelector(":scope > .agora-row__more") as HTMLElement, { button: 0, ctrlKey: false }),
   );
   await settle(4);
 };
@@ -187,9 +187,9 @@ describe("the button", () => {
   test("at the tool column's foot, over the collapse: a line of activity at rest, its tip says nobody works", async () => {
     await go(seedState());
     const column = nav().querySelector(".sidebar__col") as HTMLElement;
-    expect([...column.children].slice(-3).map((c) => c.getAttribute("aria-label"))).toEqual([
+    // Under the collapse, a line, then Help and my face.
+    expect([...column.children].slice(-5, -3).map((c) => c.getAttribute("aria-label"))).toEqual([
       "Agora",
-      "Configurações",
       "Minimizar barra lateral",
     ]);
     expect(agora().dataset.mark).toBe("idle");
@@ -536,9 +536,8 @@ describe("the rail and the Mac app", () => {
     try {
       expect(nav().dataset.rail).toBe("true");
       const column = nav().querySelector(".sidebar__col") as HTMLElement;
-      expect([...column.children].slice(-3).map((c) => c.getAttribute("aria-label"))).toEqual([
+      expect([...column.children].slice(-5, -3).map((c) => c.getAttribute("aria-label"))).toEqual([
         "Agora",
-        "Configurações",
         "Expandir barra lateral",
       ]);
     } finally {

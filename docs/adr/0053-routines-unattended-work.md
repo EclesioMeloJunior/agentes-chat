@@ -1,9 +1,9 @@
 # 0053. Routines and unattended work: safe and dependable on every brain
 
-- Status: Accepted. Amended 2026-12-02: §4 (a routine that posts again in the same place the same day adds to its first post, see the addendum). Amended 2026-11-27: §11 (routines stay off the calendar, see the addendum). Amended 2026-11-24: §3 (Codex on a Windows computer without MXC runs in Codex's own `unelevated` sandbox instead of failing, and the apps say so before it is picked, see the addendum). Amended 2026-11-19: §3 (outside a mission, a run's command is refused only for obvious harm, `badActorReason`, see the addendum). Amended 2026-11-16 by ADR 0144 §2: §3 (a run a routine's work or report woke uses the Vault keys listed for that routine). Amended 2026-11-12 by ADR 0144 §2: §3 (a routine's own run may use the Vault keys its creator allowed for it in a command; a run what a routine read woke still gets none). Amended 2026-10-30: §3 (one command policy on every path that runs a command on a computer; where a push goes is read with git there). Amended 2026-10-31: §3 (through our git proxy, what it refuses never runs from the computer), §2 (a routine set to act reaches other agents and posts where its creator can; an action approved ahead for a routine's run, ADR 0015), §11 (where it runs only where the workspace has more than one computer, by its name; "Quando posta" with its ⓘ); by ADR 0089 §9 (a chain stays a person's for 1000 links, each message's root remembered). Addendum 2026-10-31: a routine whose event has no webhook here says it can't run yet (`needs_webhook`); by ADR 0095 §2 (§10: what came of a note resumes the work for the person behind it, and must be answered). Amended 2026-11-01: §4, §5, §7 (a routine's message is the message: `hand_off` posts it as the agent's own message; a notice that wakes the agent only with `wake_me`, see the addendum). Amended 2026-11-03: §3 (read-only gh is a plain read, like read-only git: `gh pr view/diff/checks/list/status`, `gh run view/list/watch`, `gh issue view/list/status`, the views and lists of workflows, repositories, releases, Projects, labels and gists, `gh search` and `gh status`, never with `--web`; writes, `gh api`, `gh auth` and the deny list are unchanged; a command card may keep a command's kind for the agent, ADR 0015). By ADR 0097's default-allow addendum: the message of a routine set to act wakes the agents it mentions, for its creator (the addendum's 1 and 4 now apply to a routine set to only look and tell). Amended by ADR 0109: every routine acts (the `read` access, "Só olhar e contar", is gone; an old stored `read` reads as `act`) and no run gets the `plan` profile for who woke it: only a mission's planning keeps it, with the web allowed. Where this ADR describes a routine set to only look and tell, that no longer happens. Amended 2026-11-13: item 3 of the 2026-11-03 addendum (the run a routine's report woke, and the run a teammate's answer to that routine's question woke, do the routine's own actions while that job is all they read, see the addendum).
+- Status: Accepted. Amended 2026-12-19: §3 (in `~/.ssh`, `config`, `known_hosts` and public keys are no secret, nor is a name `find` leaves out, and a secret's refusal names what it refused, see the addendum); §2 (files of the conversation a routine reports to, and files that name the agent where everyone who reads the report sees them; see §2's `post_message` line). Amended 2026-12-15: §3 (sudo and system changes alone follow the agent's approvals level, ADR 0173, instead of being refused at every level; see the addendum). Amended 2026-12-14: §11 (Calendar and Routines share navigation and keep routine runs off the time grid). Amended 2026-12-10: §4 and §9 (a run serves one principal: nothing of another person, routine, webhook group or app conversation joins it, steers it or takes its answer; see the addendum "a run serves one principal"). Amended 2026-12-02: §4 (a routine that posts again in the same place the same day adds to its first post, see the addendum). Amended 2026-11-27: §11 (routines stay off the calendar, see the addendum). Amended 2026-11-24: §3 (Codex on a Windows computer without MXC runs in Codex's own `unelevated` sandbox instead of failing, and the apps say so before it is picked, see the addendum). Amended 2026-11-19: §3 (outside a mission, a run's command is refused only for obvious harm, `badActorReason`, see the addendum). Amended 2026-11-16 by ADR 0144 §2: §3 (a run a routine's work or report woke uses the Vault keys listed for that routine). Amended 2026-11-12 by ADR 0144 §2: §3 (a routine's own run may use the Vault keys its creator allowed for it in a command; a run what a routine read woke still gets none). Amended 2026-10-30: §3 (one command policy on every path that runs a command on a computer; where a push goes is read with git there). Amended 2026-10-31: §3 (through our git proxy, what it refuses never runs from the computer), §2 (a routine set to act reaches other agents and posts where its creator can; an action approved ahead for a routine's run, ADR 0015), §11 (where it runs only where the workspace has more than one computer, by its name; "Quando posta" with its ⓘ); by ADR 0089 §9 (a chain stays a person's for 1000 links, each message's root remembered). Addendum 2026-10-31: a routine whose event has no webhook here says it can't run yet (`needs_webhook`); by ADR 0095 §2 (§10: what came of a note resumes the work for the person behind it, and must be answered). Amended 2026-11-01: §4, §5, §7 (a routine's message is the message: `hand_off` posts it as the agent's own message; a notice that wakes the agent only with `wake_me`, see the addendum). Amended 2026-11-03: §3 (read-only gh is a plain read, like read-only git: `gh pr view/diff/checks/list/status`, `gh run view/list/watch`, `gh issue view/list/status`, the views and lists of workflows, repositories, releases, Projects, labels and gists, `gh search` and `gh status`, never with `--web`; writes, `gh api`, `gh auth` and the deny list are unchanged; a command card may keep a command's kind for the agent, ADR 0015). By ADR 0097's default-allow addendum: the message of a routine set to act wakes the agents it mentions, for its creator (the addendum's 1 and 4 now apply to a routine set to only look and tell). Amended by ADR 0109: every routine acts (the `read` access, "Só olhar e contar", is gone; an old stored `read` reads as `act`) and no run gets the `plan` profile for who woke it: only a mission's planning keeps it, with the web allowed. Where this ADR describes a routine set to only look and tell, that no longer happens. Amended 2026-12-10: item 1 of the 2026-11-13 addendum (what comes of work handed to a teammate, `tell_agent`, counts as an answer, whatever its end; the routine's own follow-up, the end of a task its job started and a person's "Continuar" carry the job too; a teammate's own words joining keep it) and §4 (a person writing into a run a plain webhook feeds no longer takes it over; see the addendum). Amended 2026-11-13: item 3 of the 2026-11-03 addendum (the run a routine's report woke, and the run a teammate's answer to that routine's question woke, do the routine's own actions while that job is all they read, see the addendum).
 - Date: 2026-10-23
 - Builds on: ADR 0032 (one engine, swappable brains), ADR 0034 (agents consult each other), ADR 0037 (agents investigate first, act with undo), the chat-delivery work (background runs, `hand_off`, run inbox)
-- Evaluates: ADRs 0045–0052 and the `feat/agent-runtime` branch (taken where they fit, see the end)
+- Evaluates: ADRs 0046–0052, background work and `tell_agent` (both since withdrawn) and the `feat/agent-runtime` branch (taken where they fit, see the end)
 - Code: `packages/engine/src/authority.ts`, `routine-brief.ts`, `routine-ledger.ts`, `untrusted.ts` (the shared base this ADR builds on)
 - Addendum 2026-10-31 (at the end): work by default. Whoever woke it, a run works within the agent's own permissions; only a routine set to only look and tell reads. Changes §1 (`unattended`), §2 (unattended runs), §3 (their profile, a mission thread), the mail rule of §2 and the credential rule of §3.
 
@@ -51,7 +51,7 @@ The mail taint generalizes: any routine or unattended run that sends mail gets a
 *Amended 2026-10-31 (routines reach agents):* the owner decided that a routine may post and message without an approval step when the person who set it up asked for it, which is what access `act` says. A routine's own work had no way to reach another agent: a sales agent's routine set to nag a dev agent until its pull request was ready could only hand off, and its run told people the tool to message other agents was down. Now a routine set to act also reaches other agents and posts where its creator can, through the tools any run uses, each holding it to its creator's rooms and agents (`routineCreatorOf` in `requester.ts`):
 
 - **`tell_agent` and `ask_agent`:** only agents its creator can talk to (their audience and `talk_to_agents`, as for a message of theirs), with the consultations' own rules (no cycles, their chain limit, the same note once an hour).
-- **`post_message`:** only in a channel its creator can post in now (`personCanPost`: in the workspace, holding `post`, a member of the channel), and in a private one only when the agent is in it too. Files only from where it posts: never through its creator's access to a DM or a private channel. An @mention there wakes only agents its creator can talk to (`dispatchMentions`).
+- **`post_message`:** only in a channel its creator can post in now (`personCanPost`: in the workspace, holding `post`, a member of the channel), and in a private one only when the agent is in it too. Files only from where it posts: never through its creator's access to a DM or a private channel. *Amended 2026-12-19:* where it posts includes the conversation it reports to, a DM or a private channel its creator is still in, and its files (the agent's own files made there included): everyone who reads its report reads them already. A file elsewhere that names the agent (Share, its Agents row) reaches it too, only while everyone who reads the report sees that file. Anything else stays out, and the refusal tells the agent the ways out to offer, in the person's language: attach the file where the routine reports, or give the agent access by name; never sharing it with the whole workspace. An @mention there wakes only agents its creator can talk to (`dispatchMentions`).
 - **`send_dm`:** only to its creator, in their DM with the agent.
 - **What stays refused, any access:** reactions, questions to people, reminders, routines (a routine never creates, changes or runs one), channels, secrets and permissions. The tools' own approvals hold: a sensitive or outside action asks a person, on a card where the routine reports.
 - **A routine set to only look and tell** keeps its limits: the four tools aren't listed, and a call is refused with why (`routineReachReadOnly`: its creator set it to only look and tell, and a person can set it to act). The routine block says what each level reaches.
@@ -354,3 +354,196 @@ agents wrote is never a comment event. The run gets the server's facts (who open
 they are one of our agents or a member here (the agents' mark in a body counts only from an account with write access
 to the repository: anyone can type it), a fork or not, who commented) in its own words, and what people wrote
 (title, comment, branch and file names) as outside data.
+
+## Addendum (2026-12-09): a routine started from a conversation shows there while it works (§4)
+
+`run_routine_now` from a conversation used to leave nothing there: the routine works in its own room and reaches the
+conversation only when it reports, so the person who asked saw the agent's "started it" and then no sign of work. Now
+the tool returns the run it queued (`startRoutineNow`, `data.routineRun`), and the agent's reply carries it
+(`meta.routineRuns`, gathered like a reply's other cards in `takeMemoryUpdates`). Under that reply the apps draw the
+same card as the agent's own long work (ADR 0121): its face in its aura while the run works, the routine's name, its
+state and time, Stop for who manages the routine (`POST …/routines/{id}/stop`), then how it ended and the way to the
+report. The card reads the run from the routines this person sees (`useRoutineRun`: a routine's last runs come with
+the list, an older run reads its history), live through `routine.runs`; nothing shows for a routine they don't see.
+Nothing new is stored or sent: the run's state is the routine's own ledger.
+
+## Addendum 2026-12-10: work handed to a teammate comes back to the routine's job too
+
+Item 1 of the 2026-11-13 addendum counted only a teammate's answer to a question (`ask_agent`). A support routine's run
+that asks a teammate, then hands it a check from the run the answer woke (`tell_agent`), got the result back in a run
+that had lost the routine's own actions: it could neither answer the customer nor hand them to a person, even with a
+person's yes, at "Nunca perguntar". What a note brings back is another agent's words, as an answer is, so it carries
+the same weight.
+
+1. **A note counts as a question does.** `onOwnJob` follows a `consult_reply` notice of a question or a note
+   (`tell_agent`) back to the run that sent it, whatever its end: answered, failed or expired (the last two hold the
+   server's words or the teammate's, never more). Everything else in the 2026-11-13 addendum is unchanged: the run
+   must be the routine's agent's, nobody wrote into it, what joined it is only more of what came back to the same run,
+   and the routine's exact actions, level and creator are read fresh. Outside text still feeds that run
+   (`fedByWebhook`): beyond the routine's own actions, every write asks, or is refused at "Nunca perguntar".
+2. **A card a customer's words raised stays.** Setting the agent to "Nunca perguntar" no longer cancels a waiting
+   request that text from outside the team asked for (`outsideWrite`, ADR 0182 §5): at that level the call is refused,
+   so a person's yes on the card is the only way it runs.
+3. **The job's other ways back.** `onOwnJob` (`cameBackTo`, `gateway.ts`) follows three more of the server's links
+   back to a run doing the job: the routine's own `follow_up` coming due (the notice with `wake`, its `refs.runId`:
+   the agent's note to itself), the end of a task a run doing the job started on its computer
+   (`meta.machineTask.runId`; this reverses "the end of a task" in item 1 of the 2026-11-13 addendum: its result is
+   the job's own work, as a teammate's answer is), and a person's "Continuar" on a run doing the job (its stopped
+   reply, whose `continuedRunId` names the new run). What joined such a run may also be what came back to the run
+   itself, or a teammate's own words (`ownTyped`): those choose the job's arguments as the person who set it up would.
+   Another agent's message, words relayed from outside and another routine's report still take the job's actions away,
+   and so does a run up the chain a person took over by writing into it (where no webhook feeds the routine, item 4):
+   what it asked is theirs, not the routine's.
+4. **A teammate writing in doesn't take over a webhook's run.** As for an app's message (ADR 0251), a person writing
+   into a run a plain webhook's calls feed (`fedByWebhook`) no longer puts them behind it (`runAuthority`): what
+   anyone holding the address wrote never runs with that person's authority (their mail, code on the computer, every
+   write their level allows). The run keeps outside text's bounds and the routine's own actions (item 3); anything
+   else asks a person, or is refused at "Nunca perguntar". A person's own new message starts a run of theirs, as
+   before. §4's "A person writing into it lifts all of it" now holds only for routines no webhook feeds.
+5. **A refusal points where it works.** `REFUSALS.outsideWrite` and `outsideCode` told the agent to hand the case to a
+   person, which in a support desk is another write to the same app, refused too. They now say to put what it would
+   do and why where it reports (its reply, or `hand_off`): a person on the team does it, or asks it to.
+
+## Addendum 2026-12-10: a run serves one principal (§4, §9)
+
+A webhook routine that groups its calls ("Group calls by", ADR 0106) runs once per group: each group is one outside
+conversation (a chat desk's conversation, say). When two of them asked the same teammate at once (`ask_agent`), the
+second question joined the run already answering the first, because both rooted in the same routine. That run read
+both, its one reply closed both questions (`settleOwed`), and its caller statement (ADR 0181) carried the first
+group: one conversation's facts could reach the other's customer, and the second's legitimate calls were scoped to
+the first. The same shape held for two people in one channel (the second person's words steered a run acting on the
+first person's access), for a person's words in a run nobody was behind, and for a message whose chain couldn't be
+read, which joined anything.
+
+1. **Principal.** Every run serves one principal, read from its trigger's chain (`messagePrincipal`, `runPrincipal`
+   in `authority.ts`): the person behind a person's request (through any chain of agents and work that comes back);
+   for a routine's work and what it woke, the routine, and with grouped calls the routine and the group
+   (`routine_runs.event.line`); for an integration app's message (ADR 0251), the app and the conversation it relays
+   (its channel and thread, the message itself when it starts one); for the agent's own work nobody is behind (a
+   GitHub event from someone outside, what it started alone), that work and the conversation it started in, so two
+   outside events or two threads never share a run; for an open mission's work in its home thread, the mission
+   (`mission:<id>`), which also covers what its owner and a participant who decides write there, so they steer its
+   turn and its notices join the turn they wrote into. A run a person wrote into while nobody was behind it (`steeredBy`) serves two, so none. A chain that is
+   broken or too long, or a routine whose brief or firing is gone, has none.
+2. **Nothing crosses it.** A message, a result or a question joins, steers into or is answered by a running run only
+   when both principals are read and the same (`samePrincipal`), on every path: `mayJoin` (so `startOrJoinRun`, the
+   agents' DM, `ask_agent` and `tell_agent`, consult replies with `joinChannelRun`, handed-on inboxes, parked wakes,
+   held stretches and no-AI retries), the message insert's own steering (`joinableRuns` in `messages.ts`:
+   a person's or an app's message reaches only runs serving it, so a live delivery, "Parar e mandar" and the triage
+   only ever see those), a mission's or an issue's notice into the run at work in its thread (`enqueueRunJob`), and
+   `steer_work`. Anything else starts a run of its own: the agent works on both at once, each with its own
+   transcript, caller statement, approvals and answers. A notice for one run (`deliverNoticeToRun`) carries that run's
+   own work, and names it (`refs.runId`), so it roots in it.
+3. **Answers stay with their asker.** In the agents' DM, where one run answers every question it read, a person's
+   principal also names who may read where their request started (its channel, or a confidential thread alone): what
+   their run in a private channel or a confidential thread asked never joins, nor is answered by, the run answering
+   what their run elsewhere asked. A run there answers only
+   the questions and notes of its own principal: one of another that reached it anyway (a run from before this rule) goes, when it ends, to a run of the
+   target agent for that principal (`answerApart`), never closed with its reply.
+4. **Brakes and stops.** Open work on an item (ADR 0131 §4) takes a look-alike report, and a note closes as joined to
+   it, only for the same principal: another webhook conversation's or another routine's report is a wake of its own.
+   "Parar e mandar" on an agent at work in the conversation for someone else stops that run when the person may stop
+   it (`mayStopRun`), and their own turn starts clean; when they may not, the send is refused before anything is
+   posted (`run.cancel_forbidden`), so it never looks stopped when it isn't.
+5. **What changes for people.** Two people calling one agent at once in a channel get two turns, not one ("two people
+   calling Ada get one Ada" in §4's insert is gone); a person writing into a run nobody is behind (a routine's report,
+   the agent's own work) starts their own turn instead of being put behind it; each person waiting on a plan's limit
+   waits in their own catch-up, with their own note. One person's follow-ups, corrections, stops and answers reach
+   their own run as before. An app's second top-level message is a new conversation; a reply in its thread joins its
+   run as before.
+
+Not changed: who is behind a run (`RunAuthority`), what it may do, and a person's answer to a question a run asked
+in its conversation (`agent_questions`, answered by whom it was asked of).
+
+## Addendum 2026-12-14: a burst in one group keeps the job
+
+A webhook routine that groups its calls starts a run per call, so a customer who writes several messages in a row can
+start several runs of the routine for one conversation. When each asks the same teammate (`ask_agent`) and the
+teammate answers them in one reply, each asking run gets its own `consult_reply` notice; the first wakes a run and the
+others join it (they share its principal, item 2 of the addendum above). `onOwnJob` required everything that joined to
+come back to the same asking run, so that run lost the routine's own actions and, at "Nunca perguntar", could not
+answer the customer.
+
+`onOwnJob` now also keeps the job when what joined comes back to another background run of the same routine whose
+firing has the same non-empty group (`routine_runs.event.line`, the `group` its caller statement signs, ADR 0181).
+Nothing else changes: only the routine's own actions, only teammates' answers and the job's own work, and an answer
+to another group's run, or to a run of a routine that groups nothing, still takes the job's actions away.
+
+## Addendum 2026-12-14: Calendar and Routines share navigation (§11)
+
+The 2026-11-27 change kept a routine that runs every 15 minutes from filling the calendar. It also left people
+switching between two places to see what their agents have scheduled for a given day.
+
+Calendar is the default entry for both views on the web and phone. A person can still pin a direct shortcut to
+Routines in the web sidebar. A day's agenda shows each scheduled routine once alongside the person's plans.
+A scheduled time is a forecast. Only a run record can tell us
+whether the agent actually ran. Opening a routine shows its existing details and history. Paused and event-driven
+routines remain reachable from the full list, including through existing links.
+
+The time grid, busy days, reminders and availability keep the November rule. An agent's background work takes none
+of the person's time. A reminder still appears at its own time, only once. The same permissions govern who sees a
+routine and who can change it, whichever way they reach it.
+
+## Addendum 2026-12-15: sudo and system changes follow the approvals level (§3)
+
+The rule of 2026-11-19 refused `sudo` and system changes at every approvals level unless a person approved that one call, and only "Sempre perguntar" ever posted a card, so it was the only level where an agent could set up a server it was connected to. "Nunca perguntar" refused them and the default never asked. Now the privilege and system part of the rule follows ADR 0173's level; the rest of it doesn't move.
+
+1. **Elevated reading** (`badActorReason` and `badActorCode` with `{ elevated: true }`). `sudo` is read through: the command it runs meets every other rule (secrets, wiping, the network, the runner, other users' files, a container given the host). System changes (services, mounts, kernel modules, users, writes under `/etc` and `/usr`) pass. Still refused, by their own reasons: `su`, `sudoedit`, `sudo -e`, `doas`, `pkexec`, a root shell (`sudo -i`, `sudo -s`, `sudo bash` with neither a script nor `-c`), a sudo option the rule doesn't know, powering off or restarting (`reboot`, `shutdown`, `systemctl poweroff`, `init 0`), passwords (`passwd`, `chpasswd`, `chage`), sudo's own rules (`visudo`, `/etc/sudoers.d`, a secret), security switched off (`setenforce`, `csrutil`, `nvram`). Windows' rules are unchanged.
+2. **When only that was refused** (`elevationOnly`: the strict reading refuses for privilege or the system and the elevated one finds nothing), `run_code` returns a command held for a person (`command.approval_needed`, "It uses sudo or changes the system: a person approves it first."). The gateway then does what it does for any held command: at "Nunca perguntar" it runs it as approved, under a kept "Aprovar sempre" it runs, otherwise the card goes out. "Aprovar sempre" keeps `sudo` with the command's kind (`sudo apt-get install`), never `sudo` alone. Claude Code's or Codex's own shell outside a mission (`runPermissionPrompt`) allows it at "Nunca perguntar" and otherwise sends it to `run_code`, whose call asks.
+3. **What comes first is unchanged**: the agent's permission to run commands (`sandbox:run`), "files only", the run's computer, and the deny list. Anything else the rule refuses stays refused at every level. Missions keep `forbiddenReason` and their own card.
+4. **The agent is told**: on a connected computer sudo follows its approvals setting and works only where its user there may use it; on the workspace's own computer sudo doesn't work.
+
+## Addendum 2026-12-19 — the person sees the purpose of a held command
+
+This amends point 1 of the 2026-11-21 addendum. The computer decides whether a command needs approval. Its category
+can cover several different actions, including checking the account and changing it. Only the agent can say which
+one it intends and why.
+
+For a command that still needs a person, the gateway opens a card only with the agent's valid `why`. Without one,
+the usual hold tells the agent that nothing ran and to retry the same call with an explanation. A runner offering
+an alternative keeps that advice. A request should name the action, its target, the intended result and any cost
+or lasting access. The command itself remains available in the details.
+
+Giving a reason still cannot trigger an approval. The approval levels, saved rules, actions the computer refuses
+and execution of an approved command are unchanged.
+
+## Addendum 2026-12-19: ssh's own files and names find leaves out are no secret; a secret's refusal names it (§3)
+
+Agents reach a person's own servers with ssh from their computer, often through a config file (`ssh -F ~/.ssh/config
+host 'cat ~/notes/plan.md'`). The whole `~/.ssh` folder was a secret, so naming its config, its `known_hosts` or a
+public key refused the command, and setting a connection up (`mkdir -p ~/.ssh`, `ssh-keyscan host >> ~/.ssh/known_hosts`)
+was refused too.
+
+1. **In `~/.ssh`, `config`, `known_hosts` (and `known_hosts.old`) and `*.pub` are ordinary files**, for every check that
+   reads `SECRET_PATH` or the credential stores (`secretRead`, `badActorReason`, `badActorCode`, missions'
+   `forbiddenReason`). A public key is no secret anywhere (`id_ed25519.pub`). Any other file in the folder stays a
+   secret whatever its name (a key may be called `deploy`), and so does `authorized_keys`: a write there lets another
+   machine sign in. Inside a command sent to another machine, such a file ends where the command goes on
+   (`'cat ~/.ssh/config; ls'`).
+2. **The folder itself** may be made, listed and given a mode outside a mission (`mkdir`, `ls`, `stat`, `chmod` without
+   `-R`). Copying, archiving or reading it whole stays refused.
+3. **A name `find` leaves out is a pattern, not a file read** (`find /srv ! -iname '*token*' ! -iname '*.env*'`, `-not
+   -name`): an agent that keeps secrets out of its search was refused for naming them. A name test of `find` itself
+   (behind `sudo` and launchers too) whose polarity, read through every `!`, `-not` and negated group, is negative is
+   left out of the check (`! ! -name x` and `! ( ! -name x )` look for `x`, so they still count). Only an expression
+   of primaries whose values are known is read; with any other (`-exec`, `-fprintf`, an unknown one) nothing is left
+   out. With an action of its own (`-print`, `-prune`), a name with an `-o`, `,` or `-prune` after it counts again
+   (`! -name K -o -print` prints `K` alone; `! -name K -prune` searches inside `K` alone), and every name counts again
+   when an action sits inside a group (`! ( -name K -print )` prints `K` alone). In `~/.ssh`, a `*.pub` name holds no parentheses, braces or commas, so a glob alternation (`@(a.pub|key)`)
+   never passes for a public key.
+4. **A secret's refusal says what it refused and how to go on**: the word that named it (`The secret it names:
+   ~/.aws/credentials.`), that ssh, scp and sftp use a key given with `-i` without showing it, that the public ssh files
+   may be read, and that a value the work needs is asked of the person with `request_secret`. The rest of the
+   refusal is unchanged (carry on with the rest of the work).
+
+Claude Code's own deny rules (`SECRET_BASH_DENY_RULES`, `SECRET_READ_DENY_RULES`) still name the whole folder, as their
+patterns can't leave a file out; `run_code` runs these commands.
+
+## Addendum 2026-12-19: a tool's error never reaches people as-is (§4)
+
+A tool's error is written for the agent, in English: what it may do next ("Nobody is behind this run…", "say so, and…"). A routine's run that failed a read and passed that error on in `hand_off` showed people an English line about "this run", with advice meant for the model, in a conversation held in another language. The same happened on a widget whose refresh run passed the error on as `update_widget`'s `failed`, which the widget shows.
+
+1. **Held once.** `hand_off`'s posted message (not a `wake_me` note, which is the agent's own) and `update_widget`'s `failed` are checked against the run's tool errors (`pasted-errors.ts`). One that repeats a sentence of one word for word (40 characters or more, ignoring case and spacing; a leading `Failed: ` ignored) is not posted. The tool answers with a nudge: say it in the people's own language and in your own words, with the real cause and the one step that fixes it. A proven script's delivery is code's and is not checked.
+2. **Once per run and tool.** A `context` step (`heldPastedError`) marks the hold. The next call goes through, so an agent that must quote an error's exact words (a failing command's output an engineer acts on) still can. The hold is separate from the untried hold (ADR 0109) and does not use the run's extra turn.
+3. **Said up front too.** Both tools' descriptions say it: something you couldn't do goes in your own words with the one step that fixes it, never a tool's error as-is.
+4. **Unchanged.** Server-written lines already carry a `bodyCode` the apps word in the reader's language; tool errors stay English and agent-facing.

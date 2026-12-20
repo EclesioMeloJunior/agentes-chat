@@ -498,7 +498,7 @@ export function WikiNewSheet({
   };
   const input = [styles.input, words, { color: c.ink }];
   return (
-    <SheetScreen>
+    <SheetScreen fit>
       <SheetHeader title={t("wiki.newPage")} />
       <View>
         <GroupedList>
@@ -535,7 +535,6 @@ export function WikiNewSheet({
           <View style={styles.sees}>
             <WhoSeesRows draft={sees} />
           </View>
-          <GroupedFooter>{t("whoSees.admins")}</GroupedFooter>
         </View>
       )}
       <Button

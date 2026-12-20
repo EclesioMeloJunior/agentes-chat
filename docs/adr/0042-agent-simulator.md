@@ -1,6 +1,6 @@
 # 0042. The agent's phone simulator: Android first, iOS on Macs
 
-- Status: Proposed. Superseded in part by ADR 0077 (2026-10-28): the Cloud's computers are no longer Daytona containers, and no computer time is metered or counted against daily minutes. Amended 2026-11-11: real iPhones through the test helper, then iPhones over Wi-Fi through the Mac's own tunnel (see the two amendments)
+- Status: Proposed. Superseded in part by ADR 0077 (2026-10-28): no computer time is metered or counted against daily minutes. Amended 2026-11-11: real iPhones through the test helper, then iPhones over Wi-Fi through the Mac's own tunnel (see the two amendments)
 - Date: 2026-10-20. Revised 2026-10-20: Android first, self-host first (an optional compose profile), Cloud next (KVM hosts only), iOS on Macs (see "Revision")
 - Extends: ADR 0025 (connected computers), ADR 0031 §5 and §13 (computer use: simulator, explorations become tests), ADR 0040 (agent browser: tools, handoff, live view)
 - Out of scope for now: real phones over USB, protected mode (ADR 0030), Cloud iOS for anything but developing and testing the customer's own app (§12)
@@ -59,8 +59,8 @@ Risks found:
 | GCP Intel VMs and N4D (not E2, Arm or memory-optimized), when the org policy allows nesting | Yes, at least 10% slower on CPU-bound work |
 | Azure sizes that list nested virtualization (e.g. Dv5) | Yes |
 | GitHub-hosted Linux runners (2+ vCPU, after a udev rule) | Yes: CI can test it |
-| Hetzner Cloud VMs; Daytona containers (our Cloud computers); E2B (Firecracker); Fly.io | No |
-| Daytona VM class; Modal VM sandboxes | Not documented, or on request: probe before relying on them |
+| Hetzner Cloud VMs; E2B (Firecracker); Fly.io | No |
+| Modal VM sandboxes | Not documented, or on request: probe before relying on them |
 | macOS VMs (GitHub's macOS runners, Tart, Orka) | No: arm64 macOS VMs don't nest, so HVF inside them fails |
 
 - **redroid** runs Android in a container on the host's kernel, with no VM and so no KVM: `--privileged` and the host's `binder_linux` module (`ashmem_linux` before kernel 5.18). amd64 and arm64, no Google services, adb + scrcpy, a software GPU by default (15 fps). Its own README: "Should NOT expose adb port on public network". Privileged, so never for several tenants on one host.
@@ -164,7 +164,7 @@ Most of ADR 0040 is reused. The browser-only names become a **screen** with a ki
 
 ### 10. Cloud: KVM hosts only
 
-- Our Cloud computers (Daytona containers) can't run the emulator, and neither can E2B or Fly. Cloud Android runs only on KVM-capable hosts: bare metal (Hetzner AX, OVHcloud Metal, AWS `.metal`) or nested-virtualization instance families (the AWS types above, GCP Intel and N4D, Azure sizes that list it).
+- E2B and Fly can't run the emulator. Cloud Android runs only on KVM-capable hosts: bare metal (Hetzner AX, OVHcloud Metal, AWS `.metal`) or nested-virtualization instance families (the AWS types above, GCP Intel and N4D, Azure sizes that list it).
 - The same runner, driver, tools and relay as self-host: on a host, one runner container per organization and one emulator per agent.
 - `nested=0` (`kvm_intel`, `kvm_amd`) on every KVM host we run: emulator guests never need to nest, and Januscape escapes through nesting. Bare metal for a fleet, host kernels kept patched.
 - Metered like the cloud computer (ADR 0021): device time as usage records with `org_id` and `agent_id`, counted in the agent's budget and the organization's daily minutes.
@@ -234,14 +234,13 @@ Not verified on hardware yet: the keeper holding the tunnel for minutes, WebDriv
 - Phone app testing reuses the browser's live view and handoff instead of building a second set.
 - Android works on the hosts self-hosters already run, and CI can test it. A host without KVM gets a clear reason, never a gray screen.
 - We ship no Google binaries: self-hosters build the emulator image on their own machine, one step more than `docker compose up`.
-- Cloud Android needs a new kind of host (KVM), outside Daytona, and SDK emulators there must fit the SDK license (§10).
+- Cloud Android needs a KVM host, and SDK emulators there must fit the SDK license (§10).
 - We depend on Apple's private simulator APIs through a third-party driver; two drivers behind one interface and pinned versions limit the damage of an Xcode update.
 - iOS needs a Mac with Xcode and enough memory; agents without one don't get the iOS tools.
 - Commands run as the OS user, and Seatbelt (protected mode) likely breaks `simctl`; isolation for a QA agent stays a dedicated OS user, a rented Mac or a macOS VM (ADR 0031 §5).
 
 ## Open questions
 
-- Does Daytona's VM class expose KVM, or allow `binder_linux` for redroid?
 - How many emulators fit a Hetzner AX41 at 15 fps with a software GPU?
 - agent-device (MIT) as the structure-and-action layer, or a minimal driver of our own?
 - Do Limrun's tokens come short-lived and per viewer?

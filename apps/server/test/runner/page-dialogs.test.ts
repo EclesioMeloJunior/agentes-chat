@@ -8,7 +8,7 @@ function setup(opts: { waitMs?: number; chrome?: "takes" | "refuses" } = {}) {
   const dialogs = pageDialogs(
     (method, params, sessionId, ack) => {
       sent.push({ method, params, sessionId });
-      queueMicrotask(() => ack?.(opts.chrome === "refuses"));
+      queueMicrotask(() => ack?.(opts.chrome === "refuses" ? "No dialog is showing" : null));
     },
     { ...(opts.waitMs !== undefined ? { waitMs: opts.waitMs } : {}), now: () => 1_000, log: (l) => logged.push(l) },
   );

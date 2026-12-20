@@ -35,7 +35,7 @@ async function webhookRoutine() {
   });
   expect(created.status).toBe(201);
   const routine = (await created.json()) as { id: string; trigger: { type: string; url: string; signed: boolean } };
-  return { owner, orgId, api, routine };
+  return { owner, orgId, api, routine, channelId, agentId };
 }
 
 /** A call from another service: no cookie, no Origin. */
@@ -148,6 +148,21 @@ test("past 256 KB: 413; every client address has a limit, counted before anythin
   expect(limited.headers.get("retry-after")).toBe("60");
   // Another address still gets through.
   expect((await call(routine.trigger.url, "{}", { "x-forwarded-for": "203.0.113.51" })).status).toBe(202);
+});
+
+test("a sender's address is limited per routine it calls: one routine's traffic leaves the others through", async () => {
+  const { api, routine, channelId, agentId } = await webhookRoutine();
+  const second = await api("/routines", {
+    json: { agentId, prompt: "Outro.", target: { type: "channel", channelId }, trigger: { type: "webhook" } },
+  });
+  const other = (await second.json()) as { trigger: { url: string } };
+  const shared = { "x-forwarded-for": "203.0.113.60" };
+  for (let i = 0; i < HOOK_LIMIT_PER_IP.limit; i++) {
+    expect([202, 429]).toContain((await call(routine.trigger.url, "{}", shared)).status);
+  }
+  const limited = await call(routine.trigger.url, "{}", shared);
+  expect(limited.status).toBe(429);
+  expect((await call(other.trigger.url, "{}", shared)).status).toBe(202);
 });
 
 test("only who manages it sees and changes its address; Testar sends a sample the agent is told is a test", async () => {

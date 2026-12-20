@@ -6,13 +6,15 @@ import {
   useDecideDashboardProposal,
   type WidgetFormat,
   type WidgetSchedule,
+  widgetSizeHint,
   withEditRoles,
 } from "@agenteschat/client";
-import { WIDGET_SCHEDULES, WIDGET_SIZES, type WidgetSize } from "@agenteschat/ui/widgets/spec";
+import { isWidgetSize, sizeText, WIDGET_SCHEDULES, WIDGET_SIZES, type WidgetSize } from "@agenteschat/ui/widgets/spec";
 import { Canvas } from "@shopify/react-native-skia";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Platform, ScrollView, StyleSheet, View } from "react-native";
+import Animated, { useAnimatedStyle, withSpring } from "react-native-reanimated";
 import Svg, { Path, Rect } from "react-native-svg";
 import {
   Button,
@@ -34,6 +36,7 @@ import {
   SkeletonList,
   Text,
   textLineOf,
+  useReducedMotion,
   useTheme,
   useToast,
 } from "@/ui";
@@ -46,6 +49,7 @@ import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
+import { pickOne } from "../shared/PickerSheet";
 import { PushedHeader, successHaptic, useSurface } from "../shared/parts";
 import { DitherShape } from "./Dither";
 import { closeEditRoles, openEditRoles } from "./edit-roles";
@@ -63,6 +67,7 @@ import {
 } from "./logic";
 import { usePickMenu } from "./menu";
 import { closeOptionPick, openOptionPick } from "./option-pick";
+import { footprint } from "./organize-logic";
 
 /** Pieces the dashboards' screens share (ADR 0135). */
 
@@ -110,7 +115,9 @@ export function BoardThumb({ thumbs }: { thumbs: DashboardSummary["thumbs"] }) {
   const dir = useDirectory();
   const rects = thumbRects(thumbs, THUMB_W, THUMB_H);
   return (
-    <View style={[styles.thumb, { backgroundColor: c.sunken }]}>
+    // On the plate's tone, a step off the row in both looks (the sunken gray was a hole in dark); empty, a chart's mark.
+    <View style={[styles.thumb, styles.thumbEmpty, { backgroundColor: c.plate }]}>
+      {rects.length === 0 ? <Icon name="chart" size={20} color={c.faint} /> : null}
       {rects.length > 0 ? (
         <Canvas style={StyleSheet.absoluteFill}>
           {rects.map((r, i) => {
@@ -137,26 +144,34 @@ export function BoardThumb({ thumbs }: { thumbs: DashboardSummary["thumbs"] }) {
   );
 }
 
-/**
- * "Created by Theo · 4 widgets", "Created by you · 1 widget"; with `count` false only who made it (a board's bar,
- * where its meta line already counts the widgets).
- */
-export function useBoardByline() {
+/** Who sees a board and who made it, in words: what a tap on the bar's globe or lock says to someone who can't share it. */
+export function useBoardAudience() {
   const { t } = useTranslation();
-  return (board: Pick<DashboardSummary, "owner" | "mine" | "widgetCount">, count = true) => {
-    const by = board.owner
-      ? board.owner.kind === "person" && board.mine
-        ? t("dashboards.meta.byYou")
-        : t("dashboards.meta.by", { name: board.owner.name })
-      : null;
-    const widgets = count ? t("dashboards.meta.widgets", { count: board.widgetCount }) : null;
-    return [by, widgets].filter(Boolean).join(" · ");
+  const roles = useCustomRoles();
+  return (board: Pick<Dashboard, "audience" | "roleIds" | "owner" | "mine">) => {
+    const who =
+      board.audience === "workspace"
+        ? t("dashboards.audience.workspace")
+        : board.audience === "roles"
+          ? roles
+              .filter((r) => board.roleIds.includes(r.id))
+              .map((r) => r.name)
+              .join(", ") || t("dashboards.audience.roles")
+          : t("dashboards.audience.private");
+    // A board only you see leaves out who made it, as the web's.
+    const by =
+      board.owner && board.audience !== "private"
+        ? board.owner.kind === "person" && board.mine
+          ? t("dashboards.meta.byYou")
+          : t("dashboards.meta.by", { name: board.owner.name })
+        : undefined;
+    return { title: who, ...(by ? { subtitle: by } : {}) };
   };
 }
 
 /**
- * A board in the Dashboards list: its thumbnail, its name (a lock when not the whole workspace's), who made it, and the
- * chevron, on a grouped row's measures (`GROUPED_ROW`). Its own row because the thumbnail is wider than a row's
+ * A board in the Dashboards list: its thumbnail, its name, its status on Home and in the workspace, and the
+ * chevron (who sees it is its group's header), on a grouped row's measures (`GROUPED_ROW`). Its own row because the thumbnail is wider than a row's
  * leading column; it lights a beat after the finger lands, as the grouped rows do. On iOS, as a grouped row of two
  * lines, nothing stands on the middle of the name and who made it: the thumbnail's top is with the name's line and the
  * chevron on it. Android centres them on the two lines, as Material's list item.
@@ -166,35 +181,31 @@ export function BoardRow({
   title,
   sub,
   onPress,
-  locked,
 }: {
   board: Pick<DashboardSummary, "thumbs">;
   title: string;
-  sub: string;
+  sub?: string | undefined;
   onPress: () => void;
-  locked: boolean;
 }) {
-  const { colors: c } = useTheme();
   const titleLine = textLineOf("body", useFontScale());
   return (
     <RowPressable
       hold
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={[title, sub].join(", ")}
+      accessibilityLabel={[title, sub].filter(Boolean).join(", ")}
       style={[styles.boardRow, IOS ? styles.boardRowTop : null]}
     >
       <BoardThumb thumbs={board.thumbs} />
       <View style={styles.grow}>
-        <View style={styles.titleLine}>
-          <Text variant="body" numberOfLines={1} style={[styles.semibold, styles.shrink]}>
-            {title}
-          </Text>
-          {locked ? <Icon name="lock" size={17} color={c.faint} /> : null}
-        </View>
-        <Text variant="footnote" tone="faint" numberOfLines={1}>
-          {sub}
+        <Text variant="body" numberOfLines={1} style={styles.semibold}>
+          {title}
         </Text>
+        {sub ? (
+          <Text variant="footnote" tone="faint">
+            {sub}
+          </Text>
+        ) : null}
       </View>
       {/* iOS's chevron (Android marks none, and an empty box would still take the row's gap). */}
       {IOS ? (
@@ -207,38 +218,6 @@ export function BoardRow({
 }
 
 const IOS = Platform.OS === "ios";
-
-/** Who sees a board, as its meta line says it: the whole workspace, its roles (each with its mark), or only you. */
-export function AudienceLine({ board, after }: { board: Pick<Dashboard, "audience" | "roleIds">; after?: string }) {
-  const { t } = useTranslation();
-  const { colors: c } = useTheme();
-  const roles = useCustomRoles();
-  const picked = roles.filter((r) => board.roleIds.includes(r.id));
-  return (
-    <View style={styles.audience}>
-      <Icon name={board.audience === "workspace" ? "globe" : "lock"} size={13} color={c.muted} />
-      {board.audience === "roles" ? (
-        picked.map((r) => (
-          <View key={r.id} style={styles.role}>
-            <RoleMark color={r.color} icon={r.icon} size={14} />
-            <Text variant="footnote" tone="muted" style={styles.semibold}>
-              {r.name}
-            </Text>
-          </View>
-        ))
-      ) : (
-        <Text variant="footnote" tone="muted" style={styles.semibold}>
-          {board.audience === "workspace" ? t("dashboards.audience.workspace") : t("dashboards.audience.private")}
-        </Text>
-      )}
-      {after ? (
-        <Text variant="footnote" tone="faint">
-          {`· ${after}`}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
 
 /**
  * An agent asks to show this board to more people (ADR 0135 §11): only the person it asked decides, here or in
@@ -405,18 +384,65 @@ export function ScheduleChoice({
   );
 }
 
-/** A widget's size: S (half a row on the phone), M (the row), L (the row, drawn big), with what each means under it. */
-export function SizeChoice({ value, onChange }: { value: WidgetSize; onChange: (size: WidgetSize) => void }) {
+/**
+ * A widget's size in the app's picker (ADR 0135 §23): the nine sizes, each as its cells ("4 × 3"), what it takes in
+ * words ("Half the width · 3 rows") and drawn small as the room it takes on the board, the one in use checked. No
+ * search: nine read at a glance. `onChange` hears only a different size.
+ */
+export function useSizePick() {
   const { t } = useTranslation();
+  return (value: WidgetSize, onChange: (size: WidgetSize) => void) => {
+    void pickOne({
+      title: t("widgets.sizes.label"),
+      value,
+      search: false,
+      options: WIDGET_SIZES.map((s) => ({
+        key: s,
+        label: sizeText(s),
+        sub: widgetSizeHint(t, s),
+        leading: { kind: "node" as const, node: <SizeFootprint size={s} /> },
+      })),
+    }).then((key) => {
+      if (isWidgetSize(key) && key !== value) onChange(key);
+    });
+  };
+}
+
+/** A widget's size as a row of a form: "Size" and its cells at the end ("4 × 3"), opening the picker. */
+export function SizeRow({ value, onChange }: { value: WidgetSize; onChange: (size: WidgetSize) => void }) {
+  const { t } = useTranslation();
+  const pick = useSizePick();
   return (
-    <>
-      <Segmented
-        items={WIDGET_SIZES.map((s) => ({ key: s, label: t(`widgets.sizes.${s}`) }))}
-        value={value}
-        onChange={(k) => onChange(k as WidgetSize)}
-      />
-      <GroupedFooter>{t(`mobile.dashboards.sizeHint.${value}`)}</GroupedFooter>
-    </>
+    <GroupedRow label={t("widgets.sizes.label")} value={sizeText(value)} menu onPress={() => pick(value, onChange)} />
+  );
+}
+
+/** The size's small drawing: the whole board (its 8 columns, a widget's 4 rows at the most) as a square this big. */
+const FOOT = 22;
+/** The square's frame around the drawing. */
+const FOOT_RIM = 2;
+/** A size's drawing settling: a reposition, no overshoot past it. */
+const FOOT_SPRING = { duration: 400, dampingRatio: 0.8 };
+
+/** The room a size takes on the board, drawn small (`footprint`); it grows and shrinks as the size changes. */
+export function SizeFootprint({ size }: { size: WidgetSize }) {
+  const { colors: c } = useTheme();
+  const reduced = useReducedMotion();
+  const { wide, tall } = footprint(size);
+  const width = Math.round(wide * FOOT);
+  const height = Math.round(tall * FOOT);
+  const fill = useAnimatedStyle(() => ({
+    width: reduced ? width : withSpring(width, FOOT_SPRING),
+    height: reduced ? height : withSpring(height, FOOT_SPRING),
+  }));
+  return (
+    <View
+      style={[styles.foot, { backgroundColor: c.sunken, borderColor: c.sunken }]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <Animated.View style={[styles.footFill, { backgroundColor: c.faint }, fill]} />
+    </View>
   );
 }
 
@@ -430,12 +456,9 @@ export function SizeChoice({ value, onChange }: { value: WidgetSize; onChange: (
 export function AudienceFields({
   draft,
   onChange,
-  members,
 }: {
   draft: AudienceDraft;
   onChange: (draft: AudienceDraft) => void;
-  /** People in the workspace now (the workspace option's hint). */
-  members: number;
 }) {
   const { t } = useTranslation();
   const roles = useCustomRoles();
@@ -490,13 +513,16 @@ export function AudienceFields({
   const seers = roleNamesOf(draft.roleIds, roles);
   return (
     <>
-      <GroupedHeader>{t("dashboards.audience.label")}</GroupedHeader>
+      {/* What showing it exposes, behind the header's ⓘ: only who asks needs it. */}
+      <GroupedHeader
+        hint={{ name: t("common.about", { label: t("dashboards.audience.label") }), text: t("widgets.exposure") }}
+      >
+        {t("dashboards.audience.label")}
+      </GroupedHeader>
       <GroupedList>
         <GroupedRow
           icon="globe"
           label={t("dashboards.audience.workspace")}
-          sub={t("dashboards.audience.workspaceHint", { count: members })}
-          subLines={2}
           checked={draft.audience === "workspace"}
           onPress={() => pick("workspace")}
         />
@@ -547,12 +573,6 @@ export function AudienceFields({
           </GroupedList>
         </>
       )}
-      {/* A footer like the others, from the section's edge: an icon before it set it in from them. */}
-      <GroupedFooter
-        hint={{ name: t("common.about", { label: t("dashboards.audience.label") }), text: t("widgets.exposure") }}
-      >
-        {t("widgets.exposureShort")}
-      </GroupedFooter>
     </>
   );
 }
@@ -564,6 +584,7 @@ const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
   semibold: { fontWeight: "600" },
   thumb: { width: THUMB_W, height: THUMB_H, borderRadius: 10, overflow: "hidden" },
+  thumbEmpty: { alignItems: "center", justifyContent: "center" },
   boardRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -574,9 +595,6 @@ const styles = StyleSheet.create({
   },
   // iOS: the thumbnail, the words and the chevron from the name's line down, the row's room unchanged.
   boardRowTop: { alignItems: "flex-start" },
-  titleLine: { flexDirection: "row", alignItems: "center", gap: 6 },
-  audience: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
-  role: { flexDirection: "row", alignItems: "center", gap: 4 },
   proposal: {
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
@@ -588,4 +606,12 @@ const styles = StyleSheet.create({
   // From the card's edge, as the face and the words above them (the web's row drops them under at its start too).
   proposalActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   segments: { paddingHorizontal: 16 },
+  foot: {
+    width: FOOT + FOOT_RIM * 2,
+    height: FOOT + FOOT_RIM * 2,
+    borderWidth: FOOT_RIM,
+    borderRadius: 6,
+    borderBottomLeftRadius: 2,
+  },
+  footFill: { borderRadius: 3, borderBottomLeftRadius: 1, opacity: 0.55 },
 });

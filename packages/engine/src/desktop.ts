@@ -9,6 +9,7 @@ import {
   STREAM_LIMITS,
   type StreamRequest,
   TERMINAL_CWD_PROTOCOL,
+  TERMINAL_GROUP_PROTOCOL,
   TERMINAL_KEEP_PROTOCOL,
 } from "@agenteschat/adapters";
 import { and, type Database, eq, gt, inArray, isNull, schema } from "@agenteschat/db";
@@ -28,7 +29,8 @@ import {
   touchControl,
 } from "./browser/handoff";
 import { HANDOFF_KEEPALIVE_MS } from "./browser/live";
-import { TtlCache } from "./cache";
+import { agentPicture } from "./browser/pictures";
+import { cachesEnabled, TtlCache } from "./cache";
 import { auditPhoneStream, authorizePhoneStream, recheckPhoneStream } from "./devices";
 import { ForbiddenError, NotFoundError } from "./errors";
 import { agentHolds, type HoldView, holdView, liveHold, releaseHold } from "./machine-holds";
@@ -67,7 +69,9 @@ export const requireDesktopAccess = (db: Database, userId: string, orgId: string
  * servers), on protocol 18 or later, its switch for that kind on and the
  * runner able to serve it; for a desktop, an agent that may use one. A
  * terminal's `takesCwd`: the computer starts it in a folder it is asked for
- * (`TERMINAL_CWD_PROTOCOL`, a code session's worktree, ADR 0215).
+ * (`TERMINAL_CWD_PROTOCOL`, a code session's worktree, ADR 0215); its
+ * `groups`: the computer counts terminals by group, a code session's or the
+ * agent's own folder's (`TERMINAL_GROUP_PROTOCOL`, ADR 0215 §4).
  */
 export async function desktopTarget(
   db: Database,
@@ -115,6 +119,7 @@ export async function desktopTarget(
     ...(kind === "desktop" && machine.protocol >= DESKTOP_STARTING_PROTOCOL ? { saysStarting: true } : {}),
     ...(kind === "terminal" && machine.protocol >= TERMINAL_CWD_PROTOCOL ? { takesCwd: true } : {}),
     ...(kind === "terminal" && machine.protocol >= TERMINAL_KEEP_PROTOCOL ? { keeps: true } : {}),
+    ...(kind === "terminal" && machine.protocol >= TERMINAL_GROUP_PROTOCOL ? { groups: true } : {}),
   };
 }
 
@@ -306,6 +311,11 @@ export interface DesktopDeps {
   streams?: Pick<StreamBroker, "count">;
 }
 
+/** Short-TTL cache for sidebar peek status RPCs so switching between Agent DMs doesn't block on repeated runner calls. */
+const PEEK_STATUS_TTL_MS = 5_000;
+const PEEK_STATUS_TIMEOUT_MS = 1_500;
+const peekSessionStatusCache = new Map<string, { running: boolean; startedAt: string | null; expires: number }>();
+
 /** The REST reaches a computer through whichever server holds its socket (`hub.call`), unlike a stream. */
 const ANYWHERE = { isLocal: () => true };
 const NO_SCREEN = ["no_agent", "no_desktop", "no_computer", "no_home", "not_allowed"];
@@ -341,7 +351,7 @@ export interface DesktopStatus {
  * `GET …/agents/{agentId}/desktop`: for whoever may watch it. Who may see the agent's browser but whose roles don't
  * give them its whole computer gets a screen that can't be shown (`browser_only`), so the apps show the browser. The
  * apps ask it while a view of the computer is open: that keeps the workspace's own computer wanted, and wakes it from
- * standby (ADR 0161).
+ * standby (ADR 0161). `peek`: only said on a card, a header or a profile, which never wake one.
  */
 export async function desktopStatus(
   deps: DesktopDeps,
@@ -350,12 +360,16 @@ export async function desktopStatus(
   agentId: string,
   /** The right hand's shared seat's, not this person's own. */
   shared = false,
+  peek = false,
 ): Promise<DesktopStatus> {
   const { db } = deps;
+  const wake = (served: StreamTarget) => {
+    if (!peek && "machineId" in served) void deps.hub?.wake?.(served.machineId, "view").catch(() => {});
+  };
   if ((await screenAccess(db, userId, orgId, agentId, undefined, "desktop", shared)).refusal === "level") {
     await requireBrowserAccess(db, userId, orgId, agentId, undefined, "browser", shared);
     const served = await desktopTarget(db, ANYWHERE, orgId, agentId, "desktop", userId, undefined, false, shared);
-    if ("machineId" in served) void deps.hub?.wake?.(served.machineId, "view").catch(() => {});
+    wake(served);
     // An agent with no screen to show isn't one whose browser alone they get.
     const none = "refused" in served && NO_SCREEN.includes(served.reason) ? served.reason : null;
     return {
@@ -384,23 +398,41 @@ export async function desktopStatus(
     standingRefusal(db, orgId, agentId).then((refusal) => refusal !== null),
     browserOnDesktop(db, orgId, agentId),
   ]);
-  if ("machineId" in served) void deps.hub?.wake?.(served.machineId, "view").catch(() => {});
+  wake(served);
   const online = "machineId" in served && deps.hub ? (await deps.hub.status(served.machineId))?.online === true : false;
   const desktop: StreamTarget = "refused" in served || online ? served : refused(STREAM_CLOSE.unreachable, "offline");
   let running = false;
   let startedAt: string | null = null;
   // A seat not made yet has no screen running: nothing is asked of the computer for it.
   if ("machineId" in desktop && desktop.agent && deps.hub) {
-    try {
-      const reply = await deps.hub.call<"desktop.session.status">(
-        desktop.machineId,
-        { op: "desktop.session.status", agent: desktop.agent },
-        { timeoutMs: 5_000 },
-      );
-      running = reply.running;
-      startedAt = reply.startedAt ?? null;
-    } catch {
-      // Not known now: a stream finds out (and starts it).
+    const cacheKey = `${desktop.machineId}:${desktop.agent.id}`;
+    const hit = peek && cachesEnabled() ? peekSessionStatusCache.get(cacheKey) : undefined;
+    if (hit && hit.expires > Date.now()) {
+      running = hit.running;
+      startedAt = hit.startedAt;
+    } else {
+      try {
+        const reply = await deps.hub.call<"desktop.session.status">(
+          desktop.machineId,
+          { op: "desktop.session.status", agent: desktop.agent },
+          { timeoutMs: peek ? PEEK_STATUS_TIMEOUT_MS : 5_000 },
+        );
+        running = reply.running;
+        startedAt = reply.startedAt ?? null;
+        if (peek && cachesEnabled()) {
+          if (peekSessionStatusCache.size >= 2_000) {
+            const oldest = peekSessionStatusCache.keys().next().value;
+            if (oldest !== undefined) peekSessionStatusCache.delete(oldest);
+          }
+          peekSessionStatusCache.set(cacheKey, {
+            running,
+            startedAt,
+            expires: Date.now() + PEEK_STATUS_TTL_MS,
+          });
+        }
+      } catch {
+        // Not known now: a stream finds out (and starts it).
+      }
     }
   }
   const reasonOf = (t: StreamTarget) => ("refused" in t ? t.reason : null);
@@ -444,6 +476,8 @@ export interface DesktopPicture {
   width: number;
   height: number;
   capturedAt: string;
+  /** The last one kept of its browser (`agentPicture`), not its screen now. */
+  kept?: true;
 }
 
 export interface DesktopPictureView {
@@ -452,8 +486,6 @@ export interface DesktopPictureView {
   reason: "stopped" | "hidden" | "unavailable" | null;
 }
 
-// ponytail: the agent's screen only, through `desktop.capture` (desktop use); a computer without screens, or a person
-// with its browser alone, shows the live view's button instead. `browser.capture` boxes every element, for a judge.
 // Few: a picture is hundreds of KB, and an expired one stays in memory until a newer one pushes it out.
 const pictures = new TtlCache<DesktopPictureView>(PICTURE_TTL_MS, 64);
 const capturing = new Map<string, Promise<DesktopPictureView>>();
@@ -461,8 +493,9 @@ const pictureAudits = new TtlCache<true>(PICTURE_AUDIT_MS);
 
 /**
  * `GET …/agents/{agentId}/desktop/picture`: a recent picture of an agent's screen, for whoever may watch it now (a
- * watching stream's own check, so someone else in control hides it too). It never starts a screen: one that isn't
- * running answers `stopped`, and a capture marks a running one used, as a viewer keeps it from being parked.
+ * watching stream's own check, so someone else in control hides it too). It never starts a screen nor wakes a
+ * computer: where no screen runs (a Mac, standby, offline), or for a person with its browser alone, it is the last one
+ * kept of its browser (ADR 0040 §22). A capture marks a running one used, as a viewer keeps it from being parked.
  */
 export async function desktopPicture(
   deps: DesktopDeps,
@@ -483,11 +516,12 @@ export async function desktopPicture(
   if ("refused" in access) {
     if (access.reason === "someone_in_control") return { picture: null, reason: "hidden" };
     if (access.refused === STREAM_CLOSE.notFound) throw new NotFoundError("Agent not found");
-    throw new ForbiddenError("You may not watch this agent's computer");
+    return keptPicture(db, userId, orgId, agentId, shared, "unavailable");
   }
   const served = await desktopTarget(db, ANYWHERE, orgId, agentId, "desktop", userId, undefined, false, shared);
-  if ("refused" in served || !hub) return { picture: null, reason: "unavailable" };
+  if ("refused" in served || !hub) return keptPicture(db, userId, orgId, agentId, shared, "unavailable");
   if (!served.agent) return { picture: null, reason: "stopped" };
+  if (!(await hub.status(served.machineId))?.online) return keptPicture(db, userId, orgId, agentId, shared, "stopped");
   // By who the computer takes it for: each person's seat of the right hand has its own picture.
   const key = `${orgId}:${served.agent?.id ?? agentId}`;
   let view = pictures.get(key);
@@ -505,10 +539,11 @@ export async function desktopPicture(
     }
     view = await capture;
   }
+  if (!view.picture) return keptPicture(db, userId, orgId, agentId, shared, view.reason ?? "unavailable");
   // Once an hour per person and screen: the shared seat's picture is another screen than the person's own seat's.
   const audited = `${userId}:${served.agent.id}`;
   const scopeDetail = sharedSeatDetail({ shared, agentId, scope: served.agent });
-  if (view.picture && !pictureAudits.get(audited)) {
+  if (!pictureAudits.get(audited)) {
     pictureAudits.set(audited, true);
     await recordAudit(db, {
       orgId,
@@ -519,6 +554,22 @@ export async function desktopPicture(
     });
   }
   return view;
+}
+
+/** The last picture kept of the agent's browser, for whoever may watch it now; `none`: why the screen gave none. */
+async function keptPicture(
+  db: Database,
+  userId: string,
+  orgId: string,
+  agentId: string,
+  shared: boolean,
+  none: NonNullable<DesktopPictureView["reason"]>,
+): Promise<DesktopPictureView> {
+  await requireBrowserAccess(db, userId, orgId, agentId, undefined, "browser", shared);
+  const open = await openHandoffOn(db, orgId, agentId, "browser");
+  if (open?.status === "active" && open.controllerUserId !== userId) return { picture: null, reason: "hidden" };
+  const kept = await agentPicture(db, orgId, agentId);
+  return kept ? { picture: { ...kept, kept: true }, reason: null } : { picture: null, reason: none };
 }
 
 async function capturePicture(

@@ -130,7 +130,7 @@ describe("#channel links in messages", () => {
     await settle(4);
     const card = screen().getByRole("dialog", { name: "Sobre #eng" });
     expect(card.textContent).toContain("Código, erros e deploys");
-    expect(card.textContent).toContain("2 pessoas · 2 agentes · você participa");
+    expect(card.textContent).toContain("2 pessoas · 2 agentes");
     expect(within(card).getByRole("button", { name: "Abrir" })).toBeTruthy();
     expect(within(card).queryByRole("button", { name: "Entrar" })).toBeNull();
   });

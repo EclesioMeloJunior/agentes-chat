@@ -70,18 +70,17 @@ async function open(state: ReturnType<typeof seedState>) {
   return { ...app, card };
 }
 
-test("under the reply: what it opens and where, the person's words behind Ver o pedido; Abrir sessão opens it", async () => {
+test("under the reply: what it opens and where, the person's words behind Ver o pedido, with only the chat action remaining", async () => {
   const state = withSuggestion();
-  const { card, router } = await open(state);
-  expect(card.textContent).toContain("Sugere uma sessão de código");
-  expect(card.textContent).toContain("Tarefa feita volta ao recarregar");
+  const { card } = await open(state);
+  // What it opens as its title, with no kind's mark.
+  expect(card.querySelector(".rq__top .rq__mark")).toBeNull();
+  expect(card.querySelector(".rq__top-words")?.textContent).toBe("Tarefa feita volta ao recarregar");
   expect(card.textContent).toContain("tarefas · no computador da Ada");
   expect(card.textContent).not.toContain(ASK);
   await click(within(card).getByRole("button", { name: /Ver o pedido/ }));
   expect(card.textContent).toContain(ASK);
-  await click(within(card).getByRole("button", { name: "Abrir sessão" }));
-  expect(state.calls.find((c) => c.method === "code.openSuggestion")?.args).toEqual([ORG_ID, "msg-suggest"]);
-  expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/code/0193f1a2-7b3c-7d4e-8f90-1a2b3c4d5e6f`);
+  expect(within(card).queryByRole("button", { name: "Abrir sessão" })).toBeNull();
 });
 
 test("Fazer aqui: the card says the work stays here", async () => {
@@ -109,7 +108,7 @@ test("decided: how it ended, with the way to the session it opened", async () =>
 test("someone else's request: who it waits for, and nothing to press", async () => {
   const state = withSuggestion({ askerId: "u-joao" });
   const { card } = await open(state);
-  expect(card.textContent).toContain("esperando João");
+  expect(card.textContent).toContain("Esperando João");
   expect(within(card).queryByRole("button", { name: "Abrir sessão" })).toBeNull();
   expect(within(card).queryByRole("button", { name: "Fazer aqui" })).toBeNull();
 });

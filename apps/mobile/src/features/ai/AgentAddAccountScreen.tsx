@@ -3,7 +3,6 @@ import { computerNameOf } from "@agenteschat/client/lib/computer";
 import { namesText } from "@agenteschat/client/lib/format";
 import { PLAN_CHOICES, type PlanChoice, planLabel, planMark, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
-import { isPlanId } from "@agenteschat/client/lib/plans";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,48 +11,61 @@ import { GroupedFooter, GroupedList, GroupedRow, ProviderLogo, SkeletonList } fr
 import { router } from "@/ui/navigation";
 import { Gap, SettingsPage } from "../settings/parts";
 import { LoadFailed } from "../shared/FirstUse";
-import { openConnectAi } from "./NoAiCard";
+import { useDirectory, useMeId } from "../shared/hooks";
+import { changesAgentAi } from "../shared/owner";
+import { addAccountOffers, agentAddAccountHref, brainStepHref } from "./brain-flow";
 import { Note, usePlanHold } from "./parts";
 
 /** The AIs "Add account" lists first, the most used; the others fold under "Another plan", as on the web. */
 const ADD_FIRST: readonly PlanChoice[] = ["claude", "chatgpt", "gemini"];
 const ADD_MORE = PLAN_CHOICES.filter((c) => !ADD_FIRST.includes(c));
 
-/** "Add account" for an agent, pushed from the end of its AI's account list (`AgentAiScreen`). */
-export const openAgentAddAccount = (agentId: string) => router.push(`/agent-add-account/${agentId}` as never);
+/** "Add account" for an agent, pushed from the end of its AI's account list (`AgentAiScreen`), `from` handed on. */
+export const openAgentAddAccount = (agentId: string, from?: string) =>
+  router.push(agentAddAccountHref(agentId, from) as never);
 
 /**
  * "Add account" for an agent (ADR 0032, addendum 2026-11-24, the web's "Quem pensa" add screen on the phone): one
  * row per AI, the person's accounts of it on the agent's computer at its end ("You have 1"), the other plans folded
- * under "Another plan" and opened in place, then "API key" for who adds the workspace's keys. A row opens that AI's
- * sign-in, Connect an AI's page for it, for this agent: the agent thinks with the account once it is in, and back on
- * its AI the change is said with "Undo". On a computer someone else connected, the line says who connects a plan
- * there; Connect then signs in elsewhere (the person's own computer) or takes a key.
+ * under "Another plan" and opened in place, then "API key" for who adds the workspace's keys. The plans are for
+ * whoever may change the agent's AI (`changesAgentAi`: a plan serves the whole workspace, ADR 0059 §3). A row opens
+ * its step, pushed over this screen: that AI's sign-in (Connect an AI's page for it) or the API key's page, for this
+ * agent (`brainStepHref`); once done, its Done goes back to the agent's AI, which says the change with "Undo". On a
+ * computer where someone else adds accounts the plans stay listed, dimmed, under the line that says who adds them
+ * there. `from`: the message a notice opened these screens from, answered once the agent can think.
  */
-export function AgentAddAccountScreen({ agentId }: { agentId: string }) {
+export function AgentAddAccountScreen({ agentId, from }: { agentId: string; from?: string }) {
   const { t } = useTranslation();
   const { orgId, org } = useOrg();
+  const dir = useDirectory();
+  const meId = useMeId();
   const hold = usePlanHold(orgId, org);
   const brain = useAgentBrain(orgId, agentId, true);
   const view = brain.data;
   const [others, setOthers] = useState(false);
-  const lockedHere = view?.canUsePlans === true && !view.canManageAccounts && view.computer !== null;
+  const { plans, keys, lockedHere } = addAccountOffers(
+    {
+      change: changesAgentAi(dir.memberById, meId, dir.agentById.get(agentId)),
+      keys: can(org, "manage_credentials"),
+      hold: Boolean(hold),
+    },
+    view,
+  );
   const pairer = useMachines(orgId, lockedHere).data?.find((m) => m.id === view?.computer?.machineId)?.pairedBy;
   const computer = computerNameOf(t, org?.name ?? "", view?.computer?.name ?? "", isPersonal(org));
-  const plans = view?.canUsePlans === true && !hold;
-  const keys = can(org, "manage_credentials") && !hold;
   // The person's accounts of a plan on the agent's computer.
   const have = (c: PlanChoice) => view?.accounts.filter((a) => a.mine && planOfAccount(a) === c).length ?? 0;
-  const add = (c: PlanChoice) => openConnectAi({ agentId, ...(isPlanId(c) ? { plan: c } : { intent: c }) });
+  const add = (c: PlanChoice) => router.push(brainStepHref(agentId, { at: "plan", plan: c }, from) as never);
   const row = (c: PlanChoice) => {
     const n = have(c);
     return (
       <GroupedRow
         key={c}
-        leading={<ProviderLogo id={planMark(c)} size="sm" />}
+        leading={<ProviderLogo id={planMark(c)} size="row" />}
         label={planLabel(t, c)}
         {...(n > 0 ? { value: t("agentPage.work.brain.add.have", { count: n }) } : {})}
         chevron
+        disabled={lockedHere}
         onPress={() => add(c)}
       />
     );
@@ -103,7 +115,7 @@ export function AgentAddAccountScreen({ agentId }: { agentId: string }) {
                   label={t("agentPage.work.brain.add.key")}
                   value={t("agentPage.work.brain.add.keyLine")}
                   chevron
-                  onPress={() => openConnectAi({ agentId, intent: "api_key" })}
+                  onPress={() => router.push(brainStepHref(agentId, { at: "key" }, from) as never)}
                 />
               </GroupedList>
             </>

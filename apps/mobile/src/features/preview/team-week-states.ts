@@ -9,6 +9,7 @@ import type {
   Proposal,
   WaitingList,
 } from "@agenteschat/client";
+import { RIGHT_HAND_DEFAULT } from "@agenteschat/client/lib/right-hand";
 import type { LodiPrefs } from "@agenteschat/client/lib/right-hand-prefs";
 import type { TeamWeekCard } from "@agenteschat/client/lib/team-week";
 
@@ -60,7 +61,11 @@ const agentRow = (id: string, name: string, role: string, color: string): Agent 
 
 /** The right hand (ADR 0137), whose DM the card is in, and the three agents its fixes are about. */
 export const PREVIEW_AGENTS: Agent[] = [
-  { ...agentRow(PREVIEW_LODI, "Lodi", "Braço direito", "indigo"), builtin: "right_hand" },
+  {
+    ...agentRow(PREVIEW_LODI, "Lodi", "Braço direito", "sky"),
+    appearance: { ...RIGHT_HAND_DEFAULT.appearance },
+    builtin: "right_hand",
+  },
   agentRow(ADA, "Ada", "Analista de vendas", "violet"),
   agentRow(THEO, "Theo", "Suporte", "teal"),
   agentRow(NINA, "Nina", "Atendimento", "rose"),

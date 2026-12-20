@@ -5,8 +5,6 @@ import { enc, type Requester } from "../api/http";
 import type { Artifact } from "../api/types";
 import { withoutTrailingSlashes } from "../lib/server";
 import {
-  type AskAgentInput,
-  type AskAgentResult,
   type CreateLiveFileInput,
   type ImageModelOption,
   type ImageRequestResult,
@@ -61,8 +59,6 @@ export interface LiveApi {
   uploadMark(orgId: string, fileId: string, picture: Blob): Promise<LiveAsset>;
   /** "Resolve" on a comment with a pin (or opening it again): who resolved it and when, or null when open. */
   resolveComment(orgId: string, messageId: string, resolved: boolean): Promise<{ resolved: ResolvedMark | null }>;
-  /** "Perguntar a um agente": the message to the agent, carrying the file and what is selected. */
-  ask(orgId: string, fileId: string, input: AskAgentInput): Promise<AskAgentResult>;
   /** An uploaded Office file as the apps draw it (ADR 0198), at a version (default: the latest). */
   officePreview(orgId: string, fileId: string, version?: number): Promise<OfficePreview>;
   /** The address of a picture inside an uploaded deck, by the name its preview gives it. */
@@ -151,7 +147,6 @@ export function createLiveApi(request: Requester, options: { upload?: LiveUpload
       request<{ resolved: ResolvedMark | null }>(`${org(orgId)}/messages/${enc(messageId)}/resolve`, {
         json: { resolved },
       }),
-    ask: (orgId, fileId, input) => request<AskAgentResult>(`${file(orgId, fileId)}/live/ask`, { json: input }),
     officePreview: async (orgId, fileId, version) =>
       officePreviewOf(await request<unknown>(`${file(orgId, fileId)}/preview`, { query: { version } }), base),
     previewMediaUrl: (orgId, fileId, name, version) =>

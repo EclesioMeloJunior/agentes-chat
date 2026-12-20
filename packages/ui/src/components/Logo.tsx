@@ -68,16 +68,18 @@ export interface LogoProps {
   mono?: boolean;
   /** Font size in px; the mark scales with it. Below 18px use `LogoMark` alone. */
   size?: number;
+  /** On a phone (640px and narrower) the mark alone, for a header that needs the room; its name stays the same. */
+  compact?: boolean;
   className?: string;
   style?: CSSProperties;
 }
 
 /** "agentes" logo: mark + wordmark in Funnel Display light (".chat" in Doto). Accessible name "agentes" (or "agentes.chat" expanded). */
-export function Logo({ variant = "main", mono, size = 24, className, style }: LogoProps) {
+export function Logo({ variant = "main", mono, compact, size = 24, className, style }: LogoProps) {
   const expanded = variant === "expanded";
   return (
     <span
-      className={cx("ac-logo", mono && "ac-logo--mono", className)}
+      className={cx("ac-logo", mono && "ac-logo--mono", compact && "ac-logo--compact", className)}
       style={{ fontSize: size, ...style }}
       role="img"
       aria-label={expanded ? "agentes.chat" : "agentes"}

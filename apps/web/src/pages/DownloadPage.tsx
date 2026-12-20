@@ -6,7 +6,8 @@ import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useBuildName } from "@/components/devices/parts";
-import { buildTarget, INSTALL_SYSTEMS, InstallSteps, type InstallSystem } from "@/components/install/guide";
+import { buildTarget, InstallSteps } from "@/components/install/guide";
+import { INSTALL_SYSTEMS, type InstallSystem } from "@/components/install/system";
 import { LanguageSelect } from "@/components/LanguageSelect";
 import { DownloadSky } from "@/components/Sky";
 import { useDesktopHere } from "@/hooks/useDesktopHere";
@@ -32,22 +33,25 @@ export function DownloadPage({ initial, initialArm }: { initial?: InstallSystem;
   const target = buildTarget({ system, arm });
   const build = useDesktopLatest(target.target, target.arch);
   const release = build.data ?? null;
+  const steps = Boolean(release) || build.isPending;
   const name = buildName({ target: target.target, arm });
   const hero = useRef<HTMLElement>(null);
+  const bar = useRef<HTMLElement>(null);
   const stores = usePhoneStores();
   useDocumentTitle(t("install.page.docTitle"));
   const origin = typeof window === "undefined" ? "" : window.location.origin;
 
   return (
     <div className="dlp">
-      <DownloadSky clear={() => [hero.current]} />
-      <header className="dlp__bar">
+      <DownloadSky clear={() => [...(bar.current?.children ?? []), hero.current]} />
+      <header className="dlp__bar" ref={bar}>
         <Link to="/" aria-label={t("legal.home")}>
-          <Logo size={24} />
+          {/* The language and "Open agentes.chat" keep one line beside it on a phone. */}
+          <Logo size={24} compact />
         </Link>
         <span className="dlp__bar-end">
           <LanguageSelect signedIn={false} align="end" />
-          <Button asChild size="sm" variant="ghost">
+          <Button asChild size="sm">
             <Link to="/">{t("install.page.open")}</Link>
           </Button>
         </span>
@@ -56,7 +60,7 @@ export function DownloadPage({ initial, initialArm }: { initial?: InstallSystem;
         <section className="dlp__hero" ref={hero}>
           <img className="dlp__icon" src="/icon-512.png" alt="" />
           <div>
-            <h1>
+            <h1 className="dlp__title">
               {t("install.page.title")}
               <span className="dlp__beta">
                 <Icon name="bolt" size={14} />
@@ -100,31 +104,21 @@ export function DownloadPage({ initial, initialArm }: { initial?: InstallSystem;
           </div>
         </section>
 
-        <section className="dlp__why" aria-labelledby="dlp-why">
-          <Icon name="shield" size={20} />
-          <div>
+        {/* What Mac and Windows ask the first time, said for the system picked: Linux asks nothing of the kind. */}
+        {system !== "linux" && (
+          <section className="dlp__why" aria-labelledby="dlp-why">
             <h2 id="dlp-why">{t("install.page.whyTitle")}</h2>
-            <p>{t("install.page.whyText")}</p>
-            <ul className="dlp__marks">
-              <li>
-                <Icon name="check" size={16} />
-                {t("install.page.openSource")}
-              </li>
-              <li>
-                <Icon name="check" size={16} />
-                {t("install.page.onlyHere")}
-              </li>
-              <li>
-                <Icon name="check" size={16} />
-                {t("install.page.signedUpdates")}
-              </li>
-            </ul>
-          </div>
-        </section>
+            <p>{t(system === "mac" ? "install.page.whyMac" : "install.page.whyWindows")}</p>
+          </section>
+        )}
 
-        <section aria-labelledby="dlp-steps">
+        {/* No build for this system: the hero says so, nothing to install, only the tabs to pick another system. */}
+        <section
+          aria-labelledby={steps ? "dlp-steps" : undefined}
+          aria-label={steps ? undefined : t("install.page.system")}
+        >
           <div className="dlp__guide-head">
-            <h2 id="dlp-steps">{t("install.page.installOn", { system: name })}</h2>
+            {steps && <h2 id="dlp-steps">{t("install.page.installOn", { system: name })}</h2>}
             <Segmented
               size="sm"
               label={t("install.page.system")}
@@ -139,24 +133,21 @@ export function DownloadPage({ initial, initialArm }: { initial?: InstallSystem;
               }))}
             />
           </div>
-          <InstallSteps key={`${system}-${arm}`} build={{ system, arm }} release={release} />
+          {steps && <InstallSteps key={`${system}-${arm}`} build={{ system, arm }} release={release} />}
         </section>
 
         <section className="dlp__why dlp__phone" aria-labelledby="dlp-phone">
-          <Icon name="phone" size={20} />
-          <div>
-            <h2 id="dlp-phone">{t("appsDownload.phone")}</h2>
-            <p>{t("appsDownload.phoneText")}</p>
-            <div className="dlp__stores">
-              {stores.map((s) => (
-                <Button key={s.id} asChild size="sm">
-                  <a href={s.href} target="_blank" rel="noopener noreferrer">
-                    <ProviderLogo id={s.mark} size="xs" />
-                    {t(`appsDownload.${s.id}`)}
-                  </a>
-                </Button>
-              ))}
-            </div>
+          <h2 id="dlp-phone">{t("appsDownload.phone")}</h2>
+          <p>{t("appsDownload.phoneText")}</p>
+          <div className="dlp__stores">
+            {stores.map((s) => (
+              <Button key={s.id} asChild size="sm">
+                <a href={s.href} target="_blank" rel="noopener noreferrer">
+                  <ProviderLogo id={s.mark} size="xs" />
+                  {t(`appsDownload.${s.id}`)}
+                </a>
+              </Button>
+            ))}
           </div>
         </section>
       </main>

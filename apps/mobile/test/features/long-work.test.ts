@@ -49,7 +49,8 @@ describe("the line under 'Vou cuidar disso' (phone and web share it)", () => {
   test("every state, in pt-BR", async () => {
     const t = await translator("pt-BR");
     const live = workLine(t, work(), ctx);
-    expect(live.text).toBe("Em segundo plano · 12 min · próximo update em ~8 min");
+    // How long it has been at it, never when it says more next.
+    expect(live.text).toBe("Em segundo plano · 12 min");
     expect(live.update).toBe("Esquema lido; migrando as tabelas.");
     // Inside the thread its updates go to, they are the messages under it: the line doesn't repeat the last one.
     const inThread = workLine(t, work(), { ...ctx, inUpdatesThread: true });
@@ -64,6 +65,12 @@ describe("the line under 'Vou cuidar disso' (phone and web share it)", () => {
     expect(workLine(t, work({ state: "waiting_approval" }), ctx).text).toBe("Aguardando sua aprovação");
     expect(workLine(t, work({ state: "waiting_approval", requestedByUserId: "bia" }), ctx).text).toBe(
       "Aguardando aprovação",
+    );
+    // Asked of the agent's owner: the person who asked for the work only waits, as everyone else does.
+    const theirs = { state: "waiting_approval" as const, approval: { askedOf: ["bia"] } };
+    expect(workLine(t, work(theirs), ctx).text).toBe("Aguardando aprovação");
+    expect(workLine(t, work({ ...theirs, requestedByUserId: "bia" }), { ...ctx, meId: "bia" }).text).toBe(
+      "Aguardando sua aprovação",
     );
     expect(workLine(t, work({ state: "paused", pausedUntil: null }), ctx).text).toBe("Pausado no limite do plano");
     const done = workLine(t, work({ status: "done", state: null, finishedAt: ago(-26), resultMessageId: "r" }), ctx);
@@ -128,7 +135,7 @@ describe("the line under 'Vou cuidar disso' (phone and web share it)", () => {
   test("in English, and a long work's hours", async () => {
     const t = await translator("en");
     expect(workLine(t, work({ startedAt: ago(80) }), { ...ctx, locale: "en" }).text).toBe(
-      "In the background · 1 h 20 min · next update in about 8 min",
+      "In the background · 1 h 20 min",
     );
   });
 
@@ -168,7 +175,7 @@ describe("the line under 'Vou cuidar disso' (phone and web share it)", () => {
       "Ainda trabalhando nisso (22 min). Agora: programando.",
     );
     expect(serverBody(t, "fallback", { bodyCode: "work_auto_moved", bodyParams: { minutes: "10" } })).toBe(
-      "Isso vai levar um tempo, então sigo em segundo plano. Te aviso aqui. O próximo update deve sair em ~10 min.",
+      "Isso vai levar um tempo, então sigo em segundo plano. Te aviso aqui.",
     );
     const en = await translator("en");
     expect(serverBody(en, "x", { bodyCode: "work_auto_update", bodyParams: { minutes: "22" } })).toBe(
@@ -256,17 +263,17 @@ describe("a finished work's anchor (ADR 0121, owner decisions)", () => {
     const t = await translator("pt-BR");
     const said = "Vou cuidar disso em segundo plano. Te aviso aqui. O próximo update deve sair em ~10 min.";
     const auto = { bodyCode: "work_auto_moved", bodyParams: { minutes: "10" } };
-    expect(workAnchorBody(t, said, {}, work())).toBe(said);
+    expect(workAnchorBody(said, work())).toBe(said);
     for (const status of ["done", "failed", "canceled"] as const) {
-      expect(workAnchorBody(t, said, {}, work({ status, state: null }))).toBe(
+      expect(workAnchorBody(said, work({ status, state: null }))).toBe(
         "Vou cuidar disso em segundo plano. Te aviso aqui.",
       );
-      expect(workAnchorBody(t, serverBody(t, "x", auto), auto, work({ status, state: null }))).toBe(
+      expect(workAnchorBody(serverBody(t, "x", auto), work({ status, state: null }))).toBe(
         "Isso vai levar um tempo, então sigo em segundo plano. Te aviso aqui.",
       );
     }
     // Nothing else of the agent's words goes.
-    expect(workAnchorBody(t, "Vou cuidar disso.", {}, work({ status: "done", state: null }))).toBe("Vou cuidar disso.");
+    expect(workAnchorBody("Vou cuidar disso.", work({ status: "done", state: null }))).toBe("Vou cuidar disso.");
     expect(workLine(t, work({ status: "done", state: null, finishedAt: ago(-26) }), ctx).text).toBe(
       "Terminou em 38 min",
     );

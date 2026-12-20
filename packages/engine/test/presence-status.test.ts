@@ -183,9 +183,15 @@ test("set_status: the agent's line lasts while its run does (or its minutes), bu
   if (!tool) throw new Error("no tool");
   const run = await runOf(f);
 
-  await tool.execute({ text: "Rodando a migração", emoji: "🛠️", busy: true }, ctxOf(f, run.id));
+  await tool.execute({ text: "Rodando a migração", icon: "code", busy: true }, ctxOf(f, run.id));
   let s = await presenceOf(f);
-  expect(s).toMatchObject({ presence: "busy", status: { text: "Rodando a migração", emoji: "🛠️", until: null } });
+  expect(s).toMatchObject({
+    presence: "busy",
+    status: { text: "Rodando a migração", emoji: null, icon: "code", until: null },
+  });
+  // A name off our list (an emoji) reads as none: the apps draw the line's own icon.
+  await tool.execute({ text: "Rodando a migração", icon: "🛠️" }, ctxOf(f, run.id));
+  expect((await presenceOf(f))?.status).toMatchObject({ emoji: null, icon: null });
   expect(events.at(-1)?.event).toMatchObject({ type: "agent.status", agentId: f.agent.id });
 
   await finish(f, run.id);

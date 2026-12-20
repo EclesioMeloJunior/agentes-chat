@@ -73,7 +73,7 @@ function ConversationList() {
   const rows = recentRows(all);
   const work = useWorkingNow();
   const waiting = useWaitingItems();
-  const agentStates = useAgentRowStates(list.rows, work, waiting.items);
+  const agentStateOf = useAgentRowStates(work, waiting.items);
   const pull = usePullRefresh(list.refetch);
   // The home's own handlers for its rows: the long press's menu, the swipe's pin and a channel's silence.
   const { openRowMenu, rowActionsOf, pinLabelOf } = useRowMenus();
@@ -89,7 +89,7 @@ function ConversationList() {
     ({ item: r, index: i }: ListRenderItemInfo<ConversationRow>) => (
       <HomeRow
         row={r}
-        facts={factsOf(r, agentStates.get(r.key))}
+        facts={factsOf(r, agentStateOf(r))}
         divider={i > 0}
         live={i < LIVE_ROWS}
         pinLabel={pinLabelOf(r)}
@@ -99,7 +99,7 @@ function ConversationList() {
         onMute={muteRow}
       />
     ),
-    [factsOf, agentStates, pinLabelOf, openRowMenu, holdLabel, rowActionsOf, muteRow],
+    [factsOf, agentStateOf, pinLabelOf, openRowMenu, holdLabel, rowActionsOf, muteRow],
   );
   const firstStep = {
     place: "chats" as const,
@@ -125,9 +125,9 @@ function ConversationList() {
           refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
           ListEmptyComponent={
             list.loading ? (
-              <SkeletonList rows={6} />
+              <SkeletonList rows={6} roomy />
             ) : list.failed && rows.length === 0 ? (
-              <LoadFailed onRetry={() => void list.refetch()} />
+              <LoadFailed onRetry={() => void list.refetch()} size="page" />
             ) : (
               <FirstUse {...firstStep} />
             )

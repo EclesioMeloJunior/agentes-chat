@@ -43,7 +43,7 @@ export function RoutineReachWarnings({
 function Warning({ agent, creator }: { agent: Agent; creator: string }) {
   const g = agentGrammar(agent.name);
   return (
-    <div className="ag-rc">
+    <div className="ag-rc ac-msgcard">
       <span className="ag-rc__ic" aria-hidden="true">
         <Icon name="info" size={16} />
       </span>

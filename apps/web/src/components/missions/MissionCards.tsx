@@ -51,6 +51,7 @@ import {
 } from "@agenteschat/client/lib/missions";
 import { edit, patchIn } from "@agenteschat/client/lib/optimistic";
 import {
+  AvatarStack,
   Button,
   Checkbox,
   Chip,
@@ -219,7 +220,7 @@ export function MissionPlanCard({ plan: meta }: { plan: MissionPlanMeta }) {
       ? () => actions.replyToMission?.(meta.missionId, t("missions.plan.label"))
       : null;
   return (
-    <div className={investigated ? "mi-card mi-plan mi-plan--investigated" : "mi-card mi-plan"}>
+    <div className={investigated ? "mi-card ac-msgcard mi-plan mi-plan--investigated" : "mi-card ac-msgcard mi-plan"}>
       <div className="mi-plan__head">
         <span className="mi-cap">
           <ExecutorMark executor={current} agentId={m?.agentId} agentName={agentName} />
@@ -569,7 +570,7 @@ export function MissionDecisionCard({ message }: { message: Message }) {
   if (!ref) return null;
   if (!d || !mission.data) {
     return decisions.isPending || mission.isPending ? (
-      <div className="mi-card" aria-hidden="true">
+      <div className="mi-card ac-msgcard" aria-hidden="true">
         <Skeleton width="55%" height={18} />
       </div>
     ) : null;
@@ -593,7 +594,7 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
   const agentName = dir.agentById.get(m.agentId)?.name ?? "";
   if (d.status === "taken") {
     return (
-      <div className="mi-card">
+      <div className="mi-card ac-msgcard">
         <div className="mi-decided">
           <span className="mi-ok">
             <Icon name="check" size={16} />
@@ -645,7 +646,7 @@ function DecisionBody({ decision: d, mission: m }: { decision: MissionDecision; 
     }
   };
   return (
-    <div className="mi-card">
+    <div className="mi-card ac-msgcard">
       <div className="mi-tags">
         {d.blocking ? (
           <Chip icon="lock">{t("missions.decision.blocking")}</Chip>
@@ -764,7 +765,7 @@ export function MissionReviewCard({ message }: { message: Message }) {
   if (!ref) return null;
   if (!r || !m) {
     return reviews.isPending ? (
-      <div className="mi-card" aria-hidden="true">
+      <div className="mi-card ac-msgcard" aria-hidden="true">
         <Skeleton width="55%" height={18} />
       </div>
     ) : null;
@@ -772,7 +773,7 @@ export function MissionReviewCard({ message }: { message: Message }) {
   const who = r.decidedBy ? (dir.memberById.get(r.decidedBy)?.name ?? t("missions.someone")) : "";
   if (r.status !== "pending") {
     return (
-      <div className="mi-card">
+      <div className="mi-card ac-msgcard">
         <div className="mi-decided">
           <span className="mi-ok">
             <Icon name={r.status === "approved" ? "check" : "edit"} size={16} />
@@ -805,7 +806,7 @@ export function MissionReviewCard({ message }: { message: Message }) {
       },
     );
   return (
-    <div className="mi-card">
+    <div className="mi-card ac-msgcard">
       <div className="mi-q">
         <h3>{t("missions.review.ready", { title: r.title })}</h3>
         {r.summary && <FoldedBody body={r.summary} />}
@@ -940,7 +941,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
   if (!ref) return null;
   if (!d || !m) {
     return deliveries.isPending ? (
-      <div className="mi-card" aria-hidden="true">
+      <div className="mi-card ac-msgcard" aria-hidden="true">
         <Skeleton width="55%" height={18} />
       </div>
     ) : null;
@@ -958,7 +959,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
   const time = d.decidedAt ? formatTime(i18n.language, d.decidedAt) : "";
   if (d.status !== "pending") {
     return (
-      <section className="mi-card" aria-label={t("missions.delivery.label")}>
+      <section className="mi-card ac-msgcard" aria-label={t("missions.delivery.label")}>
         <div className="mi-decided">
           <span className="mi-ok">
             <Icon name={d.status === "accepted" ? "check" : "edit"} size={16} />
@@ -992,7 +993,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
   const checked = d.checklist.filter((c) => c.checkedBy.includes(me.user.id)).length;
   return (
     <section
-      className={d.auto ? "mi-card mi-delivery mi-delivery--auto" : "mi-card mi-delivery"}
+      className={d.auto ? "mi-card ac-msgcard mi-delivery mi-delivery--auto" : "mi-card ac-msgcard mi-delivery"}
       aria-label={t("missions.delivery.label")}
     >
       <div className="mi-tags">
@@ -1036,7 +1037,10 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
                   />
                   <label htmlFor={`dl-${d.id}-${c.id}`}>{c.text}</label>
                   {others.length > 0 && (
-                    <span className="mi-delivery__by" title={others.map((u) => dir.memberById.get(u)?.name).join(", ")}>
+                    <AvatarStack
+                      className="mi-delivery__by"
+                      title={others.map((u) => dir.memberById.get(u)?.name).join(", ")}
+                    >
                       {others.slice(0, 3).map((u) => (
                         <ActorAvatar
                           key={u}
@@ -1045,7 +1049,7 @@ export function MissionDeliveryCard({ message }: { message: Message }) {
                           size="xs"
                         />
                       ))}
-                    </span>
+                    </AvatarStack>
                   )}
                 </li>
               );
@@ -1389,7 +1393,7 @@ export function MissionLinkCard({ link }: { link: MissionLinkMeta }) {
   };
   if (!m) {
     return mission.isPending ? (
-      <div className="mi-card mi-linkcard" aria-hidden="true">
+      <div className="mi-card ac-msgcard mi-linkcard" aria-hidden="true">
         <Skeleton width="55%" height={18} />
       </div>
     ) : null;
@@ -1399,7 +1403,7 @@ export function MissionLinkCard({ link }: { link: MissionLinkMeta }) {
   // Before Start: still planning, or the plan is there and waits for the person who asked.
   const proposed = m.status === "proposed" ? (m.plan.total > 0 ? "ready" : "planning") : null;
   return (
-    <section className="mi-card mi-linkcard" aria-label={t("missions.link.label", { title: m.title })}>
+    <section className="mi-card ac-msgcard mi-linkcard" aria-label={t("missions.link.label", { title: m.title })}>
       <MissionHead
         agentId={m.agentId}
         agentName={agentName}
@@ -1543,7 +1547,7 @@ export function MissionSetupCard({ setup, threadId }: { setup: MissionSetupMeta;
   const title = t(lost ? "missions.setup.lostTitle" : "missions.setup.failedTitle");
   const open = m ? m.status !== "done" && m.status !== "canceled" : false;
   return (
-    <section className="mi-card mi-setup" aria-label={title}>
+    <section className="mi-card ac-msgcard mi-setup" aria-label={title}>
       <div className="mi-tags">
         <Chip icon="alert" tone={m?.canAct && state === "failed" && open ? "waiting" : "neutral"}>
           {t("missions.setup.cap")}

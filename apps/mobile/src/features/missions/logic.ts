@@ -27,7 +27,7 @@ export function trackCells(items: Pick<PlanItem, "status">[]): TrackCell[] {
 /** The strip of a mission: its items when the server sent them, else the counts (done, moving, to do). */
 export function missionTrack(m: Pick<Mission, "plan" | "runningTasks">): TrackCell[] {
   const items = m.plan.items ?? [];
-  if (items.some((i) => i.status !== "dropped")) return trackCells(items);
+  if (items.length > 0) return trackCells(items);
   const total = Math.max(0, m.plan.total);
   const done = Math.min(total, Math.max(0, m.plan.done));
   const run = Math.min(total - done, Math.max(0, (m.plan.doing ?? m.runningTasks) + m.plan.waiting));
@@ -38,12 +38,11 @@ export function missionTrack(m: Pick<Mission, "plan" | "runningTasks">): TrackCe
   ];
 }
 
-/** "5 de 12": dropped items don't count. */
-export function planProgress(m: Pick<Mission, "plan">) {
-  const items = m.plan.items ?? [];
-  if (items.length === 0) return { done: m.plan.done, total: m.plan.total };
-  const live = items.filter((i) => i.status !== "dropped");
-  return { done: live.filter((i) => i.status === "done").length, total: live.length };
+/** A mission can be running before it has a plan. Only show progress when there is something to count. */
+export function planProgress({ plan }: Pick<Mission, "plan">) {
+  if (!plan.items?.length) return plan.total > 0 ? { done: plan.done, total: plan.total } : null;
+  const live = plan.items.filter((i) => i.status !== "dropped");
+  return live.length ? { done: live.filter((i) => i.status === "done").length, total: live.length } : null;
 }
 
 /** Still being worked on (controls and the pinned card). */

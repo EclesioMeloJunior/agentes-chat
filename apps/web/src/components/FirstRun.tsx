@@ -50,6 +50,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SetupAsks, SetupCardView, StepDialog, useDoneSay } from "@/components/AgentSetup";
 import { usePlanHold } from "@/components/ai/plan-hold";
+import { useOpenAppStore } from "@/components/app-store-context";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
@@ -437,7 +438,8 @@ function AboutYouDialog({
 function AppsDialog({ team, onClose }: { team: Agent[]; onClose: () => void }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const navigate = useNavigate();
+  // Every other app: the app store, over this dialog.
+  const openStore = useOpenAppStore();
   const catalog = useCatalog();
   const connections = useConnections(org.id);
   const [flow, setFlow] = useState<FlowState | null>(null);
@@ -454,15 +456,9 @@ function AppsDialog({ team, onClose }: { team: Agent[]; onClose: () => void }) {
         onOk={onClose}
         onClose={onClose}
         note={
-          <button
-            type="button"
-            className="ac-link"
-            onClick={() =>
-              void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "connectors" } })
-            }
-          >
+          <Button variant="link" onClick={() => openStore()}>
             {t("agentSetup.firstRun.apps.all")}
-          </button>
+          </Button>
         }
       >
         <ul className="setup-apps">

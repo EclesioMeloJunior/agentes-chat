@@ -1,59 +1,71 @@
+import { siteDomain, siteIconPath } from "@agenteschat/adapters/site-domain";
+import { useSiteIconRetry } from "@agenteschat/client/lib/site-icons";
 import { siteName } from "@agenteschat/client/lib/sites";
 import { Image as SiteImage } from "expo-image";
-import { useState } from "react";
+import type { ReactNode } from "react";
 import { Text as RNText, StyleSheet, View } from "react-native";
+import { serverUrl } from "@/lib/server";
 import { useColors } from "./hooks";
 
 /** A site's paper and letter, the same in both themes (the web's `--site-paper`, `--site-ink`). */
 export const SITE_PAPER = "#ffffff";
 const SITE_INK = "#111111";
-/** A plain host ("example.com", "localhost:3000"): only those get their icon asked for. */
-const PLAIN_HOST = /^[a-z0-9.-]+(:\d+)?$/i;
 
 /**
- * A site's own icon (its `/favicon.ico`), or its first letter when it has none or `letterOnly` (an app on the desktop):
- * one 18-point tile either way, so the line never shifts (the web's `SiteIcon`). Decorative: the words beside name it.
- * The agent's browser draws it by the page it is on, and a table by each site a cell links to.
+ * A site's icon, as the server keeps it (ADR 0278 §9; the web's `SiteIcon`): asked by its registrable domain, never from
+ * the site. While it loads, the empty tile; with none, the site's first letter, or `fallback` (a globe where one stood),
+ * asking again a little later in case the server was still fetching it. One `size`-point box whatever it shows, so the
+ * line never shifts: the picture alone, with no paper or ring (a white plate under a favicon read as a box), the letter
+ * on the site's paper. `tile`: it leads a list row among other rows' tiles, so the picture keeps its paper too (the
+ * web's vault sets it on its own tile). Decorative: the words beside name it.
  */
-export function SiteIcon({ host, letterOnly = false }: { host: string; letterOnly?: boolean }) {
+export function SiteIcon({
+  host,
+  size = 18,
+  fallback,
+  tile = false,
+}: {
+  host: string;
+  size?: number;
+  fallback?: ReactNode;
+  tile?: boolean;
+}) {
   const c = useColors();
-  // Keyed by the host it failed for: a new site gets a new try with nothing to reset.
-  const [failed, setFailed] = useState<string | null>(null);
-  const letter = siteName(host).charAt(0);
-  const plain = letterOnly || failed === host || !PLAIN_HOST.test(host);
+  const domain = siteDomain(host.replace(/:\d+$/, ""));
+  const { waiting, missed } = useSiteIconRetry(domain);
+  if (fallback && (!domain || waiting)) return fallback;
+  const uri = domain && !waiting ? `${serverUrl()}${siteIconPath(domain)}` : null;
+  const paper = tile || !uri;
+  const inner = Math.round(size * (paper ? 0.78 : 0.9));
   return (
     <View
-      style={[styles.siteIcon, { borderColor: c.line2 }]}
+      style={[
+        styles.siteIcon,
+        { width: size, height: size },
+        paper ? [styles.paper, { borderRadius: Math.round(size * 0.28), borderColor: c.line2 }] : null,
+      ]}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
     >
-      {plain ? (
-        <RNText style={styles.siteLetter} allowFontScaling={false}>
-          {letter}
-        </RNText>
-      ) : (
+      {uri ? (
         <SiteImage
-          source={{ uri: `https://${host}/favicon.ico` }}
-          style={styles.favicon}
+          source={{ uri }}
+          cachePolicy="memory-disk"
+          style={{ width: inner, height: inner, borderRadius: paper ? 0 : 2 }}
           contentFit="contain"
-          onError={() => setFailed(host)}
+          onError={missed}
         />
+      ) : (
+        <RNText style={[styles.siteLetter, { fontSize: Math.round(size * 0.55) }]} allowFontScaling={false}>
+          {siteName(host).charAt(0)}
+        </RNText>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  siteIcon: {
-    width: 18,
-    height: 18,
-    borderRadius: 5,
-    borderWidth: StyleSheet.hairlineWidth,
-    backgroundColor: SITE_PAPER,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  favicon: { width: 14, height: 14 },
-  siteLetter: { color: SITE_INK, fontSize: 10, lineHeight: 12, fontWeight: "700", textTransform: "uppercase" },
+  siteIcon: { alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  paper: { borderWidth: StyleSheet.hairlineWidth, backgroundColor: SITE_PAPER },
+  siteLetter: { color: SITE_INK, fontWeight: "700", textTransform: "uppercase" },
 });

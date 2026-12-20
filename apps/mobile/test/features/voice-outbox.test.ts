@@ -34,7 +34,12 @@ mock.module("expo-file-system", () => {
     delete() {
       disk.delete(this.uri);
     }
-    move(to: File) {
+    // As in Expo SDK 58: `move` resolves once the file moved, a moment later; `moveSync` moves before it returns.
+    async move(to: File) {
+      await new Promise((done) => setTimeout(done, 5));
+      this.moveSync(to);
+    }
+    moveSync(to: File) {
       disk.set(to.uri, disk.get(this.uri) ?? "");
       disk.delete(this.uri);
     }
@@ -84,6 +89,8 @@ test("a take the server refuses stays with its file and the server's answer, wai
   disk.set("tmp/a.m4a", "take");
   answers.push(answer(429, { code: "voice_limit", message: "Too many voice messages" }));
   queueVoice(qc, "tmp/a.m4a", take("a"), refused);
+  // In the outbox before its first upload reads it.
+  expect(disk.has("docs/voice-outbox/a.m4a")).toBe(true);
   await settle();
   expect(refusals).toEqual(["limit"]);
   expect(bubble("a")).toMatchObject({ local: "failed", sendFailure: { status: 429, code: "voice_limit" } });

@@ -8,11 +8,14 @@ import {
   createJobHandlers,
   drainOutbox,
   LIVE_ACTIVITY_JOB,
+  type LiveActivityItem,
   type LiveActivityProps,
   type LiveActivityState,
+  type LiveActivityStep,
   liveActivityDoneProps,
   liveActivityFace,
   liveActivityProps,
+  liveActivityStartable,
   liveActivityStateOf,
   notify,
   postPersonMessage,
@@ -46,8 +49,11 @@ const runs = () => f.db.select().from(agentRuns);
 const devices = () => f.db.select().from(liveActivityDevices);
 const channels = () => f.db.select().from(liveActivityChannels);
 
-/** A run as its worker holds it: running, beating at `at`. */
-async function working(runId: string, at = new Date(), startedAt = at) {
+/**
+ * A run as its worker holds it: running, beating at `at`, at work since `startedAt`: by default long enough that an
+ * activity may start for it (`LIVE_ACTIVITY_START_AFTER_MS`, ADR 0210 addendum of 2026-12-07).
+ */
+async function working(runId: string, at = new Date(), startedAt = new Date(at.getTime() - 2 * 60_000)) {
   await f.db.update(agentRuns).set({ status: "running", startedAt, heartbeatAt: at }).where(eq(agentRuns.id, runId));
 }
 
@@ -436,7 +442,7 @@ describe("sending (job live-activity.refresh)", () => {
     await refreshLiveActivity(deps, f.owner.id);
     expect(push.liveActivities).toHaveLength(2);
 
-    // A new line within five seconds waits for the next refresh, which is queued.
+    // A new line within fifteen seconds waits for the next refresh, which is queued.
     await f.db
       .update(schema.agents)
       .set({ statusSource: "auto", statusKind: "coding", statusRunId: run.id })
@@ -447,7 +453,7 @@ describe("sending (job live-activity.refresh)", () => {
     expect(push.liveActivities).toHaveLength(2);
     const queued = await f.db.select().from(outbox).where(eq(outbox.kind, LIVE_ACTIVITY_JOB));
     expect(queued.map((j) => j.payload)).toEqual([{ userId: f.owner.id }]);
-    await later(4000);
+    await later(13_000);
     await refreshLiveActivity(deps, f.owner.id);
     expect(propsOf(push.liveActivities.at(-1)).agents[0]?.step).toBe("Programando");
 
@@ -464,20 +470,32 @@ describe("sending (job live-activity.refresh)", () => {
       trailing: "Responder?",
     });
 
-    // Answered and the run over: "done", then the end, and the activity is forgotten.
+    // Answered and the run over: "done", which stays two minutes before the end (its end queued for then).
     await resolveNotifications({ db: f.db }, f.org.id, { groupKey: "agent_question:q1" });
     await f.db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, run.id));
     await later(10_000);
+    await f.db.delete(outbox);
     await refreshLiveActivity(deps, f.owner.id);
-    const [done, end] = push.liveActivities.slice(-2);
+    expect(push.liveActivities).toHaveLength(5);
+    const done = push.liveActivities.at(-1);
     expect(done).toMatchObject({ to: ACTIVITY, event: "update", priority: 10 });
-    expect(end).toMatchObject({ to: ACTIVITY, event: "end", priority: 10, dismissalDate: seconds(now) + 240 });
-    expect(propsOf(end)).toMatchObject({ tone: "done", headline: "Pronto", more: 0 });
-    expect(propsOf(end).agents.map((a) => [a.name, a.state, a.step])).toEqual([
+    expect(propsOf(done)).toMatchObject({ tone: "done", headline: "Pronto", more: 0 });
+    expect(propsOf(done).agents.map((a) => [a.name, a.state, a.step])).toEqual([
       ["Iris", "done", "Pronto"],
       ["Dev", "done", "Pronto"],
     ]);
-    expect(propsOf(done)).toEqual(propsOf(end));
+    const ending = await f.db.select().from(outbox).where(eq(outbox.kind, LIVE_ACTIVITY_JOB));
+    expect(ending.map((j) => j.payload)).toEqual([{ userId: f.owner.id }]);
+    await later(60_000);
+    await refreshLiveActivity(deps, f.owner.id);
+    expect(push.liveActivities).toHaveLength(5);
+
+    // Then the end, which takes it off at once, and the activity is forgotten.
+    await later(60_000);
+    await refreshLiveActivity(deps, f.owner.id);
+    const end = push.liveActivities.at(-1);
+    expect(end).toMatchObject({ to: ACTIVITY, event: "end", priority: 10, dismissalDate: seconds(now) });
+    expect(propsOf(end)).toEqual(propsOf(done));
     expect(await devices()).toMatchObject([{ activityId: null, activityToken: null, lastSent: null }]);
     await refreshLiveActivity(deps, f.owner.id);
     expect(push.liveActivities).toHaveLength(6);
@@ -584,18 +602,22 @@ describe("on a broadcast channel (iOS 18+, ADR 0210 addendum of 2026-12-01)", ()
       .update(schema.agents)
       .set({ statusSource: "auto", statusKind: "coding", statusRunId: run.id })
       .where(eq(schema.agents.id, f.agent.id));
-    await later(6000);
+    await later(15_000);
     await refreshLiveActivity(deps, f.owner.id);
     expect(push.liveActivities.at(-1)).toMatchObject({ to: channel, channel: true, event: "update", priority: 5 });
     expect(propsOf(push.liveActivities.at(-1)).agents[0]?.step).toBe("Programando");
 
-    // The run over: "done" and the end, by broadcast; the channel stays an hour for a phone that was away.
+    // The run over: "done", two minutes on the end, by broadcast; the channel stays an hour for a phone that was away.
     await f.db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, run.id));
     await later(10_000);
     await refreshLiveActivity(deps, f.owner.id);
-    const [done, end] = push.liveActivities.slice(-2);
+    const done = push.liveActivities.at(-1);
     expect(done).toMatchObject({ to: channel, channel: true, event: "update", priority: 10 });
-    expect(end).toMatchObject({ to: channel, channel: true, event: "end", dismissalDate: seconds(now) + 240 });
+    expect(propsOf(done)).toMatchObject({ tone: "done", headline: "Pronto" });
+    await later(120_000);
+    await refreshLiveActivity(deps, f.owner.id);
+    const end = push.liveActivities.at(-1);
+    expect(end).toMatchObject({ to: channel, channel: true, event: "end", dismissalDate: seconds(now) });
     expect(propsOf(end)).toMatchObject({ tone: "done", headline: "Pronto" });
     expect(await devices()).toMatchObject([{ channelId: null, startedAt: null, lastSent: null }]);
     expect((await channels())[0]?.closeAt).toEqual(new Date(now.getTime() + 3600_000));
@@ -665,7 +687,7 @@ describe("on a broadcast channel (iOS 18+, ADR 0210 addendum of 2026-12-01)", ()
       .update(schema.agents)
       .set({ statusSource: "auto", statusKind: "coding", statusRunId: run.id })
       .where(eq(schema.agents.id, f.agent.id));
-    now = new Date(now.getTime() + 6000);
+    now = new Date(now.getTime() + 15_000);
     await working(run.id, now);
     await refreshLiveActivity(deps, f.owner.id);
     expect(await devices()).toMatchObject([{ channelId: null, startedAt: null, lastSent: null }]);
@@ -717,6 +739,120 @@ describe("on a broadcast channel (iOS 18+, ADR 0210 addendum of 2026-12-01)", ()
   });
 });
 
+describe("only for long work nobody is watching (ADR 0210 addendum of 2026-12-07)", () => {
+  test("what may start one: a run at work a minute, not queued, paused or a request, with no app open", () => {
+    const t = 1_800_000_000_000;
+    const item = (
+      kind: LiveActivityItem["kind"],
+      since: number,
+      step: LiveActivityStep = { kind: "working" },
+    ): LiveActivityItem => ({
+      kind,
+      agentId: "agent",
+      agentName: "Dev",
+      orgId: "org",
+      where: "#geral",
+      channelId: null,
+      threadId: null,
+      messageId: null,
+      since,
+      step,
+    });
+    expect(liveActivityStartable({ items: [item("working", t - 60_000)] }, t, false)).toBe(true);
+    // Not a minute yet: looked at again when it is.
+    expect(liveActivityStartable({ items: [item("working", t - 10_000)] }, t, false)).toBe(t + 50_000);
+    // An app open: looked at again in a moment, or when it will be a minute if that's later.
+    expect(liveActivityStartable({ items: [item("working", t - 60_000)] }, t, true)).toBe(t + 30_000);
+    expect(liveActivityStartable({ items: [item("working", t - 10_000)] }, t, true)).toBe(t + 50_000);
+    const idle = [
+      item("working", t - 600_000, { kind: "queued" }),
+      item("paused", t - 600_000),
+      item("question", t - 600_000, { kind: "ask", text: "Qual ambiente?", title: null }),
+    ];
+    expect(liveActivityStartable({ items: idle }, t, false)).toBeNull();
+  });
+
+  test("a request alone or a quick answer starts nothing; work past a minute does, the request first", async () => {
+    f = await setup();
+    const push = createFakePushSender();
+    let now = new Date();
+    const deps = { db: f.db, push, now: () => now };
+    await register();
+    const iris = await agentIn("Iris");
+    // A question for Ana: its push told her, so no activity.
+    await asksAna(iris.id, "q1", "Qual ambiente?", now);
+    await refreshLiveActivity(deps, f.owner.id);
+    expect(push.liveActivities).toEqual([]);
+
+    // Dev has only just started: nothing, looked at again once it has worked a minute.
+    const { run } = await anaAsksDev();
+    const began = now;
+    await working(run.id, now, began);
+    await f.db.delete(outbox);
+    await refreshLiveActivity(deps, f.owner.id);
+    expect(push.liveActivities).toEqual([]);
+    const again = await f.db.select().from(outbox).where(eq(outbox.kind, LIVE_ACTIVITY_JOB));
+    expect(again.map((j) => j.payload)).toEqual([{ userId: f.owner.id }]);
+    expect((again[0]?.nextAttemptAt.getTime() ?? 0) - Date.now()).toBeGreaterThan(50_000);
+
+    // A minute on, still at it: it starts, the question leading.
+    now = new Date(now.getTime() + 60_000);
+    await working(run.id, now, began);
+    await refreshLiveActivity(deps, f.owner.id);
+    expect(push.liveActivities.map((m) => m.event)).toEqual(["start"]);
+    expect(propsOf(push.liveActivities[0])).toMatchObject({ tone: "waiting", headline: "Iris tem uma pergunta" });
+  });
+
+  test('with an app open nothing starts and "done" ends at once; work back while it says "done" updates it', async () => {
+    f = await setup();
+    const push = createFakePushSender();
+    let now = new Date();
+    let open = true;
+    const presence = { online: async (orgId: string) => (open && orgId === f.org.id ? [f.owner.id] : []) };
+    const deps = { db: f.db, push, presence, now: () => now };
+    await register();
+    const { run } = await anaAsksDev();
+    // She is in the app: she sees it there.
+    await refreshLiveActivity(deps, f.owner.id);
+    expect(push.liveActivities).toEqual([]);
+
+    // She leaves it: the work starts one, and the app hands its token over.
+    open = false;
+    now = new Date(now.getTime() + 30_000);
+    await working(run.id, now);
+    await refreshLiveActivity(deps, f.owner.id);
+    expect(push.liveActivities.map((m) => m.event)).toEqual(["start"]);
+    await register({ activity: { id: "act-1", token: ACTIVITY } });
+
+    // The run over: "done". Another of hers within the two minutes: the same activity at work again, no start.
+    await f.db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, run.id));
+    now = new Date(now.getTime() + 20_000);
+    await refreshLiveActivity(deps, f.owner.id);
+    expect(push.liveActivities.map((m) => [m.event, propsOf(m).tone])).toEqual([
+      ["start", "working"],
+      ["update", "done"],
+    ]);
+    const next = await anaAsksDev();
+    now = new Date(now.getTime() + 30_000);
+    await working(next.run.id, now);
+    await refreshLiveActivity(deps, f.owner.id);
+    expect(push.liveActivities.at(-1)).toMatchObject({ to: ACTIVITY, event: "update" });
+    expect(propsOf(push.liveActivities.at(-1)).tone).toBe("working");
+    expect(push.liveActivities.filter((m) => m.event === "start")).toHaveLength(1);
+
+    // Over again, "done"; she opens the app: it ends and goes at once.
+    await f.db.update(agentRuns).set({ status: "done" }).where(eq(agentRuns.id, next.run.id));
+    now = new Date(now.getTime() + 20_000);
+    await refreshLiveActivity(deps, f.owner.id);
+    expect(propsOf(push.liveActivities.at(-1)).tone).toBe("done");
+    open = true;
+    now = new Date(now.getTime() + 10_000);
+    await refreshLiveActivity(deps, f.owner.id);
+    expect(push.liveActivities.at(-1)).toMatchObject({ to: ACTIVITY, event: "end", dismissalDate: seconds(now) });
+    expect(await devices()).toMatchObject([{ activityToken: null, lastSent: null }]);
+  });
+});
+
 describe("when it is computed again", () => {
   test("a run's start and end and a request for the person queue the job; nothing where no phone shows one", async () => {
     f = await setup();
@@ -748,10 +884,12 @@ describe("when it is computed again", () => {
     await asksAna(f.agent.id, "q1", "Qual ambiente?");
     expect(await jobs()).toEqual([{ userId: f.owner.id }]);
 
-    // The run's job finds the person behind it; someone else's run reaches nobody's phone.
+    // The run's job finds the person behind it; someone else's run reaches nobody's phone. Answered first: a request
+    // stands for its agent's work, and a request alone starts no activity.
+    await resolveNotifications({ db: f.db }, f.org.id, { groupKey: "agent_question:q1" });
     await f.db
       .update(agentRuns)
-      .set({ status: "running", heartbeatAt: new Date() })
+      .set({ status: "running", heartbeatAt: new Date(), startedAt: new Date(Date.now() - 2 * 60_000) })
       .where(eq(agentRuns.id, run?.id ?? ""));
     expect(await runLiveActivityJob({ db: f.db, push }, { orgId: f.org.id, payload: { runId: run?.id } })).toEqual({
       sent: 1,

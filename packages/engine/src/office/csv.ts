@@ -100,7 +100,7 @@ function splitRecords(text: string, sep: string, max = Number.POSITIVE_INFINITY)
   return rows;
 }
 
-const PLAIN_NUMBER = /^-?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const PLAIN_NUMBER = /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const GROUPED_DOT = /^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
 const GROUPED_COMMA = /^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/;
 const COMMA_DECIMAL = /^-?\d+,\d+$/;
@@ -150,6 +150,41 @@ export function readCsv(input: Uint8Array | string, name = "Sheet 1"): WorkbookD
       .trim()
       .slice(0, 100) || "Sheet 1";
   return { sheets: [{ name: title, rows: Math.max(records.length, 1), cols: Math.max(cols, 1), cells }] };
+}
+
+/**
+ * A table's columns and rows of text as a one-sheet workbook named `name`: the column names a bold, frozen first row,
+ * each cell read as `readCsv` reads a field (numbers where plainly numbers, nothing a formula).
+ */
+export function tableWorkbook(
+  name: string,
+  columns: readonly string[],
+  rows: readonly (readonly string[])[],
+): WorkbookData {
+  const cells: SheetData["cells"] = [];
+  columns.forEach((text, c) => {
+    if (text) cells.push({ r: 0, c, v: text, s: { b: 1 } });
+  });
+  let cols = columns.length;
+  rows.forEach((row, i) => {
+    row.forEach((field, c) => {
+      const v = fieldValue(field, false);
+      if (v === undefined) return;
+      cells.push({ r: i + 1, c, v });
+      if (c + 1 > cols) cols = c + 1;
+    });
+  });
+  return {
+    sheets: [
+      {
+        name: name.trim().slice(0, 100) || "Sheet 1",
+        rows: rows.length + 1,
+        cols: Math.max(cols, 1),
+        cells,
+        frozen: { rows: 1, cols: 0 },
+      },
+    ],
+  };
 }
 
 /** A field as CSV writes it: quoted when it holds a comma, a quote or a line break. */

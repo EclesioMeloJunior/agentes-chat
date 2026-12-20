@@ -63,11 +63,20 @@ export const outbox = pgTable(
   },
   (t) => [
     index("outbox_due_idx").on(t.nextAttemptAt).where(sql`${t.status} = 'pending'`),
+    // A lane's due jobs (`claimWhere` filters by kind), without reading the other lanes' pending rows. Built
+    // concurrently.
+    index("outbox_pending_kind_idx").on(t.kind, t.nextAttemptAt).where(sql`${t.status} = 'pending'`).concurrently(),
     index("outbox_leased_idx").on(t.lockedUntil).where(sql`${t.status} = 'processing'`),
     // The operator's job list, newest first. With the id: a transaction's jobs share one time, and a page's cursor
     // has to land among them. Built concurrently, as any index of this table has to be: every job the server queues
     // is a row, and a plain build keeps them all waiting until it ends.
     index("outbox_created_idx").on(t.createdAt, t.id).concurrently(),
+    // The same order over open jobs alone: the operator's stuck jobs, which are old, so a walk of the index above from
+    // the newest job reads every finished one first. The stuck filter's states must be literals to match.
+    index("outbox_open_created_idx")
+      .on(t.createdAt, t.id)
+      .where(sql`${t.status} in ('pending', 'processing')`)
+      .concurrently(),
     // A run's jobs, by how their name starts (only those rows are indexed). `text_pattern_ops` compares bytes, so a
     // prefix is a range of this index whatever the database's collation; of the unique index on the name it is one
     // only in the C collation.
@@ -79,6 +88,12 @@ export const outbox = pgTable(
     // thousand rows among millions of finished ones, which a lookup by payload otherwise scans.
     index("outbox_open_message_idx")
       .on(t.kind, sql`(${t.payload}->>'messageId')`)
+      .where(sql`${t.status} in ('pending', 'processing')`)
+      .concurrently(),
+    // Open jobs by their key's start: whether a routine run's job is still alive (`routineJobAlive`), a byte range of
+    // this index. A handful among millions of finished rows.
+    index("outbox_open_dedupe2_idx")
+      .on(t.dedupeKey.op("text_pattern_ops"))
       .where(sql`${t.status} in ('pending', 'processing')`)
       .concurrently(),
     // Emails by when they were queued: the daily sweeps of their words and codes, and the operator's list of them.
@@ -169,7 +184,7 @@ export const agentRuns = pgTable(
      * analytics read it without decompressing the transcript; null on runs that ended before it existed.
      */
     profiles: jsonb().$type<unknown[]>(),
-    /** Model calls made so far (capped by AGENT_MAX_TOOL_TURNS). */
+    /** Model calls made so far (capped by AGENT_MAX_TOOL_TURNS, raised by it each time the run went on by itself). */
     turns: integer().notNull().default(0),
     /**
      * People's messages for this run that arrived while it was active (one
@@ -278,6 +293,10 @@ export const agentRuns = pgTable(
     index("agent_runs_inbox_idx")
       .on(t.status)
       .where(sql`cardinality(${t.pendingMessageIds}) + cardinality(${t.afterMessageIds}) > 0`),
+    // Active runs per conversation (`activeRunsIn`), read on every conversation open.
+    index("agent_runs_org_channel_active_idx")
+      .on(t.orgId, t.channelId)
+      .where(sql`${t.status} in ('queued', 'running', 'waiting_approval', 'waiting_input')`),
   ],
 );
 
@@ -305,6 +324,8 @@ export const agentWorks = pgTable(
     ownThread: boolean().notNull(),
     title: text().notNull(),
     plan: jsonb().$type<WorkPlanItem[]>().notNull().default([]),
+    /** The agent's own note for itself (`post_update`'s `progress_note`): done, next, key facts. Never shown to people. */
+    progressNote: text(),
     issueId: uuid().references(() => issues.id, { onDelete: "set null" }),
     /** `queued` | `live` | `done` | `failed` | `canceled`. */
     status: text().notNull(),
@@ -336,6 +357,8 @@ export const agentWorks = pgTable(
     index().on(t.agentId, t.status).where(sql`${t.status} in ('queued', 'live')`),
     index().on(t.issueId).where(sql`${t.issueId} is not null`),
     index().on(t.consultationId).where(sql`${t.consultationId} is not null`),
+    // A thread's listing reads every work handed into it (`handedWorksOf`).
+    index().on(t.handedThreadId, t.channelId).where(sql`${t.handedThreadId} is not null`),
   ],
 );
 
@@ -440,8 +463,20 @@ export const askKinds = pgTable(
   (t) => [index().on(t.orgId, t.createdAt)],
 );
 
-/** `image`: pictures made through the gateway (ADR 0197), billed like an agent's own calls when an agent asked. */
-export const usageKindEnum = pgEnum("usage_kind", ["agent", "router", "embedding", "summary", "image"]);
+/**
+ * `image`: pictures made through the gateway (ADR 0197), billed like an agent's own calls when an agent asked; `video`:
+ * clips made the same way (ADR 0293); `voice`: an agent's spoken answers in a call (ADR 0298), recorded with the agent
+ * but never held against its budget.
+ */
+export const usageKindEnum = pgEnum("usage_kind", [
+  "agent",
+  "router",
+  "embedding",
+  "summary",
+  "image",
+  "video",
+  "voice",
+]);
 
 /**
  * One row per model call, written by the Model Gateway only. Same numbers in
@@ -476,6 +511,8 @@ export const usageRecords = pgTable(
      * failing, or counted/estimated (docs/adr/0012-budget-reservation-and-usage.md).
      */
     partial: boolean().notNull().default(false),
+    /** Priced at an estimate: a model a workspace's key listed before the catalog had its prices (`ModelInfo.estimated`). */
+    costEstimated: boolean().notNull().default(false),
     /**
      * Who it is billed to: `org` for model calls and embeddings, also when the
      * platform model key paid (`credentialId` null), `platform` for internal
@@ -618,6 +655,8 @@ export const routingDecisions = pgTable(
     reason: text(),
     /** The router's steps that failed before one decided (`jev: TypeSafe answered 529`), or `no_ai`. */
     error: text(),
+    /** Agents code left out of `candidates` before any step read the message, and why (`out_of_office`). */
+    dropped: jsonb().$type<{ agentId: string; why: "out_of_office" }[]>(),
     usageRecordId: uuid(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
@@ -719,6 +758,13 @@ export const approvals = pgTable(
      */
     approveAlways: jsonb().$type<{ tool: string; actions: string[]; routineId?: string }>(),
     /**
+     * Why the Tool Gateway offered no "Aprovar sempre" when it asked, for the card to say beside the faint choice (ADR
+     * 0273, addendum of 2026-12-16): `level` (the agent always asks), `mail` (a mailbox's tool), `outside` (a run a
+     * webhook or an integration app fed), `asked` (a tool whose job is asking), `once` (anything else). Null: offered,
+     * or a request from before the column.
+     */
+    approveAlwaysOff: text(),
+    /**
      * Approved ahead (ADR 0015 addendum, 2026-10-31): the routine whose run at `run_at` (that run's slot) this exact
      * action is for. Once approved, that run does it without asking until `run_at` plus a short grace. Both null for
      * an action that runs as soon as it is approved.
@@ -742,6 +788,8 @@ export const approvals = pgTable(
     highRisk: boolean().notNull().default(true),
     /** Decided by someone covering this person (`approval_covers`): "Aprovado por Bruno, cobrindo Ana". */
     decidedForUserId: text(),
+    /** The AI app the person decided it through (`/mcp`, ADR 0119 addendum of 2026-12-08): its card names it. */
+    decidedViaApp: text(),
     /** Canceled because the agent asked the same action again in a later turn: the newer request. */
     supersededById: uuid(),
     /**
@@ -757,6 +805,11 @@ export const approvals = pgTable(
     index().on(t.orgId, t.status, t.createdAt),
     index().on(t.expiresAt).where(sql`${t.status} = 'pending'`),
     index().on(t.routineId, t.runAt).where(sql`${t.runAt} is not null`),
+    // Pending approvals per agent (`agentDetail`) and per thread (`listThreads`).
+    index("approvals_org_agent_status_idx").on(t.orgId, t.agentId, t.status),
+    index("approvals_org_thread_pending_idx")
+      .on(t.orgId, t.threadRootId)
+      .where(sql`${t.status} = 'pending' and ${t.threadRootId} is not null`),
   ],
 );
 
@@ -1019,10 +1072,18 @@ export const agentQuestions = pgTable(
     toolUseId: text().notNull(),
     text: text().notNull(),
     choices: text().array(),
+    /** `location`: the agent asked for the person's location (`ask_location`, ADR 0277); `question`: `ask_user`. */
+    kind: text().$type<"question" | "location">().notNull().default("question"),
     /** The one person it is for: only they answer it, and it waits on nobody else. Null: anyone in the conversation. */
     requestedForUserId: text(),
     status: agentQuestionStatusEnum().notNull().default("open"),
+    /** What the agent reads. For a location, the point itself: never shown on the card (ADR 0277). */
     answer: text(),
+    /**
+     * A shared location as its card shows it (ADR 0277): the place the person's device named, kept only where the
+     * asker alone reads, and whether the point was approximate.
+     */
+    sharedLocation: jsonb().$type<{ address: string | null; approximate: boolean }>(),
     answeredByUserId: text(),
     answeredAt: timestamp({ withTimezone: true }),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
@@ -1130,6 +1191,24 @@ export const secretRequestStatusEnum = pgEnum("secret_request_status", [
  * computer, which keeps the private key) and we only relay the box. No column
  * holds the value or the box, on purpose.
  */
+/** One of a request's `items`: what is asked, and how the person answered it. */
+export interface SecretRequestItem {
+  /** The agent's name for it: a key's variable name (`STRIPE_API_KEY`), a login's handle. */
+  name: string;
+  kind: "login" | "key";
+  label: string | null;
+  /** A login's site (`https://host`). */
+  site: string | null;
+  username: string | null;
+  purpose: string;
+  /** Where the person gets it (a provider's API keys page). */
+  help: string | null;
+  /** `saved` by the person on the card, `skipped` by them, `shared`: the Vault already shared it with the agent. */
+  state: "saved" | "skipped" | "shared" | null;
+  /** The Vault item that answered it. */
+  itemId: string | null;
+}
+
 export const secretRequests = pgTable(
   "secret_requests",
   {
@@ -1169,8 +1248,17 @@ export const secretRequests = pgTable(
     site: text(),
     /** A site password's username, when the agent knows it: the card prefills "Save to the Vault" with it (ADR 0144). */
     username: text(),
+    /** The username the person typed on the card: for the agent alone, never in the card other people see. */
+    typedUsername: text(),
+    /** Answered by sharing this Vault item with the agent: nothing went to the computer (ADR 0144 §6). */
+    vaultItemId: uuid(),
     /** A one-time code typed into this many boxes (ADR 0144); null unless the request is for a code. Never saved. */
     codeDigits: smallint(),
+    /**
+     * Several logins and keys asked in one card, each kept in the Vault for the agent as the person answers it; null for a
+     * single secret for the computer. Never a value.
+     */
+    items: jsonb().$type<SecretRequestItem[]>(),
     /** The computer's public key for this request (raw P-256, base64). */
     publicKey: text().notNull(),
     status: secretRequestStatusEnum().notNull().default("pending"),
@@ -1458,4 +1546,67 @@ export const runToolTokens = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index().on(t.runId), index().on(t.taskId)],
+);
+
+/**
+ * A clip an agent asked for (ADR 0293), from the moment it is handed to its provider until it is posted in the
+ * conversation or fails. The `video.check` job asks the provider about `job_id` until it ends; `reservation_id` holds
+ * the agent's budget meanwhile. Where it lands: `channel_id` and `thread_id` (the run's reply place), posted as the
+ * agent's message with `caption`; `then` is what the agent said it would do with it (it is woken with the video).
+ */
+export const videoRequests = pgTable(
+  "video_requests",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid().notNull(),
+    runId: uuid(),
+    /** The person behind the run (ADR 0141), billed with the agent. No foreign key: the history outlives them. */
+    personId: text(),
+    channelId: uuid().notNull(),
+    threadId: uuid(),
+    hop: integer().notNull().default(0),
+    stretchId: uuid(),
+    model: text().notNull(),
+    prompt: text().notNull(),
+    seconds: integer().notNull(),
+    aspect: text().notNull(),
+    resolution: text().notNull(),
+    audio: boolean().notNull(),
+    /** The pictures it starts and ends on (file ids), when it does. */
+    firstFrameId: uuid(),
+    lastFrameId: uuid(),
+    /** What the agent's message with the clip says, and what it said it would do once the clip is made (`then`). */
+    caption: text().notNull().default(""),
+    followUp: text(),
+    provider: text().notNull(),
+    /** The key it was made with (null: the platform's), asked again with the same one. */
+    credentialId: uuid(),
+    /** The provider's job; null until it took the clip. */
+    jobId: text(),
+    reservationId: uuid(),
+    /** `working` | `done` | `failed`. */
+    status: text().notNull().default("working"),
+    /** Why it failed: `blocked`, `budget`, `limit`, `no_key`, `provider`, `timeout` or `too_large`. */
+    error: text(),
+    /** The provider's own words about a failure, when it gave any (shown to the agent, never to people as is). */
+    said: text(),
+    /** The video's file, its usage row (once settled: never settled twice) and the message it was posted with. */
+    fileId: uuid(),
+    usageRecordId: uuid(),
+    messageId: uuid(),
+    checks: integer().notNull().default(0),
+    costNanoUsd: bigint({ mode: "number" }).notNull().default(0),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp({ withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
+    index().on(t.orgId, t.agentId, t.createdAt),
+    index().on(t.orgId, t.status),
+  ],
 );

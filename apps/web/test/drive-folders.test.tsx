@@ -104,7 +104,10 @@ describe("Drive folders", () => {
     await act(() => new Promise((r) => setTimeout(r, 0)));
     await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: "Renomear" }));
     const dialog = screen().getByRole("dialog", { name: "Renomear pasta" });
+    const save = within(dialog).getByRole("button", { name: "Renomear" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
     await type(within(dialog).getByRole("textbox", { name: "Nome" }), "Arquivo morto");
+    expect(save.disabled).toBe(false);
     await click(within(dialog).getByRole("button", { name: "Renomear" }));
     await settle(6);
     expect(folderNames()).toEqual(["Arquivo morto"]);

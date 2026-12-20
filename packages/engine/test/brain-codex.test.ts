@@ -5,6 +5,7 @@ import {
   CODEX_WINDOWS_PROTOCOL,
   CONTEXT_LIMIT_PROTOCOL,
   createMemoryPubSub,
+  FRESH_PROMPT_PROTOCOL,
   GROK_WINDOWS_PROTOCOL,
   HELD_TURN_PROTOCOL,
   MACHINE_PROTOCOL_VERSION,
@@ -252,6 +253,20 @@ test("a resumed turn sends only what came after the brain's last reply", () => {
   expect(computerPrompt({ ...t, messages: t.messages.filter((m) => m.content !== "also check lint") })).toBe(
     "run the tests",
   );
+});
+
+test("a resumed turn also sends the whole conversation (promptFresh) to a runner that reads it; never a fresh turn's", async () => {
+  const resumed = turn({ session: { id: SESSION, resume: true, machineId: "m1", cwd: "app" } });
+  const whole = "The conversation so far:\n\nUser: hi\n\nYou: hello\n\nNow answer this:\n\nrun the tests";
+  const current = link({ protocol: FRESH_PROMPT_PROTOCOL, events: [{ type: "done", text: "ok" }] });
+  await collect(new CodexBrain({ link: current, mcp: async () => ({ token: "t" }) }).run(resumed, io()));
+  expect(current.sent[0]).toMatchObject({ prompt: "run the tests", promptFresh: whole });
+  await collect(new CodexBrain({ link: current, mcp: async () => ({ token: "t" }) }).run(turn(), io()));
+  expect(current.sent[1]?.prompt).toBe(whole);
+  expect(current.sent[1]?.promptFresh).toBeUndefined();
+  const older = link({ protocol: FRESH_PROMPT_PROTOCOL - 1, events: [{ type: "done", text: "ok" }] });
+  await collect(new CodexBrain({ link: older, mcp: async () => ({ token: "t" }) }).run(resumed, io()));
+  expect(older.sent[0]?.promptFresh).toBeUndefined();
 });
 
 test("a model the ChatGPT sign-in refused stays out of that sign-in's later turns; other brains and sign-ins keep it", async () => {

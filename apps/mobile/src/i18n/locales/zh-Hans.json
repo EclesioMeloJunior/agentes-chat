@@ -6,7 +6,10 @@
     "continue": "继续",
     "done": "完成",
     "retry": "重试",
+    "loadFailed": "无法加载。请检查网络连接。",
     "openSettings": "打开设置",
+    "loadFailedTitle": "无法加载",
+    "loadFailedHint": "请检查网络连接。",
     "loading": "正在加载",
     "or": "或"
   },
@@ -14,7 +17,8 @@
     "skyLabel": "有智能体的天空",
     "social": {
       "failed": "暂时无法登录，请重试。",
-      "unfinished": "登录没有完成。请重试，或使用邮箱登录。"
+      "unfinished": "登录没有完成。请重试，或使用邮箱登录。",
+      "scanLead": "在已登录的电脑上，点击你的名字，然后选择“在其他设备上打开 › 手机”。"
     },
     "errors": {
       "network": "没有网络连接。请检查网络后重试。",
@@ -23,8 +27,16 @@
     },
     "flow": {
       "email": "你的邮箱是什么？",
-      "emailLead": "用于登录或创建账号。",
-      "signUp": "很高兴认识你。团队怎么称呼你？"
+      "ownerElsewhere": "这个服务器装在你的电脑上？在那台电脑上点击你的名字，选择“在其他设备上打开 › 手机”，然后扫描二维码。",
+      "noPasswordScan": "在已登录的电脑上，点击你的名字，选择“在其他设备上打开 › 手机”，然后扫描二维码。",
+      "emailUp": "创建你的账号",
+      "emailUpLead": "先填写你的邮箱。",
+      "signUp": "团队怎么称呼你？"
+    },
+    "cover": {
+      "title": "与智能体一起工作",
+      "lead": "人与 AI 智能体，一起工作。",
+      "email": "使用邮箱登录"
     },
     "server": {
       "line": "服务器：{{host}} ·",
@@ -37,13 +49,15 @@
       "checking": "正在检查…",
       "scan": "扫描二维码",
       "backTo": "返回 {{host}}",
-      "footChange": "更改",
-      "footChoose": "服务器和语言",
-      "footServer": "其他服务器",
-      "footLanguage": "语言",
       "footCloud": "正在登录 agentes.chat Cloud",
       "footOn": "登录到 {{host}}",
-      "footSwitch": "更改",
+      "menuCloud": "agentes.chat",
+      "menuTitle": "你的工作区在哪里？",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "我的服务器",
+      "menuOwnSub": "输入它的地址",
+      "menuGet": "搭建自己的服务器",
+      "menuGetSub": "在你的电脑或服务器上",
       "now": "当前在 {{host}}",
       "invalid": "请检查地址，格式类似 agentes.example.com。",
       "unreachable": "无法连接到 {{host}}。请检查地址和网络连接后重试。",
@@ -79,13 +93,12 @@
       "cameraTitle": "使用相机",
       "cameraText": "仅用于读取二维码。",
       "allow": "允许使用相机",
-      "settings": "打开设置"
+      "settings": "打开设置",
+      "deniedTitle": "此应用的相机已关闭。",
+      "deniedText": "请在设置中开启，以便读取二维码。"
     }
   },
   "org": {
-    "noneTitle": "你还没有加入工作区",
-    "noneSubtitle": "请团队成员邀请你，或在网站上创建工作区。",
-    "openSite": "打开网站",
     "signOut": "退出登录"
   },
   "account": {
@@ -107,7 +120,6 @@
     },
     "ask": {
       "title": "智能体需要你时，第一时间知道",
-      "text": "你忙别的事时，它们照常工作。需要你确认、完成你交代的事或叫你时，我们会通知你。",
       "on": "开启通知",
       "later": "以后再说",
       "done": "通知已开启",
@@ -137,7 +149,6 @@
     "person": "{{name}}",
     "loading": "正在加载",
     "grabber": "向下拖动以关闭",
-    "closeSheet": "关闭",
     "send": "发送",
     "attach": "附件及更多",
     "hold": "长按以确认",

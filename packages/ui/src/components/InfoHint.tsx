@@ -4,7 +4,7 @@ import { cx } from "../cx";
 import { movesByKeys, trackInput } from "../device";
 import { EDGE_ROOM } from "../floating";
 import { useHoverCard } from "../hooks/useHoverCard";
-import { Icon } from "../icons/Icon";
+import { Icon, type IconName } from "../icons/Icon";
 
 /** The app's own tooltip delay (`.ac-msg__tip`): a pointer resting this long on the ⓘ opens the hint. */
 const OPEN_MS = 250;
@@ -18,6 +18,11 @@ export interface InfoHintProps {
   id?: string;
   side?: "top" | "bottom" | "left" | "right";
   align?: "start" | "center" | "end";
+  /** The mark in place of the ⓘ, for a fact rather than an explanation: `lock` for who can see something. */
+  icon?: IconName;
+  /** In a flex row that centres its items (a card's meta line): it takes the row's middle, no nudge onto a line. */
+  centred?: boolean;
+  className?: string;
 }
 
 /**
@@ -26,7 +31,16 @@ export interface InfoHintProps {
  * press elsewhere closes it. Its text is always in the page, hidden, so the ⓘ (and the control, through `id`) is
  * described by it while the bubble is closed. Put the label and the ⓘ in one `.ac-hintline`.
  */
-export function InfoHint({ name, children, id, side = "top", align = "center" }: InfoHintProps) {
+export function InfoHint({
+  name,
+  children,
+  id,
+  side = "top",
+  align = "center",
+  icon = "info",
+  centred = false,
+  className,
+}: InfoHintProps) {
   const generated = useId();
   const hintId = id ?? `hint${generated.replace(/[^\w-]/g, "")}`;
   // Open for a resting pointer (`hover`), a press that pinned it (`press`), or keyboard focus.
@@ -52,7 +66,7 @@ export function InfoHint({ name, children, id, side = "top", align = "center" }:
         <button
           ref={anchor}
           type="button"
-          className="ac-hint"
+          className={cx("ac-hint", centred && "ac-hint--centred", className)}
           aria-label={name}
           aria-describedby={hintId}
           data-state={open ? "open" : "closed"}
@@ -68,7 +82,7 @@ export function InfoHint({ name, children, id, side = "top", align = "center" }:
             hint.onOpenChange(hint.open !== "press");
           }}
         >
-          <Icon name="info" size={14} />
+          <Icon name={icon} size={14} />
         </button>
       </RPopover.Anchor>
       <span id={hintId} hidden>
@@ -80,7 +94,8 @@ export function InfoHint({ name, children, id, side = "top", align = "center" }:
           className="ac-hint__bubble ac-glass"
           side={side}
           align={align}
-          sideOffset={6}
+          // The ⓘ's box leaves 5 around its glyph: the bubble stands 8 from what shows.
+          sideOffset={3}
           collisionPadding={EDGE_ROOM}
           onOpenAutoFocus={(e) => e.preventDefault()}
           onCloseAutoFocus={(e) => e.preventDefault()}

@@ -1,0 +1,33 @@
+/* A site's icon: the picture alone in one 18px box, centered on the line by its box, not by the glyph. No paper and no
+   ring around it: a favicon is already drawn to stand on a page, and a white plate under it read as a box. */
+.brw-site-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.brw-site-icon img {
+  display: block;
+  width: 16px;
+  height: 16px;
+  /* A smaller box (a request card's 14) shrinks it: nothing clips it any more. */
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--radius-cut);
+}
+/* A site with no icon: its first letter, which needs a ground, on the site's paper. Not part of what is copied with
+   the words beside it. */
+.brw-site-icon--letter {
+  border-radius: 5px;
+  background: var(--site-paper);
+  box-shadow: inset 0 0 0 1px var(--line);
+  user-select: none;
+  color: var(--site-ink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}

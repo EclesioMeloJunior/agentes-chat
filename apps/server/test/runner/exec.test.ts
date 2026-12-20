@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DELETE_BRANCHES_POINTER } from "@agenteschat/adapters/command-policy";
-import { OutputBuffer, runCommand } from "../../runner/exec";
+import { OutputBuffer, runCommand, shellCommand } from "../../runner/exec";
+import { windowsPython } from "../../runner/executors";
 import { handleRequest } from "../../runner/handlers";
 import { errorCode, gitRepo, hasGit, removeDirs, tempDir } from "./helpers";
 
@@ -10,6 +11,25 @@ const dirs: string[] = [];
 afterEach(() => removeDirs(dirs));
 
 const posix = process.platform !== "win32";
+
+test("on Windows run_code uses setup's Python, even behind the Store shortcuts, without rewriting shell commands", () => {
+  const store = "C:\\Users\\test\\AppData\\Local\\Microsoft\\WindowsApps";
+  const dir = "C:\\Program Files\\Python313";
+  const python = `${dir}\\python.exe`;
+  const find = () => windowsPython(`${store};.;${dir}`, (file) => file.startsWith(store) || file === python);
+  expect(windowsPython(`${store};.`, () => true)).toBeNull();
+  expect(find()).toBe(python);
+  expect(windowsPython(`${store};${dir}`, () => true)).toBe(`${dir}\\python3.exe`);
+  for (const script of [".agentes/run-12.py", "../../.agentes/run-34.py"]) {
+    const command = `python3 ${script}`;
+    expect(shellCommand(command, "win32", find)).toEqual({ file: python, args: [script], verbatim: false });
+    expect(shellCommand(command, "linux", find).file).toBe("/bin/sh");
+    expect(shellCommand(command, "win32", () => null).verbatim).toBe(true);
+  }
+  for (const command of ["python3 demo.py", "python3 .agentes/run-1.py & echo done", "python3 -V"]) {
+    expect(shellCommand(command, "win32", find).verbatim).toBe(true);
+  }
+});
 
 test("OutputBuffer keeps everything under the limit, head and tail above it", () => {
   const small = new OutputBuffer(10);
@@ -82,6 +102,81 @@ test.skipIf(!posix)("exec streams output in batches while it runs", async () => 
   expect(chunks.length).toBeGreaterThanOrEqual(2);
 });
 
+const python = Bun.which("python3") ?? (process.env.CI ? "python3" : null);
+
+test.skipIf(!posix || !python)(
+  "exec: a background process outlives the command, which answers at once with all it printed",
+  async () => {
+    const ws = tempDir();
+    dirs.push(ws);
+    const marker = path.join(ws, "marker");
+    // Prints after the command has ended, as a dev server logs, then leaves a file: it died if the file is missing.
+    // Python, as Node, dies of a closed output pipe (Bun's own children don't).
+    const server = `import time, pathlib
+for _ in range(12): print("tick", flush=True); time.sleep(0.1)
+pathlib.Path(${JSON.stringify(marker)}).write_text("ok")`;
+    const started = Date.now();
+    const result = await runCommand({
+      command: `nohup ${python} -c '${server}' & yes line | head -n 50000; echo started`,
+      cwd: ws,
+      timeoutSeconds: 10,
+    });
+    const took = Date.now() - started;
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.split("\n").filter((l) => l === "line")).toHaveLength(50000);
+    expect(result.stdout).toContain("started\n");
+    await Bun.sleep(1800);
+    expect(existsSync(marker)).toBe(true);
+    expect(took).toBeLessThan(900);
+  },
+  10_000,
+);
+
+test.skipIf(!posix)(
+  "exec: endGroup (a command with Vault keys) ends its background child; without it the child lives on",
+  async () => {
+    const ws = tempDir();
+    dirs.push(ws);
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const start = async (endGroup: boolean) => {
+      const result = await runCommand({ command: "sleep 30 & echo $!", cwd: ws, timeoutSeconds: 10, endGroup });
+      return Number(result.stdout.trim());
+    };
+    const keyed = await start(true);
+    const unkeyed = await start(false);
+    try {
+      expect(keyed).toBeGreaterThan(0);
+      expect(unkeyed).toBeGreaterThan(0);
+      for (let i = 0; i < 50 && alive(keyed); i++) await Bun.sleep(100);
+      expect(alive(keyed)).toBe(false);
+      expect(alive(unkeyed)).toBe(true);
+    } finally {
+      if (alive(unkeyed)) process.kill(unkeyed, "SIGKILL");
+    }
+  },
+  10_000,
+);
+
+test.skipIf(!posix)("exec keeps maxOutputBytes per stream, head and tail", async () => {
+  const ws = tempDir();
+  dirs.push(ws);
+  const result = await runCommand({
+    command: "yes x | head -c 10000",
+    cwd: ws,
+    timeoutSeconds: 10,
+    maxOutputBytes: 1024,
+  });
+  expect(result.stdout).toContain("[… cut …]");
+  expect(result.stdout.length).toBeLessThan(1100);
+});
+
 test.skipIf(!posix)(
   "exec times out: exit 124 and the process group is killed",
   async () => {
@@ -94,6 +189,24 @@ test.skipIf(!posix)(
     expect(Date.now() - started).toBeLessThan(4500);
   },
   10_000,
+);
+
+test.skipIf(!posix)(
+  "exec timeout: a child that ignores SIGTERM is still killed after the grace",
+  async () => {
+    const ws = tempDir();
+    dirs.push(ws);
+    const marker = path.join(ws, "survived");
+    const result = await runCommand({
+      command: `(trap '' TERM; sleep 5; touch survived) & sleep 8`,
+      cwd: ws,
+      timeoutSeconds: 1,
+    });
+    expect(result.exitCode).toBe(124);
+    await new Promise((r) => setTimeout(r, 5500));
+    expect(existsSync(marker)).toBe(false);
+  },
+  15_000,
 );
 
 test.skipIf(!posix)(

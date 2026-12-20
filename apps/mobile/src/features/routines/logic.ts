@@ -9,14 +9,36 @@ import type {
   RoutineInput,
   RoutinePatch,
   RoutineReport,
+  RoutineRunScript,
+  RoutineScript,
   RoutineTarget,
   RoutineTargetInput,
 } from "@agenteschat/client";
 import { createsRoutinesFor } from "@agenteschat/client/lib/audience";
 import { githubFilterOf, isGitHubPrEvent, sameGitHubFilter } from "@agenteschat/client/lib/routine-github";
-import { pausedFix, type RoutineFix, type RunStatus, runPixels } from "@agenteschat/client/lib/routine-view";
+import { doneByScript, habitShown } from "@agenteschat/client/lib/routine-script";
+import {
+  hasFired,
+  isEventDriven,
+  isRunning,
+  pausedFix,
+  type RoutineFix,
+  type RunStatus,
+  runPixels,
+} from "@agenteschat/client/lib/routine-view";
+import { type RoutineTriggerKind, zoneOf } from "@agenteschat/client/lib/routines";
 import type { IconName } from "@/ui";
 import { defaultRule, fromApiRule, onceAt, onceRule, type RecurrenceRule, toApiRule } from "./rule";
+
+export { scriptChoices } from "@agenteschat/client/lib/routine-script";
+export {
+  hasFired,
+  isEventDriven,
+  isRunning,
+  type NextLine,
+  nextLine,
+} from "@agenteschat/client/lib/routine-view";
+export { routineTitle } from "@agenteschat/client/lib/routines";
 
 /**
  * Rotinas on the phone, as pure rules (the web's `RoutinesPage` says the same): which routines are live,
@@ -36,21 +58,14 @@ export const ROUTINE_EVENTS: RoutineEvent[] = [
   "telegram.message",
 ];
 
-/** Started by something happening (an event, an email, a webhook call), not by the clock. */
-export const isEventDriven = (r: Pick<Routine, "trigger">) =>
-  r.trigger.type !== "schedule" && r.trigger.type !== "once";
 /** An email routine whose mailbox needs reconnecting (or whose watch fails, or that MillionSend refused). */
 export const mailTrouble = (r: Pick<Routine, "trigger">) =>
   (r.trigger.type === "email" || r.trigger.type === "connector") && r.trigger.status && r.trigger.status !== "active"
     ? r.trigger.status
     : null;
-/** A run of it is working now (Parar stops it). */
-export const isRunning = (r: Pick<Routine, "state">) => r.state === "running";
 /** A run of it is at work: working, waiting for a person or its computer, or paused near its plan's limit. */
 export const isAtWork = (r: Pick<Routine, "state">) =>
   isRunning(r) || r.state === "waiting_person" || r.state === "waiting_computer" || r.state === "usage_paused";
-/** A one-off that already fired (or was cancelled): no switch, no "Rodar agora", nothing left to run. */
-export const hasFired = (r: Pick<Routine, "trigger" | "active">) => r.trigger.type === "once" && !r.active;
 /** A one-off that fired and whose run ended: shown muted, under "Concluídos" (while its run works, it is live). */
 export const isDoneOnce = (r: Pick<Routine, "trigger" | "active" | "state">) => hasFired(r) && !isAtWork(r);
 /** Paused: inactive and not a one-off (a fired one-off is done, or live while its run works). */
@@ -58,20 +73,6 @@ export const isPaused = (r: Pick<Routine, "trigger" | "active">) => !r.active &&
 /** A plain reminder from the chat: the agent's own message at a time, no run (nothing to run or stop). */
 export const isReminder = (r: Pick<Routine, "target">) =>
   r.target.type === "conversation" && r.target.reminder === true;
-
-/**
- * A title for the row: a routine made from a chat message may be named with its whole prompt; a widget's routine is
- * its widget's title (ADR 0135).
- */
-export function routineTitle(r: Pick<Routine, "name" | "prompt"> & Partial<Pick<Routine, "widget">>): string {
-  if (r.widget?.title) return r.widget.title;
-  const name = r.name.trim();
-  if (name !== (r.prompt ?? "").trim() && name.length <= 80) return name;
-  const first = (name.split("\n")[0] ?? name).trim();
-  if (first.length <= 60) return first;
-  const cut = first.slice(0, 60);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), 40)).trimEnd()}…`;
-}
 
 /** Every N minutes for a routine kept as a cron (`*\/N * * * *`, no rule); null otherwise. */
 export function everyMinutes(cron: string): number | null {
@@ -219,44 +220,19 @@ export function fixFor(
   return fix === "take_over" && !createsRoutinesFor(agent) ? null : fix;
 }
 
+// ── Its script (ADR 0317) ───────────────────────────────────────────────────
+
+/** A script's state in the phone's set (the web's): tested beside its agent, doing the runs, back with the agent. */
+export const SCRIPT_ICON: Record<RoutineScript["status"], IconName> = {
+  shadow: "code",
+  active: "bolt",
+  retired: "undo",
+};
+
+/** A run's script line's icon: done without AI, or tested or handed to the agent. */
+export const runScriptIcon = (mark: RoutineRunScript | undefined): IconName => (doneByScript(mark) ? "bolt" : "code");
+
 // ── What the row says under the "when" ──────────────────────────────────────
-
-/**
- * The line under the "when": working now, fired at (a one-off), paused, an event's or an email's week, or the
- * next run (in minutes within the hour, hours and minutes within 20 hours, else the day and time).
- */
-export type NextLine =
-  | { kind: "running" }
-  | { kind: "fired"; at: string }
-  | { kind: "canceled" }
-  | { kind: "paused" }
-  | { kind: "event" | "email" | "webhook"; week: number }
-  | { kind: "none" }
-  | { kind: "soon" }
-  | { kind: "minutes"; minutes: number }
-  | { kind: "hours"; h: number; m: number }
-  | { kind: "at"; iso: string };
-
-export function nextLine(
-  r: Pick<Routine, "state" | "trigger" | "active" | "lastRun" | "recentRuns" | "nextRunAt">,
-  now: Date,
-): NextLine {
-  if (isRunning(r)) return { kind: "running" };
-  if (hasFired(r)) return r.lastRun ? { kind: "fired", at: r.lastRun.at } : { kind: "canceled" };
-  if (!r.active) return { kind: "paused" };
-  if (isEventDriven(r)) {
-    const week = r.recentRuns.filter((x) => now.getTime() - new Date(x.at).getTime() < 7 * 86_400_000).length;
-    const kind = r.trigger.type === "connector" ? "email" : r.trigger.type;
-    return { kind: kind === "email" || kind === "webhook" ? kind : "event", week };
-  }
-  if (!r.nextRunAt) return { kind: "none" };
-  const ms = new Date(r.nextRunAt).getTime() - now.getTime();
-  if (ms <= 60_000) return { kind: "soon" };
-  if (ms < 3_600_000) return { kind: "minutes", minutes: Math.floor(ms / 60_000) };
-  if (ms < 20 * 3_600_000)
-    return { kind: "hours", h: Math.floor(ms / 3_600_000), m: Math.floor((ms % 3_600_000) / 60_000) };
-  return { kind: "at", iso: r.nextRunAt };
-}
 
 /** The runs' caption beside the strip: working, never ran, silent in N of M, stopped, or the last one. */
 export type RunCaption =
@@ -314,19 +290,43 @@ export function futureRuns(
 export const horizonPos = (d: Date | string, from: Date, to: Date) =>
   (new Date(d).getTime() - from.getTime()) / (to.getTime() - from.getTime());
 
-/** The scale's ticks every three hours on this phone's clock (a midnight says the day), off the edges and "now". */
-export function horizonTicks(from: Date, to: Date, now: Date): { at: Date; day: boolean; pos: number }[] {
+/**
+ * The scale's ticks every `every` hours (three by default) on this phone's clock (a midnight says the day), off the
+ * edges and "now".
+ */
+export function horizonTicks(
+  from: Date,
+  to: Date,
+  now: Date,
+  every = 3,
+  labelShare = 0,
+): { at: Date; day: boolean; pos: number }[] {
   const out: { at: Date; day: boolean; pos: number }[] = [];
   const first = new Date(from);
   first.setMinutes(0, 0, 0);
-  first.setHours(Math.ceil(first.getHours() / 3) * 3);
-  for (let d = new Date(first); d <= to; d = new Date(d.getTime() + 3 * 3_600_000)) {
+  first.setHours(Math.ceil(first.getHours() / every) * every);
+  for (let d = new Date(first); d <= to; d = new Date(d.getTime() + every * 3_600_000)) {
     const pos = horizonPos(d, from, to);
     if (pos < 0.03 || pos > 0.97 || Math.abs(d.getTime() - now.getTime()) < 1.2 * 3_600_000) continue;
-    out.push({ at: d, day: d.getHours() === 0, pos });
+    // Keep complete labels inside the scale. When two won't fit, prefer the change of day.
+    if (pos < labelShare / 2 || pos > 1 - labelShare / 2) continue;
+    const day = d.getHours() === 0;
+    const last = out.at(-1);
+    if (last && pos - last.pos < labelShare) {
+      if (!day) continue;
+      out.pop();
+    }
+    out.push({ at: d, day, pos });
   }
   return out;
 }
+
+/**
+ * The scale's step in hours for a track `track` points wide: the fewest of 3, 6 or 12 that keep each tick's label
+ * (`room` points) clear of the next ("12:00 PM" ran into "3:00 PM" on a phone).
+ */
+export const tickHours = (track: number, from: Date, to: Date, room: number): number =>
+  [3, 6, 12].find((h) => (track * h * 3_600_000) / (to.getTime() - from.getTime()) >= room) ?? 24;
 
 /** How many agents the horizon shows before "Mostrar todos" (the web's five, one fewer on a phone's height). */
 export const HORIZON_AGENTS = 4;
@@ -454,7 +454,7 @@ export const emailDraftOf = (r: Routine | undefined): EmailDraft =>
 
 // ── The form ────────────────────────────────────────────────────────────────
 
-export type TriggerKind = "schedule" | "event" | "email" | "webhook" | "connector";
+export type TriggerKind = RoutineTriggerKind;
 
 /** "Email no MillionSend" (ADR 0130): the connection and the inbox's address, sender and subject filters. */
 export interface ConnectorDraft {
@@ -480,9 +480,7 @@ const connectorTrigger = (c: ConnectorDraft) => ({
 /** The phrase the routine was written with, as the person wrote it (made with the web's picker, or new: none). */
 export const phraseOf = (r: Routine | undefined) => (r?.trigger.type === "schedule" ? (r.trigger.phrase ?? "") : "");
 
-/** The zone a routine runs in ("" for one started by an event, an email or a webhook call). */
-export const zoneOf = (r: Routine | undefined) =>
-  r && (r.trigger.type === "schedule" || r.trigger.type === "once") ? r.trigger.timezone || "UTC" : "";
+export { zoneOf };
 
 export const isUtc = (z: string) => z === "UTC" || z === "Etc/UTC";
 
@@ -514,6 +512,7 @@ export interface RoutineDraft {
   connector: ConnectorDraft;
   rule: RecurrenceRule;
   active: boolean;
+  scriptsAllowed?: boolean;
   report: RoutineReport;
 }
 
@@ -534,6 +533,7 @@ export function draftOf(r: Routine | undefined, zone: string, today = new Date()
         : { connectionId: "", filter: {} },
     rule: ruleOf(r, zone, today),
     active: r?.active ?? true,
+    ...(r && habitShown(r)?.toggle ? { scriptsAllowed: r.scriptsAllowed } : {}),
     report: r?.report ?? "when_new",
   };
 }
@@ -587,8 +587,8 @@ const minuteOf = (iso: string) => Math.floor(Date.parse(iso) / 60_000);
  */
 export function draftChanges(r: Routine, d: RoutineDraft, savedRule: string, ruleTyped = false): RoutinePatch {
   const patch: RoutinePatch = {};
-  if (d.name.trim() && d.name.trim() !== r.name) patch.name = d.name.trim();
-  if (r.prompt !== null && d.prompt.trim() !== r.prompt) patch.prompt = d.prompt.trim();
+  if (d.name.trim() && d.name.trim() !== r.name.trim()) patch.name = d.name.trim();
+  if (r.prompt !== null && d.prompt.trim() !== r.prompt.trim()) patch.prompt = d.prompt.trim();
   if (d.agentId !== r.agentId) patch.agentId = d.agentId;
   if (d.target !== TARGET_KEEP && d.target !== targetChoice(r.target)) patch.target = draftTarget(d);
   const once = d.rule.freq === "once";
@@ -623,6 +623,8 @@ export function draftChanges(r: Routine, d: RoutineDraft, savedRule: string, rul
   if (triggerChanged) patch.trigger = draftTrigger(d);
   if (d.active !== r.active) patch.active = d.active;
   if (d.report !== r.report) patch.report = d.report;
+  if (d.scriptsAllowed !== undefined && d.scriptsAllowed !== r.scriptsAllowed && habitShown(r)?.toggle)
+    patch.scriptsAllowed = d.scriptsAllowed;
   return patch;
 }
 

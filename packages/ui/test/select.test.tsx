@@ -63,7 +63,9 @@ describe("Select", () => {
       "AdminTambém gerencia membros",
       "Dono",
     ]);
-    expect(options[0]?.getAttribute("aria-selected")).toBe("true");
+    const member = within(listbox).getByRole("option", { name: "Membro", description: "Conversa, cria issues" });
+    expect(member.getAttribute("aria-selected")).toBe("true");
+    expect(options[2]?.hasAttribute("aria-describedby")).toBe(false);
     // The selected option has focus; move down once and pick it.
     await key(document.activeElement ?? listbox, "ArrowDown");
     expect(document.activeElement?.textContent).toContain("Admin");

@@ -8,12 +8,15 @@ const flat = (file: string) => readFileSync(join(import.meta.dir, "../../src", f
 describe("computers that help when the team's is full or away", () => {
   test("someone else's computer has one switch, which an admin may only turn off and the workspace's switch overrides", () => {
     const page = flat("features/devices/ComputerSection.tsx");
-    expect(page).toContain('label={t("devices.spillOwn")}');
+    // The phone's short label, one line beside the switch; the full sentence is its ⓘ's.
+    expect(page).toContain('label={t("mobile.settings.machine.helpTeam")}');
     expect(page).not.toContain("devices.spillOthers");
     expect(page).toContain("{brought && !mine && d.mayManage && !d.systemMode ? (");
     expect(page).toContain("toggle={spillOn && !helpOff}");
     expect(page).toContain("disabled={helpOff || !spillOn}");
-    expect(page).toContain('status: t("devices.spillWorkspaceOff")');
+    // Off for the whole workspace: a short line under it, the reason behind its ⓘ.
+    expect(page).toContain('{...(helpOff ? { status: t("mobile.settings.machine.helpOffWorkspace") } : {})}');
+    expect(page).toContain('text: helpOff ? t("devices.spillWorkspaceOff")');
   });
 
   test("its owner makes one choice of three (never, only as backup, first for their agents), as the line offers", () => {

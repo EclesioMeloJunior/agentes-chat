@@ -33,6 +33,11 @@ export interface BlobStore {
     key: string,
     options: { expiresInSeconds: number; filename?: string; contentType?: string },
   ): Promise<string | null>;
+  /**
+   * A short-lived URL that takes the object's bytes in one `PUT` with this `Content-Type`, so a big file goes straight
+   * to the bucket; null (or absent) where `signedUrl` would be.
+   */
+  signedPutUrl?(key: string, options: { expiresInSeconds: number; contentType: string }): Promise<string | null>;
 }
 
 /** Bytes `start` to `end` of an object, both included (`Range: bytes=start-end`). */
@@ -103,6 +108,10 @@ export function createMemoryBlobStore(options: { sign?: boolean; kind?: string }
     async signedUrl(key, { expiresInSeconds }) {
       if (options.sign === false) return null;
       return `memory://${encodeURIComponent(key)}?expires=${expiresInSeconds}`;
+    },
+    async signedPutUrl(key, { expiresInSeconds }) {
+      if (options.sign === false) return null;
+      return `memory://${encodeURIComponent(key)}?put&expires=${expiresInSeconds}`;
     },
   };
   return store;

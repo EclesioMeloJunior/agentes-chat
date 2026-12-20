@@ -59,4 +59,24 @@ describe("TimezoneSelect", () => {
     await act(async () => fireEvent.keyDown(search, { key: "Enter" }));
     expect(box.textContent).toContain("Lisboa");
   });
+
+  test("a zone chosen by one of its two names is the suggested row, not left out for the other name", async () => {
+    render(
+      <TimezoneSelect
+        aria-label="Fuso horário"
+        value="UTC"
+        onChange={() => {}}
+        labels={labels}
+        nameOf={(z) => zoneDisplayName(z, "pt-BR")}
+        suggested={["Etc/UTC", "America/Sao_Paulo", "UTC"]}
+      />,
+    );
+    const box = document.body.querySelector('[role="combobox"]') as HTMLElement;
+    await act(async () => fireEvent.click(box));
+    const list = within(document.body).getByRole("listbox", { name: "Fusos horários" });
+    const suggested = within(list).getByRole("group", { name: "Sugeridos" });
+    const rows = within(suggested).getAllByRole("option");
+    expect(rows.filter((o) => o.getAttribute("aria-selected") === "true")).toHaveLength(1);
+    expect(rows).toHaveLength(2);
+  });
 });

@@ -13,6 +13,11 @@ export const words: EmailWords = {
       ? ["이 메일은 ", { nobr: host }, "의 agentes.chat 서버에서 보냈어요."]
       : "이 메일은 agentes.chat에서 보냈어요.",
   fallback: "버튼이 작동하지 않나요? 이 주소를 브라우저에 복사해 붙여넣으세요.",
+  help: {
+    replyOrApp: ["궁금한 점이 있으면 이 메일에 답장하거나 앱의 ", { b: "문의하기" }, "를 이용하세요."],
+    app: ["궁금한 점이 있으면 앱의 ", { b: "문의하기" }, "를 이용하세요."],
+    write: (email) => ["궁금한 점이 있으면 ", { mail: email }, "로 메일을 보내세요."],
+  },
   role: { owner: "소유자", member: "멤버" },
   anAgent: "에이전트",
   someone: "누군가",
@@ -23,7 +28,10 @@ export const words: EmailWords = {
     body: "이제 한 단계만 남았어요. 이 주소가 본인의 것인지 확인해 주세요.",
     button: "이메일 인증",
     small: "링크는 1시간 동안 유효해요. 가입한 적이 없다면 이 메일은 무시하세요.",
-    why: "이 주소로 agentes.chat에 가입해서 이 메일을 보내 드렸어요.",
+    why: (host) =>
+      host
+        ? ["이 주소로 ", { nobr: host }, "에 가입해서 이 메일을 보내 드렸어요."]
+        : "이 주소로 agentes.chat에 가입해서 이 메일을 보내 드렸어요.",
   },
   reset: {
     subject: "agentes.chat 비밀번호를 재설정하세요",
@@ -31,9 +39,11 @@ export const words: EmailWords = {
     headline: "새 비밀번호 정하기",
     body: "이 주소의 비밀번호를 재설정해 달라는 요청을 받았어요.",
     button: "새 비밀번호 정하기",
-    note: "요청한 적이 없나요? 이 메일은 무시하세요. 비밀번호는 그대로예요.",
-    small: "링크는 1시간 동안 유효해요.",
-    why: "누군가 agentes.chat에서 이 주소의 비밀번호 재설정을 요청해서 이 메일을 보내 드렸어요.",
+    small: "링크는 1시간 동안 유효해요. 요청한 적이 없나요? 이 메일은 무시하세요.",
+    why: (host) =>
+      host
+        ? ["누군가 ", { nobr: host }, "에서 이 주소의 비밀번호 재설정을 요청해서 이 메일을 보내 드렸어요."]
+        : "누군가 agentes.chat에서 이 주소의 비밀번호 재설정을 요청해서 이 메일을 보내 드렸어요.",
   },
   invitation: {
     subject: "agentes.chat 워크스페이스에 초대받았어요",
@@ -42,28 +52,24 @@ export const words: EmailWords = {
     body: (inviter, email, org, role) =>
       inviter
         ? [{ b: inviter }, `${email ? ` (${email})` : ""} 님이 `, { b: org }, `에 ${role}로 초대했어요.`]
-        : [{ b: org }, `에 ${role}로 초대받았어요.`],
+        : [{ b: org }, `에서 ${role}로 초대했어요.`],
     starts: (channels, agents) =>
       sentences(
         channels && [...channels, " 채널에 바로 참여해요."],
         agents && ["함께 일할 에이전트: ", ...agents, "."],
       ),
     more: (n) => `${n}개 더`,
-    what: "agentes.chat은 사람과 AI 에이전트가 함께 일하는 곳이에요.",
-    arrive:
-      "참여하면 나만의 에이전트를 만들어요. 내 AI가 시간을 가장 많이 쓰는 일을 찾아서 그 일을 맡을 에이전트를 제안해요.",
+    arrive: "참여하면 내 AI가 시간을 가장 많이 쓰는 일을 찾아서 그 일을 맡을 에이전트를 제안해요.",
     noteFrom: (inviter, note) => [{ b: inviter ? `${inviter}: ` : "보낸 메시지: " }, `“${note}”`],
     button: "초대 수락",
     small: "초대는 7일 동안 유효해요. 이 이메일 주소로 수락하세요.",
-    why: (org) =>
-      `${org}의 누군가 이 주소를 초대해서 이 메일을 보내 드렸어요. 모르는 사람이라면 무시하세요. 수락하기 전에는 아무 일도 일어나지 않아요.`,
+    why: (org) => `${org}의 누군가 이 주소를 초대해서 이 메일을 보내 드렸어요.`,
     personal: {
       body: (inviter, email) =>
         inviter
           ? [{ b: inviter }, `${email ? ` (${email})` : ""} 님이 agentes.chat의 개인 워크스페이스에 초대했어요.`]
           : "agentes.chat의 개인 워크스페이스에 초대받았어요.",
-      why: () =>
-        "누군가 이 주소를 개인 워크스페이스에 초대해서 이 메일을 보내 드렸어요. 모르는 사람이라면 무시하세요. 수락하기 전에는 아무 일도 일어나지 않아요.",
+      why: () => "누군가 이 주소를 개인 워크스페이스에 초대해서 이 메일을 보내 드렸어요.",
     },
   },
   inviteRequest: {
@@ -74,7 +80,7 @@ export const words: EmailWords = {
       email
         ? [{ b: email }, " 님이 ", { b: org }, "의 만료된 초대를 열고 새 초대를 요청했어요."]
         : [{ b: org }, "의 만료된 초대 링크를 가진 사람이 새 초대를 요청했어요."],
-    next: "아는 사람이라면 멤버 페이지에서 새 초대를 보내세요. 아니라면 아무것도 하지 않아도 돼요.",
+    next: "아는 사람이라면 멤버 페이지에서 새 초대를 보내세요.",
     button: "멤버 열기",
     why: (org) => `이 초대를 만들었거나 ${org}의 멤버를 관리하고 있어서 이 메일을 보내 드렸어요.`,
     personal: {
@@ -105,10 +111,8 @@ export const words: EmailWords = {
       email
         ? [{ b: email }, " 주소를 agentes.chat 대기자 명단에 올려 달라는 요청을 받았어요."]
         : "이 주소를 agentes.chat 대기자 명단에 올려 달라는 요청을 받았어요.",
-    approve: "여기서는 중요한 일은 사람이 승인해야만 일어나요. 이 요청도 마찬가지예요.",
     button: "이메일 확인",
-    small:
-      "링크는 48시간 동안 유효해요. 본인이 아닌가요? 이 메일은 무시하세요. 클릭하지 않으면 명단에 올라가지 않아요.",
+    small: "링크는 48시간 동안 유효해요. 본인이 아닌가요? 이 메일은 무시하세요.",
     why: "이 주소가 agentes.chat 대기자 명단에 입력되어 이 메일을 보내 드렸어요.",
   },
   earlyAccess: {
@@ -116,21 +120,15 @@ export const words: EmailWords = {
     preheader: (days) => `${days}일 안에 이 이메일 주소로 계정을 만드세요.`,
     headline: "이용할 준비가 됐어요",
     body: (email) => [{ b: email }, " 주소로 이제 agentes.chat에서 계정과 워크스페이스를 만들 수 있어요."],
-    what: "agentes.chat은 사람과 AI 에이전트가 함께 일하는 곳이에요.",
     button: "계정 만들기",
-    small: (days) =>
-      `링크는 ${days}일 동안 이 주소에서만 유효해요. 비밀번호로 가입하거나, 같은 주소의 Google, GitHub, Apple 계정으로 가입하세요.`,
-    why: "이 주소가 agentes.chat 대기자 명단에 있거나 agentes.chat에 초대받아서 이 메일을 보내 드렸어요. 가입하기 전에는 아무 일도 일어나지 않아요.",
+    small: (days) => `링크는 ${days}일 동안 이 주소에서만 유효해요.`,
+    why: "이 주소가 agentes.chat 대기자 명단에 있거나 agentes.chat에 초대받아서 이 메일을 보내 드렸어요.",
   },
   earlyAccessAllowed: {
     subject: "이제 나만의 워크스페이스를 만들 수 있어요",
     preheader: "지금 쓰는 계정으로 로그인해서 만들어 보세요.",
     headline: "나만의 워크스페이스 만들기",
-    body: (email) => [
-      "이제 지금 쓰는 계정 ",
-      { b: email },
-      "(으)로 agentes.chat에서 나만의 워크스페이스를 만들 수 있어요.",
-    ],
+    body: (email) => ["이제 ", { b: email }, " 계정으로 나만의 워크스페이스를 만들 수 있어요."],
     button: "워크스페이스 만들기",
     why: "이 계정에 agentes.chat 얼리 액세스가 열려서 이 메일을 보내 드렸어요.",
   },
@@ -148,13 +146,23 @@ export const words: EmailWords = {
     warning: "100%가 되면 멈추고 채널에 알려요. 관리자는 에이전트 페이지에서 한도를 바꿀 수 있어요.",
     exhausted: "다음 달이 되거나 관리자가 한도를 올릴 때까지 답하지 않아요.",
     button: "예산 보기",
-    why: (org) =>
-      `이 에이전트의 소유자이거나 ${org}의 관리자여서 이 메일을 보내 드렸어요. 80%와 100%에서 각각 한 달에 한 번 보내요.`,
+    why: (org) => `이 에이전트의 소유자이거나 ${org}의 관리자여서 이 메일을 보내 드렸어요.`,
     personal: {
       warning: "100%가 되면 멈추고 알려 드려요. 한도는 에이전트 페이지에서 바꿀 수 있어요.",
       exhausted: "다음 달이 되거나 에이전트 페이지에서 한도를 올릴 때까지 답하지 않아요.",
-      why: () => "이 에이전트가 내 에이전트여서 이 메일을 보내 드렸어요. 80%와 100%에서 각각 한 달에 한 번 보내요.",
+      why: () => "이 에이전트가 내 에이전트여서 이 메일을 보내 드렸어요.",
     },
+  },
+  diskFull: {
+    subject: { warning: "컴퓨터 디스크가 85% 찼어요", last: "컴퓨터 디스크가 거의 다 찼어요" },
+    preheader: "아무도 쓰지 않는 것을 지워 달라고 에이전트에게 부탁하세요.",
+    used: (used, size, computer, org) =>
+      `${computer}(${org})에서 ${size} 중 ${used}를 쓰고 있어요. 다 차면 에이전트가 아무것도 저장할 수 없어요.`,
+    fills:
+      "주로 공간을 차지하는 것: 에이전트의 파일과 프로젝트, 패키지 관리자·브라우저·빌드 도구의 캐시, node_modules 폴더, 컨테이너 이미지. 캐시와 임시 파일을 비우고 아무도 쓰지 않는 것을 지워 달라고 에이전트에게 부탁하세요.",
+    bigger: (gb) => `다른 요금제에는 ${gb} 저장 공간이 있어요.`,
+    button: "공간을 차지하는 것 보기",
+    why: (org) => `${org}의 소유자 또는 관리자라서 이 이메일을 받았어요.`,
   },
   digest: {
     subject: (n) => (n === 1 ? "승인을 기다리는 요청이 있어요" : `승인을 기다리는 요청이 ${n}개 있어요`),
@@ -169,12 +177,10 @@ export const words: EmailWords = {
     age: (h) => `${h} 시간 전`,
     more: (k) => `그 밖에 ${k}개가 더\u00a0있어요.`,
     button: (n) => (n === 1 ? "요청 검토" : "승인 열기"),
-    why: (org, hours) =>
-      `${org}에서 이 요청들을 승인할 수 있어서 이 메일을 보내 드렸어요.${hours ? ` 요청이 ${hours}시간 넘게 기다리면 요청마다 한 번 보내요.` : ""}`,
+    why: (org) => `${org}에서 이 요청들을 승인할 수 있어서 이 메일을 보내 드렸어요.`,
     personal: {
       body: () => "내 에이전트가 승인이 필요한 일을 요청했어요.",
-      why: (_org, hours) =>
-        `이 요청들을 승인할 수 있어서 이 메일을 보내 드렸어요.${hours ? ` 요청이 ${hours}시간 넘게 기다리면 요청마다 한 번 보내요.` : ""}`,
+      why: (_org) => `이 요청들을 승인할 수 있어서 이 메일을 보내 드렸어요.`,
     },
   },
   ready: {
@@ -186,12 +192,7 @@ export const words: EmailWords = {
     },
     headline: "에이전트의 컴퓨터가 준비됐어요",
     computer: "에이전트의 컴퓨터",
-    body: (org) => [
-      "기다려 주셔서 감사해요. ",
-      { b: org },
-      "의 컴퓨터가 켜졌고 설정도 끝났어요. 에이전트마다 전용 사용자가 있어요. 밤낮으로 켜져 있어서 에이전트가 언제든 일할 수 있어요.",
-    ],
-    facts: { cpus: "CPU", memory: "메모리", disk: "디스크" },
+    body: (org) => [{ b: org }, "의 컴퓨터가 켜졌고 설정도 끝났어요. 에이전트마다 전용 사용자가 있어요."],
     next: "다음 단계",
     steps: {
       ai: [
@@ -201,21 +202,18 @@ export const words: EmailWords = {
       task: ["첫 작업을 맡기세요.", "#general에서 @로 에이전트를 부르고 필요한 걸 말하세요."] as Step,
       watch: [
         "일하는 모습을 지켜보세요.",
-        "에이전트 페이지에서 열기를 누르면 컴퓨터 화면을 실시간으로 볼 수 있어요. 언제든 직접 조작하고, 끝나면 다시 넘겨주세요.",
+        "에이전트 페이지에서 열기를 누르면 컴퓨터 화면을 실시간으로 볼 수 있어요.",
       ] as Step,
       create: ["에이전트를 만드세요.", "처음부터 이 컴퓨터에서 일해요."] as Step,
     },
     button: { ai: "AI 연결", task: "첫 작업 맡기기", create: "에이전트 만들기" },
-    why: (org) =>
-      `agentes.chat에서 ${org}의 소유자여서 이 메일을 보내 드렸어요. 이 컴퓨터에 관한 메일은 이것 하나뿐이에요.`,
+    why: (org) => `agentes.chat에서 ${org}의 소유자여서 이 메일을 보내 드렸어요.`,
     personal: {
-      body: () =>
-        "기다려 주셔서 감사해요. 내 에이전트의 컴퓨터가 켜졌고 설정도 끝났어요. 에이전트마다 전용 사용자가 있어요. 밤낮으로 켜져 있어서 에이전트가 언제든 일할 수 있어요.",
+      body: () => "내 에이전트의 컴퓨터가 켜졌고 설정도 끝났어요. 에이전트마다 전용 사용자가 있어요.",
       steps: {
         task: ["첫 작업을 맡기세요.", "내 에이전트 중 하나와 대화를 열고 필요한 걸 말하세요."] as Step,
       },
-      why: () =>
-        "agentes.chat의 이 워크스페이스가 내 것이어서 이 메일을 보내 드렸어요. 이 컴퓨터에 관한 메일은 이것 하나뿐이에요.",
+      why: () => "agentes.chat의 이 워크스페이스가 내 것이어서 이 메일을 보내 드렸어요.",
     },
   },
   joinRequest: {
@@ -223,19 +221,14 @@ export const words: EmailWords = {
     preheader: "멤버 페이지에서 승인하거나 거절하세요. 답하기 전에는 아무 일도 일어나지 않아요.",
     headline: "참여 요청이 기다리고 있어요",
     body: (org) => [{ b: org }, "의 초대 링크를 열고 참여를 요청했어요."],
-    outside: (by) => [
-      { b: by },
-      "의 외부 협력자로 참여를 요청했어요. 요금제 자리를 차지하지 않으며, 언제든지 내보낼 수 있어요.",
-    ],
-    note: "아는 사람만 승인하세요. 페이지에서 다른 역할을 고르지 않으면 멤버로 참여해요.",
+    outside: (by) => [{ b: by }, "의 외부 협력자로 참여를 요청했어요. 요금제 자리를 차지하지 않아요."],
+    note: "아는 사람만 승인하세요.",
     approve: "승인",
     deny: "거절",
-    more: "기다리는 요청은 모두 멤버 페이지에 있어요.",
-    why: (org) => `${org}의 소유자 또는 관리자여서 이 메일을 보내 드렸어요. 최대 1시간에 한 번 보내요.`,
+    why: (org) => `${org}의 소유자 또는 관리자여서 이 메일을 보내 드렸어요.`,
     personal: {
       body: () => "내 워크스페이스의 초대 링크를 열고 참여를 요청했어요.",
-      why: () =>
-        "내 워크스페이스에 누가 참여하는지 관리하고 있어서 이 메일을 보내 드렸어요. 최대 1시간에 한 번 보내요.",
+      why: () => "내 워크스페이스에 누가 참여하는지 관리하고 있어서 이 메일을 보내 드렸어요.",
     },
   },
   joinAnswer: {
@@ -309,13 +302,6 @@ export const words: EmailWords = {
       { b: email },
       " 전체가 삭제돼요. 워크스페이스 하나만 삭제되는 게 아니에요. 즉시 모든 기기에서 로그아웃되고 7일 후에 완전히 삭제돼요. 나만 있는 워크스페이스도 함께 닫혀요.",
     ],
-    support: (address) => [
-      "10분 동안 유효하고, 이 코드 없이는 아무것도 삭제되지 않아요. 본인이 아니라면 공유하지 말고 ",
-      { mail: address },
-      "(으)로 연락해 주세요.",
-    ],
-    noSupport:
-      "10분 동안 유효하고, 이 코드 없이는 아무것도 삭제되지 않아요. 본인이 아니라면 공유하지 말고 이 서버 운영자에게 알려 주세요.",
     whyWorkspace: (org) => `내 계정에서 agentes.chat의 ${org} 삭제를 요청해서 이 메일을 보내 드렸어요.`,
     whyAccount: "내 계정에서 agentes.chat 계정 삭제를 요청해서 이 메일을 보내 드렸어요.",
     personal: {
@@ -325,6 +311,20 @@ export const words: EmailWords = {
         "이(가) 삭제돼요. 즉시 읽기 전용이 되고, 7일 후에 완전히 삭제돼요.",
       ],
     },
+  },
+  signInCode: {
+    subject: (code) => `${code}: agentes.chat 로그인 코드입니다`,
+    preheader: "로그인 페이지에 입력하세요. 10분 동안 유효합니다.",
+    headline: "로그인 코드",
+    body: (email) => ["로그인 페이지에 이 코드를 입력하면 ", { b: email }, " 계정으로 로그인됩니다."],
+    support: (address) => [
+      "10분 동안 유효합니다. 본인이 요청하지 않았다면 아무에게도 알려주지 말고 ",
+      { mail: address },
+      "(으)로 연락해 주세요.",
+    ],
+    noSupport:
+      "10분 동안 유효합니다. 본인이 요청하지 않았다면 아무에게도 알려주지 말고 이 서버 관리자에게 알려 주세요.",
+    why: "누군가 agentes.chat 계정에 로그인하기 위한 코드를 요청해서 이 메일을 보냈습니다.",
   },
   emailChange: {
     code: {
@@ -338,13 +338,6 @@ export const words: EmailWords = {
         { b: newEmail },
         "(으)로 바뀌어요.",
       ],
-      support: (address) => [
-        "10분 동안 유효하고, 이 코드 없이는 이메일이 바뀌지 않아요. 본인이 아니라면 공유하지 말고 ",
-        { mail: address },
-        "(으)로 연락해 주세요.",
-      ],
-      noSupport:
-        "10분 동안 유효하고, 이 코드 없이는 이메일이 바뀌지 않아요. 본인이 아니라면 공유하지 말고 이 서버 운영자에게 알려 주세요.",
       why: "내 계정에서 agentes.chat 이메일 변경을 요청해서 이 메일을 보내 드렸어요.",
     },
     link: {
@@ -361,10 +354,8 @@ export const words: EmailWords = {
       preheader: "본인이 아니라면 7일 안에 이 주소를 되돌릴 수 있어요.",
       headline: "이메일이 바뀌었어요",
       body: (email, newEmail) => ["계정 ", { b: email }, "은(는) 이제 ", { b: newEmail }, "(으)로 로그인해요."],
-      notYou:
-        "본인이 아닌가요? 7일 안에 버튼을 누르세요. 이 주소로 되돌리고, 모든 세션에서 로그아웃하고, AI 앱 연결을 끊고, 그 후에 추가된 로그인 방법을 쓸 수 없게 해요. 비밀번호도 지워지고, 다음 비밀번호는 “비밀번호를 잊었어요”에서 정해요.",
+      notYou: "본인이 아닌가요? 7일 안에 버튼을 누르세요.",
       button: "제가 아니에요",
-      small: "본인이 바꿨다면 아무것도 하지 않아도 돼요.",
       why: "이 주소가 agentes.chat 계정의 이메일이었기 때문에 이 메일을 보내 드렸어요.",
     },
   },
@@ -378,7 +369,6 @@ export const words: EmailWords = {
       { b: org },
       `을(를) 삭제했어요. 지금은 읽기 전용이고, ${day} ${time}에 완전히 삭제돼요.`,
     ],
-    owner: "마음이 바뀌었나요? 그 전에 복원하세요.",
     button: "워크스페이스 복원",
     member: "착오라면 소유자에게 복원을 요청하세요.",
     why: (org) => `agentes.chat의 ${org}에 참여 중이어서 이 메일을 보내 드렸어요.`,
@@ -391,7 +381,7 @@ export const words: EmailWords = {
     subject: "참여 중인 워크스페이스가 돌아왔어요",
     preheader: "소유자가 복원했어요. 다시 사용할 수 있어요.",
     headline: "워크스페이스가 돌아왔어요",
-    body: (by, org) => [{ b: by }, " 님이 ", { b: org }, "을(를) 복원했어요. 다시 사용할 수 있어요."],
+    body: (by, org) => [{ b: by }, " 님이 ", { b: org }, "을(를) 복원했어요."],
     button: "워크스페이스 열기",
     why: (org) => `agentes.chat의 ${org}에 참여 중이어서 이 메일을 보내 드렸어요.`,
     personal: {
@@ -458,12 +448,11 @@ export const words: EmailWords = {
       noiseTokens: "사용한 토큰",
       noiseCostNanoUsd: "든 비용",
     },
-    value: (today, average) => `${today} · 7일 평균 ${average}`,
+    average: (average) => `7일 평균 ${average}`,
     topStalls: "멈춤이 가장 많은 곳",
     topNoise: "괜한 실행이 가장 많은 곳과 그 비용",
-    none: "워크스페이스가 없어요.",
-    table: (day) => `전체 표: bun run report:autonomy --day ${day}`,
-    why: "이 주소가 이 서버의 OPS_REPORT_EMAIL에 있어서 이 메일을 보내 드렸어요. 하루에 한 번 보내요.",
+    table: (command) => ["전체 표: ", command],
+    why: "이 주소가 이 서버의 OPS_REPORT_EMAIL에 있어서 이 메일을 보내 드렸어요.",
   },
   accountOpened: {
     subject: (plan) => `더 많은 사람이 내 ${plan} 계정을 쓸 수 있어요`,
@@ -475,8 +464,6 @@ export const words: EmailWords = {
       { b: account },
       `을(를) 쓸 수 있는 사람을 바꿨어요. 그 사용에는 내 플랜과 그 한도가 쓰여요.`,
     ],
-    account: "계정",
-    by: "변경한 사람",
     setting: "권한",
     use: "에이전트에서 사용",
     reply: "모두에게 응답",
@@ -486,7 +473,6 @@ export const words: EmailWords = {
     admins: "나와 관리자",
     onlyYou: "나만",
     agentOwner: "에이전트 소유자만",
-    note: "되돌리려면 AI 및 사용량에서 계정을 열고 권한을 바꾸세요.",
     button: "AI 계정 열기",
     why: (org) =>
       `${org}에서 이 AI 계정을 연결했고 다른 사람이 그 계정을 쓸 수 있는 사람을 바꿔서 이 메일을 보내 드렸어요.`,
@@ -504,40 +490,17 @@ export const words: EmailWords = {
       { b: agent },
       `와 대화할 수 있는 사람을 늘렸어요. 그 대화에는 내 ${plan} 플랜과 그 한도가 쓰여요.`,
     ],
-    agent: "에이전트",
-    by: "변경한 사람",
     was: "이전",
     now: "지금",
     everyone: "워크스페이스의 모든 사람",
     onlyYou: "나만",
     you: "나",
-    note: "되돌리려면 에이전트 페이지에서 대화할 수 있는 사람을 바꾸세요.",
     button: "대화할 수 있는 사람 보기",
     why: (org) =>
       `${org}에 있는 내 에이전트가 내 플랜으로 생각하고, 다른 사람이 그 에이전트와 대화할 수 있는 사람을 바꿔서 이 메일을 보내 드렸어요.`,
     personal: {
       why: () =>
         "내 에이전트가 내 플랜으로 생각하고, 다른 사람이 그 에이전트와 대화할 수 있는 사람을 바꿔서 이 메일을 보내 드렸어요.",
-    },
-  },
-  planLent: {
-    subject: (plan) => `내 ${plan} 플랜이 이제 다른 에이전트를 위해 생각해요`,
-    preheader: (plan) => `그 대화에는 내 ${plan} 플랜과 그 한도가 쓰여요. 되돌려 받을 수 있어요.`,
-    headline: "누군가 내 플랜을 에이전트에 연결했어요",
-    body: (by, agent, plan) => [
-      { b: by },
-      ` 님이 내 ${plan} 플랜을 에이전트 `,
-      { b: agent },
-      "에 연결했어요. 그 대화에는 내 플랜과 그 한도가 쓰여요.",
-    ],
-    agent: "에이전트",
-    by: "연결한 사람",
-    plan: "플랜",
-    note: "알림에서 한 번의 클릭으로 되돌려 받으면 에이전트가 더 이상 내 플랜으로 생각하지 않아요.",
-    button: "알림 열기",
-    why: (org) => `${org}에서 누군가 내 플랜을 에이전트에 연결해서 이 이메일을 받았어요.`,
-    personal: {
-      why: () => "내 워크스페이스에서 누군가 내 플랜을 에이전트에 연결해서 이 메일을 보내 드렸어요.",
     },
   },
   planWaiting: {
@@ -553,7 +516,7 @@ export const words: EmailWords = {
         : `${a}, ${c}가 준비됐어요. 시작하려면 agentes.chat 요금제가 필요해요.`;
     },
     button: "agentes.chat 요금제 보기",
-    why: (org) => `agentes.chat에서 ${org}을(를) 운영하고 있어서 이 메일을 보내드려요. 이런 알림은 두 번만 보내요.`,
+    why: (org) => `agentes.chat에서 ${org}을(를) 운영하고 있어서 이 메일을 보내드려요.`,
     personal: {
       subject: "내 에이전트가 기다리고 있어요",
       headline: "내 에이전트가 기다리고 있어요",
@@ -562,7 +525,7 @@ export const words: EmailWords = {
         const r = `루틴 ${routines}개`;
         return `${routines > 0 ? `${a}와 ${r}` : a}가 준비됐어요. 이제 agentes.chat 요금제만 있으면 돼요.`;
       },
-      why: () => "agentes.chat의 이 워크스페이스가 내 것이어서 이 메일을 보내 드렸어요. 이런 알림은 두 번만 보내요.",
+      why: () => "agentes.chat의 이 워크스페이스가 내 것이어서 이 메일을 보내 드렸어요.",
     },
     picked: {
       first: {
@@ -597,7 +560,6 @@ export const words: EmailWords = {
           today > 0
             ? [{ b: agent }, "이(가) ", { b: org }, "에서 첫날 낼 결과물:"]
             : [{ b: agent }, "은(는) ", { b: org }, " 요금제가 시작되기를 기다리고 있어요."],
-        start: (agent) => ["오늘 채용하면 ", { b: agent }, "은(는) 오늘 시작해요."],
         button: "팀 채용하기",
         personal: {
           body: (agent, _feminine, today) =>
@@ -621,7 +583,6 @@ export const words: EmailWords = {
     notYou:
       "본인이 아닌가요? 7일 안에 버튼을 눌러 주세요. GitHub 계정 연결이 해제되고 내 계정의 모든 세션이 로그아웃돼요.",
     button: "제가 아니에요",
-    small: "본인이 연결했다면 아무것도 하지 않아도 돼요.",
     why: "agentes.chat 계정에 GitHub 계정이 연결됐기 때문에 이 메일을 보내 드렸어요.",
   },
   surface: {
@@ -637,7 +598,6 @@ export const words: EmailWords = {
       ],
       notYou: "본인이 아닌가요? 연결을 해제하세요. 그곳에서 보낸 메시지가 바로 계정에 닿지 않게 됩니다.",
       button: "연결 해제",
-      small: "본인이라면 아무것도 하지 않아도 됩니다. 언제든 설정에서 연결을 해제할 수 있습니다.",
       why: (surface) => `${surface}이(가) agentes.chat 계정에 연결되어 이 이메일을 보내드립니다.`,
       picture: "이제 휴대폰에서도 만나는 어시스턴트",
     },
@@ -650,27 +610,64 @@ export const words: EmailWords = {
       why: (surface) => `${surface}이(가) agentes.chat 계정에 연결되어 있었기 때문에 이 이메일을 보내드립니다.`,
       picture: "더 이상 휴대폰에 없는 어시스턴트",
     },
-    pinReset: {
-      subject: (surface) => `${surface} PIN 설정`,
-      preheader: "채팅 앱에서 작업을 승인할 때 쓰는 PIN을 정하세요.",
-      headline: (surface) => `${surface} PIN 설정`,
-      body: (surface) =>
-        `${surface}에서 작업을 승인할 때 쓰는 PIN을 정하는 링크 요청이 있었습니다. 본인이라면 이 버튼으로 열리는 페이지에서 정하세요.`,
-      button: "내 PIN 정하기",
-      small:
-        "이 링크는 한 시간 동안 한 번만 작동합니다. 본인이 아니라면 이 이메일을 무시하세요. 아무것도 바뀌지 않습니다.",
-      why: (surface) => `${surface}이(가) agentes.chat 계정에 연결되어 있기 때문에 이 이메일을 보내드립니다.`,
+    request: {
+      subject: (surface) => `${surface}을(를) agentes.chat 계정에 연결해 달라는 요청이 왔습니다`,
+      preheader: "방금 직접 요청한 경우에만 앱에서 확인하세요.",
+      headline: (surface) => `${surface}을(를) 계정에 연결할까요?`,
+      body: (surface, display) => [
+        { b: display },
+        `(${surface})이(가) 본인 이름으로 어시스턴트와 대화할 수 있게 해 달라고 요청했습니다.`,
+      ],
+      onlyYou: (surface) =>
+        `본인이 맞고 지금 ${surface}을(를) 보고 있을 때만 확인하세요. 그곳 채팅에 두 자리 숫자가 표시됩니다. 앱에 그 숫자를 입력하면 연결됩니다.`,
+      button: "앱을 열어 확인하기",
+      small: "요청은 10분 동안 유효하며 한 번만 시도할 수 있습니다. 본인이 아니라면 이 이메일을 무시하세요.",
+      why: (surface) => `${surface}에서 누군가 agentes.chat 계정 연결을 요청해서 이 이메일을 보냅니다.`,
     },
-    pinLocked: {
-      subject: (surface) => `${surface} PIN이 잠겼습니다`,
-      preheader: "PIN을 세 번 연속 잘못 입력했습니다. 채팅 앱에서의 승인이 잠시 멈췄습니다.",
-      headline: (surface) => `${surface} PIN이 잠겼습니다`,
-      body: (surface, time) =>
-        `누군가 ${surface}에서 작업을 승인하려고 잘못된 PIN을 세 번 연속 입력했습니다. ${surface}에서의 승인은 ${time} 동안 멈춥니다.`,
-      lockedFor: ["15분", "1시간", "24시간"],
-      small: (surface) =>
-        `본인이었다면 나중에 다시 시도하세요. 본인이 아니라면 알림 설정에서 ${surface} 연결을 해제해 아무도 그곳에서 승인할 수 없게 하세요.`,
-      button: "알림 설정 열기",
+    shared: {
+      subject: (surface) => `사용 중인 ${surface}에 다른 계정이 연결되었습니다`,
+      preheader: "내 연결은 그대로 작동합니다. 본인이 아니라면 내 연결을 해제하세요.",
+      headline: (surface) => `${surface}에 다른 계정이 연결됨`,
+      body: (surface, display) => [
+        { b: display },
+        `(${surface})은(는) 내 어시스턴트와 대화하며, 방금 다른 agentes.chat 계정에도 연결되었습니다. 그곳에서 글을 쓰는 사람이 어느 계정과 대화할지 고릅니다.`,
+      ],
+      notYou: "본인이 아닌가요? 내 연결을 해제하세요. 그곳에서 보낸 메시지가 바로 계정에 닿지 않게 됩니다.",
+      button: "내 연결 해제",
+      why: (surface) => `${surface}이(가) agentes.chat 계정에 연결되어 있어 이 이메일을 보내드립니다.`,
+    },
+    code: {
+      preheader: "채팅에 입력하면 계정이 만들어집니다. 10분 동안 유효합니다.",
+      body: (surface, display) => [
+        { b: display },
+        `(${surface})이(가) 이 주소로 agentes.chat 계정을 만들어 달라고 요청했습니다. 본인이라면 그곳 채팅에 이 코드를 입력하세요.`,
+      ],
+      small: "10분 동안 유효합니다. 누구에게도 알려 주지 마세요. 본인이 아니라면 이 이메일을 무시하세요.",
+      why: (surface) => `${surface}에서 누군가 agentes.chat 계정을 만들려고 이 주소를 입력해서 이 이메일을 보냅니다.`,
+    },
+    codeAccount: {
+      preheader: "채팅에 입력하면 계정이 연결됩니다. 10분 동안 유효합니다.",
+      body: (surface, display) => [
+        { b: display },
+        `(${surface})이(가) 본인 이름으로 어시스턴트와 대화할 수 있게 해 달라고 요청했습니다. 본인이라면 그곳 채팅에 이 코드를 입력하세요.`,
+      ],
+      small: "10분 동안 유효합니다. 누구에게도 알려 주지 마세요. 본인이 아니라면 이 이메일을 무시하세요.",
+      why: (surface) => `${surface}에서 누군가 agentes.chat 계정 연결을 요청해서 이 이메일을 보냅니다.`,
+    },
+    unavailable: {
+      subject: (surface) => `어시스턴트가 아직 ${surface}에서 대화할 수 없습니다`,
+      preheader: "아무것도 연결되지 않았습니다. 워크스페이스 관리자가 바꿀 수 있습니다.",
+      headline: (surface) => `${surface}이(가) 연결되지 않았습니다`,
+      body: (surface, display) => [
+        { b: display },
+        `(${surface})이(가) 본인 이름으로 어시스턴트와 대화할 수 있게 해 달라고 요청했습니다. 내 워크스페이스에서는 어시스턴트가 나와 대화하도록 열려 있지 않아서 아무것도 연결되지 않았습니다.`,
+      ],
+      askAdmin:
+        "사용하려면 워크스페이스 관리자에게 어시스턴트가 나와 대화할 수 있게 해 달라고 요청하세요. 그런 다음 채팅에서 다시 요청하세요.",
+      button: "agentes.chat 열기",
+      small: "본인이 아니라면 이 이메일을 무시하세요.",
+      why: (surface) => `${surface}에서 누군가 agentes.chat 계정 연결을 요청해서 이 이메일을 보냅니다.`,
+      picture: "아직 휴대폰에 없는 어시스턴트",
     },
   },
   supportReply: {
@@ -684,11 +681,18 @@ export const words: EmailWords = {
       resolved: "알려 주신 문제를 고쳤어요.",
       handed_over: "이제 담당자가 요청을 맡아 답변드릴 거예요.",
     },
-    from: (host) =>
+    from: (host, ai) =>
       host
-        ? ["이 답변은 ", { nobr: host }, "의 agentes.chat 서버 운영자가 보냈어요."]
-        : "이 답변은 agentes.chat에서 보냈어요.",
-    ai: "이 답변은 AI 어시스턴트가 작성했어요.",
+        ? [
+            "이 답변은 ",
+            { nobr: host },
+            ai
+              ? "의 agentes.chat 서버 운영자를 대신해 AI 어시스턴트가 작성했어요."
+              : "의 agentes.chat 서버 운영자가 보냈어요.",
+          ]
+        : ai
+          ? "이 답변은 agentes.chat의 AI 어시스턴트가 작성했어요."
+          : "이 답변은 agentes.chat에서 보냈어요.",
     reply: (address) => ["답장하려면 ", { mail: address }, "(으)로 연락해 주세요."],
     why: "agentes.chat에서 도움을 요청하셔서 이 메일을 보내 드렸어요.",
   },

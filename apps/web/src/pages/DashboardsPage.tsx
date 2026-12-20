@@ -1,18 +1,17 @@
 import type { DashboardSummary } from "@agenteschat/client";
 import { dashboardGroups, useDashboards, useMembers } from "@agenteschat/client";
-import { relativeTime } from "@agenteschat/client/lib/format";
-import { Button, EmptyState, GroupHeading, Icon, PageHeader } from "@agenteschat/ui";
+import { Button, EmptyState, FactLine, GroupHeading, Icon, PageHeader } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AskAgentButton } from "@/components/AskAgentButton";
 import { DashboardThumb } from "@/components/dashboards/DashboardThumb";
 import { NewDashboardDialog } from "@/components/dashboards/NewDashboardDialog";
-import { OwnerLine, roleNames, useCustomRoles } from "@/components/dashboards/parts";
+import { BoardFacts, roleNames, useCustomRoles } from "@/components/dashboards/parts";
 import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
-import { useNow } from "@/hooks/useNow";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
+import { usePageTitle } from "@/lib/page-title";
 import "./dashboards.css";
 
 /**
@@ -24,6 +23,7 @@ import "./dashboards.css";
 export function DashboardsPage() {
   const { t } = useTranslation();
   const { org, me } = useOrg();
+  usePageTitle([t("dashboards.title")]);
   const list = useDashboards(org.id);
   const members = useMembers(org.id);
   const roles = useCustomRoles(org.id);
@@ -38,12 +38,18 @@ export function DashboardsPage() {
       <DashboardThumb thumbs={list.data.home?.thumbs ?? []} />
       <span className="db-card__text">
         <span className="db-card__title">
-          <Icon name="home" size={16} />
+          <Icon name="home" size={16} tone="muted" />
           {t("dashboards.home")}
         </span>
-        <span className="db-card__meta">
-          <span>{t("dashboards.meta.widgets", { count: list.data.home?.widgetCount ?? 0 })}</span>
-        </span>
+        <FactLine
+          facts={[
+            {
+              key: "widgets",
+              icon: "grid",
+              text: t("dashboards.meta.widgets", { count: list.data.home?.widgetCount ?? 0 }),
+            },
+          ]}
+        />
       </span>
     </>
   );
@@ -51,7 +57,6 @@ export function DashboardsPage() {
     <div className="page page--list dashboards">
       <PageHeader
         title={t("dashboards.title")}
-        meta={t("dashboards.subtitle")}
         actions={
           !(list.data && onlyHome) && (
             <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
@@ -102,9 +107,10 @@ export function DashboardsPage() {
           )}
           <BoardGroup
             title={t("dashboards.groups.workspace")}
-            hint={t("dashboards.groups.workspaceHint")}
+            hint={null}
             boards={groups.workspace}
             homeId={list.data.homeDashboardId}
+            defaultId={list.data.defaultDashboardId}
           />
           <BoardGroup
             title={t("dashboards.groups.roles")}
@@ -114,7 +120,7 @@ export function DashboardsPage() {
           />
           <BoardGroup
             title={t("dashboards.groups.mine")}
-            hint={t("dashboards.groups.mineHint")}
+            hint={null}
             boards={groups.mine}
             homeId={list.data.homeDashboardId}
           />
@@ -130,20 +136,22 @@ function BoardGroup({
   hint,
   boards,
   homeId,
+  defaultId,
 }: {
   title: string;
   hint: string | null;
   boards: DashboardSummary[];
   /** The board on Início, marked "On Home". */
   homeId: string | null;
+  defaultId?: string | null | undefined;
 }) {
   if (boards.length === 0) return null;
   return (
     <section className="db-group" aria-label={title}>
-      <GroupHeading title={title} count={boards.length} note={hint} />
+      <GroupHeading title={title} hint={hint ? { name: hint, text: hint, icon: "person" } : undefined} />
       <div className="db-list">
         {boards.map((b) => (
-          <BoardCard key={b.id} board={b} onHome={b.id === homeId} />
+          <BoardCard key={b.id} board={b} onHome={b.id === homeId} workspaceDefault={b.id === defaultId} />
         ))}
       </div>
     </section>
@@ -151,10 +159,17 @@ function BoardGroup({
 }
 
 /** A board on the list: its thumbnail, its title (a lock when not the whole workspace's), who made it, its size. */
-function BoardCard({ board: b, onHome = false }: { board: DashboardSummary; onHome?: boolean }) {
-  const { t, i18n } = useTranslation();
+function BoardCard({
+  board: b,
+  onHome,
+  workspaceDefault,
+}: {
+  board: DashboardSummary;
+  onHome: boolean;
+  workspaceDefault: boolean;
+}) {
+  const { t } = useTranslation();
   const { org } = useOrg();
-  const now = useNow(60_000);
   return (
     <Link
       to="/org/$orgId/dashboards/$dashboardId"
@@ -166,7 +181,7 @@ function BoardCard({ board: b, onHome = false }: { board: DashboardSummary; onHo
       <span className="db-card__text">
         <span className="db-card__title">
           <span className="db-card__name">{b.title}</span>
-          {b.audience !== "workspace" && <Icon name="lock" size={14} />}
+          {b.audience !== "workspace" && <Icon name="lock" size={14} tone="muted" />}
         </span>
         {onHome && (
           <span className="ac-chip db-card__home">
@@ -174,15 +189,19 @@ function BoardCard({ board: b, onHome = false }: { board: DashboardSummary; onHo
             {t("dashboards.onHome")}
           </span>
         )}
-        <span className="db-card__meta">
-          <OwnerLine owner={b.owner} mine={b.mine} />
-          <span>
-            {[
-              t("dashboards.meta.widgets", { count: b.widgetCount }),
-              t("dashboards.meta.updated", { when: relativeTime(t, i18n.language, b.updatedAt, new Date(now)) }),
-            ].join(" · ")}
+        {workspaceDefault && (
+          <span className="ac-chip db-card__home">
+            <Icon name="globe" size={14} />
+            {t("dashboards.workspaceDefault")}
           </span>
-        </span>
+        )}
+        {/* Only yours: who made it goes without saying. */}
+        <BoardFacts
+          owner={b.audience === "private" ? null : b.owner}
+          mine={b.mine}
+          widgets={b.widgetCount}
+          updatedAt={b.updatedAt}
+        />
       </span>
     </Link>
   );

@@ -132,11 +132,18 @@ export function PreviewSearch() {
 }
 
 /** How many stand-in rows each section's sheet lists, as its tab root does. */
-const SECTION_ROWS: Record<SheetSection, number> = { drive: 6, agents: 30, activity: 12, members: 10, connectors: 14 };
+const SECTION_ROWS: Record<SheetSection, number> = {
+  drive: 6,
+  agents: 30,
+  activity: 12,
+  members: 10,
+  connectors: 14,
+  store: 14,
+};
 
 /**
  * Measuring builds only: a section's first screen in its sheet, as the app's (`section/[name]`): its tab root's
- * large-title screen (Connectors' grouped one) over stand-in rows, with no toolbar, the sheet's close leading its bar
+ * large-title screen (Apps' and the app store's grouped one) over stand-in rows, with no toolbar, the sheet's close leading its bar
  * (`SheetRoot`).
  */
 export function PreviewSection({ name }: { name: SheetSection }) {
@@ -144,14 +151,14 @@ export function PreviewSection({ name }: { name: SheetSection }) {
   const title = t(SECTION_TITLE[name]);
   return (
     <SheetRoot>
-      {name === "connectors" ? (
+      {name === "connectors" || name === "store" ? (
         <PushedLargeTitle
           title={title}
           grouped
           actions={[{ icon: "plus", sf: "plus", label: "Adicionar", onPress: () => {} }]}
         >
           <GroupedList>
-            {Array.from({ length: SECTION_ROWS.connectors }, (_, i) => (
+            {Array.from({ length: SECTION_ROWS[name] }, (_, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: rows that stand for a list, in order
               <GroupedRow key={i} icon="plug" label={`Serviço ${i + 1}`} chevron onPress={() => {}} />
             ))}

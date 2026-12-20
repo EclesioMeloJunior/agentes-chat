@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { and, eq, schema, sql } from "@agenteschat/db";
-import { costNanoUsd } from "@agenteschat/providers";
+import { costNanoUsd, pricedModelOf, summedCostNanoUsd } from "@agenteschat/providers";
 import {
   addChannelMember,
   drainOutbox,
@@ -142,6 +142,25 @@ test("a plan's turn counts for the person at what it would cost through the API"
   expect(report.people.find((p) => p.userId === member.id)).toMatchObject({ estimated: true });
   // Their drawer says the same of their month.
   expect((await personUsageDetail(f.db, f.owner.id, f.org.id, member.id)).estimated).toBe(true);
+});
+
+test("a plan's turn on a model newer than the catalog still counts, at its maker's most expensive", async () => {
+  f = await setup();
+  const member = await addMember(f.db, f.org.id, "member");
+  await recordPlanUsage(f.db, {
+    orgId: f.org.id,
+    agentId: f.agent.id,
+    personId: member.id,
+    provider: "claude_code",
+    model: "claude-zephyr-1",
+    inputTokens: 1000,
+    outputTokens: 100,
+  });
+  const priced = pricedModelOf("claude-zephyr-1");
+  expect(priced?.estimated).toBe(true);
+  const estimate = summedCostNanoUsd(priced?.id ?? "", { ...usage, cacheReadTokens: 0, cacheWriteTokens: 0 });
+  expect(estimate).toBeGreaterThan(callCost);
+  expect((await month(f, member.id))?.spentNanoUsd).toBe(estimate);
 });
 
 test("at the limit the agent posts the card instead of answering, and a raise turns it into go on", async () => {

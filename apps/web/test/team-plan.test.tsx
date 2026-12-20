@@ -148,17 +148,20 @@ describe("answers to tap", () => {
 });
 
 describe("the team card", () => {
-  test("each agent with its channel (new ones marked), the routines, the skills and what waits", async () => {
+  test("each agent with its channel (new ones marked); the routines, the skills and what waits under Ver detalhes", async () => {
     await openDm(lodiDm());
     const card = teamCard();
     expect(card.hasAttribute("data-ask-mine")).toBe(true);
     expect(card.textContent).toContain("3 agentes para a Acme, cada um no seu canal.");
     expect(card.textContent).toContain("Responde os clientes no WhatsApp e no e-mail.");
     expect(card.textContent).toContain("atendimentonovo");
+    // The agents at a glance; no count repeating them.
+    expect(card.textContent).not.toContain("Tom de voz");
+    expect(card.textContent).not.toContain("2 agentes · 1 canal novo · 2 rotinas");
+    await click(within(card).getByRole("button", { name: "Ver detalhes" }), 2);
     expect(card.textContent).toContain("Tom de voz · como a Acme fala");
     expect(card.textContent).toContain("As respostas da Iara esperam a sua aprovação.");
     expect(card.textContent).toContain("eu conto aqui como foi a semana do time");
-    expect(card.textContent).toContain("2 agentes · 1 canal novo · 2 rotinas");
     for (const name of ["Criar o time", "Ver como mapa", "Descartar", "Ajustar Iara", "Ajustar Ada"])
       expect(within(card).getByRole("button", { name })).toBeTruthy();
     // Each agent a MediaRow: the face, the name and the role on one line, its channel and Ajustar at that line's end

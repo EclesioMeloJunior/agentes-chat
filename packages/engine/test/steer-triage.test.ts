@@ -92,6 +92,36 @@ describe("steerHandling", () => {
     expect(offered(unasked.seen[0])).not.toContain("elsewhere");
   });
 
+  test("knowing who else is in the channel, a request to a colleague by name leaves at the usual bar", async () => {
+    const others = [
+      { name: "Sofia", handle: "sofia", agent: true },
+      { name: "Maria Souza", handle: "maria", agent: false },
+    ];
+    const toSofia = { ...input, text: "sofia faz a capa do relatório", shared: { fromAsker: true, others } };
+    const leaning: JudgeAnswer = { choice: "elsewhere", probabilities: { elsewhere: STEER_SURE + 0.05, add: 0.3 } };
+    const asked = asking(leaning);
+    expect(await steerHandling(asked.judge, toSofia)).toBe("elsewhere");
+    expect(asked.seen[0]?.state).toMatchObject({
+      others_in_channel: "Sofia (AI agent), Maria Souza (person)",
+      message_names: "Sofia (AI agent)",
+    });
+    // A person called, a colleague named further on (someone to ask), or this agent named too: the higher bar stands.
+    for (const text of [
+      "maria, viu o e-mail do cliente?",
+      "pergunta pra sofia se a capa ficou pronta",
+      "sofia já mandou a capa, dev, usa ela",
+    ]) {
+      const named = asking(leaning);
+      expect(await steerHandling(named.judge, { ...toSofia, text })).toBe("add");
+      expect(named.seen[0]?.state.message_names).toBeDefined();
+    }
+    // Naming nobody here, nothing is said to be named.
+    const none = asking(leaning);
+    expect(await steerHandling(none.judge, { ...toSofia, text: "pessoal, almoço?" })).toBe("add");
+    expect(none.seen[0]?.state.others_in_channel).toBe("Sofia (AI agent), Maria Souza (person)");
+    expect(none.seen[0]?.state.message_names).toBeUndefined();
+  });
+
   test("without the task it says the agent is at work; nothing written asks nothing", async () => {
     const bare = asking({ choice: "stop", probabilities: { stop: 0.9 } });
     expect(await steerHandling(bare.judge, { ...input, text: "para", task: null })).toBe("stop");
@@ -383,6 +413,41 @@ describe("a message sent while the agent works", () => {
       .from(schema.routingDecisions)
       .where(eq(schema.routingDecisions.messageId, named.sent.id));
     expect(routed?.selectedAgentIds).toEqual([other.id]);
+  });
+
+  test("the triage knows who works here: a request to another agent by name leaves the task for that agent", async () => {
+    const { run, threadId } = await working();
+    const other = await createAgent(
+      f.db,
+      f.owner.id,
+      f.org.id,
+      { name: "Sofia", handle: "sofia" },
+      {
+        model: "claude-sonnet-5-5",
+      },
+    );
+    await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: other.id });
+    const seen: JudgeRequest[] = [];
+    // Leaning that way, short of the bar for a line that names no colleague (`ELSEWHERE_SURE`).
+    const judge: Judge = {
+      name: "fake",
+      ask: async (request): Promise<Record<string, JudgeAnswer>> => {
+        seen.push(request);
+        return request.kind === "steer_triage"
+          ? { handling: { choice: "elsewhere", probabilities: { elsewhere: STEER_SURE + 0.05 } } }
+          : {};
+      },
+    };
+    const body = "sofia faz uma capa nova pro relatório de vendas";
+    const { sent } = await send(threadId, body, judge);
+    const asked = seen.find((r) => r.kind === "steer_triage");
+    // Its colleague by name, never the agent at work nor the writer.
+    expect(asked?.state.message_names).toBe("Sofia (AI agent)");
+    expect(String(asked?.state.others_in_channel)).toContain("Sofia (AI agent)");
+    expect(String(asked?.state.others_in_channel)).not.toContain(f.agent.name);
+    expect((await runById(run.id))?.pendingMessageIds).not.toContain(sent.id);
+    const [job] = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, ROUTE_RELEASED_JOB));
+    expect(job?.payload).toEqual({ messageId: sent.id, agentId: f.agent.id });
   });
 
   test("a line for the agent, or one the judge isn't sure of, stays in the task as before", async () => {

@@ -17,3 +17,13 @@ export function firstUseCopy(place: EmptyPlace, acts: boolean, personal = false)
     text: `mobile.empty.${place}.${own(viewer ? "viewerText" : "text")}`,
   } as const;
 }
+
+/** A page has room for a title and a hint. In a section the surrounding content already provides the context. */
+export function loadFailure(size: "inline" | "panel" | "page" = "inline") {
+  return {
+    size,
+    title: size === "page" ? "mobile.common.loadFailedTitle" : "mobile.common.loadFailed",
+    subtitle: size === "page" ? "mobile.common.loadFailedHint" : null,
+    variant: size === "inline" ? "secondary" : "primary",
+  } as const;
+}

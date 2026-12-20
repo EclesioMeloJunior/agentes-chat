@@ -1,18 +1,22 @@
 import { splitChannelRefs } from "@agenteschat/client/lib/channel-refs";
 import { loneIdRef, splitIdRefs } from "@agenteschat/client/lib/id-refs";
-import { linkPill } from "@agenteschat/client/lib/link-pills";
+import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
 import { headingId, INLINE, MENTION, parseMarkdown, parseWikiToken, SAFE_URL } from "@agenteschat/client/lib/markdown";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
+import { splitPhones } from "@agenteschat/client/lib/phones";
+import { CLOSE_QUOTE, OPEN_QUOTE, splitQuoted, wholeQuote } from "@agenteschat/client/lib/quoted-words";
 import { BoundedMap } from "@agenteschat/ui";
 import { type ReactNode, useMemo } from "react";
+import { AppLink } from "@/chat/AppLink";
 import { FileRef } from "@/chat/FileRef";
-import { LinkPill } from "@/chat/LinkPill";
+import { LinkPill, SitePill } from "@/chat/LinkPill";
 import { MessageRef } from "@/chat/MessageRef";
 import { MermaidOrCode } from "@/components/artifacts/Mermaid";
 import { ChartOrCode } from "@/components/ChartBlock";
 import { CodeBlock } from "@/components/CodeBlock";
 import { TableCard } from "@/components/TableCard";
 import { ownOrigins } from "@/lib/public-origin";
+import { inAppPath } from "@/lib/web-push";
 
 /**
  * A small, safe Markdown renderer for chat messages and artifact documents
@@ -36,8 +40,32 @@ export type EmbedRenderer = (target: string, key: string, block: boolean) => Rea
  */
 export type IdRenderer = (id: string, text: string, key: string, shown?: ReactNode) => ReactNode;
 
-/** Internal ids first (`idRef`), then `#channel` references, then @mentions. */
+/**
+ * Quotes keep the surrounding emphasis. Read references inside the marks so a leading @mention or
+ * `#channel` still works.
+ */
 function withRefs(
+  text: string,
+  key: string,
+  mention?: MentionRenderer,
+  channel?: ChannelRenderer,
+  idRef?: IdRenderer,
+): ReactNode[] {
+  const quoted = splitQuoted(text);
+  if (quoted.length === 1 && !quoted[0]?.quoted) return refsIn(text, key, mention, channel, idRef);
+  const out: ReactNode[] = [];
+  let n = 0;
+  for (const part of quoted) {
+    const at = `${key}-q${n++}`;
+    if (part.quoted) out.push(OPEN_QUOTE);
+    out.push(...refsIn(part.text, at, mention, channel, idRef));
+    if (part.quoted) out.push(CLOSE_QUOTE);
+  }
+  return out;
+}
+
+/** Internal ids first (`idRef`), then `#channel` references, then @mentions. */
+function refsIn(
   text: string,
   key: string,
   mention?: MentionRenderer,
@@ -48,7 +76,7 @@ function withRefs(
   if (idRef && parts.some((p) => p.id !== undefined)) {
     return parts.flatMap((part, i) =>
       part.id === undefined
-        ? withRefs(part.text, `${key}-x${i}`, mention, channel)
+        ? refsIn(part.text, `${key}-x${i}`, mention, channel)
         : [idRef(part.id, part.text, `${key}-id${i}`)],
     );
   }
@@ -61,17 +89,38 @@ function withRefs(
 }
 
 function withMentions(text: string, key: string, mention?: MentionRenderer): ReactNode[] {
-  if (!mention) return withRuns(text, key);
+  if (!mention) return withPhones(text, key);
   const out: ReactNode[] = [];
   let last = 0;
   let n = 0;
   for (const m of text.matchAll(MENTION)) {
     const start = (m.index ?? 0) + (m[1]?.length ?? 0);
-    if (start > last) out.push(...withRuns(text.slice(last, start), `${key}-p${n}`));
+    if (start > last) out.push(...withPhones(text.slice(last, start), `${key}-p${n}`));
     out.push(mention(m[2] ?? "", `${key}-m${n++}`));
     last = start + 1 + (m[2]?.length ?? 0);
   }
-  if (last < text.length) out.push(...withRuns(text.slice(last), `${key}-p${n}`));
+  if (last < text.length) out.push(...withPhones(text.slice(last), `${key}-p${n}`));
+  return out;
+}
+
+/** Phone numbers in the words (`splitPhones`) as links that call them; the rest as `withRuns` reads it. */
+function withPhones(text: string, key: string): ReactNode[] {
+  const parts = splitPhones(text);
+  if (parts.length === 1) return withRuns(text, key);
+  const out: ReactNode[] = [];
+  let n = 0;
+  for (const part of parts) {
+    const at = `${key}-w${n++}`;
+    if (!part.tel) {
+      out.push(...withRuns(part.text, at));
+      continue;
+    }
+    out.push(
+      <a key={at} href={part.tel} className="ac-link">
+        {part.text}
+      </a>,
+    );
+  }
   return out;
 }
 
@@ -101,9 +150,9 @@ function withRuns(text: string, key: string): ReactNode[] {
 }
 
 /**
- * A link opens in a new tab; one to a message or a file here (`parseMessageLink`, `parseFileLink`) is its pill, opening
- * in the app. `bare`: an
- * address written as it is, shown as its service's pill when its shape is known (`linkPill`).
+ * A link opens in a new tab; one to a message or a file here (`parseMessageLink`, `parseFileLink`) is its pill, and any
+ * other page here (`AppLink`) opens in this tab, both in the app. `bare`: an address written as it is, shown as its
+ * service's pill when its shape is known (`linkPill`).
  */
 function link(href: string, key: string, children: ReactNode, bare = false) {
   const message = parseMessageLink(href, ownOrigins());
@@ -112,6 +161,16 @@ function link(href: string, key: string, children: ReactNode, bare = false) {
   if (file) return <FileRef key={key} link={file} />;
   const pill = bare ? linkPill(href) : null;
   if (pill) return <LinkPill key={key} href={href} pill={pill} />;
+  // Any other site written bare: its icon and a few words, as a known service's pill.
+  const site = bare && !ownOrigins().some((o) => href.startsWith(o)) ? sitePill(href) : null;
+  if (site) return <SitePill key={key} href={href} pill={site} />;
+  const own = inAppPath(href, ownOrigins());
+  if (own)
+    return (
+      <AppLink key={key} path={own} className="ac-link">
+        {children}
+      </AppLink>
+    );
   return (
     <a key={key} href={href} target="_blank" rel="noopener noreferrer" className="ac-link">
       {children}
@@ -290,8 +349,13 @@ export function Markdown({
           </H>
         );
       }
-      case "paragraph":
+      case "paragraph": {
+        // In a message, a paragraph that is one quotation (a message the agent sent, a caption) reads as a quote, its
+        // marks left out.
+        const quoted = message ? wholeQuote(b.text) : null;
+        if (quoted) return <blockquote key={k}>{inline(quoted, k)}</blockquote>;
         return <p key={k}>{inline(b.text, k)}</p>;
+      }
       case "code": {
         const lang = b.lang.toLowerCase();
         if (lang === "chart") return <ChartOrCode key={k} text={b.text} />;

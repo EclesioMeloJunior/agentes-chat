@@ -113,7 +113,6 @@ function useGifLabels(): GifPickerLabels {
       error: t("media.gifs.error"),
       retry: t("media.gifs.retry"),
       attribution: t("media.gifs.attribution"),
-      hint: t("media.gifs.hint"),
     }),
     [t],
   );
@@ -184,7 +183,6 @@ function useStickerLabels(): StickerPickerLabels {
       search: t("media.stickers.search"),
       clearSearch: t("media.stickers.clear"),
       empty: t("media.stickers.empty"),
-      foot: t("media.stickers.foot"),
       ...stickerWords(t),
       sticker: (name: string, mood: StickerMood) => stickerLabel(t, name, mood),
     }),

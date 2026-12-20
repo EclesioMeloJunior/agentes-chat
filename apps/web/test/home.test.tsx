@@ -138,7 +138,15 @@ function busy() {
       {
         agentId: ADA_ID,
         presence: "busy",
-        status: { by: "self", text: "Revisando o PR #12", kind: null, subject: null, emoji: "🔎", until: null },
+        status: {
+          by: "self",
+          text: "Revisando o PR #12",
+          kind: null,
+          subject: null,
+          emoji: null,
+          icon: "gitPull",
+          until: null,
+        },
         activeAt: ago(0),
       },
       { agentId: ATLAS_ID, presence: "online", status: null, activeAt: ago(3) },
@@ -214,6 +222,60 @@ const section = (name: string) => screen().getByRole("region", { name });
 const rows = (name: string) => within(section(name)).getAllByRole("listitem");
 
 describe("Início", () => {
+  test("the two fixed tiles fold independently, keep their counts, and return for Organize", async () => {
+    const { api, state } = busy();
+    await renderApp(`/org/${ORG_ID}/home`, { api });
+    await settle(6);
+    const waiting = "Esperando você";
+    const working = "Trabalhando agora";
+    for (const name of [waiting, working]) {
+      const tile = within(section(name));
+      await click(tile.getByRole("button", { name, expanded: true }));
+      expect(tile.queryByRole("list")).toBeNull();
+      expect(tile.getByRole("heading").textContent).toContain(name === waiting ? "4" : "1");
+      expect(tile.getByRole("button", { name, expanded: false })).toBeTruthy();
+    }
+    expect(within(section(working)).getByRole("link", { name: "Abrir no gerenciador" })).toBeTruthy();
+    await click(screen().getByRole("button", { name: "Organizar" }));
+    expect(rows(waiting)).toHaveLength(4);
+    expect(rows(working)).toHaveLength(1);
+    await click(screen().getByRole("button", { name: "Pronto" }));
+    await click(within(section(waiting)).getByRole("button", { name: waiting, expanded: false }));
+    expect(rows(waiting)).toHaveLength(4);
+    expect(within(section(working)).queryByRole("list")).toBeNull();
+    expect(state.calls.some((c) => c.method === "dashboards.saveLayout")).toBe(false);
+  });
+
+  test("empty tiles explain what appears here and let me go straight to the composer", async () => {
+    const state = seedState();
+    state.notifications = [];
+    await renderApp(`/org/${ORG_ID}/home`, { api: backend(state) });
+    await settle(6);
+    expect(section("Esperando você").textContent).toContain("Pedidos de aprovação, perguntas e menções");
+    expect(within(section("Esperando você")).getByRole("link", { name: "Caixa de entrada" }).getAttribute("href")).toBe(
+      `/org/${ORG_ID}/notifications`,
+    );
+    const working = within(section("Trabalhando agora"));
+    expect(working.getByText("Nenhum agente trabalhando agora")).toBeTruthy();
+    expect(working.getByText("Quando um agente começar uma tarefa, ela aparece aqui.")).toBeTruthy();
+    await click(working.getByRole("button", { name: "Peça a um agente" }));
+    expect(document.activeElement).toBe(within(section("Peça a um agente")).getByRole("textbox"));
+  });
+
+  test("the empty message waits for an answer and does not invite a member without an agent to send", async () => {
+    const api = backend(seedState({ agents: [] }));
+    const runs = Promise.withResolvers<WorkingRun[]>();
+    api.working = { list: () => runs.promise };
+    await renderApp(`/org/${ORG_ID}/home`, { api });
+    await settle(5);
+    const working = within(section("Trabalhando agora"));
+    expect(working.queryByText("Nenhum agente trabalhando agora")).toBeNull();
+    await act(async () => runs.resolve([]));
+    await settle(4);
+    expect(working.getByText("Nenhum agente trabalhando agora")).toBeTruthy();
+    expect(working.queryByRole("button", { name: "Peça a um agente" })).toBeNull();
+  });
+
   test("what waits on me first, then who works, what got done and what comes next", async () => {
     const { api, state } = busy();
     const { router, services } = await renderApp(`/org/${ORG_ID}/home`, { api });
@@ -250,7 +312,9 @@ describe("Início", () => {
     const working = rows("Trabalhando agora");
     expect(working).toHaveLength(1);
     expect(working[0]?.textContent).toContain("Ada");
-    expect(working[0]?.textContent).toContain("🔎 Revisando o PR #12");
+    // Its line after our icon, never an emoji (ADR 0084, addendum of 2026-12-13).
+    expect(working[0]?.textContent).toContain("Revisando o PR #12");
+    expect(working[0]?.querySelector(".home-row__sub .home-row__sub-icon")).not.toBeNull();
     expect(working[0]?.textContent).toContain("#eng · há 3 min");
     expect(
       within(working[0] as HTMLElement)

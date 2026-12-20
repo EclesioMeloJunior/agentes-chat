@@ -18,6 +18,7 @@ import {
   machineExecutors,
   pauseMission,
   postPersonMessage,
+  progressNoteOf,
   setAgentAudience,
   setMissionExecutor,
   setParticipant,
@@ -104,6 +105,7 @@ const agentScript = (req: { messages: { content: unknown }[]; system: unknown })
               { id: "tests", title: "Tests pass", status: "todo" },
               { id: "ship", title: "Ship", status: "todo" },
             ],
+            progress_note: "done: read the repo (expo, 3 screens)\nnext: tests",
           },
         },
         { name: "report", input: { summary: "Build and ship the app." } },
@@ -171,6 +173,12 @@ describe("missions with executor agent (ADR 0029)", () => {
     expect(runner.started).toHaveLength(0);
     expect(mission.planVersion).toBe(1);
     expect(mission.planTotal).toBe(2);
+    expect(mission.progressNote).toBe("done: read the repo (expo, 3 screens)\nnext: tests");
+    // Only the mission's own agent reads it: another agent brought into the thread has none.
+    const noteOf = (agentId: string) =>
+      progressNoteOf(f.db, { orgId: f.org.id, agentId, threadRootId: mission.threadRootId });
+    expect(await noteOf(mission.agentId)).toBe(mission.progressNote);
+    expect(await noteOf(crypto.randomUUID())).toBeNull();
     let lines = await threadMessages(mission.threadRootId);
     expect(lines.some((m) => (m.meta.missionReport as { executor?: string } | undefined)?.executor === "agent")).toBe(
       true,
@@ -195,6 +203,14 @@ describe("missions with executor agent (ADR 0029)", () => {
     expect(woken?.hop).toBe(1);
     const [decision] = await f.db.select().from(schema.missionDecisions);
     expect(decision).toMatchObject({ status: "pending", taskId: null, question: "Ship to stores now?" });
+    // Woken again, it reads its progress note first, in the mission's brief.
+    expect(
+      f.provider.calls.some((c) =>
+        JSON.stringify(c.request.system).includes(
+          "Your progress note (from your last update_plan):\\ndone: read the repo",
+        ),
+      ),
+    ).toBe(true);
 
     // The owner decides: the agent is woken with it and asks approval for the merge (an ADR 0015 approval of its run).
     await chooseDecision(md(), f.owner.id, f.org.id, mission.id, decision?.id as string, "Later");

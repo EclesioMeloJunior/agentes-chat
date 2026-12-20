@@ -6,8 +6,11 @@ import { toolActivity } from "../src/lib/activity";
 
 const ENGINE = join(import.meta.dir, "../../engine/src");
 
-/** Not tools a person reads about: the choice to stay silent, and an approval rule's own name. */
-const NO_LINE = new Set(["pass", "command"]);
+/**
+ * Not tools a person reads about: the choice to stay silent, an approval rule's own name, and the plan ask's approval
+ * (`PLAN_ANSWER_TOOL`), which no run calls.
+ */
+const NO_LINE = new Set(["pass", "command", "answer_with_plan"]);
 
 /** Every tool the engine defines: `name: "…"` in its tool files, the `*_TOOL` names, and `BUILTIN_TOOL_INFO`. */
 function engineTools() {
@@ -45,6 +48,14 @@ describe("the engine's tools and the words for them", () => {
     const { activity, work } = en.chat;
     const kinds = new Set(tools.map((name) => toolActivity(name).kind));
     expect([...kinds].filter((k) => !(k in activity) || !(k in work.step))).toEqual([]);
+  });
+
+  test("board and wiki lookups read locally, and a public link asks for approval", () => {
+    for (const prefix of ["", "mcp__agentes__"]) {
+      expect(toolActivity(`${prefix}list_issue_columns`)).toEqual({ kind: "readingIssues" });
+      expect(toolActivity(`${prefix}list_wiki_pages`)).toEqual({ kind: "readingWiki" });
+      expect(toolActivity(`${prefix}request_public_link`)).toEqual({ kind: "requestingApproval" });
+    }
   });
 
   test("the line before slow work (`say_now`, ADR 0207) is found and reads as posting a message", () => {

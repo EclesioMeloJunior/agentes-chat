@@ -105,10 +105,13 @@ describe("an admin on someone else's agent", () => {
       ["Chaves de API", "Claude da Acme", false, false],
     ]);
     expect(rows[1]?.sub).toBe("Max · de João");
-    // Adding one here is a key's only: a plan's sign-in is the owner's (ADR 0160, addendum).
+    // Adding one here: every AI listed but off, on a computer where only someone else adds accounts; the API key is
+    // the one added from here, in this same dialog.
     await addAccount(d);
-    expect(within(d).queryByRole("button", { name: /^(Claude|ChatGPT|Gemini)/ })).toBeNull();
-    expect(within(d).getByRole("button", { name: /^Chave de API/ })).toBeTruthy();
+    const ais = within(d).getAllByRole("button", { name: /^(Claude|ChatGPT|Gemini)/ });
+    expect(ais.length).toBeGreaterThan(0);
+    for (const ai of ais) expect((ai as HTMLButtonElement).disabled).toBe(true);
+    expect((within(d).getByRole("button", { name: /^Chave de API/ }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(d).queryByRole("button", { name: /^Entrar/ })).toBeNull();
   });
 });

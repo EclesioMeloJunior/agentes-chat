@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { zoneDisplayName } from "@agenteschat/client/lib/routines";
+import { timezoneName, zoneDisplayName } from "@agenteschat/client/lib/routines";
 import { filterZones, offsetLabel, parseOffsetQuery, zoneOption, zoneOptions } from "@agenteschat/ui";
 
 const at = new Date("2026-10-15T12:00:00Z");
@@ -21,11 +21,35 @@ describe("time zones", () => {
     expect(offsetLabel(-210)).toBe("UTC−3:30");
   });
 
+  test("offsets follow the calendar across midnight, daylight changes and fractional hours", () => {
+    const evening = new Date("2026-12-31T18:15:59.999Z");
+    expect(zoneOption("Asia/Kathmandu", undefined, evening).offsetLabel).toBe("UTC+5:45");
+    expect(zoneOption("Pacific/Kiritimati", undefined, evening).offset).toBe(840);
+    expect(zoneOption("America/Los_Angeles", undefined, new Date("2026-01-01T03:04:59Z")).offset).toBe(-480);
+    expect(zoneOption("Europe/Lisbon", undefined, new Date("2026-03-29T00:59:59Z")).offset).toBe(0);
+    expect(zoneOption("Europe/Lisbon", undefined, new Date("2026-03-29T01:00:00Z")).offset).toBe(60);
+  });
+
+  test("a phone on Etc/UTC or GMT and a workspace on UTC give a single searchable UTC row", () => {
+    const { suggested, rest } = zoneOptions(["Etc/UTC", "GMT", "UTC"], ptName, at, ["UTC", "Etc/GMT", "Europe/London"]);
+    expect(suggested.map((o) => o.zone)).toEqual(["UTC"]);
+    expect(rest.map((o) => o.zone)).toEqual(["Europe/London"]);
+    expect(filterZones(suggested, "gmt")).toHaveLength(1);
+    expect(filterZones(suggested, "etc/utc")).toHaveLength(1);
+  });
+
   test("suggested first (no duplicates), the rest by region", () => {
     const { suggested, rest } = zoneOptions(["Europe/Lisbon", "UTC", "Europe/Lisbon"], ptName, at, ZONES);
     expect(suggested.map((o) => o.zone)).toEqual(["Europe/Lisbon", "UTC"]);
     expect(rest.map((o) => o.region)).toEqual(["America", "America", "Asia", "Asia"]);
     expect(rest.map((o) => o.zone)).not.toContain("Europe/Lisbon");
+    // A zone that reads the same as one already suggested (UTC under another id) is suggested once.
+    const twice = zoneOptions(["Europe/Lisbon", "Etc/UTC", "UTC"], ptName, at, ZONES).suggested;
+    expect(twice.map((o) => o.name)).toEqual([ptName("Europe/Lisbon") ?? "Lisbon", "UTC"]);
+    // A phone's "Etc/UTC" and the workspace's "UTC" are one place: one row, and neither under the rest.
+    const twins = zoneOptions(["Etc/UTC", "Europe/Lisbon", "UTC"], ptName, at, ZONES);
+    expect(twins.suggested.map((o) => o.zone)).toEqual(["UTC", "Europe/Lisbon"]);
+    expect(twins.rest.map((o) => o.zone)).not.toContain("UTC");
   });
 
   test("search by city, country words, IANA id or offset", () => {
@@ -73,5 +97,11 @@ describe("time zone groups", () => {
   test("pt-BR and English names", () => {
     expect(zoneDisplayName("America/Sao_Paulo", "pt-BR")).toBe("Horário de Brasília");
     expect(zoneDisplayName("America/Sao_Paulo", "en")).toBe("Brasília time");
+  });
+  test("a zone's words keep a place's capital in every language", () => {
+    expect(timezoneName("America/Sao_Paulo", "en")).toBe("Brasília time");
+    expect(timezoneName("America/Sao_Paulo", "pt-BR")).toBe("horário de Brasília");
+    expect(timezoneName("Europe/Berlin", "pt-BR")).toBe("Berlim");
+    expect(timezoneName("America/New_York", "pt-BR")).toBe("Nova York (Leste dos EUA)");
   });
 });

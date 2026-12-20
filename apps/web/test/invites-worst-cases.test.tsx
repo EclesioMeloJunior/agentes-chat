@@ -126,7 +126,6 @@ describe("People › Convites, worst case", () => {
       email: LONG_EMAIL,
       note: "Oi! Sou a nova analista de atendimento do turno da noite. A Carla me passou o link ontem à tarde.",
       verified: true,
-      confirmed: true,
       link: {
         id: "link-3",
         createdBy: "Ana Beatriz Nascimento",

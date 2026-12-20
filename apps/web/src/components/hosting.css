@@ -40,7 +40,7 @@
   color: var(--muted);
 }
 .hosting-points__foot {
-  color: var(--faint);
+  color: var(--muted);
   font-size: 12.5px;
 }
 .hosting-sheet__none {

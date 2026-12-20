@@ -133,3 +133,81 @@ now.
     one), then one line. No trail of past steps (its reply's block holds them, failures included) and, on the web, no
     stop on the row: the composer's stop is there. The phone keeps "Parar" on its line, its one stop while the rows
     are out of view.
+
+## Addendum (2026-12-07): "waits on you" is what was asked of you
+
+An admin saw "Esperando você" on another person's agent, and "1 espera você" over its tasks in the agent's DM, while
+nothing waited on them: §18 read an approval as theirs whenever they may decide it (`decidableBySql`), and an admin may
+decide every approval. Its inbox item, push and email go only to the agent's owner (`notifiedIds`). The task counts said
+"espera você" for any wait on a person, someone else's ok or answer too.
+
+28. **Asked of you, as the inbox was** (`askedOfSql`, `notifiedIds` in SQL): `you` when the approval was asked of the
+    viewer (the people a request names, else the agent's owner or its owner role's holders, else the admins; a cover of
+    someone asked; never the person whose request it was unless they decide by role), or a question or secret asked of
+    them. Replaces `decidableBySql` in §18 and in a thread's `needsYou` (§19). Who may decide doesn't change: an admin
+    still decides any approval from Aprovações and its card.
+29. **The counts say the same.** "N espera você" on an agent's tasks (the DM's header on the web and the phone, the task
+    manager's rows and chips) counts only tasks whose `work` is `you` (`waitsOnYou`; an older server's, any wait on a
+    person). Someone else's ok reads "Espera aprovação" (`taskManager.state.okOther`) with the clock, in grey: amber and
+    the waiting square stay for what waits on you.
+
+## Addendum (2026-12-08): a person's row always says something
+
+In the web's members column a person who wrote no line had an empty space under the name, next to someone else's
+"🍽️ Almoçando", unless away or busy: the row read as missing something.
+
+30. **No line written, how they appear** (`presenceLine`): "Disponível" while online (`presence.available`; "Online"
+    repeated the Online heading over the rows), else the presence word ("Ausente", "Ocupado", "Fora do escritório",
+    "Offline", "Oculto" to yourself). The same word sits under your name in the sidebar and in "Definir status"'s
+    preview of how others see you. The badge's label and the "Aparecer como" choices still name the state ("Online").
+
+## Addendum (2026-12-13) — Work in conversation lists
+
+31. **A thread shows its own work.** The face of an author or participant wears the aura only when that agent is
+    working in that open thread. The same agent can start several threads and answer in the channel. A run's root
+    alone cannot distinguish those cases. The thread list, live rows after a reconnect and “Parar e fechar” use
+    where the run answers (ADR 0214). A pin shows who wrote the message.
+32. **A return has a destination.** In DM previews and channel member lists, a scheduled return (ADR 0037) appears
+    only for that conversation's main timeline. A thread shows its own return on its chip. The agent's availability
+    and waits still apply across the workspace, and the task manager still lists all returns the viewer can read.
+
+## Addendum (2026-12-13): an agent's line leads with our icon, never an emoji
+
+33. **Our icons, not emoji.** An agent's line on every surface (the header pill, the name under the bar, the members
+    column and sheet, the profile card, Home, a message's author) leads with an icon from the product's own set, in
+    the line's colour: an emoji drew in each system's own style and read as the agent's own words. The kinds of §8 each
+    have one (`AGENT_KIND_ICON` in `packages/client/src/lib/presence.ts`: a task `issue`, a routine `replay`, a channel
+    `comment`, code `code`, long work `bolt`, a wait `clock`, a limit `pause`…). Each must read at 14 px: a branch
+    alone (`pullRequest`) read as a chair, so it is off the list and a pull request is `gitPull`. The phone draws our
+    line icon in place of the system's symbol there (`InlineIcon`, `own`), as the web draws its kit's.
+34. **`set_status` picks an icon by name.** Its `emoji` became `icon`, one of a closed list both apps draw
+    (`AGENT_STATUS_ICONS` in `@agenteschat/ui/presence/status-icons`, held by `apps/mobile/test/status-icons.test.ts`).
+    It is kept in `agents.status_emoji`, the column that predates it; a name off the list, such as an emoji written
+    before, reads as none and the line takes its kind's icon. The API sends it as the line's `icon` and `emoji` as
+    null, so an older app shows its own fallback and never a name as text. A person's status keeps the emoji they
+    picked.
+
+## Addendum (2026-12-14): access for good asks the agent's owner first
+
+A teammate saw "Esperando você" on another person's agent, and found no card for it: the agent had asked its owner, in
+their DM, to turn on a connector it lacked (`request_permission`, ADR 0126 addendum of 2026-11-02 §1). That kind of
+approval skipped §28's "the agent's owner first": everyone who may give access on the agent's page was asked, the owner
+and every admin alike, with an inbox item and a push each.
+
+35. **Access for good asks as every other approval does** (`askedOfSql`, `approverIds` for `notifiedIds`): the agent's
+    owner, or its owner role's holders, when they may give that access on its page (they hold its `decidingKeys` on
+    that agent, `managesAgentSql`); with nobody of theirs who may, everyone who may. Who may decide doesn't change: an
+    admin still turns it on from Aprovações and its card, untold. A cover still never reaches it (ADR 0139).
+
+## Addendum (2026-12-18): a work's line says whose approval it waits on
+
+A person asked an agent for work in a channel. Its approval went to the agent's owner, as §28 asks, yet the line under
+the work said "Esperando sua aprovação" to the person who asked: the work's line (ADR 0121) read an approval as theirs
+whenever the request was theirs. Nothing waited in their inbox or over their composer, so they searched every
+conversation for a card that was never theirs.
+
+36. **The work's line reads §28 too.** A work waiting on an approval carries who it was asked of (`WorkView.approval`,
+    `notifiedIds`), and the line under its anchor, a handed work's line and the agent talk card say "your approval"
+    only to them (`approvalWaitsOn`). Everyone else reads that it waits on an approval, without "your", and the talk
+    card keeps its amber for them alone. An older server sends no list, and the line reads the person who asked as
+    before.

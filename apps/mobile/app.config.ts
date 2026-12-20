@@ -2,11 +2,11 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 import versions from "./versions.json";
 
 /**
- * The app's Expo config. Builds: the "Android build" and "iOS build" workflows on GitHub Actions, or EAS (see
- * README.md). The native projects are made from this file by `expo prebuild` and never committed.
+ * The app's Expo config. Builds: the "Android build" and "iOS build" workflows on GitHub Actions (see README.md).
+ * The native projects are made from this file by `expo prebuild` and never committed.
  * - `EXPO_PUBLIC_API_URL`: the server the app talks to by default (production); people can pick their own.
  * - `EAS_PROJECT_ID`: overrides the EAS project, for those who build with EAS; defaults to ours on expo.dev.
- * - `APP_VARIANT`: "development" | "preview" | "production" (from eas.json or the workflow), so the three install
+ * - `APP_VARIANT`: "development" | "preview" | "production" (from the workflow), so the three install
  *   side by side.
  * - `GOOGLE_SERVICES_JSON`: path to Firebase's google-services.json, for push on Android (FCM).
  * - `ANDROID_VERSION_CODE`: the build's version code, set by the Android workflow (EAS numbers its own builds).
@@ -43,6 +43,7 @@ export const APP_LINK_PATTERNS = [
   "/invite/*",
   "/reset-password",
   "/signup",
+  "/surface-link",
   "/org/*/home",
   "/org/*/dashboards",
   "/org/*/dashboards/*",
@@ -67,6 +68,7 @@ export const APP_LINK_PATTERNS = [
   "/org/*/settings",
   "/org/*/settings/account",
   "/org/*/settings/notifications",
+  "/org/*/settings/links",
   "/org/*/settings/apps",
   "/org/*/settings/general",
   "/org/*/settings/members",
@@ -94,20 +96,15 @@ export const APP_LINK_PATTERNS = [
 const ICONS = "./assets/app-icons";
 // Our EAS project on expo.dev (not a secret: it only names the project).
 const projectId = process.env.EAS_PROJECT_ID ?? "8514d5b3-87e0-4980-89a0-4c692f6f4702";
-// expo-image-picker and expo-camera both set iOS's camera text: one text for both uses.
-const CAMERA_USE = "To take pictures for your conversations and scan QR codes.";
+// expo-image-picker and expo-camera both set iOS's camera text: one text for every use (pictures, QR codes, calls).
+const CAMERA_USE = "To take pictures for your conversations, scan QR codes and show you on camera in calls.";
 
 /**
  * Paths the app no longer has, sent where they live now so a stale link, notification or restored URL never lands on
- * "not found": the old Início and Conversas routes to Conversas (`/`), the old Threads tab (`agenteschat://threads`)
- * to its list, pushed over the tabs (the Drive took its tab: ADR 0035, addendum of 2026-11-29). expo-router applies
- * these to deep links and to in-app navigation alike. (`/search` is the search tab again.)
+ * "not found": the old Threads tab (`agenteschat://threads`) to its list, pushed over the tabs (the Drive took its
+ * tab: ADR 0035, addendum of 2026-11-29). expo-router applies these to deep links and to in-app navigation alike.
  */
-export const LEGACY_REDIRECTS = [
-  { source: "/chats", destination: "/" },
-  { source: "/home", destination: "/" },
-  { source: "/threads", destination: "/conversations/threads" },
-];
+export const LEGACY_REDIRECTS = [{ source: "/threads", destination: "/conversations/threads" }];
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -237,6 +234,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Play), release builds without unused resources.
     "./plugins/with-android-baseline-profile",
     "./plugins/with-android-shrink-resources",
+    // Native early DNS/TCP/TLS preconnect at process launch (modules/app-perf), before JS evaluates.
+    "./plugins/with-native-preconnect",
     // What Android draws itself (a field's cursor and handles, a system dialog) in the app's ink, and no translucent
     // strip over the tab bar with three-button navigation.
     "./plugins/with-android-theme",
@@ -268,18 +267,62 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       // media-playback service behind the media notification), with the system's controls (`voice/playback.ts`).
       "expo-audio",
       {
-        microphonePermission: "To record voice messages in your conversations.",
+        // Calls too (ADR 0297): one text for both uses.
+        microphonePermission: "To record voice messages and to talk in calls.",
         recordAudioAndroid: true,
         enableBackgroundPlayback: true,
+      },
+    ],
+    [
+      // An agent's location request (ADR 0277): the point is read once, while the app is open, only when the person
+      // taps Share on the request. While in use only: no Always texts, no motion, no temporary full accuracy, no
+      // background location or location service on Android (the plugin's defaults leave those off).
+      "expo-location",
+      {
+        locationWhenInUsePermission: "To share your location with an agent, only when you tap Share on its request.",
+        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysPermission: false,
+        motionUsagePermission: false,
+        locationFullAccuracyPermission: false,
       },
     ],
     // A video in the viewer goes on with the app away, in the system's controls (Now Playing, the media notification);
     // no picture in picture.
     ["expo-video", { supportsBackgroundPlayback: true, supportsPictureInPicture: false }],
+    // Calls (ADR 0297): the call library's native parts (its WebRTC build comes from its own pod source). The call's
+    // microphone and camera go on in the background through iOS's audio mode (expo-audio's) and, on Android, the
+    // call's foreground service (modules/call-service, which declares its permissions).
+    "@livekit/react-native-expo-plugin",
+    // The app can re-read chosen widgets when the OS gives it time in the background (ADR 0307).
+    "expo-background-task",
+    // The Home Screen widget uses the Live Activity's extension. Runs after expo-widgets writes its files.
+    "./plugins/with-home-widgets",
     // The agents at work in the Dynamic Island and on the Lock Screen (ADR 0210): a widget extension
     // (`<bundle id>.ExpoWidgetsTarget`, in the app group `group.<bundle id>`) for the Live Activity the server starts,
     // updates and ends by push; `frequentUpdates` lets those pushes come as often as an agent moves on.
-    ["expo-widgets", { enablePushNotifications: true, frequentUpdates: true }],
+    [
+      "expo-widgets",
+      {
+        enablePushNotifications: true,
+        frequentUpdates: true,
+        widgets: [
+          {
+            name: "DashboardWidget",
+            displayName: "Dashboard widget",
+            description: "See the latest data from a dashboard.",
+            ios: { supportedFamilies: ["systemSmall", "systemMedium"] },
+            android: null,
+          },
+        ],
+      },
+    ],
+    // The Apple Watch app and its complications (ADR 0279): two watchOS targets built from apps/mobile/watch, the app
+    // embedded in this one. The iPhone hands it the session (modules/watch-link).
+    "./plugins/with-watch-app",
+    // The sender's face on a push, in place of the app's icon (ADR 0071, addendum of 2026-12-10): a notification
+    // service extension built from apps/mobile/notification-service, which reads the faces the app saves in the app
+    // group (modules/push-faces), and the Communication Notifications entitlement.
+    "./plugins/with-notification-service",
     // The share extension reads as the app in the share sheet. Before expo-share-intent, so it runs once the
     // extension's files are written (a project's changes run from the last plugin to the first).
     "./plugins/with-share-extension-name",

@@ -207,6 +207,36 @@ export function createS3BlobStore(
     }
   }
 
+  /** A presigned URL (SigV4 in the query); `headers` are signed too, so the request must send them as they are. */
+  function presign(
+    method: "GET" | "PUT",
+    key: string,
+    expiresInSeconds: number,
+    extra: Record<string, string>,
+    headers: Record<string, string> = {},
+  ): string | null {
+    // An http endpoint is never linked to: a page served over https can't load it (mixed content), and it is most
+    // often a bucket on the server's own network. Its files go through the server.
+    if (options.presign === false || endpoint.protocol === "http:") return null;
+    const { origin, host, path } = locate(settings, key);
+    const { amzDate, date } = amzDates(now());
+    const expires = Math.max(1, Math.min(604_800, Math.round(expiresInSeconds)));
+    const signedHeaders: Record<string, string> = { host, ...headers };
+    const names = Object.keys(signedHeaders).sort();
+    const query: Record<string, string> = {
+      "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+      "X-Amz-Credential": `${settings.accessKeyId}/${date}/${settings.region}/s3/aws4_request`,
+      "X-Amz-Date": amzDate,
+      "X-Amz-Expires": String(expires),
+      "X-Amz-SignedHeaders": names.join(";"),
+      ...extra,
+    };
+    const qs = canonicalQuery(query);
+    const canonicalHeaders = names.map((n) => `${n}:${String(signedHeaders[n]).trim()}\n`).join("");
+    const canonicalRequest = [method, path, qs, canonicalHeaders, names.join(";"), "UNSIGNED-PAYLOAD"].join("\n");
+    return `${origin}${path}?${qs}&X-Amz-Signature=${signature(settings, canonicalRequest, amzDate, date)}`;
+  }
+
   const fail = async (res: Response) => s3Error(res.status, await res.text().catch(() => ""));
 
   async function object(key: string, timeoutMs?: number, range?: ByteRange) {
@@ -255,24 +285,13 @@ export function createS3BlobStore(
       return [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)].map((m) => decodeXml(m[1] ?? "")).slice(0, limit);
     },
     async signedUrl(key, { expiresInSeconds, filename, contentType }) {
-      // An http endpoint is never linked to: a page served over https can't load it (mixed content), and it is most
-      // often a bucket on the server's own network. Its files go through the server.
-      if (options.presign === false || endpoint.protocol === "http:") return null;
-      const { origin, host, path } = locate(settings, key);
-      const { amzDate, date } = amzDates(now());
-      const expires = Math.max(1, Math.min(604_800, Math.round(expiresInSeconds)));
-      const query: Record<string, string> = {
-        "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
-        "X-Amz-Credential": `${settings.accessKeyId}/${date}/${settings.region}/s3/aws4_request`,
-        "X-Amz-Date": amzDate,
-        "X-Amz-Expires": String(expires),
-        "X-Amz-SignedHeaders": "host",
+      return presign("GET", key, expiresInSeconds, {
         ...(filename ? { "response-content-disposition": attachmentDisposition(filename) } : {}),
         ...(contentType ? { "response-content-type": contentType } : {}),
-      };
-      const qs = canonicalQuery(query);
-      const canonicalRequest = ["GET", path, qs, `host:${host}\n`, "host", "UNSIGNED-PAYLOAD"].join("\n");
-      return `${origin}${path}?${qs}&X-Amz-Signature=${signature(settings, canonicalRequest, amzDate, date)}`;
+      });
+    },
+    async signedPutUrl(key, { expiresInSeconds, contentType }) {
+      return presign("PUT", key, expiresInSeconds, {}, { "content-type": contentType });
     },
   };
 }

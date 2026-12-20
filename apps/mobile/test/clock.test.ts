@@ -172,7 +172,32 @@ test("whether an agent at work holds still is told at once and on each change, l
   // The UI thread's mirror of it, read by the aura's clock on each frame.
   const live = readFileSync(join(import.meta.dir, "../src/agent/live.tsx"), "utf8");
   expect(live).toContain("export const workStill = makeMutable(false);");
-  expect(live).toContain("if (workStill.value !== still) workStill.value = still;");
+  expect(live).toContain("workStill.value = still;");
+  expect(live).not.toContain("workStill.value !==");
+});
+
+test("a face mounting during a push can use its still frame until all holds end", () => {
+  const f = fakeTimers();
+  const clock = createFrameClock(25, f.timers);
+  expect(clock.still).toBe(false);
+  const idle = clock.holdIdle();
+  expect(clock.still).toBe(false);
+  expect(clock.idleHeld).toBe(true);
+  const push = clock.hold();
+  const frames: number[] = [];
+  const stop = clock.subscribe((t) => frames.push(t), true);
+  expect(clock.still).toBe(true);
+  expect(f.count).toBe(0);
+  clock.setPaused(true);
+  push();
+  expect(clock.still).toBe(true);
+  clock.setPaused(false);
+  expect(clock.still).toBe(false);
+  expect(f.count).toBe(1);
+  idle();
+  expect(clock.idleHeld).toBe(false);
+  stop();
+  expect(f.count).toBe(0);
 });
 
 test("a face is drawn in the screen's pixels, so the eyes' thinnest line stays thin on a small face", () => {

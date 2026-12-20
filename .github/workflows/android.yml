@@ -65,7 +65,7 @@ jobs:
   # on main, as the desktop app's (desktop.yml); elsewhere, with none, or a preview, the build carries the current version.
   version:
     if: ${{ !inputs.emulator && !inputs.screens }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
@@ -92,8 +92,7 @@ jobs:
     # Fits GitHub's standard runner (4 cores, 16 GB, ubuntu-24.04 with the Android SDK): the steps below free disk,
     # add swap and cap Gradle's workers and heaps. With every core and a 6 GB heap for both Gradle and Kotlin's
     # daemon next to the parallel C++ compiles, the runner was shut down mid-build, most likely out of memory.
-    # CI_RUNNER_XLARGE may name a bigger runner, which builds faster with the same settings.
-    runs-on: ${{ vars.CI_RUNNER_XLARGE || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       APP_VARIANT: ${{ inputs.variant }}
@@ -131,7 +130,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
-      # Expo SDK 58 needs Node 22.13 or later; eas.json builds on 24.
+      # Expo SDK 58 needs Node 22.13 or later.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -199,12 +198,14 @@ jobs:
           fi
           ./gradlew --no-daemon --max-workers=2 "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" \
             "-Pkotlin.daemon.jvmargs=-Xmx2g" "-PreactNativeArchitectures=$architectures" "$task"
+      # R8's map of the build's renamed classes and methods goes with it, so a stack from this build can be read again.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-${{ inputs.variant }}-${{ env.ANDROID_VERSION_CODE }}
           path: |
             apps/mobile/android/app/build/outputs/bundle/release/*.aab
             apps/mobile/android/app/build/outputs/apk/release/*.apk
+            apps/mobile/android/app/build/outputs/mapping/release/mapping.txt
           if-no-files-found: error
           retention-days: 14
           # APKs and bundles are already compressed.
@@ -220,12 +221,15 @@ jobs:
           else
             echo "HAS_PLAY=true" >> "$GITHUB_ENV"
           fi
+      # With R8's map (`mappingFile`): without it the Play Store shows this build's crashes with renamed classes and
+      # files ("r8-map-id-…"), and files one crash under two issues, one for builds with a map and one for the rest.
       - if: inputs.variant == 'production' && env.HAS_PLAY == 'true'
         uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
         with:
           serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: chat.agentes.app
           releaseFiles: apps/mobile/android/app/build/outputs/bundle/release/*.aab
+          mappingFile: apps/mobile/android/app/build/outputs/mapping/release/mapping.txt
           track: internal
           status: draft
       - name: Remove the key and Firebase's file
@@ -236,7 +240,7 @@ jobs:
   # the timing log on (`src/lib/perf-bench.ts`: the preview screens walk themselves). Kept as the run's artifact.
   emulator:
     if: ${{ inputs.emulator }}
-    runs-on: ${{ vars.CI_RUNNER_XLARGE || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
       APP_VARIANT: preview

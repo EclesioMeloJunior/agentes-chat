@@ -94,11 +94,9 @@ describe("Configurações → Dispositivos, in the app", () => {
     expect(screen().queryByText(/Liberar é no próprio computador/)).toBeNull();
     await act(async () => fireEvent.click(screen().getByRole("button", { name: "Abrir Pastas e ferramentas" })));
     expect(asked).toContainEqual({ kind: "settings", section: "folders" });
-    // The site only turns a tool off: one that is off says where it goes on.
+    // The site only turns a tool off: one that is off says so, its button the way to where it goes on.
     const tools = screen().getByRole("region", { name: "Ferramentas" });
-    expect(tools.textContent).toContain(
-      "Desligado neste Mac. Ligue em Configurações › Este Mac, em Pastas e ferramentas.",
-    );
+    expect(tools.textContent).toContain("Desligado neste Mac.Abrir Ferramentas");
     expect(tools.textContent).not.toContain("Preferências");
     await act(async () => fireEvent.click(within(tools).getByRole("button", { name: "Abrir Ferramentas" })));
     const toTools = () => asked.filter((r) => r.kind === "settings" && r.section === "folders" && r.focus === "tools");

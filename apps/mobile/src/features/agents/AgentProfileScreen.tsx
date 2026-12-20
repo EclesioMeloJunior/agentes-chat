@@ -37,38 +37,26 @@ import {
   managesAgent,
   planKeepsOut,
   seesDetails,
+  startsDm,
   writesDm,
 } from "@agenteschat/client/lib/audience";
-import { brainLine, runCodeNote } from "@agenteschat/client/lib/brain";
+import { agentThinks, runCodeNote } from "@agenteschat/client/lib/brain";
 import { effortLevel } from "@agenteschat/client/lib/brain-advanced";
 import { computerNameOf, ownMcpSummary } from "@agenteschat/client/lib/computer";
 import { personalOfText } from "@agenteschat/client/lib/connected";
 import { modelUnpriced } from "@agenteschat/client/lib/endpoints";
 import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
-import { formatPercent } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { agentPlan, aiStateOf, planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { notebookPages } from "@agenteschat/client/lib/notebook";
 import { can } from "@agenteschat/client/lib/permissions";
-import { planMeterText, usageShown } from "@agenteschat/client/lib/plan-usage";
 import { memoryLine } from "@agenteschat/client/lib/proposals";
 import { apiModelName, autoMakerOf, isAuto } from "@agenteschat/client/lib/providers";
 import { isRightHand, tellsNameStory } from "@agenteschat/client/lib/right-hand";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { planLine } from "@agenteschat/ui/plan-state";
 import { useQueryClient } from "@tanstack/react-query";
 import { HeaderHeightContext } from "expo-router/react-navigation";
-import {
-  Children,
-  Fragment,
-  isValidElement,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { Children, Fragment, isValidElement, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Platform, Pressable, StyleSheet, View } from "react-native";
 import Animated, {
@@ -113,14 +101,16 @@ import {
   WithPresence,
 } from "@/ui";
 import { CoverBarBackdrop, CoverParallax, useCoverScroll, useScrollFade } from "@/ui/cover";
+import { ROW_TILE } from "@/ui/IconTile";
 import { router } from "@/ui/navigation";
 import { useReadableSide } from "@/ui/pane";
-import { rippleOf } from "@/ui/ripple";
-import { ToastAnchorInView } from "@/ui/Toast";
 import { openAgentAi } from "../ai/AgentAiScreen";
-import { openConnectAi } from "../ai/NoAiCard";
+import { BRAIN_LIST, opensAgentBrain } from "../ai/brain-flow";
+import { openAgentBrain, openConnectAi } from "../ai/NoAiCard";
 import { usePlanHold } from "../ai/parts";
 import { SignedOutRows } from "../ai/SignedOutRows";
+import { useInCallText } from "../calls/entry";
+import { VoiceSection } from "../calls/VoiceSection";
 import { AgentPlanOwnerOnly } from "../chat/PlanOwnerOnly";
 import { AgentNoDm, LetMeTalkButton } from "../chat/ReachLines";
 import { LandRow } from "../chats/HomeSection";
@@ -158,12 +148,14 @@ import { overLimit, TextArea } from "../shared/TextArea";
 import { WaitingCard } from "../shared/WaitingCard";
 import { useAgentProfileStatus, usePresenceOf } from "../status/hooks";
 import { StatusCard } from "../status/StatusCard";
-import { openAgentUsage } from "../usage/UsageScreen";
+import { openAgentUsage } from "../usage/parts";
 import { openAgentEdit } from "./AgentEditScreen";
 import { AgentFacts } from "./AgentFacts";
 import { useAgentMailboxes } from "./AgentMailSection";
 import { openAgentTools } from "./AgentToolServersScreen";
+import { useAppLevels } from "./AppLevels";
 import { ApprovalsLevelRow } from "./ApprovalsLevelRow";
+import { CodingSettings } from "./CodingSettings";
 import {
   agoOf,
   byPlaybook,
@@ -174,15 +166,17 @@ import {
   modelRow,
   othersPersonalOf,
   plainRole,
-  spendOf,
+  profileAiRows,
+  profileFormats,
   statusCardShown,
+  type UseLine,
   usesOf,
 } from "./logic";
 import { MergeReposSection } from "./MergeReposSection";
 import { MonthPixels } from "./MonthPixels";
 import { openAgentMore } from "./more-link";
 import { PerformanceSection } from "./PerformanceSection";
-import { useMemoryOriginText } from "./useMemoryOriginText";
+import { useMemoryRowOrigin } from "./useMemoryOriginText";
 import { agoShort, workTitle, workWhere } from "./work";
 
 const MEMORY_LIMIT = { max: FIELD_LIMITS.memory };
@@ -250,7 +244,7 @@ export function AgentProfileScreen({ id, view }: { id: string; view?: ProfileVie
 }
 
 function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const orgId = useOrgId();
   const api = useApi();
   const qc = useQueryClient();
@@ -341,6 +335,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   // Its presence (ADR 0084): the badge, and the card with what it does where nothing else here says it.
   const status = useAgentProfileStatus(id, name);
   const statusLine = usePresenceOf().agent(id)?.status?.status ?? null;
+  const inCall = useInCallText("agent", id);
   // Its owner or who manages it (the server's `canManage`: "Editar qualquer agente" where it reaches).
   const decides = mine || managesAgent(agent);
   // The request in the card above leaves the list, so it is said once.
@@ -350,14 +345,23 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const memories = knownAboutMe(knows.data);
   const learned = byPlaybook(memories);
   const uses = usesOf(access.data);
+  // Who manages it changes a level right in its row and adds an app, saved at once with Undo (the web's overview).
+  const apps = useAppLevels(agent, access.data);
   // The MCP servers on its person's computer: a setting of their own, apart from Run code (ADR 0252 addendum).
   const pc = useComputer(orgId, id, decides && details);
   const ownMcp = pc.data?.target.kind === "machine" ? pc.data.ownMcp : null;
   const ownMcpMachine = pc.data?.target.kind === "machine" ? pc.data.target.name : "";
-  // Its CLI's own shell and files go with "Run code", its files alone with "Files only", as the web's row says.
-  const shellSub = (area: string, level: string) => {
+  const areaName = (area: string) => t(`mobile.intentAgents.uses.area.${area}`, { defaultValue: area });
+  // A built-in area's line: what its CLI's own shell and files do with "Run code" or "Files only", a browser with no
+  // Chrome on its computer, else what its level gives behind an ⓘ, as the web's row says them.
+  const areaHelp = (area: string, level: UseLine["level"]) => {
     const note = runCodeNote(t, area, agent?.brain?.kind, level);
-    return note ? { sub: note, subLines: 3 } : {};
+    if (note) return { sub: note, subLines: 3 };
+    if (area === "browser" && noChromeOn) {
+      return { sub: t("browser.chrome.notFound", { computer: noChromeOn }), subLines: 2 };
+    }
+    // What each level means is the area's own screen's to say: the row is its name and its level.
+    return {};
   };
   const connected = useConnectedById();
   // Other people's personal connections it holds: who manages connectors or agents and its owner may only turn them off.
@@ -367,8 +371,14 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const takeOff = useTakeConnectionOffAgent(orgId);
   // A computer brain: its maker's mark and the model by the plan that pays for it ("Sonnet pelo plano do Claude"; its
   // computer only where it tells two apart).
-  const thinks =
-    agent?.brain && agent.brain.kind !== "model" ? brainLine(t, agent.brain, "", { agents: dir.agents }) : null;
+  const aiSummary = agent
+    ? agentThinks(t, agent, {
+        agents: dir.agents,
+        models: models.data?.models ?? [],
+        ...(aiStatus.data ? { status: aiStatus.data } : {}),
+      })
+    : null;
+  const thinks = agent?.brain && agent.brain.kind !== "model" ? aiSummary : null;
   // As the web's cell: the plan as the row's name ("Pensa com" › "Claude"), the model under it, and its effort for who
   // sees it (its owner and admins) where the model is fixed (Automático picks the effort too).
   const effortView = useAgentBrain(orgId, id, decides && thinks !== null).data;
@@ -386,25 +396,8 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
       : null;
   const thinksSpeed = agent?.brain?.speed ? t("agentPage.work.brain.speeds.fast") : null;
   const thinksUnder = [thinksModel, thinksEffort, thinksSpeed].filter(Boolean).join(" · ");
-  const spend = detail.data
-    ? spendOf({
-        budgetUsedPercent: detail.data.budgetUsedPercent,
-        monthlyBudgetUsd: detail.data.monthlyBudgetUsd ?? null,
-        ...(detail.data.defaultBudgetUsd !== undefined ? { defaultBudgetUsd: detail.data.defaultBudgetUsd } : {}),
-        usage: usage.data?.find((u) => u.agentId === id) ?? null,
-      })
-    : null;
-  // On a plan, its limits first and the budget only once it spent through the API (ADR 0063 §5).
-  const shown = usageShown(agent?.brain, detail.data?.budgetUsedPercent ?? 0);
-  // Formatters are costly to build: one per language, not one per render.
-  const locale = i18n.language || "en";
-  const moneyFormat = useMemo(() => new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }), [locale]);
-  const money = (v: number) => moneyFormat.format(v);
-  const monthFormat = useMemo(
-    () => new Intl.DateTimeFormat(when.locale, { month: "long", timeZone: "UTC" }),
-    [when.locale],
-  );
-  const originText = useMemoryOriginText();
+  const formats = profileFormats(when.locale);
+  const rowOrigin = useMemoryRowOrigin();
   // Forgetting is the list's swipe (as the system's lists delete), confirmed by a system alert that says what stays.
   const memoryAct = useMemoryAction(orgId, id);
   const forgetAsk = (m: Memory) =>
@@ -465,11 +458,12 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
 
   const memoryRow = (m: Memory) => {
     const row = (
+      // What it knows at the row's full width, up to four lines (the memory's own page holds it whole): the same brain
+      // beside every row said nothing and squeezed the words into three lines and a cut.
       <GroupedRow
-        icon="brain"
         label={m.summary ?? memoryLine(t, m)}
-        labelLines={2}
-        sub={originText(m)}
+        labelLines={4}
+        sub={rowOrigin(m)}
         // The same screen Memória opens for it (one place to read, fix or forget a memory).
         chevron
         onPress={() => router.push(`/memory/${m.id}`)}
@@ -516,42 +510,21 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   const didSub = (l: DidLine) => when.short(l.at);
   const didHead = t("mobile.intentAgents.did.title", agentGrammar(name));
 
-  // "This month" in one row (ADR 0063 §5): the plan it thinks with, or its model, and how much of it is used; the
-  // budget once it spent through the API. The usage page has the rest.
-  const meter = planMeterText(t, i18n.language);
-  const planNow = shown.plan ? planLine(shown.plan.usage, meter, now) : null;
-  // The budget's share as the web says it ("<1%" for a little spent); money only where the API gives it (ADR 0026).
-  const budgetText = () => {
-    if (!spend || !shown.budget) return null;
-    if (spend.kind === "money")
-      return t("settings.usageAgentLine", { spent: money(spend.spentUsd), budget: money(spend.budgetUsd) });
-    return `${formatPercent(i18n.language, spend.percent)} ${t("mobile.agent.ofMonthBudget")}`;
-  };
-  const budgetLine = budgetText();
-  // On Automático, the maker of the key it runs on ("Claude"), as the right hand's panel names its key.
-  const apiModel = !agent?.model
-    ? null
-    : apiModelName(t, agent.model, modelLabel(agent.model) ?? undefined, autoMakerOf(aiStatus.data, id));
-  const monthLabel =
-    shown.plan?.account ?? thinksPlan ?? thinks?.text ?? apiModel ?? t("usageViews.agent.title", agentGrammar(name));
-  // A plan's maker, or the maker Automático's models come from through the API.
-  const monthMark = thinks?.mark ?? agent?.brain?.maker;
-  // A short value fits on the right ("week 40%", "$3.20 of $50.00"); a sentence goes under the name.
-  const monthValue = planNow?.top
-    ? `${meter.short(planNow.top)} ${planNow.top.used}%`
-    : !shown.plan && spend?.kind === "money"
-      ? budgetLine
-      : null;
-  const budgetUnder = budgetLine !== null && monthValue !== budgetLine;
-  const monthSub = [
-    planNow?.alert ?? null,
-    budgetUnder ? budgetLine : null,
-    !budgetUnder && budgetLine && spend && spend.fraction >= 1 ? t(`mobile.agent.exhausted${g}`, { name }) : null,
-    // A model with no price can't count against the budget: said where the budget is.
-    budgetLine && agent && modelUnpriced(models.data?.models, agent.model) ? t("endpoint.budgetUnpriced") : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const ai = profileAiRows(t, formats, now, {
+    brain: agent?.brain,
+    fallback: aiSummary?.text ?? null,
+    name,
+    unpriced: Boolean(agent && modelUnpriced(models.data?.models, agent.model)),
+    month: detail.data
+      ? {
+          budgetUsedPercent: detail.data.budgetUsedPercent,
+          monthlyBudgetUsd: detail.data.monthlyBudgetUsd ?? null,
+          ...(detail.data.defaultBudgetUsd !== undefined ? { defaultBudgetUsd: detail.data.defaultBudgetUsd } : {}),
+          usage: usage.data?.find((u) => u.agentId === id) ?? null,
+        }
+      : null,
+  });
+  const maker = aiSummary?.mark;
 
   // What it is on now, each thing said once: the request waiting on you as its card (it leaves "What it did for
   // you"), its status card only where no job row or request says it, then the jobs themselves.
@@ -574,7 +547,13 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
               label={t("noAi.agent", agentGrammar(agent?.name ?? ""))}
               labelLines={3}
               chevron
-              onPress={() => openConnectAi({ agentId: id, plan: agentPlan(agent) ?? undefined })}
+              // Its own "Thinks with" for who may change its AI (its accounts, "Add account" at their foot), as the
+              // web's "No AI"; anyone else Connect, which says who connects it.
+              onPress={() =>
+                opensAgentBrain(agent, meId, dir.memberById)
+                  ? openAgentBrain(id, BRAIN_LIST)
+                  : openConnectAi({ agentId: id, plan: agentPlan(agent) ?? undefined })
+              }
             />
           </GroupedList>
         </View>
@@ -593,14 +572,14 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
           />
         </View>
       ) : null}
+      {inCall ? (
+        <View style={styles.block}>
+          <StatusCard icon="call" text={inCall} />
+        </View>
+      ) : null}
       {showsStatus && status?.card ? (
         <View style={styles.block}>
-          <StatusCard
-            emoji={status.card.emoji}
-            icon={status.card.icon}
-            text={status.card.text}
-            note={status.card.note}
-          />
+          <StatusCard icon={status.card.icon} text={status.card.text} note={status.card.note} />
         </View>
       ) : null}
       {status?.waiting ? (
@@ -624,7 +603,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             {work.map((w) => (
               <GroupedRow
                 key={w.key}
-                leading={<Face who={{ type: "agent", id }} size={36} mode="run" live={false} />}
+                leading={<Face who={{ type: "agent", id }} size={GROUPED_ROW.lead} mode="run" live={false} />}
                 label={workTitle(t, w)}
                 sub={[w.what ? workWhere(t, w) : null, agoShort(t, agoOf(w.since, now))].filter(Boolean).join(" · ")}
                 chevron
@@ -639,21 +618,6 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
     </>
   );
 
-  // What it thinks with and how much of it is used this month, one row of Details (ADR 0063 §5): the plan or key as
-  // its value, the usage under it. The usage page has the rest.
-  const monthUnder = [monthValue, monthSub].filter(Boolean).join(" · ");
-  const monthRow = (
-    <GroupedRow
-      key="thinks"
-      {...(monthMark ? { leading: <ProviderLogo id={monthMark} size="sm" /> } : { icon: "key" as const })}
-      label={t("mobile.intentAgents.thinks")}
-      value={monthLabel}
-      {...(monthUnder ? { sub: monthUnder, subLines: 2 } : {})}
-      chevron
-      onPress={() => openAgentUsage(id)}
-    />
-  );
-
   // What it did for you, on its own screen: its month day by day in its own tones (the web's Activity tab), then every
   // line. Its sections keep their place while its data loads the first time (`TabPage`).
   const didView = (
@@ -665,9 +629,16 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             color={look.color}
             label={t("agentPage.activity.chartLabel", {
               count: detail.data.runsThisMonth,
-              month: monthFormat.format(new Date()),
+              month: formats.month.format(now),
             })}
           />
+          {/* What the strip is, in sight under it (a strip of pixels alone read as a picture that failed). */}
+          <Text variant="footnote" tone="muted" style={styles.pixelsCaption}>
+            {t("agentPage.activity.chartLabel", {
+              count: detail.data.runsThisMonth,
+              month: formats.month.format(now),
+            })}
+          </Text>
         </View>
       ) : null}
       {forYou.data ? (
@@ -693,18 +664,8 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
     </TabPage>
   );
 
-  // The approval rule under what it can use: in one sentence, naming whoever decides for it.
-  const asksNote = () => {
-    if (decides) return t("mobile.intentAgents.uses.asksYou");
-    if (ownerRole) return t("mobile.intentAgents.uses.asksOwnerRole", { role: ownerRole.name });
-    return owner ? t("mobile.intentAgents.uses.asksOwner", { name: owner }) : t("mobile.intentAgents.uses.asksAdmins");
-  };
-  const usesNote =
-    uses.lines.length === 0 && mailboxes.length === 0
-      ? t("mobile.intentAgents.uses.empty")
-      : uses.asks
-        ? asksNote()
-        : null;
+  // Who approves is the Approvals row's and the owner's line below: only an empty list gets a line.
+  const usesNote = uses.lines.length === 0 && mailboxes.length === 0 ? t("mobile.intentAgents.uses.empty") : null;
   // The right hand's AI is each person's, on its settings ("Sua IA"): its access shows only what it may use.
   const accessView = (
     <TabPage loading={access.isLoading} bones={2}>
@@ -712,10 +673,10 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
         <>
           <GroupedHeader>{t("mobile.intentAgents.thinks")}</GroupedHeader>
           <GroupedList>
-            {/* Its owner and admins change its AI and model on its AI page, pushed from this row (the only way in: the
-                conversation's bar has no button for it). Anyone else reads it. */}
+            {/* Its owner and admins change its AI and model on its AI page, pushed from here or the profile.
+                Anyone else reads it. */}
             <GroupedRow
-              leading={thinks.mark ? <ProviderLogo id={thinks.mark} size="sm" /> : undefined}
+              leading={thinks.mark ? <ProviderLogo id={thinks.mark} size="row" /> : undefined}
               label={thinksPlan ?? thinks.text}
               {...(thinksUnder ? { sub: thinksUnder, subLines: 2 } : {})}
               {...(decides && agent ? { chevron: true, onPress: () => openAgentAi(agent.id) } : {})}
@@ -727,21 +688,22 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
         <>
           <GroupedHeader>{t("mobile.agent.canUse")}</GroupedHeader>
           <GroupedList>
-            {uses.lines.map((u) =>
-              "area" in u.label ? (
+            {uses.lines.map((line) => {
+              const rowName = "area" in line.label ? areaName(line.label.area) : line.label.text;
+              // A tap picks its level in the app's picker, for who manages it (the value's up-down mark).
+              const { line: u, press } = apps.row(line, rowName);
+              return "area" in u.label ? (
                 <GroupedRow
                   key={u.key}
                   icon={AREA_ICON[u.label.area] ?? "doc"}
-                  label={t(`mobile.intentAgents.uses.area.${u.label.area}`, { defaultValue: u.label.area })}
-                  {...shellSub(u.label.area, u.level)}
-                  {...(u.label.area === "browser" && noChromeOn
-                    ? { sub: t("browser.chrome.notFound", { computer: noChromeOn }), subLines: 2 }
-                    : {})}
+                  label={rowName}
+                  {...areaHelp(u.label.area, u.level)}
                   value={
                     u.level === "read" && levelWord(u.label.area, "read") === "files"
                       ? t("access.level.files")
                       : t(`mobile.intentAgents.uses.level.${u.level}`)
                   }
+                  {...press}
                 />
               ) : (
                 <GroupedRow
@@ -750,24 +712,25 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                     <ConnectorIcon
                       def={(u.connectionId ? connected.get(u.connectionId)?.def : null) ?? null}
                       image={u.connectionId ? connected.get(u.connectionId)?.image : null}
-                      label={u.label.text}
-                      size={30}
+                      label={rowName}
+                      size={ROW_TILE}
                     />
                   }
-                  label={u.label.text}
+                  label={rowName}
                   {...(u.personal
                     ? {
                         status: t("vault.tab.personal"),
                         hint: {
-                          name: t("common.about", { label: u.label.text }),
+                          name: t("common.about", { label: rowName }),
                           text: t("connectors.personal.worksWhenAsked"),
                         },
                       }
                     : {})}
                   value={t(`mobile.intentAgents.uses.level.${u.level}`)}
+                  {...press}
                 />
-              ),
-            )}
+              );
+            })}
             {/* Someone else's personal connection: whose it is and Desligar, never its tools or level. */}
             {takesOff
               ? theirs.map((c) => (
@@ -777,7 +740,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                       <ConnectorIcon
                         def={catalog.data?.connectors.find((d) => d.id === c.connector) ?? null}
                         label={c.label}
-                        size={30}
+                        size={ROW_TILE}
                       />
                     }
                     label={c.label}
@@ -831,24 +794,23 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                 icon="plug"
                 label={t("agentPage.toolServers.title", { machine: ownMcpMachine })}
                 labelLines={2}
-                hint={{
-                  name: t("common.about", { label: t("agentPage.toolServers.title", { machine: ownMcpMachine }) }),
-                  text: t("access.ownMcp.note"),
-                }}
                 status={ownMcpSummary(t, ownMcp)}
                 subLines={2}
                 chevron
                 onPress={() => openAgentTools(id)}
               />
             ) : null}
-            {decides ? (
-              // A new service for this agent starts in Conectores (who uses it is chosen there).
+            {apps.add ? (
+              // One of the workspace's apps it doesn't use yet, or the store, as the web overview's "Add an app".
+              <GroupedRow key="add" icon="plus" accent label={t("connectors.add")} onPress={apps.add} />
+            ) : decides ? (
+              // A new app for this agent starts in the app store (who uses it is chosen as it connects).
               <GroupedRow
                 key="connect"
                 icon="plus"
                 label={t("mobile.connectors.fromAgent")}
                 chevron
-                onPress={() => router.push("/connectors")}
+                onPress={() => router.push("/connectors/store")}
               />
             ) : null}
           </GroupedList>
@@ -860,6 +822,13 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
           <ApprovalsLevelRow agent={agent} />
         </View>
       ) : null}
+      {managesAgent(agent) ? (
+        <View style={styles.apart}>
+          <CodingSettings agentId={id} agentName={name} onChat={startsDm(org, agent) ? () => openDm() : undefined} />
+        </View>
+      ) : null}
+      {/* Its voice and how it reacts on camera, where the workspace has calls (ADR 0297). */}
+      {agent ? <VoiceSection agent={agent} /> : null}
       {personal ? (
         // A personal workspace keeps its rules, repositories and the rest in Advanced (ADR 0159 §3).
         rightHand ? null : (
@@ -947,7 +916,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
   // One part of the profile on its own screen (`openAgentView`), with the large title of the app's pushed lists.
   if (view) {
     const viewTitle =
-      view === "access" ? t("agentPage.fields.levels") : view === "memory" ? t("agentPage.tabs.memory") : didHead;
+      view === "access" ? t("agentPage.tabs.access") : view === "memory" ? t("agentPage.tabs.memory") : didHead;
     return (
       <PushedLargeTitle title={viewTitle} grouped>
         <View style={[styles.page, styles.viewPage]}>
@@ -957,19 +926,13 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
     );
   }
 
-  // Whom it answers or who manages it starts a conversation; one already there opens for anyone (the server's `openDm`).
-  // Editing it alone talks to nobody (ADR 0085 addendum of 2026-11-17).
-  const talkable =
-    canTalk(agent) ||
-    managesAgent(agent) ||
-    Boolean(dms.data?.some((d) => d.with.type === "agent" && d.with.id === id));
-  // The message field at the foot (the web card's), where the conversation opens; asking for access stays a button.
+  // The page has no message field at its foot: a conversation with it opens from the conversations and its face in
+  // them. Asking for access stays a button.
   const talksHere = details || !ownerId;
   // My roles don't write to agents in DMs (ADR 0085 addendum of 2026-12-02): the way to its channel instead of the field.
   const noDm = Boolean(agent) && canTalk(agent) && !writesDm(org, agent);
   // Its audience takes me, but its plan answers only its owner: said in place of the field, with the way out.
   const planOnly = Boolean(planKeepsOut(agent));
-  const docked = talksHere && talkable && !noDm && !planOnly;
   // Its person changes its look; who edits it, its role and instructions; who manages it, everything ("Editar", as the
   // web's Configurações). The right hand's settings open for everyone: each person has their own there.
   const edit = rightHand
@@ -986,7 +949,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
         // The browser card's own text field: its buttons and the page take a tap with the keyboard up.
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
-        contentContainerStyle={{ paddingBottom: insets.bottom + (docked ? DOCK_ROOM : 40) }}
+        contentContainerStyle={{ paddingBottom: insets.bottom + 40 }}
       >
         <View style={styles.cover}>
           <LivePause paused={!arrived}>
@@ -1034,7 +997,8 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             </View>
           ) : null}
           {agent?.canTalk === false && !facts ? (
-            <Text variant="small" tone="muted" style={styles.center}>
+            // 16 to the button under it ("Let me talk to"), as far as the card under that.
+            <Text variant="small" tone="muted" style={[styles.center, styles.beforeAct]}>
               {details ? t("mobile.agent.cantTalk") : t("profile.detailsHidden", agentGrammar(name))}
             </Text>
           ) : null}
@@ -1061,12 +1025,20 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                   onPress={() => openAgentEdit(id)}
                 />
               ) : null}
-              <GroupedRow icon="shield" label={t("rightHand.profile.permissions")} labelLines={2} />
+              <GroupedRow
+                icon="shield"
+                label={t("rightHand.profile.permissions")}
+                labelLines={2}
+                hint={{
+                  name: t("common.about", { label: t("rightHand.profile.permissions") }),
+                  text: t("rightHand.profile.apps"),
+                }}
+              />
               <GroupedRow icon="lock" label={t("rightHand.profile.private")} labelLines={2} />
               <GroupedRow icon="hash" label={t("rightHand.profile.channels")} labelLines={2} />
               <GroupedRow
                 {...(agent.brain?.maker
-                  ? { leading: <ProviderLogo id={agent.brain.maker} size="sm" /> }
+                  ? { leading: <ProviderLogo id={agent.brain.maker} size="row" /> }
                   : { icon: "brain" as const })}
                 label={t("rightHand.profile.model")}
                 {...modelRow(
@@ -1076,6 +1048,7 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
                 )}
               />
             </GroupedList>
+            <GroupedFooter>{t("rightHand.profile.shared")}</GroupedFooter>
             {details ? accessView : null}
             {/* What it keeps for the viewer and the rules they gave it: theirs to see and take back. */}
             {memoryView}
@@ -1106,14 +1079,23 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
             ) : null}
             <GroupedHeader>{t("common.details")}</GroupedHeader>
             <GroupedList>
-              {monthRow}
+              {/* What it may use first, as the web's overview shows its apps before anything else. */}
               <GroupedRow
                 key="access"
                 icon="key"
-                label={t("agentPage.fields.levels")}
+                label={t("agentPage.tabs.access")}
                 chevron
                 onPress={() => openAgentView(id, "access")}
               />
+              <GroupedRow
+                key="thinks"
+                {...(maker ? { leading: <ProviderLogo id={maker} size="row" /> } : { icon: "sparkle" as const })}
+                {...ai.thinks}
+                {...(opensAgentBrain(agent, meId, dir.memberById)
+                  ? { chevron: true, onPress: () => openAgentAi(id) }
+                  : {})}
+              />
+              <GroupedRow key="usage" icon="chart" {...ai.usage} chevron onPress={() => openAgentUsage(id)} />
               <GroupedRow
                 key="memory"
                 icon="brain"
@@ -1144,15 +1126,6 @@ function Profile({ id, view }: { id: string; view?: ProfileView | undefined }) {
           <View style={[styles.page, sides]}>{nowBlock}</View>
         )}
       </Animated.ScrollView>
-      {docked ? (
-        <MessageDock
-          side={side}
-          label={t("home.ask.label", agentGrammar(name))}
-          busy={opening}
-          bottom={insets.bottom}
-          onPress={() => openDm()}
-        />
-      ) : null}
       {/* What the clear bar becomes behind the name once the cover is under it (the system draws it on iOS 26). */}
       <CoverBarBackdrop y={y} from={underBar - 30} to={underBar + 70} height={barBottom} />
       <PushedHeader
@@ -1297,7 +1270,7 @@ function GroupBones({ groups }: { groups: number }) {
 const BONES: number[][] = [[52, 38], [44], [58, 36]];
 
 /**
- * "Aprovado sempre", as on the web's Ferramentas e acesso: what the agent runs without asking, approved for good
+ * "Aprovado sempre", as on the web's Aplicativos: what the agent runs without asking, approved for good
  * from a request, by whom and when. Its owner and whoever decides approvals take one back with its ×, at once.
  * Shown only when there is something.
  */
@@ -1726,70 +1699,9 @@ function AudienceGroup({ agent }: { agent: Agent }) {
   );
 }
 
-/**
- * The web card's message field at the screen's foot: a tap opens the conversation, where it is written and sent. On
- * Android the snackbar keeps over it while the profile is in view.
- */
-function MessageDock({
-  side,
-  label,
-  busy,
-  bottom,
-  onPress,
-}: {
-  /** The readable column's margin on a large screen, as the page's. */
-  side: number;
-  label: string;
-  busy: boolean;
-  bottom: number;
-  onPress: () => void;
-}) {
-  const c = useColors();
-  // Android: the bar's height as last laid out, which the snackbar keeps over.
-  const [height, setHeight] = useState(0);
-  return (
-    <View
-      onLayout={ANDROID ? (e) => setHeight(Math.round(e.nativeEvent.layout.height)) : undefined}
-      style={[
-        styles.dock,
-        // Android: Material 3's docked bar, 12 over and under its field, in the bars' tone with no line over it.
-        ANDROID
-          ? { paddingTop: DOCK_PAD, paddingBottom: bottom + DOCK_PAD, backgroundColor: c.chrome }
-          : { paddingBottom: bottom + 8, backgroundColor: c.grouped },
-        side > 0 ? { paddingHorizontal: SCREEN_X + side } : null,
-      ]}
-    >
-      <Pressable
-        onPress={onPress}
-        disabled={busy}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ busy }}
-        // Android presses with Material's ripple, kept to the field's round ends.
-        android_ripple={rippleOf(c.ripple)}
-        style={({ pressed }) => [
-          styles.dockField,
-          { backgroundColor: c.raised, borderColor: c.line2 },
-          ANDROID ? styles.clip : pressed && styles.pressed,
-        ]}
-      >
-        <Text variant="body" tone="faint" numberOfLines={1} style={styles.grow}>
-          {label}
-        </Text>
-        <Icon name="chat" size={18} color={c.faint} />
-      </Pressable>
-      {ANDROID ? <ToastAnchorInView height={height} /> : null}
-    </View>
-  );
-}
-
-/** Room under the page for the message field at its foot (its 48, 8 above it and 8 over the home indicator's room). */
-const DOCK_ROOM = 96;
 const ANDROID = Platform.OS === "android";
 /** A bar's word that opens a screen ("Editar", "Configurar") is Material's edit icon button on Android. */
 const EDIT_ICON = ANDROID;
-/** Android's docked bar (Material 3's bottom app bar): 12 over and under what it holds. */
-const DOCK_PAD = 12;
 
 /** How long the face holds its smile when the profile opens, and after a touch. */
 const HELLO_MS = 900;
@@ -1832,25 +1744,15 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   bold: { fontWeight: "600" },
   pressed: { opacity: 0.6 },
-  clip: { overflow: "hidden" },
   // The head, the computer, the views and the lists 24 apart: the same step between each block of the page.
   computer: { marginTop: 24 },
   page: { paddingHorizontal: SCREEN_X },
   // One part on its own screen: its first block a step under the large title.
   viewPage: { paddingTop: 8 },
-  dock: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: SCREEN_X, paddingTop: 8 },
-  dockField: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    minHeight: 48,
-    // Its words where a row's start.
-    paddingHorizontal: GROUPED_ROW.padX,
-    borderRadius: 24,
-    borderWidth: StyleSheet.hairlineWidth,
-  },
   block: { marginTop: 16 },
   pixels: { marginBottom: 12 },
+  pixelsCaption: { marginTop: 8 },
+  beforeAct: { marginBottom: 8 },
   apart: { marginTop: 24 },
   src: { flexDirection: "row", alignItems: "center", gap: 6 },
   shrink: { flexShrink: 1 },

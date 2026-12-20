@@ -24,6 +24,12 @@ export interface CodeSession {
   repo: string;
   branch: string | null;
   baseBranch: string | null;
+  /**
+   * What its worktree started from (ADR 0215 §3): the remote's default branch, as fetched just before (`remote`) or as
+   * an earlier fetch left it (`remote_cached`), or the computer's checkout's branch (`checkout`). Null before the
+   * worktree is ready, for a project only on the agent's computer, and from a computer that doesn't say.
+   */
+  baseFrom: "remote" | "remote_cached" | "checkout" | null;
   agentId: string;
   machineId: string | null;
   worktree: { state: CodeWorktreeState; error: string | null; errorCode: "github_access" | null };
@@ -40,6 +46,157 @@ export interface CodeSession {
   lastAt: string;
   /** The conversation it was opened from (a suggestion there, ADR 0215 §11), on the session's own read only. */
   from?: CodeSessionOrigin;
+  /** Its conversations, the main one first (ADR 0215 §16), on the session's own read only. */
+  conversations?: CodeConversation[];
+  /** Who changes its worktree's files now (ADR 0215 §15), null: nobody; on the session's own read only. */
+  writer?: CodeSessionWriter | null;
+  /** The phones it shows (ADR 0215 §18), in the order they were added, on the session's own read only. */
+  devices?: CodeSessionDevice[];
+  /**
+   * Closing it keeps what isn't committed on its computer (ADR 0215 §17): that computer is new enough. On the
+   * session's own read only, for the close's words.
+   */
+  savesOnClose?: boolean;
+}
+
+/**
+ * One conversation of a session (ADR 0215 §16): its thread's root, its number (1: the main one, then from 2 in the
+ * order people added them) and what it does now: working (a live run in it), waiting (on this person), or idle.
+ */
+export interface CodeConversation {
+  rootId: string;
+  n: number;
+  createdBy: string | null;
+  createdAt: string;
+  work: "working" | "waiting" | "idle";
+  /** Its name: a person's, or the one its thread's assessment wrote; null until then (absent from an older server). */
+  title?: string | null;
+  /** Its first message from a person, as one short line: what to call it until it has a title. */
+  firstLine?: string | null;
+  /** Closed by someone: off the tabs, kept to open again from "+". */
+  closed?: boolean;
+}
+
+/**
+ * One command the session's agent ran (ADR 0215 §4, the overview's Commands): its CLI's own call as its run keeps it,
+ * with the start of what it printed (masked), how it went and its conversation (`threadId`, its root). `id` is its
+ * call's: the live events name it (`agent.step`, `agent.tool.output`).
+ */
+export interface CodeCommand {
+  id: string;
+  runId: string;
+  threadId: string | null;
+  command: string;
+  ok: boolean;
+  meta?: { passed?: number; failed?: number; exit?: number };
+  output?: string;
+  ms?: number;
+  /** When it ended. */
+  at: string;
+}
+
+/**
+ * Who changes a session's worktree's files now (ADR 0215 §15): a turn in one of its conversations (`n`, 1 for the main
+ * one; `threadId`, its root), or a task on its computer. The other conversations only read until it is done.
+ */
+export type CodeSessionWriter =
+  | {
+      kind: "conversation";
+      n: number;
+      threadId: string;
+      /** The turn waits on a person: their approval, or what it asked them. */
+      waits: "approval" | "input" | null;
+      runId: string;
+    }
+  | {
+      kind: "task";
+      n: number;
+      threadId: string;
+      taskId: string;
+      title: string;
+      /** Still waiting in the computer's line. */
+      queued: boolean;
+    };
+
+/**
+ * A phone a session shows (ADR 0215 §18), as its read gives it to this person: the apps join its name, its state and
+ * its computer by `phoneId` with the workspace's devices.
+ */
+export interface CodeSessionDevice {
+  phoneId: string;
+  /** Who added it: a person, or the session's agent by using it. */
+  addedBy: { type: "person" | "agent"; id: string };
+  at: string;
+  /** This person may watch it here: by their own permission, or by the session's consent. */
+  watch: boolean;
+}
+
+/** One of a session's terminals on its computer (ADR 0215 §4), as its list gives it to this person. */
+export interface CodeTerminal {
+  /** What closing it takes (`endTerminal`). */
+  id: string;
+  /** Its number in the session: the lowest free one when it opened, kept while it lives. */
+  n: number;
+  /** This person opened it. */
+  mine: boolean;
+  /** Only on this person's own: the name their app opened it with (`keep=`), which its tab keeps. */
+  keep: string | null;
+  /** Who opened it; null when nothing says, or they are no longer in the workspace. */
+  by: { id: string; name: string } | null;
+  /** Someone has it on screen now. */
+  watched: boolean;
+  openedAt: string;
+}
+
+/** A session's terminals and the caps they count against (`GET …/code-sessions/{sessionId}/terminals`). */
+export interface CodeTerminals {
+  /**
+   * The session's computer counts terminals by session and lists them, and its agent still uses that computer.
+   * Otherwise everything here is empty.
+   */
+  supported: boolean;
+  /** The session's terminals open now, and the most it may have. */
+  open: number;
+  max: number;
+  /** Every terminal open on the computer, any agent's, and the most it takes. */
+  computer: { open: number; max: number };
+  /** By number. */
+  terminals: CodeTerminal[];
+}
+
+/** What a session tells the conversation it was opened from, once each (ADR 0215 §19). */
+export type CodeSessionMilestone = "pr_opened" | "pr_merged" | "closed";
+
+/**
+ * A session's card in the conversation it was opened from (ADR 0215 §19), for whoever reads that conversation, from
+ * the milestone notice there (`GET …/code-sessions/links/{messageId}`): its state, its pull request and the size of its
+ * change. `member`: this person is in the session, which is still open, so the card opens it.
+ */
+export interface CodeSessionLink {
+  sessionId: string;
+  title: string;
+  repo: string;
+  /** A project only on the agent's computer: no pull request. */
+  local: boolean;
+  agentId: string;
+  /** Its pull request merged, else the session closed, else a pull request open, else still at work. */
+  state: "open" | "pr" | "merged" | "closed";
+  pr: { number: number; url: string | null } | null;
+  stat: { files: number; added: number; removed: number; at: string | null };
+  member: boolean;
+}
+
+/**
+ * A session's milestone in the conversation it was opened from (ADR 0215 §19): the notice message (`meta.notice` of
+ * kind `code_session`) and what its refs say. `number`: its pull request's, as the refs carry it.
+ */
+export interface CodeSessionNotice {
+  messageId: string;
+  sessionId: string;
+  milestone: CodeSessionMilestone;
+  title: string;
+  number: string | null;
+  url: string | null;
 }
 
 /** Where a session was opened from: a DM (`name` its agent's) or a channel (`name` the channel's). */

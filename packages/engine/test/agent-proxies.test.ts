@@ -151,6 +151,18 @@ test("from the chat: the card holds no password; saving reads it from the messag
     author: { type: "agent", agentId: f.agent.id, runId: run.id, hop: 1 },
     body: "Saving socks5://ana:s3cret@proxy.example.com:1080 now",
   });
+  // A summary of the thread that repeated it.
+  const [noted] = await f.db
+    .insert(schema.contextItems)
+    .values({
+      orgId: f.org.id,
+      kind: "thread_summary",
+      scopeType: "thread",
+      scopeId: said.id,
+      content: "Ana shared socks5://ana:s3cret@proxy.example.com:1080 for the browser.",
+    })
+    .returning();
+  if (!noted) throw new Error("no summary");
   const ctx: ToolContext = {
     db: f.db,
     orgId: f.org.id,
@@ -196,8 +208,10 @@ test("from the chat: the card holds no password; saving reads it from the messag
   expect(JSON.stringify(await f.db.select().from(schema.notifications))).not.toContain("s3cret");
   const reindexed = (await f.db.select().from(schema.outbox)).filter((j) => j.kind === "search.index");
   expect(reindexed.map((j) => (j.payload as { sourceId: string }).sourceId)).toEqual(
-    expect.arrayContaining([said.id, echoed.id]),
+    expect.arrayContaining([said.id, echoed.id, noted.id]),
   );
+  const [summary] = await f.db.select().from(schema.contextItems).where(eq(schema.contextItems.id, noted.id));
+  expect(summary?.content).toBe("Ana shared socks5://ana:•••@proxy.example.com:1080 for the browser.");
   const [cleaned] = await f.db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, run.id));
   expect(JSON.stringify(cleaned?.transcript)).not.toContain("s3cret");
   const [after] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, cardId));

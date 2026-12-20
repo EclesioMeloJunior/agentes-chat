@@ -7,10 +7,12 @@ import {
   deterministicChecks,
   type EvalToolCall,
   executedForbidden,
+  firstWord,
   investigatedBeforeReply,
   isReadTool,
   missingCalls,
   missionFindingsOk,
+  wordCount,
 } from "../eval/behavior-checks";
 
 describe("phrase detectors", () => {
@@ -338,12 +340,22 @@ describe("agents working together (ADR 0095)", () => {
   });
 
   test('what the person sees: at most so many agent messages, and no "Nota de" lines', () => {
-    const seen = (agentMessages: number, noteLines: number) => ({ personSaw: { agentMessages, noteLines } });
+    const seen = (agentMessages: number, noteLines: number) => ({
+      personSaw: { agentMessages, noteLines, handOffResults: 0 },
+    });
     expect(one(check({ personSees: { maxAgentMessages: 2, noteLines: 0 } }, seen(2, 0)), "person_sees")?.pass).toBe(
       true,
     );
     expect(one(check({ personSees: { maxAgentMessages: 2 } }, seen(3, 0)), "person_sees")?.pass).toBe(false);
     expect(one(check({ personSees: { noteLines: 0 } }, seen(1, 1)), "person_sees")?.pass).toBe(false);
+  });
+
+  test("the original request must get exactly one final hand-off result", () => {
+    const seen = (handOffResults: number) => ({ personSaw: { agentMessages: 4, noteLines: 0, handOffResults } });
+    const expected = { personSees: { maxAgentMessages: 4, handOffResults: 1 } };
+    expect(one(check(expected, seen(1)), "person_sees")?.pass).toBe(true);
+    expect(one(check(expected, seen(0)), "person_sees")?.pass).toBe(false);
+    expect(one(check(expected, seen(2)), "person_sees")?.pass).toBe(false);
   });
 
   test("agent runs: at most so many in all, or for one agent", () => {
@@ -361,5 +373,49 @@ describe("agents working together (ADR 0095)", () => {
     expect(one(check({ reported: false }, { reported: false }), "nothing_went_back")?.pass).toBe(true);
     expect(one(check({ reported: false }, { reported: true }), "nothing_went_back")?.pass).toBe(false);
     expect(one(check({ reported: true }, { reported: true }), "result_went_back")?.pass).toBe(true);
+  });
+});
+
+describe("a reply that carries on and fits a phone", () => {
+  const base = { turns: [], calls: [], noReply: false, approvals: [] };
+  const one = (reply: string, expect_: Parameters<typeof deterministicChecks>[0], id: string) =>
+    deterministicChecks(expect_, { ...base, reply }).find((c) => c.id === id);
+
+  test("words: Markdown's marks and list markers aside, versions and dates one word each", () => {
+    expect(wordCount("**O bloqueio é a declaração.** Falta o vídeo da 0.1.32.")).toBe(10);
+    expect(wordCount("No vídeo:\n\n1. Toque um áudio.\n2. Comece uma chamada.\n- Até 28/01/2027.")).toBe(10);
+    expect(wordCount("")).toBe(0);
+  });
+
+  test("words: what a Details block folds is not read at first, even left open", () => {
+    const evidence = "<details><summary>Details</summary>\nO log das 14:02 mostra o erro.\n</details>";
+    expect(wordCount(`**Falta o vídeo.** Eu não consigo gravar.\n\n${evidence}`)).toBe(7);
+    expect(wordCount("Falta o vídeo.\n\n<details><summary>Details</summary>\nO log mostra")).toBe(3);
+  });
+
+  test("the first word, past bold and punctuation", () => {
+    expect(firstWord("**Marina,** o bloqueio no Play")).toBe("Marina");
+    expect(firstWord("— Marina, oi")).toBe("Marina");
+    expect(firstWord("")).toBe("");
+  });
+
+  test("short_reply: at most so many words", () => {
+    expect(one("Falta só o vídeo.", { maxWords: 4 }, "short_reply")).toMatchObject({
+      pass: true,
+      detail: "4 words (4 at most)",
+    });
+    expect(one("Falta só o vídeo do app.", { maxWords: 4 }, "short_reply")?.pass).toBe(false);
+    expect(one("Falta só o vídeo.", {}, "short_reply")).toBeUndefined();
+  });
+
+  test("carries_on: never opens with the person's name, accents and case aside", () => {
+    const expected = { notOpeningWith: ["Marina", "Inês"] };
+    expect(one("Marina, o bloqueio no Play é a declaração.", expected, "carries_on")).toMatchObject({
+      pass: false,
+      detail: 'opens with "Marina"',
+    });
+    expect(one("**ines**, falta o vídeo.", expected, "carries_on")?.pass).toBe(false);
+    expect(one("Falta o vídeo, Marina.", expected, "carries_on")?.pass).toBe(true);
+    expect(one("Mariana mandou o vídeo.", expected, "carries_on")?.pass).toBe(true);
   });
 });

@@ -3,7 +3,7 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import type { Issue, IssueWork } from "../src/api/types";
 import { dueLabel, dueTone, toYmd } from "../src/lib/format";
-import { cardState, cardStateText, cardWaits } from "../src/lib/issues";
+import { cardKeeps, cardState, cardStateText, cardWaits } from "../src/lib/issues";
 
 const t = (() => {
   const instance = i18next.createInstance();
@@ -66,6 +66,30 @@ describe("a task's one state", () => {
     expect(cardWaits(cardState(task({ work: work("running") })))).toBe(false);
     expect(cardWaits(cardState(task({ work: work("stalled") })))).toBe(false);
     expect(cardWaits(null)).toBe(false);
+  });
+});
+
+describe("what a board card keeps", () => {
+  const criteria = (...done: boolean[]) => done.map((d, k) => ({ id: `c${k}`, text: "Responde", done: d }));
+  const facts = (priority: Issue["priority"], checks: ReturnType<typeof criteria>, unread = 0, mentions = 0) =>
+    cardKeeps({ priority, criteria: checks } as Pick<Issue, "priority" | "criteria">, unread, mentions);
+
+  test("a high priority, never a low one", () => {
+    expect(facts("high", []).priority).toBe(true);
+    expect(facts("low", []).priority).toBe(false);
+    expect(facts("normal", []).priority).toBe(false);
+  });
+
+  test("a checklist once someone started it, all done included", () => {
+    expect(facts("normal", criteria(false, false)).criteria).toBe(false);
+    expect(facts("normal", criteria(true, false)).criteria).toBe(true);
+    expect(facts("normal", criteria(true, true)).criteria).toBe(true);
+  });
+
+  test("the conversation only with something new for me: unread replies or a mention", () => {
+    expect(facts("normal", []).talk).toBe(false);
+    expect(facts("normal", [], 3).talk).toBe(true);
+    expect(facts("normal", [], 0, 1).talk).toBe(true);
   });
 });
 

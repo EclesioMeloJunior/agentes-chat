@@ -53,6 +53,11 @@ interface EventDef {
   unregister(session: McpSession, externalId: string): Promise<void>;
   /** The payload as the provider sends it: whether it is this event and passes the filter. */
   passes(payload: unknown, filter: ConnectorTriggerFilter): boolean;
+  /**
+   * Only the team's own systems write what it carries (a deploy, a CI result): its runs are no outside text
+   * (`RoutineBrief.inbound`). Absent: anyone outside may have written it, as anyone may send an email.
+   */
+  internal?: true;
 }
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
@@ -127,6 +132,15 @@ export function sourceOf(v: unknown): ConnectorTriggerSource | null {
   const o = record(v);
   if (!o || typeof o.connectionId !== "string" || !isConnectorEvent(o.event)) return null;
   return o as unknown as ConnectorTriggerSource;
+}
+
+/**
+ * Whether a routine's connector event carries text from outside the team (`RoutineBrief.inbound`): every event but one
+ * marked `internal`, and a source that can't be read.
+ */
+export function inboundSource(v: unknown): boolean {
+  const source = sourceOf(v);
+  return !source || EVENTS[source.event].internal !== true;
 }
 
 /** Normalised filter (lowercase sender rules, trimmed subject); throws on an invalid sender rule. */

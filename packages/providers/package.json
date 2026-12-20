@@ -8,11 +8,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./catalog": "./src/catalog.ts",
+    "./coding": "./src/coding.ts",
     "./plans": "./src/plans.ts",
     "./cli-floors": "./src/cli-floors.ts",
     "./cli-pins": "./src/cli-pins.ts",
     "./context-limits": "./src/context-limits.ts",
     "./images": "./src/images.ts",
+    "./key-shapes": "./src/key-shapes.ts",
+    "./videos": "./src/videos.ts",
+    "./sse": "./src/sse.ts",
     "./testing": "./src/fake.ts"
   },
   "scripts": {

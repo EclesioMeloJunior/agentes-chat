@@ -8,7 +8,7 @@ import { Pressable, Text as RNText, StyleSheet, View } from "react-native";
 import type { Gaze } from "@/agent/AgentAvatar";
 import { AuraFace } from "@/agent/AuraFace";
 import type { AgentLookInput } from "@/agent/looks";
-import { type AgentMode, agentLayout, framedByDefault } from "@/agent/poses";
+import { type AgentMode, agentLayout, framedByDefault, memberLayout } from "@/agent/poses";
 import { AgentAvatar, type BadgePresence, PersonAvatar, WithPresence } from "@/ui";
 import { router } from "@/ui/navigation";
 import { os } from "@/ui/Text";
@@ -30,6 +30,7 @@ const isRound = (size: number, radius: number | undefined) => radius !== undefin
 export function Face({
   who,
   size,
+  height,
   mode = "idle",
   live = true,
   framed,
@@ -39,6 +40,8 @@ export function Face({
 }: {
   who: { type: string; id: string | null } | null | undefined;
   size: number;
+  /** A person's column in a group tile. */
+  height?: number;
   mode?: AgentMode;
   live?: boolean;
   /** Agents only: the sky tile (default by size, see AgentAvatar). */
@@ -64,7 +67,7 @@ export function Face({
         radius={radius}
       />
     );
-  const face = <PersonAvatar name={dir.nameOf(who) || "?"} size={size} photo={photo} radius={radius} />;
+  const face = <PersonAvatar name={dir.nameOf(who) || "?"} size={size} height={height} photo={photo} radius={radius} />;
   if (!presence || !who?.id) return face;
   return (
     <PresentPersonFace userId={who.id} size={size} ring={ring} round={isRound(size, radius)}>
@@ -163,6 +166,9 @@ export function AgentFace({
   radius,
   aura = mode === "run" || mode === "think",
   auraSize,
+  ground,
+  nodKey,
+  nodAmp,
 }: {
   agentId: string | null | undefined;
   size: number;
@@ -189,10 +195,15 @@ export function AgentFace({
    * its badge keep their frame as the aura comes and goes (`inAura`).
    */
   auraSize?: number | undefined;
+  /** Unframed, what it stands on when that is not the screen (see `AgentAvatar`). */
+  ground?: "light" | "dark" | undefined;
+  /** A call's nods (see `AgentAvatar`). */
+  nodKey?: number | undefined;
+  nodAmp?: number | undefined;
 }) {
   const dir = useRowDirectory();
   const look = agentLook(agentId ? dir.anyAgent(agentId) : undefined);
-  const moment = { gaze, expression, bodyless, radius };
+  const moment = { gaze, expression, bodyless, radius, ground };
   if (presence && agentId)
     return (
       <PresentAgentFace
@@ -218,10 +229,31 @@ export function AgentFace({
       {...(gaze ? { gaze } : {})}
       {...(expression ? { expression } : {})}
       {...(bodyless ? { bodyless } : {})}
+      {...(ground ? { ground } : {})}
+      {...(nodKey ? { nodKey, ...(nodAmp ? { nodAmp } : {}) } : {})}
       radius={radius}
     />
   );
   return inAura(face, look.color, size, aura, auraSize, isRound(size, radius));
+}
+
+/** A channel or group member stands on its own, with its work aura only while it is busy. */
+export function AgentPortrait({
+  look,
+  size,
+  working = false,
+}: {
+  look: AgentLookInput;
+  size: number;
+  working?: boolean;
+}) {
+  const face = <AgentAvatar agent={look} size={size} framed={false} portrait live={false} />;
+  if (!working) return face;
+  return (
+    <AuraFace color={look.color} size={size} body={memberLayout(size, look.accessory)}>
+      {face}
+    </AuraFace>
+  );
 }
 
 function PresentAgentFace({
@@ -250,6 +282,7 @@ function PresentAgentFace({
     expression?: Expression | undefined;
     bodyless?: boolean | undefined;
     radius?: number | undefined;
+    ground?: "light" | "dark" | undefined;
   };
 }) {
   // Its own row of the statuses: the face draws again when this agent changes, not when any other does.
@@ -265,6 +298,7 @@ function PresentAgentFace({
       {...(moment.gaze ? { gaze: moment.gaze } : {})}
       {...(moment.expression ? { expression: moment.expression } : {})}
       {...(moment.bodyless ? { bodyless: true } : {})}
+      {...(moment.ground ? { ground: moment.ground } : {})}
       radius={moment.radius}
     />
   );

@@ -1,0 +1,108 @@
+/*
+ * The layout pieces (`Stack`, `Row`, `Fill` in components/Stack.tsx). They set only how their children flow: never a
+ * margin, a padding or a colour. Imported before components.css, so a kit part's own rule wins any tie with a piece.
+ */
+.ac-lay-stack {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ac-lay-row {
+  display: flex;
+  flex-direction: row;
+  min-width: 0;
+}
+
+/* A list as a piece: the browser's list margin, padding and bullets go. No weight, so any author rule still wins. */
+:where(ul, ol):where(.ac-lay-stack, .ac-lay-row) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ac-lay-fill {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.ac-lay--wrap {
+  flex-wrap: wrap;
+}
+
+.ac-lay--gap-1 {
+  gap: var(--space-1);
+}
+.ac-lay--gap-2 {
+  gap: var(--space-2);
+}
+.ac-lay--gap-3 {
+  gap: var(--space-3);
+}
+.ac-lay--gap-4 {
+  gap: var(--space-4);
+}
+.ac-lay--gap-6 {
+  gap: var(--space-6);
+}
+.ac-lay--gap-8 {
+  gap: var(--space-8);
+}
+.ac-lay--gap-form {
+  gap: var(--form-gap);
+}
+.ac-lay--gap-field {
+  gap: var(--field-gap);
+}
+
+/* After the gaps: a wrapping row's own gap between its lines wins over its gap. */
+.ac-lay--rowgap-1 {
+  row-gap: var(--space-1);
+}
+.ac-lay--rowgap-2 {
+  row-gap: var(--space-2);
+}
+.ac-lay--rowgap-3 {
+  row-gap: var(--space-3);
+}
+.ac-lay--rowgap-4 {
+  row-gap: var(--space-4);
+}
+.ac-lay--rowgap-6 {
+  row-gap: var(--space-6);
+}
+.ac-lay--rowgap-8 {
+  row-gap: var(--space-8);
+}
+.ac-lay--rowgap-form {
+  row-gap: var(--form-gap);
+}
+.ac-lay--rowgap-field {
+  row-gap: var(--field-gap);
+}
+
+.ac-lay--align-start {
+  align-items: flex-start;
+}
+.ac-lay--align-center {
+  align-items: center;
+}
+.ac-lay--align-end {
+  align-items: flex-end;
+}
+.ac-lay--align-stretch {
+  align-items: stretch;
+}
+.ac-lay--align-baseline {
+  align-items: baseline;
+}
+
+.ac-lay--justify-start {
+  justify-content: flex-start;
+}
+.ac-lay--justify-between {
+  justify-content: space-between;
+}
+.ac-lay--justify-end {
+  justify-content: flex-end;
+}

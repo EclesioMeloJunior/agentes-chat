@@ -61,7 +61,7 @@ function fakeApns(answer: (call: Call, n: number) => Answer | Error = () => ({ s
 }
 
 describe("APNs request", () => {
-  test("an alert with the data under `body`, always priority 10, a day's expiration", () => {
+  test("an alert with the data under `body`, priority 10, a day's expiration", () => {
     const now = 1_800_000_000_000;
     const { headers, body } = apnsRequest(msg(1, { priority: "default", category: "device.join" }), APP, now);
     expect(headers).toEqual({
@@ -79,6 +79,40 @@ describe("APNs request", () => {
       alert: { title: "Dev", body: "Tudo certo?" },
       sound: "default",
     });
+  });
+
+  test("quiet news is passive at priority 5 with no sound; a conversation's thread and what it replaces", () => {
+    const now = 1_800_000_000_000;
+    const quiet = apnsRequest(msg(1, { quiet: true, thread: "c:channel-1", collapseId: "reply:channel-1" }), APP, now);
+    expect(quiet.headers["apns-priority"]).toBe("5");
+    expect(quiet.headers["apns-collapse-id"]).toBe("reply:channel-1");
+    expect(quiet.body.aps).toEqual({
+      alert: { title: "Dev", body: "Tudo certo?" },
+      "interruption-level": "passive",
+      "thread-id": "c:channel-1",
+    });
+    // An id Apple would refuse (too long, or not ours) is left off rather than failing the push.
+    const odd = apnsRequest(msg(1, { thread: "a b", collapseId: "x".repeat(65) }), APP, now);
+    expect(odd.headers["apns-collapse-id"]).toBeUndefined();
+    expect(odd.body.aps).toEqual({ alert: { title: "Dev", body: "Tudo certo?" }, sound: "default" });
+  });
+
+  test("a push from someone carries them beside the data, for the app's extension to draw their face", () => {
+    const now = 1_800_000_000_000;
+    const from = { id: "agent-1", kind: "agent" as const, name: "Ada", line: "Precisa da sua aprovação" };
+    const { body } = apnsRequest(msg(1, { from }), APP, now);
+    expect(body.aps).toEqual({
+      alert: { title: "Dev", body: "Tudo certo?" },
+      sound: "default",
+      "mutable-content": 1,
+    });
+    expect(body.from).toEqual(from);
+    expect(body.body).toEqual({ orgId: "o", kind: "mention", notificationId: "n1" });
+    // One the phone couldn't read goes without it: the app's icon, as before.
+    const odd = apnsRequest(msg(1, { from: { ...from, photo: "http://example.com/a.png" } }), APP, now).body;
+    expect(odd.from).toBeUndefined();
+    expect(odd.aps).not.toHaveProperty("mutable-content");
+    expect(apnsRequest(msg(1), APP, now).body).not.toHaveProperty("from");
   });
 
   test("the shapes of a device token and of an app's id", () => {

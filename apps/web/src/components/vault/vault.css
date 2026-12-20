@@ -17,15 +17,6 @@
   gap: 12px;
   min-width: 0;
 }
-.vlt-tabnote {
-  gap: 6px;
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-}
-.vlt-tabnote .ac-icon {
-  color: var(--faint);
-}
 .vlt-kind {
   min-width: 150px;
 }
@@ -38,7 +29,7 @@
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--ink2);
 }
@@ -47,23 +38,41 @@
   height: 40px;
   border-radius: 12px;
 }
+/* A login's website icon (SiteIcon) on the tile's ground, 4 in from the tile's edges, its corners the tile's less that. */
+.vlt-tile > .brw-site-icon {
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+  border-radius: 6px;
+}
+.vlt-tile > .brw-site-icon img {
+  width: calc(100% - 4px);
+  height: calc(100% - 4px);
+}
+.vlt-tile[data-size="lg"] > .brw-site-icon {
+  border-radius: 8px;
+}
 /* Leading a MediaRow: the face's size. */
 .ac-mediarow__face > .vlt-tile {
   width: var(--mediarow-face);
   height: var(--mediarow-face);
 }
 
-/* The list: one grid for every row (tile | name and line | who may use it | last used | chevron), so the columns line
-   up row after row; narrow, who and when go under the name. */
-.vlt-list {
+/* The list: one grid for every row (tile | name and line | who may use it | last used | chevron), its rows on it as
+   subgrids, so the columns line up row after row and who and when are as wide as their widest words: the name takes
+   the rest. Narrow, who and when go on one line under the name. */
+.vlt-body .vlt-list {
   container-type: inline-size;
   overflow: hidden;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+  column-gap: var(--space-4);
 }
 .vlt-list .vlt-row {
   all: unset;
   box-sizing: border-box;
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 11rem 7.5rem auto;
+  grid-template-columns: subgrid;
   align-items: center;
   column-gap: 16px;
   row-gap: 4px;
@@ -71,6 +80,9 @@
   padding: var(--row-py) 16px;
   cursor: pointer;
   transition: background-color 0.15s;
+}
+.vlt-row__meta {
+  display: contents;
 }
 .vlt-list .vlt-row + .vlt-row {
   border-top: 1px solid var(--line);
@@ -94,6 +106,17 @@ html:not([data-pointer]) .vlt-list .vlt-row:focus-visible {
   gap: 8px;
   min-width: 0;
 }
+/* With a line under the name, the tile's top is on the name's capitals (its line's room above them) however many lines
+   the name wraps to: centred on a name and its line it was already, and on a long name it would sink to its middle. A
+   name alone centres on the tile. */
+@supports (top: 1lh) {
+  .vlt-list .vlt-row:has(.vlt-row__sub:not(:empty)) > .vlt-tile {
+    align-self: start;
+    margin-block-start: calc(0.5lh - var(--cap-top));
+  }
+}
+/* Wide, a name is one line of the list's widest column (the whole in its tooltip); narrow, it wraps whole, its end is
+   what tells two items apart. */
 .vlt-row__title {
   min-width: 0;
   overflow: hidden;
@@ -134,16 +157,29 @@ html:not([data-pointer]) .vlt-list .vlt-row:focus-visible {
 .vlt-row__chev {
   color: var(--faint);
 }
-/* Narrow, who may use it and when it was last used go under the tile and the name, at the row's width: the tile never
-   owns a column beside four lines, and the chevron's column stays as narrow as the chevron. */
+/* Narrow, who may use it and when it was last used share one line under the tile and the name, at the row's width: the
+   tile never owns a column beside more lines, and the chevron's column stays as narrow as the chevron. */
 @container (max-width: 640px) {
   .vlt-list .vlt-row {
     grid-template-columns: auto minmax(0, 1fr) auto;
   }
-  .vlt-row__who,
-  .vlt-row__used {
+  .vlt-row__title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .vlt-row__meta {
     grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
+  }
+  .vlt-row__used {
+    font-size: 13px;
     text-align: left;
+  }
+  .vlt-row__used::before {
+    content: "\00a0·\00a0";
   }
   .vlt-row__chev,
   .vlt-row__pick {
@@ -155,6 +191,7 @@ html:not([data-pointer]) .vlt-list .vlt-row:focus-visible {
 .vlt-code,
 .vlt-mono {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 12.5px;
 }
 .vlt-mono.ac-input {
@@ -408,14 +445,6 @@ html:not([data-pointer]) .vlt-list .vlt-row:focus-visible {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-/* What the lines mean, as plain words under them (nothing inside the dialog's section gets a fill of its own). */
-.vlt-access__sentence {
-  margin: 0;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ink2);
-  text-wrap: pretty;
-}
 .vlt-access__follow {
   display: flex;
   flex-direction: column;
@@ -428,7 +457,7 @@ html:not([data-pointer]) .vlt-list .vlt-row:focus-visible {
   width: 20px;
   height: 20px;
   border-radius: var(--radius-agent);
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   box-shadow: inset 0 0 0 1px var(--line);
   color: var(--ink2);
 }
@@ -448,13 +477,14 @@ html:not([data-pointer]) .vlt-list .vlt-row:focus-visible {
 .vlt-import > .ac-setnote {
   margin: 0;
 }
+/* The drop zone: its icon and its two lines, as tall as they need. Wide, the icon leads the lines on one row. */
 .vlt-drop__area {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   width: 100%;
-  padding: 32px 20px;
+  padding: 20px;
   box-sizing: border-box;
   border: 1.5px dashed var(--line2);
   border-radius: 20px;
@@ -484,13 +514,34 @@ html:not([data-pointer]) .vlt-drop__area:focus-visible {
 .vlt-drop__icon {
   display: grid;
   place-items: center;
-  width: 48px;
-  height: 48px;
+  width: 40px;
+  height: 40px;
   margin-bottom: 4px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--raised);
   box-shadow: var(--e2), var(--top);
   color: var(--ink2);
+}
+@media (min-width: 641px) {
+  .vlt-drop__area {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: center;
+    align-items: start;
+    column-gap: var(--space-3);
+    row-gap: 0;
+    text-align: start;
+  }
+  .vlt-drop__icon {
+    grid-row: 1 / span 2;
+    margin-bottom: 0;
+  }
+  /* The title's capitals start at the icon's top, as `.ac-captop`'s do. */
+  @supports (top: 1lh) {
+    .vlt-drop__area > b {
+      margin-block-start: calc(var(--cap-top) - 0.5lh);
+    }
+  }
 }
 .vlt-import__file,
 .vlt-import__done {
@@ -509,7 +560,7 @@ html:not([data-pointer]) .vlt-drop__area:focus-visible {
 .vlt-stats__item {
   padding: 12px 14px;
   border-radius: 16px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
 }
 .vlt-stats__item b {
   display: block;
@@ -622,9 +673,6 @@ html:not([data-pointer]) .vlt-drop__area:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-.vlt-sources__note {
-  margin: 0;
 }
 .vlt-connect__fields {
   display: flex;

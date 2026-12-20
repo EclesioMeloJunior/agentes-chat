@@ -20,3 +20,20 @@ export function holdYouSkyOpen(open: Open): () => void {
 export function playYouSky(): boolean {
   return held?.() ?? false;
 }
+
+// Android can still be drawing the outgoing tab after it has lost focus. Keep its sky in place until
+// the destination finishes covering it. The origin can leave, go to the background or cancel first.
+let onArrival: (() => void) | undefined;
+
+export function waitForYou(rest: () => void): () => void {
+  onArrival = rest;
+  return () => {
+    if (onArrival === rest) onArrival = undefined;
+  };
+}
+
+export function youArrived() {
+  const rest = onArrival;
+  onArrival = undefined;
+  rest?.();
+}

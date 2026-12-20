@@ -44,8 +44,14 @@ async function entryOf(o: Options = {}) {
   fake.desktops.set(ADA_ID, o.desktop ?? { available: true, reason: null, running: true });
   await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
   await settle(10);
-  return screen().queryByRole("region", { name: "Computador da Ada" });
+  return computerRow();
 }
+
+/** The "Computador" row of the overview's Como trabalha, or null. */
+const computerRow = () =>
+  ([...document.querySelectorAll(".ac-setrow")].find(
+    (r) => r.querySelector(":scope > .ac-setrow__text > .ac-setrow__title")?.textContent === "Computador",
+  ) as HTMLElement | undefined) ?? null;
 
 const line = (row: HTMLElement | null) => row?.querySelector(".cmp-entry__line")?.textContent ?? null;
 
@@ -124,7 +130,7 @@ describe("the agent page's one entry: its status line", () => {
     expect(line(await entryOf({ machine: { paused: { until } } }))).toMatch(/^Pausado no Mac mini até \d\d:\d\d$/);
   });
 
-  test("why nothing shows: uses neither, can't show; and no computer yet, with a picker", async () => {
+  test("why nothing shows: uses neither, can't show; and no computer yet", async () => {
     const neither = { desktop: { available: false, reason: "no_desktop" } };
     const screens = { available: true, reason: null };
     expect(line(await entryOf({ ...neither, machine: { os: "linux", desktopUse: screens } }))).toBe(
@@ -135,12 +141,26 @@ describe("the agent page's one entry: its status line", () => {
     const none = { available: false, reason: "Agents use desktops only on Linux" };
     expect(line(await entryOf({ ...neither, machine: { desktopUse: none } }))).toBe("Não usa navegador");
     cleanup();
-    const row = await entryOf({ machine: null, desktop: { available: false, reason: "no_computer" } });
+    // No computer: for who may pick one, the row that picks it says so alone, never a second "Computador" row.
+    const noComputer = { machine: null, desktop: { available: false, reason: "no_computer" } } as const;
+    expect(await entryOf(noComputer)).toBeNull();
+    expect(screen().getAllByText("Trabalha no")).toHaveLength(1);
+    expect(screen().queryAllByText("Computador")).toHaveLength(0);
+    cleanup();
+    // It uses neither, with no computer either: still the one row.
+    expect(await entryOf({ ...neither, machine: null })).toBeNull();
+    cleanup();
+    // Anyone else can't pick one: the line alone, nothing to press and nothing that opens.
+    const row = await entryOf({ ...noComputer, role: "member" });
     expect(line(row)).toBe("Sem computador ainda");
-    expect(within(row as HTMLElement).getByRole("button", { name: "Escolher um computador" })).toBeTruthy();
+    expect(within(row as HTMLElement).queryByRole("button")).toBeNull();
+    // A row of words, not a button.
+    expect(row?.tagName).toBe("DIV");
+    await act(async () => fireEvent.click(row as HTMLElement));
+    expect(screen().queryByRole("dialog")).toBeNull();
     cleanup();
     const free = await entryOf();
-    expect(line(free)).toBe("Disponível · ninguém usando agora");
+    expect(line(free)).toBe("Disponível");
     expect(free?.querySelector(".cmp-entry__line")?.className).toBe("cmp-entry__line");
   });
 });
@@ -170,7 +190,7 @@ describe("what the agent keeps running (keep_running), under its computer", () =
     fake.holds.set(ADA_ID, { holds: [{ ...HOLD, until: holds.until ?? null }], canStop: holds.canStop });
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
     await settle(10);
-    return { fake, row: screen().queryByRole("region", { name: "Mantido rodando" }) };
+    return { fake, row: screen().queryByRole("list", { name: "Mantido rodando" }) };
   }
 
   test("one line per hold: what, which agent, since when, until when; never words about the computer sleeping", async () => {
@@ -192,7 +212,7 @@ describe("what the agent keeps running (keep_running), under its computer", () =
     await act(async () => fireEvent.click(screen().getByRole("menuitem", { name: "Parar" })));
     await settle(10);
     expect(fake.holds.get(ADA_ID)?.holds).toEqual([]);
-    expect(screen().queryByRole("region", { name: "Mantido rodando" })).toBeNull();
+    expect(screen().queryByRole("list", { name: "Mantido rodando" })).toBeNull();
   });
 
   test("the worst case: ten holds, an unbroken name as long as it may be, each line whole with its ⋯", async () => {
@@ -214,7 +234,7 @@ describe("what the agent keeps running (keep_running), under its computer", () =
     fake.holds.set(ADA_ID, { holds, canStop: true });
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
     await settle(10);
-    const row = screen().getByRole("region", { name: "Mantido rodando" });
+    const row = screen().getByRole("list", { name: "Mantido rodando" });
     expect(row.querySelectorAll(".cmp-kept__item")).toHaveLength(10);
     expect(within(row).getAllByRole("button")).toHaveLength(10);
   });

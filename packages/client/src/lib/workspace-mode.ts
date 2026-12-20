@@ -6,7 +6,7 @@ import { type OrgSummary, WORKSPACE_MODES, type WorkspaceMode } from "../api/typ
  */
 export const isWorkspaceMode = (v: unknown): v is WorkspaceMode => WORKSPACE_MODES.includes(v as WorkspaceMode);
 
-/** The workspace's mode; an older server sends none, which is a team's. */
+/** The workspace's mode; none or an unknown one is a team's. */
 export const workspaceModeOf = (org: Pick<OrgSummary, "mode"> | null | undefined): WorkspaceMode =>
   isWorkspaceMode(org?.mode) ? org.mode : "team";
 

@@ -6,10 +6,13 @@
  * last tone), `pal[8]` (tones, padded), `fade` (from this height, as a share, the drawing fades out to
  * the bottom like the web's mask; 2 = no fade), `fadeTop` (down to this height, as a share, the drawing comes in
  * from nothing in the dither's own steps, so a band laid mid-screen never starts on a hard line; 0 = none),
- * `clear` (1 = the first tone is see-through, for a drawing over glass). Arrays are only read with loop indices (SkSL rule).
+ * `fadeLeft` (from nothing at its first width share to whole at its second, in the same steps, so words on the left
+ * stand on what is under the drawing; (0, 0) = none), `clear` (1 = the first tone is see-through, for a drawing over
+ * glass). Arrays are only read with loop indices (SkSL rule).
  */
 export type DitherKind =
   | "sky"
+  | "team"
   | "computer"
   | "fuse"
   | "bar"
@@ -19,7 +22,9 @@ export type DitherKind =
   | "horizon"
   | "workspace"
   | "forming"
-  | "card";
+  | "card"
+  | "ask"
+  | "ripples";
 
 const PRELUDE = `
 uniform float2 size;
@@ -28,6 +33,7 @@ uniform float t;
 uniform float last;
 uniform float fade;
 uniform float fadeTop;
+uniform float2 fadeLeft;
 uniform float clear;
 uniform float4 pal[8];
 
@@ -72,6 +78,11 @@ half4 main(float2 pos) {
   float4 c = tone(min(idx, last));
   float yy = pos.y / size.y;
   if (fadeTop > 0.0 && yy < fadeTop && (yy / fadeTop) * (yy / fadeTop) < bayer(x, y)) return half4(0.0);
+  float xx = pos.x / size.x;
+  if (fadeLeft.y > 0.0 && xx < fadeLeft.y) {
+    float r = clamp((xx - fadeLeft.x) / max(0.001, fadeLeft.y - fadeLeft.x), 0.0, 1.0);
+    if (r * r < bayer(x, y)) return half4(0.0);
+  }
   float a = yy < fade ? 1.0 : clamp(1.0 - (yy - fade) / max(0.001, 1.0 - fade), 0.0, 1.0);
   return half4(c.rgb * a, a);
 }
@@ -99,13 +110,18 @@ half4 main(float2 pos) {
   float4 c = tone(idx);
   float yy = pos.y / size.y;
   if (fadeTop > 0.0 && yy < fadeTop && (yy / fadeTop) * (yy / fadeTop) < bayer(x, y)) return half4(0.0);
+  float xx = pos.x / size.x;
+  if (fadeLeft.y > 0.0 && xx < fadeLeft.y) {
+    float r = clamp((xx - fadeLeft.x) / max(0.001, fadeLeft.y - fadeLeft.x), 0.0, 1.0);
+    if (r * r < bayer(x, y)) return half4(0.0);
+  }
   float a = yy < fade ? 1.0 : clamp(1.0 - (yy - fade) / max(0.001, 1.0 - fade), 0.0, 1.0);
   return half4(c.rgb * a, a);
 }
 `;
 
 /** Kinds drawn with `MAIN_OVERLAY`. */
-const OVERLAID: ReadonlySet<DitherKind> = new Set(["workspace"]);
+const OVERLAID: ReadonlySet<DitherKind> = new Set(["workspace", "ripples"]);
 
 const FIELDS: Record<DitherKind, string> = {
   // The workspace's sky (@agenteschat/ui sky/workspace): `phoneField`, then `cloudAt` (hour 0, the Cloud) or
@@ -180,12 +196,65 @@ float field(float u, float v, float x, float y) {
   return f;
 }
 `,
+  // The sign-in's sky (`teamField`): the same glow and stars, the glow's middle at `glow` (a share of the height, where
+  // the team stands) and as tall in points whatever the drawing's height, so it stays behind the team as the keyboard
+  // moves it; the stars only well above it.
+  team: `
+uniform float glow;
+float field(float u, float v, float x, float y) {
+  float dx = (u - 0.5) * 1.5;
+  float dy = (v - glow) * size.y / 380.0 * 1.8;
+  float f = 0.62 * exp(-(dx * dx + dy * dy) / 0.26);
+  f *= 1.0 + 0.06 * sin(t * 0.6 + u * 5.0);
+  float hh = hash2(x, y);
+  if (f < 0.12 && hh > 0.988 && v < glow - 0.2) f = 0.45 + 0.4 * sin(t * 1.6 + hh * 90.0);
+  return f;
+}
+`,
   // A service's own sky on its page: its color from the top down into the surface by `reach` of the height, a
   // slow wave on its horizon; still (a page, not a scene).
   card: `
 uniform float reach;
 float field(float u, float v, float x, float y) {
   return 1.0 - v / max(0.05, reach) + 0.05 * sin(u * 6.2832 + 0.8);
+}
+`,
+  // An agent's call tile (@agenteschat/ui sky/ripples `ripplesField` and `ripplesMotes`, line by line): `mode` 0 quiet,
+  // 1 listening, 2 speaking (rings as strong as `level`), 3 thinking (three motes in tone 7). Tones 0..`top` are the field's.
+  ripples: `
+uniform float top;
+uniform float mode;
+uniform float level;
+float field(float u, float v, float x, float y) {
+  float d = length(float2((u - 0.5) * size.x / size.y, v - 0.47));
+  float f = 0.3 + 0.35 * max(0.0, 1.0 - d * 1.6) + 0.04 * sin(u * 3.0 + t * 0.4);
+  float amp = abs(mode - 2.0) < 0.5 ? 0.25 + level * 0.9 : (abs(mode - 1.0) < 0.5 ? 0.35 : 0.0);
+  if (amp <= 0.0) return f;
+  float period = abs(mode - 2.0) < 0.5 ? 0.9 : 4.0;
+  for (int k = 0; k < 3; k++) {
+    float r = fract(t / period + float(k) / 3.0);
+    float e = (d - r * 0.95) / 0.035;
+    f += amp * (1.0 - r) * exp(-(e * e));
+  }
+  return f;
+}
+float overlay(float x, float y, float w, float h) {
+  if (mode < 2.5) return 0.0;
+  for (int k = 0; k < 3; k++) {
+    float a = (t + 0.6) * 1.4 + float(k) * 2.0943951;
+    float mx = floor(w / 2.0 + cos(a) * h * 0.42 + 0.5);
+    float my = floor(h * 0.47 + sin(a) * h * 0.3 + 0.5);
+    if (x >= mx && x < mx + 2.0 && y >= my && y < my + 2.0) return 2.0;
+  }
+  return 0.0;
+}
+`,
+  // A request card's top (the web's `CardSky`, the same field): its agent's color from the top, deeper to the right,
+  // with no stars (in a card's short band they read as stray specks).
+  ask: `
+float field(float u, float v, float x, float y) {
+  float k = max(0.0, 1.0 - v);
+  return k * k * (0.18 + 0.32 * u * u + 0.06 * sin(u * 7.0 + t * 0.5));
 }
 `,
   // Behind an agent's computer while its screen opens: the web's `ComputerSky`, the same field.

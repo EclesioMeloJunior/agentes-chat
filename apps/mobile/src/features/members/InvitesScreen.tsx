@@ -21,7 +21,17 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, Share, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, Locked, PersonAvatar, Text, useToast } from "@/ui";
+import {
+  GroupedFooter,
+  GroupedHeader,
+  GroupedList,
+  GroupedRow,
+  Locked,
+  PersonAvatar,
+  rowFace,
+  Text,
+  useToast,
+} from "@/ui";
 import { router } from "@/ui/navigation";
 import { CargoMark, RowBones } from "../roles/parts";
 import { Gap, SettingsPage } from "../settings/parts";
@@ -125,7 +135,7 @@ function Invites() {
     return (
       <GroupedRow
         key={r.id}
-        leading={<PersonAvatar name={r.name} size={30} />}
+        leading={<PersonAvatar name={r.name} size={rowFace(30)} />}
         label={r.name}
         labelLines={2}
         sub={requestLine(t, i18n.language, r, [])}
@@ -199,7 +209,7 @@ function Invites() {
                   {sent.map((inv) => (
                     <GroupedRow
                       key={inv.id}
-                      leading={<PersonAvatar name={inv.email} size={30} />}
+                      leading={<PersonAvatar name={inv.email} size={rowFace(30)} />}
                       label={inv.email}
                       labelLines={3}
                       sub={invitationLine(t, i18n.language, inv, roles, { resentUntil: resent[inv.id] })}
@@ -232,7 +242,7 @@ function LinkRow({ link, onPress }: { link: InviteLink; onPress: () => void }) {
   const line = linkLine(t, i18n.language, link, meId);
   return (
     <GroupedRow
-      {...(first ? { leading: <CargoMark role={first} size={30} /> } : {})}
+      {...(first ? { leading: <CargoMark role={first} size={rowFace(30)} /> } : {})}
       label={linkTitle(t, roles, link)}
       labelLines={0}
       sub={line}

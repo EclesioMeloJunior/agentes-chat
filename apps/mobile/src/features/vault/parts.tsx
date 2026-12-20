@@ -2,7 +2,7 @@ import { useRoles, type VaultAccess, type VaultScope } from "@agenteschat/client
 import { type Ref, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, type TextInputInstance, type TextInputProps, View } from "react-native";
-import { fieldText, GROUPED_ROW, GroupedField, GroupedHeader, GroupedList, GroupedRow, Text } from "@/ui";
+import { fieldText, GROUPED_ROW, GroupedField, GroupedHeader, GroupedList, GroupedRow, rowFace, Text } from "@/ui";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { MONO } from "../shared/parts";
@@ -110,23 +110,29 @@ export function ScopeRows({
   const { t } = useTranslation();
   return (
     <>
-      <GroupedHeader>{t("mobile.vault.scope.title")}</GroupedHeader>
+      {/* What each means behind the header's ⓘ: the two names and their marks say it at a glance. */}
+      <GroupedHeader
+        hint={{
+          name: t("common.about", { label: t("mobile.vault.scope.title") }),
+          text: t("common.joinSentences", {
+            a: t("mobile.vault.scope.personalText"),
+            b: t("mobile.vault.scope.teamText"),
+          }),
+        }}
+      >
+        {t("mobile.vault.scope.title")}
+      </GroupedHeader>
       <GroupedList>
         <GroupedRow
           icon="lock"
           label={t("mobile.vault.scope.personal")}
-          sub={t("mobile.vault.scope.personalText")}
-          subLines={2}
-          media
           checked={scope === "personal"}
           onPress={() => onChange("personal")}
         />
         <GroupedRow
           icon="members"
           label={t("mobile.vault.scope.team")}
-          sub={canTeam ? t("mobile.vault.scope.teamText") : t("mobile.vault.scope.teamLocked")}
-          subLines={2}
-          media
+          {...(canTeam ? {} : { sub: t("mobile.vault.scope.teamLocked"), subLines: 2, media: true })}
           checked={scope === "team"}
           disabled={!canTeam}
           faint={!canTeam}
@@ -178,7 +184,7 @@ export function AgentRows({
         {agents.map((a) => (
           <GroupedRow
             key={a.id}
-            leading={<AgentFace agentId={a.id} size={32} live={false} />}
+            leading={<AgentFace agentId={a.id} size={rowFace(32)} live={false} />}
             label={a.name}
             {...(a.role ? { sub: a.role } : {})}
             toggle={agentOn(access, a.id)}
@@ -214,8 +220,9 @@ export function SavedValue({ label }: { label: string }) {
 }
 
 const styles = StyleSheet.create({
-  input: { flex: 1, paddingVertical: GROUPED_ROW.tallPadY, paddingHorizontal: 0 },
-  readOnly: { paddingVertical: GROUPED_ROW.tallPadY },
+  // As every form's field (General's name, an address): 12 over and under its words.
+  input: { flex: 1, paddingVertical: 12, paddingHorizontal: 0 },
+  readOnly: { paddingVertical: 12 },
   mono: { fontFamily: MONO, fontSize: 14 },
   grow: { flex: 1, minWidth: 0 },
   valueRow: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: GROUPED_ROW.minHeight },

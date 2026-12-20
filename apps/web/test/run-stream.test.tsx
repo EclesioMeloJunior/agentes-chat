@@ -125,13 +125,63 @@ describe("live row and Parar", () => {
     await ev({ type: "agent.run", ...ids, status: "done" });
     await settle(4);
     const reply = document.querySelector('[data-message-id="m-reply"]') as HTMLElement;
-    expect(reply.querySelector(".ac-msg__text")?.textContent).toBe("Deu 2.");
-    const head = reply.querySelector(".ac-tools__head") as HTMLElement;
-    expect(head.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => fireEvent.click(head));
+    expect(reply.querySelector(".ac-msg__text .md")?.textContent).toBe("Deu 2.");
+    // Folded into a quiet line on its name's line, which opens them.
+    const via = reply.querySelector(".ac-msg__head .ac-tools__via") as HTMLElement;
+    expect(via.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => fireEvent.click(via));
     const lines = [...reply.querySelectorAll<HTMLElement>("button.ac-tools__row")];
     expect(lines).toHaveLength(2);
     expect(lines.at(-1)?.textContent).toContain("Rodou 1 linha de python · saída 2 B");
+  });
+
+  test("an answer its run goes on from (`goesOn`): it shows, the bar stays under it with the next call, the last reply ends it", async () => {
+    const { ev } = await open();
+    const answer = (id: string, body: string, at: number, goesOn?: true) =>
+      ev({
+        type: "message.created",
+        messageId: id,
+        message: {
+          id,
+          channelId: ENG_ID,
+          threadId: null,
+          author: { type: "agent", id: ADA_ID },
+          body,
+          mentionedAgentIds: [],
+          agentRunId: "r-live",
+          createdAt: new Date(Date.now() + at).toISOString(),
+        },
+        ...(goesOn ? { goesOn } : {}),
+      });
+    await ev({ type: "agent.run", ...ids, status: "running" });
+    await ev({ type: "agent.typing", ...ids });
+    await answer("m-first", "Combinado: libero o grupo às 9h.", 10_000, true);
+    await settle(3);
+    expect(document.body.textContent).toContain("Combinado: libero o grupo às 9h.");
+    // Still at work on what was asked next: the bar stays, and says its next call.
+    expect(document.querySelector(".ac-typing__text")).not.toBeNull();
+    await ev({
+      type: "agent.tool",
+      ...ids,
+      tool: "run_code",
+      toolUseId: "t2",
+      code: { language: "python", source: "print(2)" },
+    });
+    await settle(3);
+    expect(document.querySelector(".ac-typing__text")?.textContent).toContain("rodando código");
+    await ev({ type: "agent.tool", ...ids, tool: null, toolUseId: "t2" });
+    await answer("m-last", "Sim: dois e-mails programados.", 20_000);
+    await ev({ type: "agent.run", ...ids, status: "done" });
+    await settle(4);
+    expect(document.querySelector(".ac-typing__text")).toBeNull();
+    // Each answer once, in the order written.
+    const said = screen()
+      .getAllByRole("article")
+      .map((a) => a.textContent ?? "")
+      .filter((t) => t.includes("Combinado: libero") || t.includes("dois e-mails programados"));
+    expect(said).toHaveLength(2);
+    expect(said[0]).toContain("Combinado: libero");
+    expect(said[1]).toContain("dois e-mails programados");
   });
 
   test("Parar: one click on the composer's stop, its row goes, then its stopped message: 'You stopped Ada | Continue'", async () => {

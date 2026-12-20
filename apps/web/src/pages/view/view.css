@@ -1,0 +1,368 @@
+/*
+ * A page opened from a link in an outside chat (ADR 0187 §12): one column at a phone's width, a slim bar on top that
+ * stays in sight, one view under it. The chat app's own browser is the window, so the page scrolls by itself.
+ */
+.sv {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  color: var(--ink);
+}
+.sv-bar,
+.sv__main {
+  width: 100%;
+  max-width: var(--msg-card-w);
+  margin-inline: auto;
+}
+.sv-bar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-raised);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg);
+}
+.sv-bar__title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.sv-bar__sub {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.sv__main {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2) var(--space-4) var(--space-6);
+}
+
+/* The board: each column a group down the page, its cards under its name. */
+.sv-board {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.sv-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sv-col__head {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink2);
+}
+.sv-col__count {
+  flex: none;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--muted);
+}
+.sv-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--raised);
+  box-shadow: var(--e1), var(--top);
+  color: var(--ink);
+  text-decoration: none;
+}
+html:not([data-pointer]) .sv-card:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.sv-card__title {
+  font-size: var(--text-md);
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.sv-card[data-status="done"] .sv-card__title,
+.sv-card[data-status="canceled"] .sv-card__title {
+  color: var(--muted);
+}
+.sv-card__facts,
+.sv-task__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.sv-who {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+.sv-who__more {
+  color: var(--muted);
+}
+
+/* One task. */
+.sv-task {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.sv-task__back {
+  align-self: flex-start;
+  font-size: var(--text-md);
+}
+.sv-task__way {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+.sv-task__head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sv-task__title {
+  margin: 0;
+  font-size: var(--text-h2);
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.sv-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sv-part__title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--muted);
+}
+.sv-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+.sv-list > li {
+  overflow-wrap: anywhere;
+}
+/* Who and what, then when at the list's end edge. */
+.sv-line,
+.sv-said__by {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.sv-line > span {
+  min-width: 0;
+}
+.sv-name {
+  font-weight: 600;
+}
+.sv-list > li[data-done] {
+  color: var(--muted);
+}
+.sv-when {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.sv-none {
+  margin: 0;
+  font-size: var(--text-md);
+  color: var(--muted);
+}
+.sv-said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.sv-said__by {
+  margin: 0;
+}
+
+/* An agent's screen: the picture takes the room the controls leave. */
+.sv-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.sv-stage {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 24dvh;
+  overflow: hidden;
+  border-radius: var(--radius-section);
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line2);
+}
+/* Watched, the picture has the desktop's own shape (`DEFAULT_DESKTOP`), and all of it shows on a phone held sideways. */
+.sv-screen[data-mode="watch"] .sv-stage {
+  flex: none;
+  aspect-ratio: 64 / 45;
+  max-height: 64dvh;
+}
+/* A finger here aims the cursor: the page neither scrolls nor zooms under it. */
+.sv-screen[data-mode="control"] .sv-stage {
+  touch-action: none;
+}
+.sv-stage__desk {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+.sv-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 26px;
+  height: 36px;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.45));
+}
+.sv-cursor__art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* Fixed, whatever the theme: it is drawn over the agent's desktop, never over the app (the phone app's own three). */
+.sv-cursor__art [data-tone="rim"] {
+  fill: rgb(255 255 255);
+}
+.sv-cursor__art [data-tone="body"] {
+  fill: rgb(63 75 208);
+}
+.sv-cursor__art [data-tone="light"] {
+  fill: rgb(143 155 255);
+}
+/* One row from 360 wide: the named keys share what the square ones leave, and one that doesn't fit has its own row. */
+.sv-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.sv-keys > .sv-key {
+  flex: 1 1 auto;
+  padding-inline: var(--space-1);
+}
+.sv-type {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.sv-type > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+/* The trackpad: a grid of dots, as the phone app's. Every touch on it is the cursor's. */
+.sv-pad {
+  flex: none;
+  height: 28dvh;
+  border-radius: var(--radius-section);
+  background:
+    radial-gradient(circle, var(--line2) 1px, transparent 1.5px) 0 0 / 9px 9px,
+    var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.sv-pad[data-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.sv-hint,
+.sv-error {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  text-align: center;
+  color: var(--muted);
+}
+.sv-error {
+  color: var(--danger);
+}
+/* A secret view: one field, in the sign-in screen's step. */
+.sv-secret {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.sv-secret__site,
+.sv-secret__note {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.sv-secret__keep {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--ink2);
+}
+.sv-secret__keep > label {
+  cursor: pointer;
+}
+.sv-secret__acts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.sv-connect__code {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-size: var(--text-h2);
+  letter-spacing: 0.08em;
+  text-align: center;
+  color: var(--ink);
+}
+.sv-approval__change {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  color: var(--ink2);
+}
+/* The app's official mark before a page's title (`Said`'s `mark`), the size of a provider's chip beside it. */
+.sv-mark > .connector-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+}

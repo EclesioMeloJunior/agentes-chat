@@ -71,7 +71,8 @@ describe("uploaded files in the Drive", () => {
     await renderApp(`/org/${ORG_ID}/drive?artifact=${file.id}`, { api });
     await settle(8);
     const dialog = screen().getByRole("dialog", { name: "grafico.png" });
-    expect(dialog.textContent).toContain("Arquivo");
+    // Its kind is the head's mark (a picture's), its size among the details under the name.
+    expect(dialog.querySelector(".ac-details__icon .ac-kindmark")).toBeTruthy();
     expect(dialog.querySelector(".ac-details__subtitle")?.textContent).toMatch(/7\s?(byte|B)/);
     // The picture stays hidden (and nameless) until it has loaded and been fitted: its stage carries the name.
     const img = within(dialog).getByRole("group", { name: "Imagem: grafico.png" }).querySelector("img");
@@ -122,9 +123,10 @@ describe("uploaded files in the Drive", () => {
     expect(row.querySelector(".artifact-tile__title")?.textContent).toBe("carrossel.zip");
     expect(row.querySelector(".artifact-tile__type")?.textContent).toBe("ZIP");
     expect(row.querySelector(".artifact-tile__meta")?.textContent).toMatch(/^ZIP · /);
+    // A file in a message downloads as it is now, whichever version the message named.
     await click(within(row).getByRole("button", { name: "Baixar" }));
     expect(saved.at(-1)).toEqual({
-      url: `/api/app/organizations/${ORG_ID}/artifacts/${zip.id}/file?version=1`,
+      url: `/api/app/organizations/${ORG_ID}/artifacts/${zip.id}/file`,
       name: "carrossel.zip",
     });
     await click(within(thumb).getByRole("button", { name: "Abrir contato.jpg" }));
@@ -263,6 +265,57 @@ describe("uploaded files in the Drive", () => {
     expect(previewKind("application/octet-stream", "entrevista.m4a")).toBe("audio");
   });
 
+  test("a video's Drive card shows its frame a moment in and its length; one the browser can't play, its type", async () => {
+    const api = createFakeApi(seedState());
+    const clip = await api.artifacts.upload(
+      ORG_ID,
+      new File([new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112])], "demo.mp4", { type: "video/mp4" }),
+    );
+    // What the browser says of the video as it loads (happy-dom loads none).
+    const says = (el: HTMLVideoElement, facts: Record<string, number | boolean>) => {
+      for (const [name, value] of Object.entries(facts))
+        Object.defineProperty(el, name, { configurable: true, get: () => value });
+    };
+    const undo = onScreen(".drive-pv");
+    try {
+      await renderApp(`/org/${ORG_ID}/drive`, { api });
+      await settle(8);
+      const card = document.querySelector<HTMLElement>(".drive-card:has(.drive-pv__video)");
+      const video = card?.querySelector("video");
+      if (!card || !video) throw new Error("no video on the Drive card");
+      // Only its header and one frame, from the file at its version; it never plays on the card.
+      expect(video.getAttribute("src")).toBe(
+        `/api/app/organizations/${ORG_ID}/artifacts/${clip.id}/file?version=1#t=0.001`,
+      );
+      expect(video.getAttribute("preload")).toBe("metadata");
+      expect(video.autoplay).toBe(false);
+      expect(video.muted).toBe(true);
+      expect(card.querySelector(".drive-pv")?.getAttribute("aria-hidden")).toBe("true");
+      // Its type's tile until the frame is drawn.
+      expect(card.querySelector(".drive-pv__ext")?.textContent).toBe("MP4");
+      expect(video.hasAttribute("data-drawn")).toBe(false);
+      // Its length known: it goes a moment in (a fifth of the way, 2 s at most), and its length shows on the tag.
+      says(video, { duration: 42 });
+      await act(async () => video.dispatchEvent(new Event("loadedmetadata")));
+      expect(video.currentTime).toBe(2);
+      expect(card.querySelector(".drive-pv__tag")?.textContent).toBe("0:42");
+      // A frame on the way there never shows: only the one it went to.
+      says(video, { readyState: 2, seeking: true });
+      await act(async () => video.dispatchEvent(new Event("loadeddata")));
+      expect(video.hasAttribute("data-drawn")).toBe(false);
+      says(video, { seeking: false });
+      await act(async () => video.dispatchEvent(new Event("seeked")));
+      expect(video.hasAttribute("data-drawn")).toBe(true);
+      // One this browser can't play leaves its type's tile alone.
+      await act(async () => video.dispatchEvent(new Event("error")));
+      expect(card.querySelector("video")).toBeNull();
+      expect(card.querySelector(".drive-pv__tag")).toBeNull();
+      expect(card.querySelector(".drive-pv__ext")?.textContent).toBe("MP4");
+    } finally {
+      undo();
+    }
+  });
+
   test("SVG and other types are download-only; small text files show their text, read-only", async () => {
     const api = createFakeApi(seedState());
     const svg = await api.artifacts.upload(
@@ -350,7 +403,7 @@ describe("uploaded files in the Drive", () => {
     expect(screen().getByRole("dialog", { name: "vendas.png" })).toBeTruthy();
   });
 
-  test("over 50 MB: a translated message and nothing is sent", async () => {
+  test("over 256 MB: a translated message and nothing is sent", async () => {
     const state = seedState();
     const api = createFakeApi(state);
     await renderApp(`/org/${ORG_ID}/drive`, { api });
@@ -359,7 +412,7 @@ describe("uploaded files in the Drive", () => {
     Object.defineProperty(big, "size", { value: MAX_UPLOAD_BYTES + 1 });
     await choose(document.querySelector("input[data-upload-input]") as HTMLInputElement, [big]);
     await settle(4);
-    expect(screen().getByRole("alert").textContent).toContain("“video.png” passa de 50 MB, o limite por arquivo.");
+    expect(screen().getByRole("alert").textContent).toContain("“video.png” passa de 256 MB, o limite por arquivo.");
     expect(state.calls.some((c) => c.method === "artifacts.upload")).toBe(false);
   });
 
@@ -387,7 +440,10 @@ describe("uploaded files in the Drive", () => {
     await renderApp(`/org/${ORG_ID}/drive?artifact=${file.id}`, { api });
     await settle(8);
     const dialog = screen().getByRole("dialog", { name: "vendas.csv" });
-    expect(within(dialog).getByRole("button", { name: "Enviar nova versão" })).toBeTruthy();
+    // In the name's menu.
+    const menu = await openMenu(within(dialog).getByRole("button", { name: "vendas.csv" }));
+    expect(within(menu).getByRole("menuitem", { name: "Enviar nova versão" })).toBeTruthy();
+    await key(menu, "Escape");
     await choose(dialog.querySelector("input[data-upload-input]") as HTMLInputElement, [csv("vendas-v2.csv")]);
     await settle(6);
     expect(state.calls.find((c) => c.method === "artifacts.uploadVersion")?.args.slice(0, 3)).toEqual([
@@ -396,8 +452,13 @@ describe("uploaded files in the Drive", () => {
       "vendas-v2.csv",
     ]);
     expect(screen().getByText("Versão 2 salva.")).toBeTruthy();
-    const history = within(screen().getByRole("dialog")).getByRole("navigation", { name: "Versões" });
-    expect(within(history).getAllByRole("button")).toHaveLength(2);
+    // Ver versões lists both.
+    const latest = screen().getByRole("dialog");
+    const again = await openMenu(within(latest).getByRole("button", { name: "vendas.csv" }));
+    await click(within(again).getByRole("menuitem", { name: "Ver versões" }));
+    await settle(2);
+    const history = within(latest).getByRole("navigation", { name: "Versões" });
+    expect(within(history).getAllByRole("listitem")).toHaveLength(2);
   });
 });
 
@@ -408,16 +469,16 @@ test("a picture (an agent's screenshot): a big viewer, its details in the header
   await settle(8);
   const dialog = screen().getByRole("dialog", { name: "tela.png" });
   expect(dialog.classList.contains("ac-details--xl")).toBe(true);
-  // The title, its icon and details on the bar with the buttons, the size among the details.
+  // The name, its kind's mark and who sent it on the bar with the buttons, the size among the details.
   const bar = dialog.querySelector(".ac-details__bar") as HTMLElement;
   expect(bar.querySelector(".ac-details__title")?.textContent).toBe("tela.png");
-  // Each fact whole (no-break spaces inside one): a narrow head breaks the line between facts.
-  expect(bar.querySelector(".ac-details__subtitle")?.textContent).toBe(
-    "Arquivo · Walter · sem\u00a0canal · agora · 7\u00a0bytes",
+  // Each fact whole (no-break spaces inside one): a narrow head breaks the line between facts, each "·" at a line's end.
+  expect(bar.querySelector(".ac-details__subtitle .artifact-sheet__byline")?.textContent).toBe(
+    "Walter\u00a0· agora\u00a0· 7\u00a0bytes",
   );
   expect(within(bar).getByRole("button", { name: "Baixar" })).toBeTruthy();
   expect(dialog.querySelector(".file-view__head, .file-summary")).toBeNull();
-  expect(within(dialog).queryByRole("button", { name: "Enviar nova versão" })).toBeNull();
+  // The versions only when asked for (the name's menu).
   expect(within(dialog).queryByRole("navigation", { name: "Versões" })).toBeNull();
 });
 
@@ -451,9 +512,6 @@ describe("Configurações → Dispositivos (self-host)", () => {
     expect(links).toContain("Dispositivos");
     expect(links).not.toContain("Sandbox");
     const body = document.querySelector(".settings__body") as HTMLElement;
-    expect(body.textContent).toContain(
-      "Onde seus agentes trabalham: os computadores e celulares que as pessoas conectam.",
-    );
     expect(body.textContent).not.toMatch(/Na nuvem|No seu computador|Computador na nuvem/);
     expect(screen().getByRole("button", { name: "Conectar um dispositivo" })).toBeTruthy();
     // Never internal names in the UI.
@@ -663,7 +721,7 @@ describe("Configurações → Dispositivos (self-host)", () => {
     await settle(6);
     const r = row("Escritório");
     expect(r.querySelector(".dv-status")?.textContent).toBe("Pronto");
-    expect(r.querySelector(".dv-row__owner")?.textContent).toContain("Walter");
+    expect(r.querySelector(".dv-row__people [hidden]")?.textContent).toContain("Walter");
     await click(within(r).getByRole("link", { name: "Escritório" }));
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/devices/${m.id}`);
@@ -679,7 +737,10 @@ describe("Configurações → Dispositivos (self-host)", () => {
     let menu = await openMenu(within(row("Notebook")).getByRole("button", { name: "Ações de Notebook" }));
     await click(within(menu).getByRole("menuitem", { name: "Renomear" }));
     const rename = screen().getByRole("dialog", { name: "Renomear o dispositivo" });
+    const saveRename = within(rename).getByRole("button", { name: "Salvar" }) as HTMLButtonElement;
+    expect(saveRename.disabled).toBe(true);
     await type(within(rename).getByLabelText("Nome"), "Notebook do Walter");
+    expect(saveRename.disabled).toBe(false);
     await click(within(rename).getByRole("button", { name: "Salvar" }));
     await settle(4);
     expect(state.calls.find((c) => c.method === "devices.updateComputer")?.args).toEqual([
@@ -867,6 +928,22 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
     expect(css).not.toMatch(/\.machine-page__facts\s*\{[^}]*padding/);
   });
 
+  test("the Cloud's computer, Renomear computador: Salvar waits until the name is a new one", async () => {
+    const { state, m } = await open({ kind: "managed" });
+    const menu = await openMenu(screen().getByRole("button", { name: "Ações de MacBook do Walter" }));
+    await click(within(menu).getByRole("menuitem", { name: "Renomear" }));
+    const dialog = screen().getByRole("dialog", { name: "Renomear computador" });
+    const save = within(dialog).getByRole("button", { name: "Salvar" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await type(within(dialog).getByRole("textbox"), " MacBook do Walter ");
+    expect(save.disabled).toBe(true);
+    await type(within(dialog).getByRole("textbox"), "Mac do escritório");
+    expect(save.disabled).toBe(false);
+    await click(save);
+    await settle(4);
+    expect(state.calls.find((c) => c.method === "machines.rename")?.args).toEqual([ORG_ID, m.id, "Mac do escritório"]);
+  });
+
   test("the pause set on the machine shows and goes away live", async () => {
     const { m, socket } = await open();
     const head = screen().getByRole("region", { name: "MacBook do Walter" });
@@ -912,7 +989,7 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
     menu = await openMenu(within(folderRow(DOCS)).getByRole("button", { name: "Ações de Documents" }));
     await click(within(menu).getByRole("menuitem", { name: "Remover para todos" }));
     dialog = screen().getByRole("dialog", { name: "Remover Documents?" });
-    expect(dialog.textContent).toContain("só no próprio computador");
+    expect(dialog.textContent).toContain("Só o próprio computador pode liberar de novo.");
     await click(within(dialog).getByRole("button", { name: "Remover" }));
     await settle(4);
     expect(reduceCalls(state)[1]).toEqual([ORG_ID, m.id, { removeFolder: { path: DOCS } }]);
@@ -961,7 +1038,9 @@ describe("the computer page: pause, folders and tools (ADR 0036)", () => {
     const tools = screen().getByRole("region", { name: "Ferramentas" });
     const claude = tools.querySelector('[data-tool="claude"]') as HTMLElement;
     const codex = tools.querySelector('[data-tool="codex"]') as HTMLElement;
-    expect(claude.textContent).toContain("Ligado");
+    // An owner's on tool says its state with its button ("Desligar"): no "Ligado" chip beside it.
+    expect(within(claude).getByRole("button", { name: /^Desligar/ })).toBeTruthy();
+    expect(claude.textContent).not.toContain("Ligado");
     expect(codex.textContent).toContain("Desligado");
     expect(within(codex).queryByRole("button", { name: /^Desligar/ })).toBeNull();
     // Each tool is its name and its ⓘ; that Commands reach past the allowed folders stays in view while it's on.
@@ -1254,7 +1333,7 @@ describe("agent page: which computer", () => {
     const i18n = createI18n("pt-BR");
     const t = i18n.t.bind(i18n);
     expect(errorText(t, new ApiError(413, "artifact.file_too_large", "too large"))).toBe(
-      "O arquivo passa de 50 MB, o limite por arquivo.",
+      "O arquivo passa de 256 MB, o limite por arquivo.",
     );
     expect(errorText(t, new ApiError(500, "boom", "Server exploded"))).toBe(
       "Algo deu errado do nosso lado. Tente de novo daqui a pouco.",
@@ -1356,7 +1435,7 @@ describe("realtime: machines and agent computers", () => {
 });
 
 describe("file helpers", () => {
-  test("previews only raster images, PDF and video", () => {
+  test("previews only raster images, PDF, video and HTML pages", () => {
     expect(previewKind("image/png")).toBe("image");
     expect(previewKind("video/mp4")).toBe("video");
     expect(previewKind("video/quicktime")).toBe("video");
@@ -1364,7 +1443,12 @@ describe("file helpers", () => {
     expect(previewKind("image/jpeg; charset=binary")).toBe("image");
     expect(previewKind("application/pdf")).toBe("pdf");
     expect(previewKind("image/svg+xml")).toBeNull();
-    expect(previewKind("text/html")).toBeNull();
+    expect(previewKind("text/html")).toBe("page");
+    expect(previewKind("text/html; charset=utf-8")).toBe("page");
+    // A generic type: the name says it is a page.
+    expect(previewKind("application/octet-stream", "painel.html")).toBe("page");
+    expect(previewKind("text/plain", "painel.HTM")).toBe("page");
+    expect(previewKind("text/plain", "notas.txt")).toBeNull();
     expect(previewKind("application/octet-stream")).toBeNull();
   });
 

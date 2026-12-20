@@ -7,7 +7,7 @@ import { SHEET_BAR, SHEET_X } from "./rhythm";
 import { SHEET_TOP } from "./Sheet";
 import { Text } from "./Text";
 import { useTheme } from "./theme";
-import { weights } from "./type-scale";
+import { CHROME_MAX_SCALE, weights } from "./type-scale";
 
 export interface SheetBarProps {
   /**
@@ -84,7 +84,13 @@ export function SheetBar({ title, onClose, icon = "x", trailing, inset = false }
             </View>
           ) : null}
           {title ? (
-            <Text variant="title2" style={styles.androidTitle} accessibilityRole="header" numberOfLines={1}>
+            <Text
+              variant="title2"
+              style={styles.androidTitle}
+              accessibilityRole="header"
+              numberOfLines={1}
+              maxFontSizeMultiplier={CHROME_MAX_SCALE}
+            >
               {title}
             </Text>
           ) : (
@@ -107,7 +113,13 @@ export function SheetBar({ title, onClose, icon = "x", trailing, inset = false }
           />
         ) : null}
         {title ? (
-          <Text variant="title" style={styles.title} accessibilityRole="header" numberOfLines={1}>
+          <Text
+            variant="title"
+            style={styles.title}
+            accessibilityRole="header"
+            numberOfLines={1}
+            maxFontSizeMultiplier={CHROME_MAX_SCALE}
+          >
             {title}
           </Text>
         ) : (

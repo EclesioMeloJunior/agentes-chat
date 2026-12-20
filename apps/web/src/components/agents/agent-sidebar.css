@@ -1,18 +1,7 @@
-/* The right side of a DM with an agent (AgentSidebar.tsx): the members column's surface (the work's sheet) and place,
-   wider, its sky running edge to edge. Floating (narrow windows): the panels' sheet, on the same surface. Either way it scrolls in
-   `.dm-side__scroll`, whose scrollbar's room the side takes back (threads.css), the column being its container. */
-.members-side.dm-side {
-  flex-basis: 320px;
-  width: 320px;
-  overflow: hidden;
-  padding: 0;
-  container-type: inline-size;
-}
-.members-side.dm-side > .dm-side__scroll {
-  box-sizing: border-box;
-  height: 100%;
-  padding-bottom: 24px;
-}
+/* The right side of a DM with an agent (AgentSidebar.tsx): docked, the members column's place, width and surface
+   (members.css); floating (narrow windows), the panels' sheet on the same surface. Its sections are the right column's
+   (side-column.css), under the column's own header (its title and ×): nothing about who the agent is, whose it is and
+   how it thinks, which the conversation's header already shows. */
 .thread-panel.dm-side--float {
   background: var(--pane);
   --presence-ring: var(--pane);
@@ -23,255 +12,217 @@
     width: min(360px, calc(100vw - 16px));
   }
 }
-.dm-side__scroll {
+.dm-side--float > .side-col__scroll {
   flex: 1;
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  height: auto;
 }
-.dm-side__close.ac-btn {
-  position: absolute;
-  z-index: 1;
-  top: 8px;
-  right: 8px;
-}
+/* Who the agent is, at the column's top (`AgentHead`): its page's head in small. Its sky edge to edge under the column's
+   header, the face on the sky's foot cut out by a ring of the column, its name and role under the face, all on the
+   column's margin of 16. */
 .dm-side__head {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  padding: 0 16px 14px;
+  padding-bottom: var(--space-2);
 }
-.dm-side__cover.agp-cover {
-  position: relative;
-  flex: none;
-  width: calc(100% + 32px);
+.dm-side__sky.agp-cover {
   height: 72px;
-  margin: 0 -16px;
-  overflow: hidden;
-  border-radius: 0;
 }
-.dm-side__face {
+.dm-side__who {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+}
+.dm-side__portrait {
   position: relative;
   z-index: 1;
-  display: block;
-  margin: -24px 0 10px;
+  display: grid;
+  flex: none;
+  /* Half its 56 over the sky. */
+  margin-top: calc(-1 * (var(--space-6) + var(--space-1)));
+  /* The avatar's own tile (radius 30%) is the face: the ring follows it. */
+  border-radius: 30%;
+  box-shadow: 0 0 0 4px var(--pane);
 }
-.dm-side__face .ac-avatar {
-  display: block;
-  width: 60px;
-  height: 60px;
+.dm-side__portrait .opens-agent {
+  display: grid;
+  border-radius: inherit;
+}
+/* The column's width, so a long line under the name ends in "…" at its edge. */
+.dm-side__ident {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
 }
 .dm-side__name {
   margin: 0;
-  font-size: 18px;
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
   font-weight: 650;
   line-height: 24px;
+  letter-spacing: -0.01em;
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
-.dm-side__role,
-.dm-side__status {
+.dm-side__role {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 18px;
   color: var(--muted);
+  overflow-wrap: anywhere;
 }
-/* As wide as the column at most (the head doesn't stretch its lines): a long line ends in "…", never past the edge. */
-.dm-side__status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  margin-top: 2px;
-}
-/* The sections under the head (`Sections`): laid out but unseen until each has its data, then shown together. */
-.dm-side__secs {
-  display: contents;
-}
+/* The sections (`Sections`), one block, so the scrollbar's room comes back out of its end (threads.css): laid out but
+   unseen until each has its data, then shown together. */
 .dm-side__secs[data-pending] > * {
   visibility: hidden;
 }
-.dm-side__sec {
-  padding: 12px 16px 2px;
-  border-top: 1px solid var(--line);
+/* The computer, always the computer itself: its screen whole (1280 by 900, the desktops' size), the way in as the
+   frame's bottom edge. Under the picture, the computer at rest (`DESKTOP_AT_REST`: the desktops' wallpaper and dock),
+   which shows with no picture or behind one of one colour (`ScreenPicture`: a screen that draws nothing yet, or went
+   dark). Never words saying the screen is off. */
+.dm-side__frame {
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--line);
 }
-[data-theme="dark"] .dm-side__sec {
-  border-top-color: var(--line2);
+/* The screen fills the frame, which clips, and its picture covers it: the frame draws the screen's ring. */
+html:not([data-pointer]) .dm-side__screen:focus-visible {
+  outline: none;
 }
-/* Over its rows, whose plates reach 8 past the section's sides: the heading's words start on the plates' edge. */
-.dm-side__sec > .ac-grouphead:has(+ .dm-side__rows) {
-  margin-inline: -8px;
+html:not([data-pointer]) .dm-side__frame:has(> .dm-side__screen:focus-visible) {
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--focus-ring);
 }
-.dm-side__all {
-  font-weight: 500;
-}
-/* The picture: the screen from its top left corner, a click opens the computer. */
 .dm-side__screen {
   position: relative;
   display: block;
   width: 100%;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 1280 / 900;
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: 10px;
-  background: var(--raised-2);
-  box-shadow: 0 0 0 1px var(--line);
+  background: #a6cbff;
+  box-shadow: 0 1px 0 var(--line);
   cursor: pointer;
 }
-html:not([data-pointer]) .dm-side__screen:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-.dm-side__screen img {
+.dm-side__screen > img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: left top;
 }
-.dm-side__when {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 18px;
-  color: #fff;
-  background: rgba(9, 20, 34, 0.72);
+/* Its computer is away: what it showed last (or the agent on its sky), dimmed. */
+.dm-side__screen[data-away] :is(img, .cmp-sky, .dm-side__face) {
+  filter: grayscale(1);
+  opacity: 0.45;
 }
-.dm-side__open {
+/* Away with no picture kept: the agent itself on its still sky. */
+.dm-side__face {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  inset: 0;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  color: #fff;
-  background: rgba(9, 20, 34, 0.72);
 }
+.dm-side__shot[data-blank] {
+  visibility: hidden;
+}
+/* Watching and taking control share the edge, each as wide as its words and a hairline between them; what the agent
+   asks of the viewer is the one button, inset on it. */
+.dm-side__ways {
+  display: flex;
+}
+.dm-side__way {
+  flex: 1 1 auto;
+  justify-content: center;
+  height: 40px;
+  border-radius: 0;
+}
+.dm-side__way + .dm-side__way {
+  border-inline-start: 1px solid var(--line);
+}
+html:not([data-pointer]) .dm-side__way:focus-visible {
+  box-shadow: var(--focus-ring-inset);
+}
+.dm-side__ways--ask {
+  padding: var(--space-2);
+}
+.dm-side__ways--ask > .dm-side__way {
+  height: revert-layer;
+  border-radius: revert-layer;
+}
+/* Kept while its facts come, unseen (`Sections`). */
 .dm-side__noscreen {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 1280 / 900;
+}
+/* Nothing can show (`ComputerCover`): the computer dialog's cover in small, on the picture's frame. The agent's sky
+   fades out under the words; its portrait, its state at 14 and why at 13, and the way out, centered. */
+.dm-side__cover {
+  position: relative;
+  overflow: hidden;
   border-radius: 10px;
-  background: var(--raised-2);
+  background: var(--raised);
   box-shadow: 0 0 0 1px var(--line);
 }
+.dm-side__cover > .cmp-sky {
+  mask-image: linear-gradient(#000 25%, transparent 72%);
+}
+.dm-side__cover-in {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-4) var(--space-6);
+  text-align: center;
+}
+.dm-side__cover-text {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.dm-side__cover-line {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--ink);
+}
+.dm-side__cover .dm-side__acts {
+  justify-content: center;
+  margin-top: 0;
+}
+/* Under the frame, only when something is going on: what it is doing (14, ink), and under that, quiet, where and since
+   when. */
 .dm-side__using {
   display: flex;
   flex-direction: column;
-  margin: 8px 0 0;
+  margin: var(--space-3) 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.dm-side__sub {
   font-size: 13px;
   line-height: 18px;
   color: var(--muted);
-  overflow-wrap: anywhere;
 }
-.dm-side__using b {
-  font-weight: 600;
-  color: var(--ink);
-}
+/* Each button as wide as its words. */
 .dm-side__acts {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
-  margin: 8px 0 10px;
+  margin-top: var(--space-3);
 }
 .dm-side__acts:empty {
-  margin-top: 0;
-}
-.dm-side__acts .ac-btn:first-child {
-  flex: 1;
-}
-.dm-side__rows {
-  display: flex;
-  flex-direction: column;
-  margin: 0 -8px 8px;
-  padding: 0;
-  list-style: none;
-}
-.dm-side__row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  padding: 4px 8px;
-  box-sizing: border-box;
-  border-radius: 8px;
-  color: inherit;
-  text-decoration: none;
-}
-.dm-side__row--link {
-  align-items: flex-start;
-}
-.dm-side__row--link:hover {
-  background: var(--side-hover);
-}
-html:not([data-pointer]) .dm-side__row--link:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-.dm-side__text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--muted);
-}
-.dm-side__text b {
-  font-size: 13.5px;
-  font-weight: 550;
-  line-height: 19px;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.dm-side__stage {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  color: var(--muted);
-}
-.dm-side__stage[data-status="in_progress"] {
-  color: var(--action);
-}
-/* Each fact's name over its value, the value free to take the panel's width (a model and its plan wrap under the name,
-   never beside it in a narrow column). */
-.dm-side__facts {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin: 0 0 10px;
-  font-size: 13px;
-  line-height: 18px;
-}
-.dm-side__facts > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.dm-side__facts dt {
-  color: var(--muted);
-}
-.dm-side__facts dd {
-  min-width: 0;
-  margin: 0;
-  color: var(--ink);
-}
-/* Its plan for this person is a row that opens, as the panel's other pressable rows: its plate reaches 8 past the
-   section's sides, so its icon starts on the heading's edge and stays 8 inside the plate. */
-.dm-side__sec .ac-setrow--open {
-  width: calc(100% + 2 * var(--space-2));
-  margin: 0 calc(-1 * var(--space-2)) var(--space-2);
-  padding: var(--space-2);
-  border-top: 0;
-  border-radius: 8px;
-}
-.dm-side__sec .ac-setrow--open:hover {
-  background: var(--side-hover);
+  display: none;
 }

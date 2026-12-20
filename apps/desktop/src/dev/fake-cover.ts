@@ -72,6 +72,23 @@ async function answer(command: string, args: Record<string, unknown> = {}): Prom
     case "layer_show":
       console.info("[fake cover] opens the app layer:", args.route);
       return null;
+    case "problem_report_on":
+      return true;
+    case "problem_report_parts":
+      return {
+        appVersion: "0.9.8",
+        os: "macos",
+        arch: "aarch64",
+        phase,
+        installedVersion: "0.8.5",
+        serverVersion: null,
+        reach: false,
+        usage: true,
+        steps: ["database: done", "start: failed"],
+        serverLogTail: "starting agentes.chat 0.1.1\nthe database didn't answer in 30 s",
+      };
+    case "problem_report_facts":
+      return { osVersion: "15.5", cpus: 8, memoryBytes: 16 * 2 ** 30, webviewBytes: 240_000_000, openingMs: 2300 };
     case "local_server_diagnostics":
     case "cover_details":
       return "agentes.chat (fake cover)";

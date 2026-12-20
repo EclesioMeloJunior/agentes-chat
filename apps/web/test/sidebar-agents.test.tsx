@@ -39,7 +39,8 @@ const rowsIn = (el: HTMLElement) =>
 /** Every row's name in a part, people, agents and channels. */
 const namesIn = (el: HTMLElement) =>
   [...el.querySelectorAll("a.sidebar__item .sidebar__item-label")].map((l) => l.textContent);
-const channel = (name: string) => nav().querySelector(`a.sidebar__item[title="#${name}"]`) as HTMLElement;
+const channel = (name: string) =>
+  nav().querySelector(`a.sidebar__item [data-tip-whole="#${name}"]`)?.closest("a") as HTMLElement;
 const viewWith = (state: State, over: Partial<NonNullable<State["sidebarView"]>>) => {
   state.sidebarView = { agentSort: "workspace", pins: null, ...over };
   return state;
@@ -143,10 +144,15 @@ describe("agents in Mensagens diretas", () => {
     expect(atlas.querySelector(".ac-visually-hidden")?.textContent).toBe("trabalhando em #general");
     expect(atlas.querySelector(".sidebar__trail, .sidebar__glow, .sidebar__busy")).toBeNull();
     expect((atlas.querySelector("a.sidebar__item") as HTMLElement).getAttribute("style")).toBeNull();
-    // One line: its name and its role as the tag, nothing under it (the role is in its title too).
+    // Its name and its role as the tag.
     expect(atlas.querySelector(".sidebar__item-role")).toBeNull();
     expect(atlas.querySelector(".sidebar__kind")?.textContent).toBe("Ops");
-    expect(atlas.querySelector("a")?.getAttribute("title")).toContain("Ops");
+    // Its line says it works and the tip where: the line leaves the place out. The name and the role are on the row.
+    expect(atlas.querySelector("a")?.hasAttribute("title")).toBe(false);
+    const line = atlas.querySelector(".work-line");
+    expect(line?.getAttribute("data-tip-whole")).toBe("Trabalhando · #general");
+    expect(line?.hasAttribute("data-tip-cut")).toBe(true);
+    expect(atlas.querySelector(".sidebar__who")?.getAttribute("data-tip-whole")).toBe("Atlas · Ops");
   });
 
   test("an agent that doesn't talk to me shows once it writes me; no choice to show the rest, for anyone", async () => {

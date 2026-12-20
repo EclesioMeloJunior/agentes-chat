@@ -139,3 +139,26 @@ test("a change reaches every open app of the workspace over its socket", async (
     await Promise.race([server.stop(true), Bun.sleep(500)]);
   }
 });
+
+test("a taken name is a 409 with the sector it clashes with; merging moves the agents and deletes the first", async () => {
+  const { owner, member, api, dev, ops } = await workspace();
+  const first = (await (
+    await api(owner, "/agent-groups", { json: { name: "Financeiro", agentIds: [dev] } })
+  ).json()) as Groups;
+  const into = first.groups[0]?.id ?? "";
+  const clash = await api(owner, "/agent-groups", { json: { name: "financeiro " } });
+  expect(clash.status).toBe(409);
+  expect(await clash.json()).toMatchObject({
+    error: { code: "agent_group.name_taken", params: { name: "Financeiro", id: into } },
+  });
+  const second = (await (
+    await api(owner, "/agent-groups", { json: { name: "Financeiro Norte", agentIds: [ops] } })
+  ).json()) as Groups;
+  const from = second.groups[1]?.id ?? "";
+  expect((await api(member, `/agent-groups/${from}/merge`, { json: { into } })).status).toBe(403);
+  const merged = await api(owner, `/agent-groups/${from}/merge`, { json: { into } });
+  expect(merged.status).toBe(200);
+  expect(((await merged.json()) as Groups).groups.map((g) => [g.name, g.agentIds])).toEqual([
+    ["Financeiro", [dev, ops]],
+  ]);
+});

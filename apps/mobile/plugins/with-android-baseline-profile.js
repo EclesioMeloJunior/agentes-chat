@@ -45,6 +45,11 @@ const PACKAGES = [
   // The chat's keyboard handling and the sheets.
   "com/reactnativekeyboardcontroller",
   "com/lodev09/truesheet",
+  // Skia (splash and agent avatars) and SVG (Android's Material icons).
+  "com/shopify/reactnative/skia",
+  "com/horcrux/svg",
+  // Our own native modules (static avatar cache, push faces, file export, app icon).
+  "chat/agentes",
   // expo-image draws through Glide on Android.
   "com/bumptech/glide",
   // Every request (the app's API calls and the images) goes through OkHttp.

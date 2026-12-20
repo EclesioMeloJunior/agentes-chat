@@ -77,6 +77,7 @@ export function IconButton({
         disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel={label}
+        accessibilityState={{ disabled }}
         ripple={{ borderless: true, radius: side / 2 }}
         style={styles.target}
         contentStyle={styles.middle}
@@ -110,6 +111,7 @@ export function IconButton({
         disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel={label}
+        accessibilityState={{ disabled }}
         hitSlop={(TOUCH - TOOL_H) / 2}
         style={[styles.small, disabled ? styles.dim : null]}
       >

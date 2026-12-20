@@ -101,7 +101,7 @@ export function DocCover({
 }: {
   /** The server's preview (its first blocks). */
   preview?: DocumentPreview;
-  /** Without a preview (an older server), the document's Markdown. */
+  /** Without a preview, the document's Markdown. */
   markdown?: string;
   fileId: string;
   /** The list's small thumbnail: the page's lines only. */

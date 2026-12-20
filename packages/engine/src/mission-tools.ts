@@ -31,6 +31,7 @@ import { replyThreadOf } from "./runs";
 import { SANDBOX_SCOPE } from "./sandbox";
 import { grantedScopeKeys, grantKey, toolAllowScope } from "./tools/scopes";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
+import { cleanProgressNote } from "./works";
 
 const str = (v: unknown) => (typeof v === "string" ? v : "");
 const failed = (error: unknown): ToolOutput => ({
@@ -74,6 +75,12 @@ export const MISSION_FINDINGS_SCHEMA = {
 /** The same JSON Schemas the executor's MCP tools have (one contract for both). */
 const mcpSchema = (name: string) =>
   (MISSION_MCP_TOOLS.find((t) => t.name === name)?.inputSchema ?? { type: "object" }) as ToolDefinition["inputSchema"];
+
+/** The main session's `update_plan` also keeps its progress note; a task's (the MCP list's) doesn't. */
+const withProgressNote = (schema: ToolDefinition["inputSchema"]): ToolDefinition["inputSchema"] => ({
+  ...schema,
+  properties: { ...(schema.properties as Record<string, unknown>), progress_note: { type: "string" } },
+});
 
 /**
  * The agent's side of missions (ADR 0029), scope `sandbox:run`:
@@ -251,10 +258,13 @@ export function createMissionToolSource(deps: Omit<MissionDeps, "db">): ToolSour
     bound(run, {
       name: "update_plan",
       description:
-        "Replace this mission's plan: the whole checklist, every time (keep each item's id stable). Statuses: todo, doing, waiting_you (needs a person), done, dropped. Keep an item's title unless what it means changed. People see each change as one line in the thread. Write it in the language the people use in the thread.",
-      inputSchema: mcpSchema("update_plan"),
+        "Replace this mission's plan: the whole checklist, every time (keep each item's id stable). Statuses: todo, doing, waiting_you (needs a person), done, dropped. Keep an item's title unless what it means changed. People see each change as one line in the thread. Write it in the language the people use in the thread. `progress_note`: your own note, never shown to people, replacing the last one: what's done, what's next, and the key facts you would need if your earlier steps were gone (ids, paths, links, numbers, decisions). You read it in the mission's brief every time you're woken.",
+      inputSchema: withProgressNote(mcpSchema("update_plan")),
       whileProposed: true,
       async run(input, ctx, mission) {
+        const note = cleanProgressNote(input.progress_note);
+        if (note)
+          await ctx.db.update(schema.missions).set({ progressNote: note }).where(eq(schema.missions.id, mission.id));
         const out = await updatePlan(missionDeps(ctx), mission, { items: input.items, source: "executor" });
         const c = out.change;
         return {

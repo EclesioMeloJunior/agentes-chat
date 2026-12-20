@@ -167,16 +167,6 @@ html:not([data-pointer]) .roles-row__open:focus-visible {
   line-height: 20px;
   color: var(--muted);
 }
-.roles-stack {
-  display: flex;
-}
-.roles-stack > .ac-avatar {
-  /* The card's own face (the kit's `--stack-ring`): inside the card `--raised` is a step up, a lighter ring in dark. */
-  box-shadow: 0 0 0 2px var(--stack-ring, var(--raised));
-}
-.roles-stack > .ac-avatar + .ac-avatar {
-  margin-left: -6px;
-}
 /* Beside the faces the count is a bare number, its words only for a screen reader. */
 .roles-row__words {
   position: absolute;
@@ -250,20 +240,26 @@ html:not([data-pointer]) .roles-row__open:focus-visible {
 }
 
 /* What a cargo adds ("+3 permissões · +2 canais · +1 agente"), each item with its names under a tip. */
+/* Each item's dot leads it, centred in a 16px slot: the line is drawn that far past its start and the dot's part of the
+   strip is clipped (a focus ring keeps its 4px), so a line that wraps never ends on a dot, nor starts with one (a dot
+   after the item ended German's first line). */
 .roles-reach,
 .roles-glance {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: 6px;
   min-width: 0;
+  margin-inline-start: -16px;
+  clip-path: inset(-4px -4px -4px 12px);
   font-size: 13px;
   line-height: 18px;
   color: var(--muted);
 }
-.roles-reach__item:not(:last-child)::after {
+.roles-reach__item::before {
   content: "·";
-  margin-left: 6px;
+  display: inline-block;
+  width: 16px;
+  text-align: center;
   color: var(--faint);
 }
 .roles-glance {
@@ -595,10 +591,14 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   display: grid;
   gap: var(--space-2);
 }
+/* It scrolls, so it clips: its ticks keep their rings' room around them, its margin giving it back, and its height
+   takes that room too, so it still shows 320 of them. */
 .roles-ticks__list {
   display: grid;
   gap: 2px;
-  max-height: 320px;
+  max-height: calc(320px + 2 * var(--ring-room));
+  margin: calc(-1 * var(--ring-room));
+  padding: var(--ring-room);
   overflow: auto;
 }
 .roles-tick[data-off] {
@@ -633,7 +633,9 @@ html:not([data-pointer]) .roles-head__name:focus-visible {
   font-weight: 650;
   color: var(--ink);
 }
+/* "1 more" stays whole: wrapped between its number and its word it read as two loose pieces. */
 .roles-names__more {
+  white-space: nowrap;
   border-radius: var(--radius-xs);
   text-decoration: underline dotted;
   text-underline-offset: 3px;
@@ -727,16 +729,17 @@ html:not([data-pointer]) .roles-names__more:focus-visible {
   font-size: 13px;
   color: var(--muted);
 }
+/* A color is the mark's own circle; the chosen one's ring (2 of gap, 2 of ink) stays inside the 8 between them. */
 .roles-colors {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .roles-color {
   all: unset;
   width: 28px;
   height: 28px;
-  border-radius: var(--radius-agent);
+  border-radius: 50%;
   background: center / 100% 100% no-repeat;
   image-rendering: pixelated;
   cursor: pointer;
@@ -754,6 +757,7 @@ html:not([data-pointer]) .roles-color:focus-visible {
   cursor: not-allowed;
   opacity: 0.5;
 }
+/* The server's sixteen icons, two even rows of eight. */
 .roles-icons {
   display: grid;
   grid-template-columns: repeat(8, 32px);
@@ -772,9 +776,10 @@ html:not([data-pointer]) .roles-color:focus-visible {
 .roles-iconpick:hover {
   background: var(--plate);
 }
+/* Chosen, pressed in like every chosen tile: a raised face on the dialog's white showed nothing in light. */
 .roles-iconpick[aria-checked="true"] {
-  background: linear-gradient(180deg, var(--card-face-top), var(--raised));
-  box-shadow: var(--card-key);
+  background: var(--chosen-bg);
+  box-shadow: var(--chosen-shadow);
   color: var(--ink);
 }
 html:not([data-pointer]) .roles-iconpick:focus-visible {
@@ -801,7 +806,7 @@ html:not([data-pointer]) .roles-iconpick:focus-visible {
 
 @media (max-width: 640px) {
   .roles-icons {
-    grid-template-columns: repeat(6, 32px);
+    gap: 4px;
   }
   .roles-perm__end {
     flex-wrap: wrap;

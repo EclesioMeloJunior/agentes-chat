@@ -19,8 +19,6 @@ export const STORED = {
   org: "org",
   pushToken: "push-token",
   pushAsked: "push-asked",
-  /** The last push registration every server took (`push-registration.ts`), so a launch sends it only on a change. */
-  pushRegistered: "push-registered",
   /** The person turned notifications off in the app (no silent re-registration). */
   pushOff: "push-off",
   /** "0": the agents' Live Activity is off on this phone (Você › Notificações, ADR 0210); on by default. */
@@ -35,6 +33,16 @@ export const STORED = {
   channelVisits: "channel-visits",
   /** The newcomers who closed their #general welcome (JSON list of "user:org"). */
   arrivalClosed: "arrival-closed",
+  /**
+   * Who just arrived in a workspace from its first run or an invitation, still to be welcomed in (JSON by "user:org":
+   * how they came in and the welcome's sheets already seen, features/arrival/marks.ts).
+   */
+  arrivalPending: "arrival-pending",
+  /**
+   * The system's questions the welcome already gave a page to on this phone (JSON list of "mic", "photos",
+   * "location"): each is asked once, whatever the answer (features/arrival).
+   */
+  permissionPages: "permission-pages",
   /** Conversas' sections the person collapsed (JSON list). */
   homeCollapsed: "home-collapsed",
   /** How Conversas lists a team's conversations: "recent" (by latest activity) or "sectors" (by the agents' sectors). */
@@ -43,6 +51,8 @@ export const STORED = {
   homeSectorsCollapsed: "home-sectors-collapsed",
   /** Which of Conversas' parts show and in what order (JSON `HomeLayout`, Você › Personalizar Conversas); none: all. */
   homeLayout: "home-layout",
+  /** The phone's Home Screen choices by place, person and workspace. No card data (ADR 0307). */
+  homeWidgets: "home-widgets",
   /** The Threads list's sections the person collapsed (JSON list). */
   threadsCollapsed: "threads-collapsed",
   /** Agentes' groups the person collapsed, in every workspace (JSON list of group ids). */
@@ -55,6 +65,10 @@ export const STORED = {
   joinAsked: "join-asked",
   /** The app's sounds on this phone: "tactile" (default), "sky", "pixel" or "off" (lib/sounds.ts). */
   sounds: "sounds",
+  /** How loud they play: "quiet", "normal" (default) or "loud" (lib/sounds.ts). */
+  soundVolume: "sound-volume",
+  /** The kinds of sound turned off on this phone, comma-separated ("ringing,mic"). */
+  soundsOff: "sounds-off",
   /** Offline-computer notices the person closed, by outage (JSON list; features/outages). */
   outagesDismissed: "outages-dismissed",
   /** The last conversation opened in each workspace (JSON by workspace id): "Onde você parou" (ADR 0108). */
@@ -75,6 +89,8 @@ export const STORED = {
   voiceSpeed: "voice-speed",
   /** The person held the send button to stop an agent and send once: the composer's hint is over ("1"). */
   stopSendTaught: "stop-send-taught",
+  /** The person said yes once to "Record this call?" on this phone ("1"): later starts record at once. */
+  recordConfirmed: "record-confirmed",
   /** The workspaces last seen on a billing hold (JSON list of ids): one opened once its plan is on shows the moment. */
   planHeld: "plan-held",
   /** Product analytics' tracker (`lib/analytics.ts`): this phone's visitor, its session and when it last did anything. */
@@ -83,13 +99,16 @@ export const STORED = {
   analyticsSessionAt: "analytics-session-at",
   /** The tracker's calls that didn't get through yet (JSON list). */
   analyticsQueue: "analytics-queue",
+  /** The support chat's conversation token, with whose it is (`@agenteschat/client/lib/support-chat`). */
+  supportChat: "support-chat",
 } as const;
 
 /**
- * Kept in SecureStore: an invitation's token (anyone holding it can join) and a join request's key (it signs in once an
- * admin approves). Everything else here is a preference, or a list the person sees in the app.
+ * Kept in SecureStore: an invitation's token (anyone holding it can join), a join request's key (it signs in once an
+ * admin approves) and the support chat's token (it opens the person's support conversations). Everything else here
+ * is a preference, or a list the person sees in the app.
  */
-const SECRETS: ReadonlySet<string> = new Set([STORED.invite, STORED.joinAsked]);
+const SECRETS: ReadonlySet<string> = new Set([STORED.invite, STORED.joinAsked, STORED.supportChat]);
 
 /**
  * Opens an MMKV file, or null without the native module (the tests, which run on Bun; a build from before it): the

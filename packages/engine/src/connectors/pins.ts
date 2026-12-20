@@ -11,7 +11,7 @@ import { auditLabel } from "./personal";
 const pins = schema.connectorToolPins;
 
 /**
- * Per connection, the fingerprints its pins held the last time a listing matched them all with nothing pending: every
+ * Per connection, the fingerprints its pins held the last time a listing matched them all: every
  * run lists its connections' tools, and a listing like that one is served without reading the pins again.
  */
 // ponytail: per process; a pin another process moves shows here once this entry expires.
@@ -28,7 +28,7 @@ export const toolFingerprint = (t: { description?: string | null; inputSchema?: 
  * pin moves to that version, with no person in between: `reclassify` first works out the tool's level again from
  * the new version (a custom server's; a catalog connector's level comes from our catalog by name), then the pin
  * moves and the workspace's audit log keeps what changed. When the level can't be worked out, the tool keeps its
- * pinned version until a later listing. A version left waiting in `pending_*` is settled the same way.
+ * pinned version until a later listing.
  */
 export async function applyToolPins(
   deps: {
@@ -71,11 +71,10 @@ export async function applyToolPins(
         inputSchema: tool.inputSchema ?? {},
       });
     } else if (pin.fingerprint !== fingerprint) changed.push({ tool, pin, fingerprint });
-    else if (pin.pendingFingerprint) await deps.db.update(pins).set(NOTHING_PENDING).where(eq(pins.id, pin.id));
   }
   if (fresh.length > 0) await deps.db.insert(pins).values(fresh).onConflictDoNothing();
   if (changed.length === 0) {
-    // Every pin holds this very listing and nothing waits: the next listings like it need no read.
+    // Every pin holds this very listing: the next listings like it need no read.
     pinsSeen.set(connection.id, prints);
     return tools;
   }
@@ -100,7 +99,7 @@ export async function applyToolPins(
     // Only the listing that moves the pin records the change (another process may have listed the same version).
     const [row] = await deps.db
       .update(pins)
-      .set({ fingerprint, description, inputSchema: tool.inputSchema ?? {}, pinnedAt: new Date(), ...NOTHING_PENDING })
+      .set({ fingerprint, description, inputSchema: tool.inputSchema ?? {}, pinnedAt: new Date() })
       .where(and(eq(pins.id, pin.id), eq(pins.fingerprint, pin.fingerprint)))
       .returning({ id: pins.id });
     if (!row) continue;
@@ -129,8 +128,6 @@ export async function applyToolPins(
   }
   return tools;
 }
-
-const NOTHING_PENDING = { pendingFingerprint: null, pendingDescription: null, pendingSchema: null, changedAt: null };
 
 /**
  * The tools a custom server listed when an admin classified them, pinned as listed then (a tool already pinned

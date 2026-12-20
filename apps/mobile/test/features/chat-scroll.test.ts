@@ -5,13 +5,66 @@ import {
   appendedKeys,
   arrivesNow,
   bandAim,
+  clampedOpeningEnd,
   lastSeenKey,
   type Place,
   placeCorrection,
   readFromTop,
   type ScrollRow,
+  scrollRowReader,
+  unreadOnOpening,
   unseenBelow,
 } from "../../src/features/chat/scroll";
+import { message } from "./fixtures";
+
+describe("a short conversation above the composer", () => {
+  // A 746-point list on a 760-point Android screen was left at zero after a row shrank.
+  const clamped = { scroll: 0, distanceFromEnd: 91.875, isFollowingEnd: true };
+  test("puts the last line back above the dock only if it slipped behind it", () => {
+    expect(clampedOpeningEnd(clamped, 106, 0)).toBe(true);
+    expect(clampedOpeningEnd({ ...clamped, distanceFromEnd: 0.5 }, 106, 0)).toBe(false);
+    expect(clampedOpeningEnd({ ...clamped, scroll: 92, distanceFromEnd: 0 }, 106, 0)).toBe(false);
+    expect(clampedOpeningEnd(clamped, 56, 0)).toBe(false);
+  });
+  test("restores a lost composer inset even when the messages alone exceed the viewport", () => {
+    // On Android 15, 781.5 dp of messages in 760 dp of space briefly stopped at 21.5 instead of 127.5.
+    const clipped = { scroll: 21.5, distanceFromEnd: 106, isFollowingEnd: true };
+    expect(clampedOpeningEnd(clipped, 106, 0)).toBe(true);
+    expect(clampedOpeningEnd({ ...clipped, distanceFromEnd: 105.75 }, 106, 0)).toBe(true);
+    expect(clampedOpeningEnd({ ...clipped, distanceFromEnd: 20 }, 106, 0)).toBe(false);
+    expect(clampedOpeningEnd({ ...clipped, isFollowingEnd: false }, 106, 0)).toBe(false);
+    expect(clampedOpeningEnd(clipped, 106, 1)).toBe(false);
+  });
+  test("leaves intentional scrolls, jumps and reading positions alone", () => {
+    expect(clampedOpeningEnd(clamped, 106, 1)).toBe(false);
+    expect(clampedOpeningEnd({ ...clamped, isFollowingEnd: false }, 106, 0)).toBe(false);
+    expect(clampedOpeningEnd({ ...clamped, scroll: 15 }, 106, 0)).toBe(false);
+  });
+});
+
+describe("reading arrivals", () => {
+  const m = message({ id: "1", body: "oi @ada" });
+  const row = { key: "1", kind: "message" as const, grouped: false, message: m };
+
+  test("keeps mention checks across grouping but invalidates edited messages and new keys", () => {
+    const read = scrollRowReader("u2", "ada");
+    const original = read(row);
+    expect(original.mentionsMe).toBe(true);
+    expect(read({ ...row, grouped: true })).toBe(original);
+    expect(read({ ...row, message: { ...m, body: "oi" } }).mentionsMe).toBe(false);
+    expect(read({ ...row, key: "replacement" }).key).toBe("replacement");
+  });
+
+  test("the same message can be mine, a mention, or neither for different readers", () => {
+    expect(scrollRowReader("u1", "ada")(row)).toMatchObject({ mine: true, mentionsMe: false });
+    expect(scrollRowReader("u2", "ada")(row)).toMatchObject({ mine: false, mentionsMe: true });
+    const read = scrollRowReader("u3", "luna");
+    expect(read(row)).toMatchObject({ mine: false, mentionsMe: false });
+    expect(read({ ...row, message: { ...m, meta: { mediaAfter: "reply" } } }).silent).toBe(true);
+    expect(read({ ...row, message: { ...m, meta: { mentionsEveryone: true } } }).mentionsMe).toBe(true);
+    expect(read({ key: "divider", kind: "unseen" })).toEqual({ key: "divider", kind: "other" });
+  });
+});
 
 describe("the dock's height", () => {
   test("tells who reads it when it changes, and only then", () => {
@@ -33,6 +86,13 @@ describe("the dock's height", () => {
 });
 
 describe("appendedKeys", () => {
+  test("only the new suffix counts after a reorder, replacement, or batch append", () => {
+    expect(appendedKeys(["a", "b", "c"], ["c", "d", "b", "e"])).toEqual(["e"]);
+    expect(appendedKeys(["a", "b", "c"], ["c", "d", "b"])).toEqual([]);
+    const batch = Array.from({ length: 100 }, (_, i) => String(i));
+    expect(appendedKeys(["a", "b"], ["a", ...batch])).toEqual(batch);
+    expect(appendedKeys(["a", "b"], batch)).toEqual([]);
+  });
   test("new rows at the bottom", () => {
     expect(appendedKeys(["a", "b"], ["a", "b", "c", "d"])).toEqual(["c", "d"]);
   });
@@ -242,5 +302,17 @@ describe("which message is read from its top", () => {
     // Only the working line came in: what waits stays as it was.
     expect(readFromTop([{ key: "work", kind: "other" }], new Set(), opened)).toBeUndefined();
     expect(readFromTop([reply("m1", now), { key: "work", kind: "other" }], new Set(), opened)).toBe("m1");
+  });
+});
+
+describe("what is unread as a conversation opens", () => {
+  const opening = { thread: false, focus: false, end: false, unread: 5 };
+  test('a channel or a DM: all of it, for the "Novas" line and an unread thread\'s root', () => {
+    expect(unreadOnOpening(opening)).toBe(5);
+  });
+  test("none in a thread, at a message asked for, or when a tapped push asks for its end", () => {
+    expect(unreadOnOpening({ ...opening, thread: true })).toBe(0);
+    expect(unreadOnOpening({ ...opening, focus: true })).toBe(0);
+    expect(unreadOnOpening({ ...opening, end: true })).toBe(0);
   });
 });

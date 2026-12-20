@@ -1,4 +1,5 @@
-"NSMicrophoneUsageDescription" = "agentes.chat verwendet das Mikrofon, um Sprachnachrichten aufzunehmen.";
+"NSMicrophoneUsageDescription" = "agentes.chat verwendet das Mikrofon für Anrufe und Sprachnachrichten.";
+"NSCameraUsageDescription" = "agentes.chat verwendet die Kamera, wenn du sie in einem Anruf einschaltest.";
 "NSDesktopFolderUsageDescription" = "Erlaubt den Agenten, die auf diesem Mac arbeiten, Dateien auf deinem Schreibtisch zu öffnen.";
 "NSDocumentsFolderUsageDescription" = "Erlaubt den Agenten, die auf diesem Mac arbeiten, Dateien in deinem Ordner „Dokumente“ zu öffnen.";
 "NSDownloadsFolderUsageDescription" = "Erlaubt den Agenten, die auf diesem Mac arbeiten, Dateien in deinem Ordner „Downloads“ zu öffnen.";

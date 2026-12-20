@@ -493,6 +493,23 @@ test("org calls (router) use the org's credential, have no agent and record thei
   expect(record?.costNanoUsd).toBe(40 * 100 + 5 * 500);
 });
 
+test("summaries go without prompt-cache breakpoints; router and agent calls keep them", async () => {
+  f = await setup();
+  const side = (kind: "router" | "summary") =>
+    f.gateway.complete({
+      orgId: f.org.id,
+      kind,
+      model: "claude-haiku-5-5",
+      system: "s",
+      messages: [{ role: "user", content: "x" }],
+      maxTokens: 10,
+    });
+  await side("summary");
+  await side("router");
+  await call(f);
+  expect(f.provider.calls.map((c) => c.request.promptCache)).toEqual([false, undefined, undefined]);
+});
+
 test("org calls prefer the org's default credential", async () => {
   f = await setup();
   const second = await createCredential(f.db, f.keyWrapper, f.owner.id, f.org.id, {

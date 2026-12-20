@@ -33,13 +33,14 @@ test("a process writes its vitals for GET /vitals, and one heap snapshot once it
       clientVitals: () => ({ ios: { reports: 3, coldStartMs: { n: 3, p50: 1200, p95: 2100, max: 2100 } } }),
       heapSnapshotMb: 200,
       heapSnapshotDir: "/data/heap",
-      memoryUsage: () => ({ rss: 300 * MB, heapUsed, heapTotal: 400 * MB, external: 0, arrayBuffers: 0 }),
+      memoryUsage: () => ({ rss: 300 * MB, heapUsed, heapTotal: 400 * MB, external: 90 * MB, arrayBuffers: 60 * MB }),
       writeSnapshot: (path) => {
         written.push(path);
         umasks.push(process.umask());
         return path;
       },
       routeTimes: () => [{ route: "GET /api/app/me", count: 3, p95Ms: 40, maxMs: 41, totalMs: 90 }],
+      machineHellosBusy: () => 7,
     },
     60_000,
   );
@@ -66,11 +67,14 @@ test("a process writes its vitals for GET /vitals, and one heap snapshot once it
       role: "worker",
       rssBytes: 300 * MB,
       heapUsedBytes: 250 * MB,
+      externalBytes: 90 * MB,
+      arrayBuffersBytes: 60 * MB,
       eventLoopP99Ms: 12.5,
       heapSnapshot: { file: written[0]?.slice("/data/heap/".length) },
       routes: [{ route: "GET /api/app/me", count: 3, p95Ms: 40, maxMs: 41, totalMs: 90 }],
       // What the apps that reported to it over the minute measured.
       clientVitals: { ios: { reports: 3, coldStartMs: { n: 3, p50: 1200, p95: 2100, max: 2100 } } },
+      machineHellosBusy: 7,
     });
     expect(vitals.runClaims).toMatchObject({ windowSeconds: 300, queued: 0 });
   } finally {

@@ -208,9 +208,12 @@ function SettingsBody({
           {t(`missions.settings.autonomy.ex_${mode}` as const)}
         </SettingNote>
         <SettingNote icon="lock">{t("missions.settings.autonomy.alwaysAsks")}</SettingNote>
-        <SettingNote icon="clock" quiet>
-          {t("missions.settings.autonomy.stats", stats)}
-        </SettingNote>
+        {/* Until something was allowed, asked or blocked, a line of zeros says nothing. */}
+        {stats.auto + stats.asked + stats.blocked > 0 && (
+          <SettingNote icon="clock" quiet>
+            {t("missions.settings.autonomy.stats", stats)}
+          </SettingNote>
+        )}
       </Section>
 
       <Section

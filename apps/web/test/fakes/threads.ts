@@ -28,6 +28,7 @@ export function createFakeThreads(
     const root = all.find((m) => m.id === rootId && !m.threadId);
     if (!root) return null;
     const channel = (await ctx.lookup.channels(orgId)).find((c) => c.id === root.channelId);
+    const dm = (await ctx.lookup.dms?.(orgId))?.some((entry) => entry.channelId === root.channelId);
     const replies = all.filter((m) => m.threadId === rootId);
     const last = replies.at(-1);
     const people = [root, ...replies].map((m) => m.author);
@@ -36,7 +37,7 @@ export function createFakeThreads(
       channelId: root.channelId,
       channelName: channel?.name ?? "",
       // A task's conversation (ADR 0145), and a live file's (ADR 0199): its own channel, never listed.
-      channelKind: root.meta?.taskConversation ? "task" : root.meta?.fileConversation ? "file" : "channel",
+      channelKind: root.meta?.taskConversation ? "task" : root.meta?.fileConversation ? "file" : dm ? "dm" : "channel",
       title: null,
       rootText: root.body,
       rootAuthor: root.author,

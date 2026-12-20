@@ -283,8 +283,7 @@ export const getLodiPrefs = async (db: Executor, orgId: string, userId: string) 
   viewOf(await readLodiPrefs(db, orgId, userId));
 
 /**
- * Saves what this person changed, for them only. The row keeps every key it had that is not written here, and gets an
- * older build's three beside the new ones, so a server of the version before reads the same choice. Two saves at
+ * Saves what this person changed, for them only. The row keeps every key it had that is not written here. Two saves at
  * once take turns on the row: the second builds on the first.
  */
 export async function setLodiPrefs(
@@ -296,10 +295,9 @@ export async function setLodiPrefs(
   return db.transaction(async (tx) => {
     const now = await readLodiPrefs(tx, orgId, userId, true);
     const prefs = patchLodiPrefs(now.prefs, patch, now.admin);
-    const stored = { ...prefs, ...legacyTeamWeek(prefs, now.admin) };
     await tx
       .update(schema.organizationMembers)
-      .set({ teamWeek: sql`${schema.organizationMembers.teamWeek} || ${JSON.stringify(stored)}::jsonb` })
+      .set({ teamWeek: sql`${schema.organizationMembers.teamWeek} || ${JSON.stringify(prefs)}::jsonb` })
       .where(and(eq(schema.organizationMembers.orgId, orgId), eq(schema.organizationMembers.userId, userId)));
     return viewOf({ ...now, prefs });
   });

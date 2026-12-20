@@ -43,12 +43,12 @@ describe("the keyboard waits for a tap", () => {
 });
 
 describe("one bar, said once", () => {
-  test("a cargo's page names it in its bar only: the head under it is its mark and its glance", () => {
+  test("a cargo's page names it in its bar only: the head under it is its mark and how many hold it", () => {
     const parts = src("roles/parts.tsx");
     const head = parts.slice(parts.indexOf("export function CargoHead("), parts.indexOf("/** Back to the list"));
     expect(head).not.toContain("roleName(");
-    expect(head).toContain("glanceLine(t, role, everyone, areas, people)");
-    expect(src("roles/RoleScreen.tsx")).toContain("<SettingsPage title={name} locked={busy}>");
+    expect(head).toContain('t("rolesPage.people", { count: people })');
+    expect(src("roles/RoleScreen.tsx")).toContain("<SettingsPage title={name} locked={busy} actions={[more]}>");
   });
 
   test("the cargos' code cites what it does, never the screens' working names", () => {
@@ -119,9 +119,9 @@ describe("the standard pieces", () => {
   test("where an agent merges: the search first under the title, what the switches do under them, an empty page said", () => {
     const merge = src("agents/MergeReposSection.tsx");
     const screen = merge.slice(merge.indexOf("export function MergeReposScreen("));
-    expect(screen.indexOf("<SearchField")).toBeLessThan(screen.indexOf('t("repos.merge.dialogDesc")'));
+    expect(screen.indexOf("<SearchField")).toBeLessThan(screen.indexOf('t("repos.merge.dialogDesc", g)'));
     expect(screen).toContain(
-      '<EmptyState icon="code" title={t("repos.none")} subtitle={t("repos.merge.dialogDesc")} />',
+      '<EmptyState icon="code" title={t("repos.none")} subtitle={t("repos.merge.dialogDesc", g)} />',
     );
   });
 

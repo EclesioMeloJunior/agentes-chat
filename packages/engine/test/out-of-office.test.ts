@@ -157,6 +157,42 @@ test("at its account's limit, an agent with another account of the order that ha
   });
 });
 
+test("at its computer's own sign-in's limit, an agent with an account of the order that has room is not out", async () => {
+  f = await setup();
+  const fx = f;
+  const machineId = await onPlan(fx, fx.agent.id);
+  const soon = Date.now() + 3600_000;
+  const reading = (used: number) => ({
+    windows: [{ kind: "five_hour", usedPercent: used, resetsAt: new Date(soon).toISOString() }],
+    source: "turn",
+    at: new Date().toISOString(),
+  });
+  await fx.db
+    .update(schema.machines)
+    .set({ executors: { ownUsage: { claude_code: reading(100) as never } } })
+    .where(eq(schema.machines.id, machineId));
+  const added = "0193eeee-0000-4000-8000-00000000c003";
+  await fx.db.insert(schema.machineAccounts).values({
+    id: added,
+    orgId: fx.org.id,
+    machineId,
+    kind: "claude_code",
+    label: "Conta 3",
+    status: "active",
+    createdBy: fx.owner.id,
+    shared: true,
+    usage: reading(20) as never,
+  });
+  expect([...(await outOfOfficeIds(fx.db, fx.org.id, [fx.agent.id]))]).toEqual([]);
+
+  // That account at its limit too: out until the first reset.
+  await fx.db
+    .update(schema.machineAccounts)
+    .set({ usage: reading(100) as never })
+    .where(eq(schema.machineAccounts.id, added));
+  expect([...(await outOfOfficeIds(fx.db, fx.org.id, [fx.agent.id]))]).toEqual([fx.agent.id]);
+});
+
 test("out of office keeps the agent's own words, and a held agent still reads offline", async () => {
   f = await setup();
   await spendBudget(f, f.agent.id);
@@ -217,6 +253,84 @@ test("the router leaves an agent out of office out of a message nobody mentioned
   );
   expect(seen).toEqual([["theo"]]);
   expect(routed.selected).toEqual([theo.id]);
+});
+
+/** Theo beside Dev in #general, Dev out of office, and a step that answers `decide`. */
+async function routeWithDevOut(body: string, decide: RouterStrategy["decide"]) {
+  f = await setup();
+  const theo = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Theo", handle: "theo" },
+    { model: "claude-sonnet-5-5" },
+  );
+  await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: theo.id });
+  await spendBudget(f, f.agent.id);
+  const m = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: f.general.id,
+    author: { type: "person", userId: f.owner.id },
+    body,
+  });
+  const routed = await routeMessage(
+    {
+      db: f.db,
+      strategy: { name: "fixed", decide },
+      policy: { ...DEFAULT_ROUTER_POLICY, maxHops: 3 },
+      outOfOffice: (orgId, ids) => outOfOfficeIds(f.db, orgId, ids),
+    },
+    { orgId: f.org.id, messageId: m.id },
+  );
+  const [decision] = await f.db
+    .select()
+    .from(schema.routingDecisions)
+    .where(eq(schema.routingDecisions.messageId, m.id));
+  return { routed, decision, theo };
+}
+
+test("an agent out of office that a person's message names stays for the step to weigh, and answers when spoken to", async () => {
+  const seen: string[][] = [];
+  const { routed, decision } = await routeWithDevOut(
+    "bom dia! Dev, libera o acesso ao painel pra mim",
+    async (input) => {
+      seen.push(input.candidates.map((c) => c.handle));
+      const dev = input.candidates.find((c) => c.handle !== "theo");
+      return {
+        agents: input.candidates.map((c) => ({ agentId: c.agentId, score: c === dev ? 0.86 : 0.01 })),
+        needsAgent: 0.87,
+        addressee: dev?.agentId,
+        reason: "test",
+      };
+    },
+  );
+  expect(seen[0]).toHaveLength(2);
+  expect(routed.selected).toEqual([f.agent.id]);
+  expect(decision?.dropped).toBeNull();
+});
+
+test("an agent out of office named only in passing doesn't take the message from the one it speaks to", async () => {
+  const { routed, theo } = await routeWithDevOut(
+    "Dev disse que o deploy quebrou, Theo consegue ver?",
+    async (input) => ({
+      agents: input.candidates.map((c) => ({ agentId: c.agentId, score: c.handle === "theo" ? 0.9 : 0.2 })),
+      needsAgent: 0.85,
+      addressee: input.candidates.find((c) => c.handle === "theo")?.agentId,
+      reason: "test",
+    }),
+  );
+  expect(routed.selected).toEqual([theo.id]);
+});
+
+test("the router records an agent it left out for being out of office", async () => {
+  const { routed, decision } = await routeWithDevOut("alguém libera o acesso ao painel pra mim?", async (input) => ({
+    agents: input.candidates.map((c) => ({ agentId: c.agentId, score: 0.05 })),
+    needsAgent: 0.17,
+    reason: "test",
+  }));
+  expect(routed.selected).toEqual([]);
+  expect(decision?.dropped).toEqual([{ agentId: f.agent.id, why: "out_of_office" }]);
+  expect(decision?.candidates.map((c) => c.agentId)).not.toContain(f.agent.id);
 });
 
 test("a person out of office shows it to everyone, connected or not, until their line's end", () => {

@@ -49,7 +49,13 @@ import { urlCarries } from "./vault";
  * otherwise. A dedicated worker has no `Fetch` of its own ("'Fetch.enable' wasn't
  * found"), and what it requests pauses on its page's session (measured on Chrome
  * for Testing 155 and 157, nested workers too): it isn't asked. reCAPTCHA starts
- * one, so a sign-in page with it could never be guarded otherwise.
+ * one, so a sign-in page with it could never be guarded otherwise. An audio or paint
+ * worklet is the same: no `Fetch`, no network of its own, and the modules it adds or
+ * imports pause on its page's session (measured on Chrome for Testing 155 and 158).
+ *
+ * A connection that closes while Chrome runs is made again, at once for a guard: the
+ * new one attaches to every tab, with the page size, the passkey refusal and the
+ * guards still armed. Only `close` ends it.
  *
  * It also refuses passkeys and security keys on every tab (ADR 0040 addendum): a
  * headless Chrome has no authenticator and no prompt anyone sees, so a page's
@@ -101,10 +107,19 @@ const NO_PASSKEYS: CdpCommand[] = [
     },
   },
 ];
+/** Chrome's answer to a command sent to a session it no longer has. */
+const sessionGone = (error: string | null) => error !== null && /session with given id not found/i.test(error);
 /** The GET guard pauses every request before it is sent (its address is all it reads). */
 const FETCH = { patterns: [{ urlPattern: "*", requestStage: "Request" }] };
 /** How long a guard waits for Chrome to acknowledge `Fetch.enable` on its sessions before it gives up. */
 export const GUARD_READY_MS = 3_000;
+/** A connection that closed is made again after this long, twice as long each time it closes again, up to the second. */
+const RECONNECT_MS = 250;
+const RECONNECT_MAX_MS = 30_000;
+/** The same while a guard waits for it or is armed. */
+const GUARD_RECONNECT_MS = 100;
+/** Targets with no `Fetch` and no requests of their own: what they load pauses on their page's session. */
+const NO_FETCH = new Set(["worker", "worklet"]);
 
 /** One guarded value set (ADR 0144): until when, and who hears of a request it stopped. */
 interface Guard {
@@ -113,14 +128,26 @@ interface Guard {
   onBlocked: () => void;
 }
 
+/**
+ * Why a guard isn't ready. `down`: the connection to Chrome closed and couldn't be made again in time, or Chrome has
+ * no tab; `slow`: Chrome didn't answer in time over an open connection; `refused`: a target still there can't be
+ * paused. `detail` is for the log: the target's type and Chrome's error, never an address.
+ */
+export interface GuardFailure {
+  why: "down" | "slow" | "refused";
+  detail?: string;
+}
+
 /** A guard just armed: `ready` once Chrome paused every session's requests (false: it couldn't), `release` to undo. */
 export interface ArmedGuard {
   /**
-   * True once Chrome acknowledged `Fetch.enable` on every session it had when the guard was armed (including ones
-   * that attached after an earlier guard's); false when a session still there answered with an error, the socket
-   * closed or no answer came within `readyMs`. Type nothing before it is true.
+   * True once Chrome acknowledged `Fetch.enable` on every session it has (including ones that attached after an
+   * earlier guard's, or meanwhile), over a new connection when the last one closed; false when a session still there
+   * answered with an error, or it took longer than `readyMs`. Type nothing before it is true.
    */
   ready: Promise<boolean>;
+  /** Why `ready` was false. */
+  failure(): GuardFailure | null;
   /** Takes these values back out (a fill that was refused); the guard ends when no value is left. */
   release(): void;
 }
@@ -257,6 +284,8 @@ type Params = Record<string, unknown>;
 /** One session's `Fetch.enable` while armed: `ok` null until Chrome answers (true: paused there; false: it isn't). */
 interface FetchState {
   ok: boolean | null;
+  /** Chrome's error, when it answered with one. */
+  error?: string;
   acked: Promise<boolean>;
 }
 /** Chrome's byte counts: a component extension's worker says -1. */
@@ -288,7 +317,8 @@ function requestBytes(headers: unknown): number {
  * Counts the Chrome whose browser endpoint is `wsUrl` (`ws://127.0.0.1:<port>/devtools/browser/<id>`). `onPage` hears
  * of each tab it has or opens, and whether another page opened it (a popup: `window.open`, a sign-in window);
  * `onPageClosed` of each that closes. `skipContext`: browser contexts that aren't the agent's (a screen's layout, ADR
- * 0276), whose targets it never attaches to, counts or resizes.
+ * 0276), whose targets it never attaches to, counts or resizes. `onReconnect` hears, the first time only, that the
+ * connection had closed under a Chrome still running and was made again, with the close code.
  */
 export function countChromeTraffic(
   wsUrl: string,
@@ -297,6 +327,7 @@ export function countChromeTraffic(
   onPage?: (targetId: string, popup: boolean) => void,
   onPageClosed?: (targetId: string) => void,
   skipContext?: (browserContextId: string) => boolean,
+  onReconnect?: (code: number | null) => void,
 ): TrafficCounter {
   let up = 0;
   let down = 0;
@@ -305,18 +336,29 @@ export function countChromeTraffic(
   const sessions = new Map<string, Map<string, { bytes: number; fromWorker: boolean }>>([["", new Map()]]);
   /** The tabs' own sessions (pages attached at the browser's level), with their target. */
   const pages = new Map<string, string>();
+  /** The targets attached at the browser's level, by their session. */
+  const topLevel = new Map<string, string>();
+  /** The tabs `onPage` heard of: a new connection tells of them again, and it doesn't. */
+  const told = new Set<string>();
   /** What waits on an answer, by the id it was asked under. */
   const answers = new Map<number, (result: Params) => void>();
-  /** What waits only for Chrome to answer, told whether it was an error, by the id it was asked under. */
-  const acks = new Map<number, (failed: boolean) => void>();
+  /** What waits only for Chrome to answer, told its error (null: none), by the id it was asked under. */
+  const acks = new Map<number, (error: string | null) => void>();
   /** Guards waiting on acknowledgements: told when the socket closes (they never come then). */
   const closeWaiters = new Set<() => void>();
+  /** `close` was called: nothing connects again. */
   let closed = false;
+  /** This connection settled (`TrafficCounter.attached`). */
   let settle = () => {};
-  const attached = new Promise<void>((resolve) => {
-    settle = resolve;
-  });
+  let attached: Promise<void> = Promise.resolve();
+  /** Null between connections. */
   let socket: StreamSocket | null = null;
+  let connectedAt = 0;
+  let retryMs = RECONNECT_MS;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The connection that closed, until `onReconnect` heard of one. */
+  let lost: { code: number | null } | null = null;
+  let saidLost = false;
   /** The GET guard's value sets while armed (empty: disarmed), and whether `Fetch` is on for every session. */
   let guards: Guard[] = [];
   let fetchOn = false;
@@ -330,7 +372,7 @@ export function countChromeTraffic(
     params: Params,
     sessionId?: string,
     then?: (result: Params) => void,
-    ack?: (failed: boolean) => void,
+    ack?: (error: string | null) => void,
   ) => {
     const id = nextId++;
     if (then) answers.set(id, then);
@@ -360,11 +402,31 @@ export function countChromeTraffic(
   let discovered = false;
   /** Targets asked to be attached and not answered yet. */
   let attaching = 0;
+  const isAttached = () => socket !== null && discovered && attaching === 0;
+  /** This connection has said which tabs closed while there was none. */
+  let looked = false;
   const ready = () => {
-    if (discovered && attaching === 0) settle();
+    if (!isAttached()) return;
+    settle();
+    if (looked) return;
+    looked = true;
+    const open = new Set(pages.values());
+    for (const id of [...told]) if (!open.has(id)) pageClosed(id);
   };
-  /** Dedicated workers: no `Fetch` to enable there. */
+  const pageClosed = (targetId: string) => {
+    if (told.delete(targetId)) onPageClosed?.(targetId);
+  };
+  const attach = (targetId: string) => {
+    attaching++;
+    send("Target.attachToTarget", { targetId, flatten: true }, undefined, undefined, () => {
+      attaching--;
+      ready();
+    });
+  };
+  /** Dedicated workers and worklets (`NO_FETCH`): no `Fetch` to enable there. */
   const workers = new Set<string>();
+  /** Each session's target type, for the log. */
+  const types = new Map<string, string>();
   /** Tabs and out-of-process frames: where `eachFrame` looks. */
   const framed = new Set<string>();
   /** One call and Chrome's result; null on an error, a closed socket or no answer within `ms`. */
@@ -381,8 +443,8 @@ export function countChromeTraffic(
           clearTimeout(timer);
           resolve(result);
         },
-        (failed) => {
-          if (!failed) return;
+        (error) => {
+          if (error === null) return;
           clearTimeout(timer);
           resolve(null);
         },
@@ -433,9 +495,18 @@ export function countChromeTraffic(
         resolve(false);
       };
       closeWaiters.add(onClose);
-      send("Fetch.enable", FETCH, sessionId, undefined, (failed) => {
+      send("Fetch.enable", FETCH, sessionId, undefined, (error) => {
         closeWaiters.delete(onClose);
-        state.ok = !failed || !sessions.has(sessionId);
+        // A frame or worker Chrome dropped without telling (a reload under a page whose frames hold their own
+        // workers, as reCAPTCHA's do): nothing left there to pause, so it's forgotten like a detached one. A tab or
+        // worker of the browser's level is attached again, in case only our session with it went.
+        if (sessionGone(error)) {
+          const targetId = topLevel.get(sessionId);
+          forget(sessionId, targetId !== undefined);
+          if (targetId) attach(targetId);
+        }
+        state.ok = error === null || !sessions.has(sessionId);
+        if (!state.ok) state.error = `${types.get(sessionId) ?? "target"}: ${error}`;
         resolve(state.ok);
       });
     });
@@ -444,27 +515,60 @@ export function countChromeTraffic(
   };
   /**
    * Every session paused: each one's `Fetch.enable` asked (again, for one that failed or never answered) and waited
-   * for. True once Chrome acknowledged each; false on an error, on close or after `readyMs`.
+   * for, then those of the sessions that attached meanwhile. A connection that isn't there, or closes meanwhile, is
+   * made again first. Null once Chrome acknowledged each; why not, on an error or after `readyMs`. `armed`: whether
+   * the guard is still wanted.
    */
-  const fetchReady = (readyMs: number): Promise<boolean> => {
-    if (closed || !socket) return Promise.resolve(false);
-    const states = targets().map((id) => {
-      const known = fetchStates.get(id);
-      return known && known.ok !== false ? known : enableFetchOn(id);
-    });
-    if (states.length === 0) return Promise.resolve(true);
-    return new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => {
+  const fetchReady = async (readyMs: number, armed: () => boolean): Promise<GuardFailure | null> => {
+    const deadline = Date.now() + readyMs;
+    const within = <T>(wait: Promise<T>) =>
+      new Promise<T | null>((resolve) => {
+        const timer = setTimeout(() => resolve(null), Math.max(0, deadline - Date.now()));
+        (timer as { unref?: () => void }).unref?.();
+        void wait.then((value) => {
+          clearTimeout(timer);
+          resolve(value);
+        });
+      });
+    while (!closed && armed()) {
+      connect();
+      if (!isAttached()) await within(attached);
+      // With no tab or frame of ours attached, nothing would be paused.
+      if (!isAttached() || framed.size === 0) {
+        // A connection that opened, where Chrome hasn't told of its targets yet, is a busy Chrome: not restarted.
+        if (Date.now() >= deadline) return { why: socket && connectedAt > 0 && !isAttached() ? "slow" : "down" };
+        await within(new Promise((r) => setTimeout(r, GUARD_RECONNECT_MS)));
+        continue;
+      }
+      const on = socket;
+      const states = targets().map((id) => {
+        const known = fetchStates.get(id);
+        return known && known.ok !== false ? known : enableFetchOn(id);
+      });
+      const answered = await within(Promise.all(states.map((state) => state.acked)));
+      if (socket !== on) continue;
+      if (!answered) {
         // Still unanswered: asked again by the next guard.
         for (const state of states) if (state.ok === null) state.ok = false;
-        resolve(false);
-      }, readyMs);
-      (timer as { unref?: () => void }).unref?.();
-      void Promise.all(states.map((state) => state.acked)).then((oks) => {
-        clearTimeout(timer);
-        resolve(oks.every(Boolean));
-      });
-    });
+        return { why: "slow" };
+      }
+      const refused = states.find((state) => !state.ok);
+      if (refused) return { why: "refused", ...(refused.error ? { detail: refused.error } : {}) };
+      if (isAttached() && targets().every((id) => fetchStates.get(id)?.ok)) return null;
+    }
+    return { why: "down" };
+  };
+  /** A session that ended: detached, or one Chrome says it no longer has (`again`: its target is attached again). */
+  const forget = (sessionId: string, again = false) => {
+    const tab = pages.get(sessionId);
+    sessions.delete(sessionId);
+    pages.delete(sessionId);
+    topLevel.delete(sessionId);
+    types.delete(sessionId);
+    workers.delete(sessionId);
+    framed.delete(sessionId);
+    fetchStates.delete(sessionId);
+    if (tab && !again) pageClosed(tab);
   };
   const entry = (sessionId: string, requestId: unknown) => {
     const requests = sessions.get(sessionId);
@@ -492,6 +596,10 @@ export function countChromeTraffic(
     if (!isObject(msg)) return;
     if (msg.id === first) {
       discovered = true;
+      if (lost && !saidLost) {
+        saidLost = true;
+        onReconnect?.(lost.code);
+      }
       ready();
     }
     if (typeof msg.id === "number") {
@@ -499,8 +607,16 @@ export function countChromeTraffic(
       answers.delete(msg.id);
       const ack = acks.get(msg.id);
       acks.delete(msg.id);
-      ack?.(msg.error !== undefined);
-      if (then && isObject(msg.result)) then(msg.result);
+      if (typeof ack === "function") {
+        ack(
+          msg.error === undefined
+            ? null
+            : isObject(msg.error) && typeof msg.error.message === "string"
+              ? msg.error.message.slice(0, 200)
+              : "error",
+        );
+      }
+      if (typeof then === "function" && isObject(msg.result)) then(msg.result);
       return;
     }
     const p = isObject(msg.params) ? msg.params : {};
@@ -510,34 +626,36 @@ export function countChromeTraffic(
         const target = isObject(p.targetInfo) ? p.targetInfo : {};
         if (sessionId || typeof target.targetId !== "string" || !TOP_LEVEL.has(String(target.type))) return;
         if (typeof target.browserContextId === "string" && skipContext?.(target.browserContextId)) return;
-        attaching++;
-        send("Target.attachToTarget", { targetId: target.targetId, flatten: true }, undefined, undefined, () => {
-          attaching--;
-          ready();
-        });
+        attach(target.targetId);
         return;
       }
       case "Target.attachedToTarget": {
         if (typeof p.sessionId !== "string") return;
         sessions.set(p.sessionId, new Map());
         const target = isObject(p.targetInfo) ? p.targetInfo : {};
+        types.set(p.sessionId, String(target.type));
+        if (!sessionId && typeof target.targetId === "string") topLevel.set(p.sessionId, target.targetId);
         if (!sessionId && target.type === "page" && typeof target.targetId === "string") {
           pages.set(p.sessionId, target.targetId);
-          // A link's new tab (noopener, as `target=_blank` is by default) names its opener too, but can't reach it.
-          onPage?.(
-            target.targetId,
-            typeof target.openerId === "string" && target.openerId !== "" && target.canAccessOpener !== false,
-          );
+          if (!told.has(target.targetId)) {
+            told.add(target.targetId);
+            // A link's new tab (noopener, as `target=_blank` is by default) names its opener too, but can't reach it.
+            onPage?.(
+              target.targetId,
+              typeof target.openerId === "string" && target.openerId !== "" && target.canAccessOpener !== false,
+            );
+          }
           for (const c of [...NO_PASSKEYS, ...(emulation ?? [])]) send(c.method, c.params, p.sessionId);
           // Only a session that had `Page` on when a dialog opened may answer it (`page-dialogs.ts`).
           send("Page.enable", {}, p.sessionId);
         }
-        if (target.type === "worker") workers.add(p.sessionId);
+        if (NO_FETCH.has(String(target.type))) workers.add(p.sessionId);
         if (target.type === "page" || target.type === "iframe") framed.add(p.sessionId);
         send("Network.enable", NETWORK, p.sessionId);
-        // A page or frame that opens while a password is guarded is guarded too; the next guard waits for it.
-        if (fetchOn && target.type !== "worker") enableFetchOn(p.sessionId);
+        // First, so Chrome tells of the frames it has there before it answers `Fetch.enable`: `fetchReady` waits for them.
         send("Target.setAutoAttach", AUTO_ATTACH_RELATED, p.sessionId);
+        // A page or frame that opens while a password is guarded is guarded too; the next guard waits for it.
+        if (fetchOn && !workers.has(p.sessionId)) enableFetchOn(p.sessionId);
         return;
       }
       case "Fetch.requestPaused": {
@@ -560,16 +678,7 @@ export function countChromeTraffic(
         return;
       }
       case "Target.detachedFromTarget":
-        if (typeof p.sessionId === "string") {
-          const closed = pages.get(p.sessionId);
-          sessions.delete(p.sessionId);
-          pages.delete(p.sessionId);
-          workers.delete(p.sessionId);
-          framed.delete(p.sessionId);
-          fetchStates.delete(p.sessionId);
-          dialogs.closed(p.sessionId);
-          if (closed) onPageClosed?.(closed);
-        }
+        if (typeof p.sessionId === "string") forget(p.sessionId);
         return;
       case "Page.javascriptDialogOpening":
         if (pages.has(sessionId)) dialogs.opened(sessionId, p);
@@ -614,32 +723,58 @@ export function countChromeTraffic(
     }
   };
 
-  try {
-    socket = open(wsUrl);
-    socket.onopen = () => {
-      first = send("Target.setDiscoverTargets", DISCOVER);
-    };
-    socket.onmessage = (event) => onMessage(event.data);
-    socket.onerror = () => settle();
-    socket.onclose = () => {
-      settle();
-      closed = true;
-      guards = [];
-      fetchOn = false;
-      clearTimeout(guardTimer);
-      for (const waiter of [...closeWaiters]) waiter();
-      closeWaiters.clear();
-      fetchStates.clear();
-      dialogs.clear();
-      sessions.clear();
-      pages.clear();
-      framed.clear();
-      answers.clear();
-      acks.clear();
-    };
-  } catch {
+  /** The connection closed (or couldn't be made): what it held goes, the guards and the page size stay for the next. */
+  const drop = (code: number | null) => {
+    socket = null;
+    for (const waiter of [...closeWaiters]) waiter();
+    for (const held of [closeWaiters, fetchStates, pages, topLevel, types, workers, framed, answers, acks])
+      held.clear();
+    dialogs.clear();
+    sessions.clear();
+    sessions.set("", new Map());
     settle();
+    if (closed) return;
+    lost = { code };
+    if (connectedAt > 0 && Date.now() - connectedAt > RECONNECT_MAX_MS) retryMs = RECONNECT_MS;
+    retryTimer = setTimeout(connect, live().length > 0 ? GUARD_RECONNECT_MS : retryMs);
+    (retryTimer as { unref?: () => void }).unref?.();
+    retryMs = Math.min(retryMs * 2, RECONNECT_MAX_MS);
+  };
+  /** Connects unless there is a connection already (or one being made). */
+  function connect() {
+    if (closed || socket) return;
+    clearTimeout(retryTimer);
+    nextId = 1;
+    first = 0;
+    discovered = false;
+    looked = false;
+    attaching = 0;
+    connectedAt = 0;
+    attached = new Promise<void>((resolve) => {
+      settle = resolve;
+    });
+    try {
+      const s = open(wsUrl);
+      socket = s;
+      s.onopen = () => {
+        if (socket !== s) return;
+        connectedAt = Date.now();
+        first = send("Target.setDiscoverTargets", DISCOVER);
+      };
+      s.onmessage = (event) => {
+        if (socket === s) onMessage(event.data);
+      };
+      s.onerror = () => {
+        if (socket === s) settle();
+      };
+      s.onclose = (event?: { code?: unknown }) => {
+        if (socket === s) drop(typeof event?.code === "number" ? event.code : null);
+      };
+    } catch {
+      drop(null);
+    }
   }
+  connect();
 
   return {
     attached,
@@ -650,7 +785,9 @@ export function countChromeTraffic(
       return out;
     },
     quit() {
-      send("Browser.close", {});
+      connect();
+      if (isAttached()) send("Browser.close", {});
+      else void attached.then(() => send("Browser.close", {}));
     },
     ease() {
       send("Memory.simulatePressureNotification", { level: "critical" });
@@ -658,16 +795,22 @@ export function countChromeTraffic(
     guard(values, ms, onBlocked, readyMs = GUARD_READY_MS) {
       const kept = [...new Set(values.filter((v) => v.length >= 4))];
       // Too short to tell apart from ordinary addresses: nothing to guard (redaction leaves them too).
-      if (kept.length === 0 || ms <= 0) return { ready: Promise.resolve(true), release: () => {} };
-      if (closed) return { ready: Promise.resolve(false), release: () => {} };
+      if (kept.length === 0 || ms <= 0) {
+        return { ready: Promise.resolve(true), failure: () => null, release: () => {} };
+      }
       const entry: Guard = { values: kept, until: Date.now() + ms, onBlocked };
       guards = [...live(), entry];
       fetchOn = true;
       // Every session now, those already paused included: one that attached since, or failed, is waited for too.
-      const ready = fetchReady(readyMs);
+      let failure: GuardFailure | null = null;
+      const ready = fetchReady(readyMs, () => guards.includes(entry)).then((failed) => {
+        failure = failed;
+        return failed === null;
+      });
       schedule();
       return {
         ready,
+        failure: () => failure,
         release: () => {
           if (!guards.includes(entry)) return;
           guards = guards.filter((g) => g !== entry);
@@ -700,6 +843,9 @@ export function countChromeTraffic(
       return evaluate(at, expression, ms);
     },
     close() {
+      closed = true;
+      disarm();
+      clearTimeout(retryTimer);
       try {
         socket?.close();
       } catch {

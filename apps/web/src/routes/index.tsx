@@ -26,6 +26,7 @@ export const Route = createFileRoute("/")({
       throw redirect({
         to: "/org/$orgId/settings/$section",
         params: { orgId: landing.orgId, section: "usage" },
+        search: { tab: "accounts" },
         hash: "jev",
       });
     }

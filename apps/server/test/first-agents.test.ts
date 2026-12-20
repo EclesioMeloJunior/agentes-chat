@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { FIRST_ASK_LIMITS } from "@agenteschat/client/lib/first-ask";
 import { and, eq, schema, sql } from "@agenteschat/db";
-import { setBillingHold } from "@agenteschat/engine";
+import { FIRST_AGENT_LIMITS, setBillingHold } from "@agenteschat/engine";
 import { callTool, connectApp, mcp } from "./ai-apps";
 import {
   type Browser,
@@ -82,6 +83,11 @@ const api = (b: Browser, orgId: string) => ({
 
 const proposals = () => t.db.select().from(schema.firstAgentProposals);
 
+test("the limits the paste request states are the engine's, which cuts the answer to them", () => {
+  for (const key of Object.keys(FIRST_ASK_LIMITS) as (keyof typeof FIRST_ASK_LIMITS)[])
+    expect<[string, number]>([key, FIRST_ASK_LIMITS[key]]).toEqual([key, FIRST_AGENT_LIMITS[key]]);
+});
+
 describe("reading and pasting", () => {
   test("none yet, then my newest, nulls read as left out; signed out is 401", async () => {
     const { owner, orgId } = await setup();
@@ -131,18 +137,16 @@ describe("reading and pasting", () => {
     expect((await proposals())[0]?.agentId).toBeNull();
   });
 
-  test("400 with what is wrong: the engine's limits first_agents.invalid, a wrong shape invalid_request", async () => {
+  test("400 with what is wrong: an empty part first_agents.invalid, a wrong shape invalid_request", async () => {
     const { owner, orgId } = await setup();
     const me = api(owner, orgId);
     const none = await me.paste(body([]));
     expect(none.status).toBe(400);
     expect(none.json.error.code).toBe("first_agents.invalid");
-    const four = await me.paste(body([option(), option(), option(), option()]));
-    expect(four.json.error.code).toBe("first_agents.invalid");
-    const long = await me.paste(body([option({ name: "x".repeat(31) })]));
-    expect(long.status).toBe(400);
-    expect(long.json.error).toMatchObject({ code: "first_agents.invalid" });
-    expect(long.json.error.message).toContain("options.0.name");
+    const blank = await me.paste(body([option({ name: " " })]));
+    expect(blank.status).toBe(400);
+    expect(blank.json.error).toMatchObject({ code: "first_agents.invalid" });
+    expect(blank.json.error.message).toContain("options.0.name");
     const shape = await me.paste({ options: "three agents" });
     expect(shape.status).toBe(400);
     expect(shape.json.error.code).toBe("invalid_request");

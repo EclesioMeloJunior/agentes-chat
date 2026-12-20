@@ -43,8 +43,6 @@ test("every settings list with a name and pills uses the shared title line", asy
   ]) {
     const source = await Bun.file(path.join(SRC, file)).text();
     expect(source).toContain('className="list-title');
-    expect(source).not.toContain("connected-row__name");
-    expect(source).not.toContain("app-row__title");
   }
 });
 

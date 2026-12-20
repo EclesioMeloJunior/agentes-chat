@@ -98,9 +98,22 @@ describe("where the face stands", () => {
     for (const pull of [1, 10, 30, 56, 120]) expect(PEEK_SIZE - peekPose(pull, false).y).toBeLessThanOrEqual(pull);
   });
 
-  test("reduced motion: it never moves, it only fades in where it arrives", () => {
+  test("a slow bounce stays on physical pixels without jumping backwards", () => {
+    for (const scale of [2, 3]) {
+      let before = PEEK_SIZE;
+      for (let pull = 0; pull < PEEK_AT + 2; pull += 0.17) {
+        const { y } = peekPose(pull, false, scale);
+        expect(Math.abs(y * scale - Math.round(y * scale))).toBeLessThan(0.0001);
+        expect(y).toBeLessThanOrEqual(before);
+        before = y;
+      }
+    }
+  });
+
+  test("reduced motion: it waits for room, then fades in without moving over the last message", () => {
     expect(peekPose(0, true)).toEqual({ y: PEEK_SIZE - PEEK_RISE, opacity: 0 });
-    expect(peekPose(PEEK_AT / 2, true)).toEqual({ y: PEEK_SIZE - PEEK_RISE, opacity: 0.5 });
+    expect(peekPose(PEEK_RISE, true).opacity).toBe(0);
+    expect(peekPose((PEEK_RISE + PEEK_AT) / 2, true)).toEqual({ y: PEEK_SIZE - PEEK_RISE, opacity: 0.5 });
     expect(peekPose(PEEK_AT * 2, true)).toEqual({ y: PEEK_SIZE - PEEK_RISE, opacity: 1 });
   });
 });
@@ -129,7 +142,7 @@ describe("the peek's wiring", () => {
     expect(hook).toContain("const handler = useEvent<NativeSyntheticEvent<NativeScrollEvent>>((e) => {");
     expect(hook).toContain("e.contentInset.bottom,");
     expect(hook).toContain("events.registerForEvents(tag);");
-    expect(hook).toContain("return () => events.unregisterFromEvents(tag);");
+    expect(hook).toContain("events.unregisterFromEvents(tag);");
     expect(hook).not.toContain("useState");
     expect(hook).not.toContain("scheduleOnRN");
     // Every number function is a worklet.
@@ -141,7 +154,7 @@ describe("the peek's wiring", () => {
     expect(list).toContain("refScrollView={listScroll}");
     expect(list).toContain("contentInsetEndAdjustment={listEnd}");
     expect(list).toContain('keyboardLiftBehavior="whenAtEnd"');
-    expect(list).toContain("maintainScrollAtEnd={readHold || gap ? false : GLIDE}");
+    expect(list).toContain("maintainScrollAtEnd={followAtEnd(movement, readHold, gap, placing)}");
     expect(chat).toContain("const listScroll = useAnimatedRef<Animated.ScrollView>();");
     // Listened to once the push has ended, as the face mounts.
     expect(chat).toContain("const pull = usePullPastEnd(listScroll, peekAgentId !== null && settled);");
@@ -151,12 +164,11 @@ describe("the peek's wiring", () => {
     expect(chat).toContain("PEEK ? peekAgentOf(dmAgentId, shownMessages) : null");
   });
 
-  test("the face is the first thing in the dock (under all of it), a still frame looking up, taking no touch", () => {
-    const dock = between(chat, "<KeyboardStickyView offset={{ opened: lift }}", "ref={composerRef}");
-    const face = dock.indexOf("<ChatPeek agentId={peekAgentId} pull={pull} dock={boxHeight} />");
+  test("the face sits inside the dock, above its backdrop and behind the composer, taking no touch", () => {
+    const dock = between(chat, "<DockBox", "</DockBox>");
+    const face = dock.indexOf("<ChatPeek");
     expect(face).toBeGreaterThan(0);
-    expect(dock.indexOf("<ToLatest")).toBeGreaterThan(face);
-    expect(dock.indexOf("<ComposerFloat")).toBeGreaterThan(face);
+    expect(dock.indexOf("<ChatComposer")).toBeGreaterThan(face);
     expect(peek).toContain('<AgentFace agentId={agentId} size={PEEK_SIZE} live={false} framed={false} gaze="up" />');
     expect(peek).toContain('pointerEvents="none"');
     expect(peek).toContain('importantForAccessibility="no-hide-descendants"');
@@ -166,10 +178,7 @@ describe("the peek's wiring", () => {
   test("transform and opacity only, straight from the pull; one tap at the crossing, from a reaction", () => {
     const view = between(peek, "export const ChatPeek = memo(function ChatPeek({", "const styles =");
     expect(view).not.toMatch(/withSpring|withTiming|entering=|layout=/);
-    expect(view).toContain("const pose = peekPose(pull.get(), reduced);");
-    expect(view).toContain("return { opacity: pose.opacity, transform: [{ translateY: pose.y }] };");
-    expect(view).toContain("const edge = useAnimatedStyle(() => ({ transform: [{ translateY: -dock.get() }] }));");
-    const reaction = between(view, "useAnimatedReaction(", "const edge =");
+    const reaction = between(view, "useAnimatedReaction(", "const face =");
     expect(reaction).toContain("const next = armedAfter(was, now);");
     expect(reaction).toContain("if (next) scheduleOnRN(tap);");
     expect(peek).toContain("const tap = () => haptics.light();");

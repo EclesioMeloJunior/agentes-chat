@@ -9,7 +9,6 @@ import {
   StrokeJoin,
 } from "@shopify/react-native-skia";
 import type { CompiledOp, PathCmd } from "./recorder";
-import { rectsToSvg } from "./recorder";
 
 /**
  * Replays the engine's recorded drawing (./recorder.ts) on a Skia canvas: the adapter from the engine's
@@ -125,8 +124,17 @@ export function replay(canvas: SkCanvas, ops: readonly CompiledOp[]): void {
         canvas.rotate(op.degrees, 0, 0);
         break;
       case "rects": {
-        const path = Skia.Path.MakeFromSVGString(rectsToSvg(op.rects));
-        if (path) canvas.drawPath(path, fillPaint(op.color));
+        const b = Skia.PathBuilder.Make();
+        const r = op.rects;
+        for (let i = 0; i + 3 < r.length; i += 4) {
+          b.addRect({
+            x: r[i] as number,
+            y: r[i + 1] as number,
+            width: r[i + 2] as number,
+            height: r[i + 3] as number,
+          });
+        }
+        canvas.drawPath(b.build(), fillPaint(op.color));
         break;
       }
       case "fill":

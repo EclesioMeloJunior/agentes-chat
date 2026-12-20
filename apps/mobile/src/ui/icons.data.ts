@@ -88,6 +88,7 @@ export const ICONS = {
   ],
   out: [p("M14 4.5h3.5A1.5 1.5 0 0 1 19 6v12a1.5 1.5 0 0 1-1.5 1.5H14"), p("M10 16l-4-4 4-4M6 12h9")],
   code: [p("m8.5 8-4 4 4 4M15.5 8l4 4-4 4")],
+  terminal: [r(3, 4.5, 18, 15, 3), p("m7 9 3 3-3 3M13 15h4")],
   // The composer's formatting, the web's glyphs on this grid.
   bold: [p("M7.5 5h5.5a3.5 3.5 0 0 1 0 7H7.5zM7.5 12h6.5a3.5 3.5 0 0 1 0 7H7.5z")],
   italic: [p("M10.5 5h7M6.5 19h7M14 5l-4 14")],
@@ -162,6 +163,8 @@ export const ICONS = {
   ],
   photos: [r(3.5, 5, 17, 14, 3), c(9, 10, 1.6), p("m4 17 5-4.5 4 3.5 3-2.5 4 3.5")],
   drive: [p("M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z")],
+  // Recording a call: a ring round a filled dot, bigger than an issue's.
+  record: [c(12, 12, 8.5), c(12, 12, 4.5, true)],
   // The receipts of what an agent did (Desfazer, issue, memory).
   undo: [p("M9 7 4.5 11.5 9 16"), p("M5 11.5h9.5a5 5 0 0 1 0 10H11")],
   issue: [c(12, 12, 8.5), c(12, 12, 2.2, true)],
@@ -189,6 +192,7 @@ export const ICONS = {
   text: [p("M5 7h14M5 12h14M5 17h9")],
   eye: [p("M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"), c(12, 12, 2.6)],
   down: [p("M12 5v14M6 13l6 6 6-6")],
+  download: [p("M12 4v11M7 10l5 5 5-5M5 20h14")],
   wifi: [p("M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0"), p("M12 19h.01")],
   // The web's Membros icon on this grid: someone asking to join.
   members: [
@@ -223,6 +227,13 @@ export const ICONS = {
   ],
   message: [p("M7.8 4.8h9a3.6 3.6 0 0 1 3.6 3.6v4.8a3.6 3.6 0 0 1-3.6 3.6H3.6V9a4.2 4.2 0 0 1 4.2-4.2z")],
   plug: [p("M9 3.6v4.8M15 3.6v4.8M6 8.4h12v3a6 6 0 0 1-12 0zM12 17.4v3")],
+  // The web's app store on this grid: three apps and the place of one more (a plus).
+  apps: [
+    r(4.2, 4.2, 6.6, 6.6, 1.92),
+    r(4.2, 13.2, 6.6, 6.6, 1.92),
+    r(13.2, 13.2, 6.6, 6.6, 1.92),
+    p("M16.5 4.2v6.6M13.2 7.5h6.6"),
+  ],
   audienceEveryone: [
     c(12, 8.7, 3),
     p("M6.6 19.2c.72-3.12 2.76-4.8 5.4-4.8s4.68 1.68 5.4 4.8"),
@@ -277,6 +288,23 @@ export const ICONS = {
   curve: [p("M5 18.5C6.5 10 11 6 19 5.5")],
   elbow: [p("M5 18.5h7v-13h7")],
   heading: [p("M6 5.4v13.2M15.6 5.4v13.2M6 12h9.6")],
+  // A call (ADR 0297): calling and hanging up, the microphone and the camera off, a person's video, captions.
+  call: [
+    p(
+      "M6.6 4h2.6l1.3 3.6-1.8 1.4a11 11 0 0 0 6.3 6.3l1.4-1.8 3.6 1.3v2.6a2 2 0 0 1-2 2A15.6 15.6 0 0 1 4.6 6a2 2 0 0 1 2-2Z",
+    ),
+  ],
+  callEnd: [p("M3.5 14.2c4.7-4.3 12.3-4.3 17 0l-1.6 2.6-3.4-1.1-.3-2.6a10.7 10.7 0 0 0-6.4 0l-.3 2.6-3.4 1.1Z")],
+  micOff: [r(9, 3.5, 6, 11, 3), p("M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"), p("M4 4l16 16")],
+  video: [r(3, 6.5, 12.5, 11, 2.5), p("M15.5 10.5 21 7.5v9l-5.5-3")],
+  videoOff: [r(3, 6.5, 12.5, 11, 2.5), p("M15.5 10.5 21 7.5v9l-5.5-3"), p("M3 3.5l18 17")],
+  captions: [r(3, 5.5, 18, 13, 2.5), p("M10.5 10.2a2.3 2.3 0 1 0 0 3.6M17 10.2a2.3 2.3 0 1 0 0 3.6")],
+  // A raised hand in a call: the web's (kit `hand`) on this grid.
+  hand: [
+    p(
+      "M8.4 12.6V6.3a1.5 1.5 0 0 1 3 0v5.1M11.4 10.8v-6a1.5 1.5 0 0 1 3 0v6M14.4 11.4V6.6a1.5 1.5 0 0 1 3 0v7.2c0 3.84-2.52 6.6-6.24 6.6-2.4 0-3.96-1.08-5.28-3l-1.92-3a1.44 1.44 0 0 1 2.4-1.68L8.4 14.4",
+    ),
+  ],
 } satisfies Record<string, IconShape[]>;
 
 export type IconName = keyof typeof ICONS;

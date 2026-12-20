@@ -132,6 +132,7 @@ export async function consolidateOrg(deps: ContextDeps, orgId: string, now = new
             relevance: Math.max(keep.relevance, dup.relevance),
             trust: keep.trust === "low" || dup.trust === "low" ? "low" : "high",
             sourceIds: [...new Set([...keep.sourceIds, ...dup.sourceIds])],
+            link: keep.link ?? dup.link,
             updatedAt: now,
           })
           .where(eq(contextItems.id, keep.id));
@@ -144,6 +145,7 @@ export async function consolidateOrg(deps: ContextDeps, orgId: string, now = new
       });
       keep.recurrence += dup.recurrence;
       keep.evidence = evidence;
+      keep.link ??= dup.link;
       merged++;
     }
   }
@@ -373,6 +375,7 @@ export async function consolidateByMeaning(deps: ContextDeps, orgId: string, now
             relevance: Math.max(winner.relevance, loser.relevance),
             trust: winner.trust === "low" || loser.trust === "low" ? "low" : "high",
             sourceIds: [...new Set([...winner.sourceIds, ...loser.sourceIds])],
+            link: winner.link ?? loser.link,
             updatedAt: now,
           })
           .where(eq(contextItems.id, winner.id));

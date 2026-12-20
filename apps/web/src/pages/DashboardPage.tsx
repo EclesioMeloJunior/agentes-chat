@@ -8,7 +8,7 @@ import {
   useUpdateDashboard,
 } from "@agenteschat/client";
 import { errorCode, errorText } from "@agenteschat/client/lib/errors";
-import { relativeTime } from "@agenteschat/client/lib/format";
+import { newName } from "@agenteschat/client/lib/format";
 import {
   Button,
   Dialog,
@@ -28,9 +28,10 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useDefaultDashboardAction } from "@/components/dashboards/DefaultDashboard";
 import { NewWidgetDialog } from "@/components/dashboards/NewWidgetDialog";
 import { ProposalBanner } from "@/components/dashboards/ProposalBanner";
-import { OwnerLine, VisibilityChip } from "@/components/dashboards/parts";
+import { BoardInfo } from "@/components/dashboards/parts";
 import { ShareDashboardDialog } from "@/components/dashboards/ShareDialog";
 import { ErrorState, LoadingCards } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
@@ -38,9 +39,9 @@ import { BoardActions } from "@/components/widgets/parts";
 import { WidgetBoard } from "@/components/widgets/WidgetBoard";
 import { WidgetPanel } from "@/components/widgets/WidgetPanel";
 import { useDirectory } from "@/hooks/useDirectory";
-import { useNow } from "@/hooks/useNow";
 import { lookOf } from "@/lib/look";
 import { useOpenParam } from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import "./dashboards.css";
 
@@ -58,6 +59,7 @@ export function DashboardPage({ dashboardId }: { dashboardId: string }) {
   const query = useDashboard(org.id, dashboardId);
   const [widgetId, setWidgetId] = useOpenParam("widget");
   const board = query.data;
+  usePageTitle([board && (board.kind === "home" ? t("dashboards.home") : board.title), t("dashboards.title")]);
   const list = useDashboards(org.id);
   // A person's home board is their Home page: its widgets open there, unless Início shows another board (ADR 0135
   // §18); then "My Home" is a page like any board's.
@@ -84,7 +86,7 @@ export function DashboardPage({ dashboardId }: { dashboardId: string }) {
       <div className="page page--list dashboards">
         <BackCrumb />
         {missing ? (
-          <EmptyState icon="grid" title={t("dashboards.errors.notFound")} />
+          <EmptyState icon="grid" size="page" title={t("dashboards.errors.notFound")} />
         ) : (
           <ErrorState error={query.error} onRetry={() => void query.refetch()} />
         )}
@@ -115,10 +117,9 @@ function Board({
   widgetId: string | null;
   onWidget: (id: string | null) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
-  const now = useNow(60_000);
   const [arranging, setArranging] = useState(false);
   const [adding, setAdding] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -138,6 +139,7 @@ function Board({
   const title = isHome ? t("dashboards.home") : board.title;
   const list = useDashboards(org.id);
   const setHome = useSetHomeDashboard(org.id);
+  const workspaceDefault = useDefaultDashboardAction(board, list.data);
   const onHome = isHome ? !list.data?.homeDashboardId : list.data?.homeDashboardId === board.id;
   const toggleHome = () =>
     setHome.mutate(onHome || isHome ? null : board.id, {
@@ -152,7 +154,8 @@ function Board({
         <BackCrumb />
         <PageHeader
           title={title}
-          meta={board.about || t("dashboards.subtitle")}
+          count={<BoardInfo board={board} widgets={count} />}
+          {...(board.about ? { meta: board.about } : {})}
           actions={
             <>
               {board.canManage && !isHome && (
@@ -164,10 +167,11 @@ function Board({
                   {t("dashboards.share.action")}
                 </Button>
               )}
-              {board.canEdit && (
+              {/* Empty, the board's own "Add widget" is the one way in. */}
+              {board.canEdit && !empty && (
                 <BoardActions
                   arranging={arranging}
-                  onArrange={empty ? undefined : () => setArranging((a) => !a)}
+                  onArrange={() => setArranging((a) => !a)}
                   onAdd={() => setAdding(true)}
                 />
               )}
@@ -175,6 +179,11 @@ function Board({
                 {!(isHome && onHome) && (
                   <MenuItem icon="home" onSelect={toggleHome}>
                     {onHome ? t("dashboards.stopOnHome") : t("dashboards.useOnHome")}
+                  </MenuItem>
+                )}
+                {workspaceDefault && (
+                  <MenuItem icon="globe" onSelect={workspaceDefault.ask}>
+                    {workspaceDefault.label}
                   </MenuItem>
                 )}
                 {board.canEdit && !isHome && (
@@ -196,22 +205,7 @@ function Board({
               </MoreMenu>
             </>
           }
-        >
-          <div className="db-meta">
-            <VisibilityChip board={board} />
-            <OwnerLine owner={board.owner} mine={board.mine} />
-            <span className="db-dot" aria-hidden="true">
-              ·
-            </span>
-            <span>{t("dashboards.meta.widgets", { count })}</span>
-            <span className="db-dot" aria-hidden="true">
-              ·
-            </span>
-            <span>
-              {t("dashboards.meta.updated", { when: relativeTime(t, i18n.language, board.updatedAt, new Date(now)) })}
-            </span>
-          </div>
-        </PageHeader>
+        />
       </div>
       <ProposalBanner board={board} />
       {empty ? (
@@ -246,6 +240,7 @@ function Board({
         dashboardId={isHome ? null : board.id}
       />
       <ShareDashboardDialog board={board} open={sharing} onClose={() => setSharing(false)} />
+      {workspaceDefault?.dialog}
       <RenameDialog board={board} open={renaming} onClose={() => setRenaming(false)} />
       <DeleteDialog board={board} open={deleting} onClose={() => setDeleting(false)} />
     </div>
@@ -275,7 +270,7 @@ function RenameBody({ board, onClose }: { board: Dashboard; onClose: () => void 
   const update = useUpdateDashboard(org.id);
   const [title, setTitle] = useState(board.title);
   const [about, setAbout] = useState(board.about);
-  const ready = title.trim().length > 0;
+  const ready = title.trim() !== "" && (newName(title, board.title) !== null || about.trim() !== board.about.trim());
   return (
     <form
       className="db-form"

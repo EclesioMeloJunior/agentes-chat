@@ -15,13 +15,22 @@ export const Route = createFileRoute("/org/$orgId/notifications")({
 });
 
 function NotificationsRoute() {
-  const { open, filter, approval } = Route.useSearch();
+  const { open, filter, approval, agent } = Route.useSearch();
+  const navigate = Route.useNavigate();
   return (
     <Main>
       {open ? (
         <OpeningNotification id={open} />
       ) : (
-        <NotificationsPage key={`${filter ?? ""}:${approval ?? ""}`} filter={filter} approvalId={approval} />
+        <NotificationsPage
+          key={`${approval ?? ""}:${agent ?? ""}`}
+          filter={filter}
+          approvalId={approval}
+          agentId={agent}
+          onFilterChange={(next) =>
+            void navigate({ search: next === "all" ? {} : { filter: next }, replace: true, resetScroll: false })
+          }
+        />
       )}
     </Main>
   );

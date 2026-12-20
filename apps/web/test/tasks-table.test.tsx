@@ -69,7 +69,7 @@ describe("Tarefas' list as a table", () => {
       assignees: [],
     });
     await go(listView(), bare);
-    expect(columns()).toEqual(["title", "project", "label", "priority", "due", "criteria", "pullRequest", "assignee"]);
+    expect(columns()).toEqual(["title", "assignee", "project", "label", "priority", "due", "criteria", "pullRequest"]);
     // Each at its own width, the title taking the room left over; a hairline starts each column after the title.
     expect(track("title")).toBe(`minmax(${title.base}px, 1fr)`);
     expect(track("fill")).toBe("0px");
@@ -82,7 +82,7 @@ describe("Tarefas' list as a table", () => {
 
     const fields = { ...ISSUES_VIEW_DEFAULT.fields, due: false, pullRequest: false };
     await go(listView({ fields }));
-    expect(columns()).toEqual(["title", "project", "label", "priority", "criteria", "assignee"]);
+    expect(columns()).toEqual(["title", "assignee", "project", "label", "priority", "criteria"]);
     expect(track("due")).toBe("0px");
     expect(track("pullRequest")).toBe("0px");
     expect(screen().queryByRole("separator", { name: "Redimensionar a coluna Prazo" })).toBeNull();
@@ -192,7 +192,7 @@ describe("Tarefas' list as a table", () => {
     expect(track("fill")).toBe("0px");
   });
 
-  test("with the keyboard: the arrows move a column's end a step, Home and End to its ends, Enter back to its own", async () => {
+  test("with the keyboard: the arrows move a column's end a step, Home and End to its ends, Enter keeps it", async () => {
     const { state } = await go();
     const el = () => grip("Rótulo");
     el().focus();
@@ -210,8 +210,9 @@ describe("Tarefas' list as a table", () => {
     expect(state.issuesView?.widths).toEqual({ label: label.min });
     await key(el(), "End");
     expect(state.issuesView?.widths).toEqual({ label: label.max });
+    // Enter keeps the width the column has (a double click gives it its own back).
     await key(el(), "Enter");
-    expect(state.issuesView?.widths).toEqual({});
+    expect(state.issuesView?.widths).toEqual({ label: label.max });
     // Any other key is not the handle's.
     const other = fireEvent.keyDown(el(), { key: "a" });
     expect(other).toBe(true);
@@ -250,6 +251,27 @@ describe("Tarefas' list as a table", () => {
     await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Voltar ao padrão" })));
     await settle(3);
     expect(state.issuesView).toEqual(ISSUES_VIEW_DEFAULT);
+  });
+
+  test("wider than its box, the table fades at the side with more to see: a column cut at the edge reads as more", async () => {
+    await go();
+    const wrap = document.querySelector<HTMLElement>(".issue-tablewrap") as HTMLElement;
+    expect([wrap.dataset.fadeStart, wrap.dataset.fadeEnd]).toEqual(["false", "false"]);
+    // 1200 wide in a 900 box: at its start the end fades, at its end the start does.
+    const box = (scrollLeft: number) =>
+      Object.defineProperties(wrap, {
+        scrollWidth: { configurable: true, value: 1200 },
+        clientWidth: { configurable: true, value: 900 },
+        scrollLeft: { configurable: true, value: scrollLeft },
+      });
+    for (const [at, flags] of [
+      [0, ["false", "true"]],
+      [300, ["true", "false"]],
+    ] as const) {
+      box(at);
+      await act(async () => wrap.dispatchEvent(new Event("scroll")));
+      expect([wrap.dataset.fadeStart, wrap.dataset.fadeEnd]).toEqual([...flags]);
+    }
   });
 });
 
@@ -327,14 +349,15 @@ describe("the table's CSS", () => {
 
   test("the handle takes a finger's drag for itself, shows its focus, and nothing in the table is a literal color", async () => {
     const css = await sheet();
-    const top = topLevel(css);
-    const handle = declarations(top, ".issue-table__grip");
-    expect(last(handle, "touch-action")).toBe("none");
-    expect(last(handle, "cursor")).toBe("col-resize");
-    expect(last(declarations(top, "html:not([data-pointer]) .issue-table__grip:focus-visible"), "box-shadow")).toBe(
-      "var(--focus-ring)",
+    // The kit's handle takes the touch, the cursor and the focus ring; the table only places it.
+    const kit = await Bun.file(path.join(ROOT, "packages/ui/src/styles/components.css")).text();
+    const kitTop = topLevel(kit);
+    expect(last(declarations(kitTop, ".ac-resize"), "touch-action")).toBe("none");
+    expect(last(declarations(kitTop, ".ac-resize--x"), "cursor")).toBe("col-resize");
+    expect(last(declarations(kitTop, "html:not([data-pointer]) .ac-resize:focus-visible"), "box-shadow")).toBe(
+      "var(--focus-ring-inset)",
     );
-    // Wider and always drawn where there is no hover to find it by.
+    // Wider where there is no hover to find it by (the kit's bar shows there, faint).
     expect(last(declarations(atRule(css, "@media (hover: none)"), ".issue-table__grip"), "width")).toBe("20px");
     const list = css.slice(css.indexOf("/* ── List ─"), css.indexOf("/* ── Moving cards"));
     expect(list.length).toBeGreaterThan(2000);

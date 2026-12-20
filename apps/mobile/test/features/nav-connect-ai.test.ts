@@ -20,7 +20,6 @@ const src = (path: string) => readFileSync(join(import.meta.dir, "../../src/feat
 
 describe("the flow's pages are routes of their own", () => {
   test("its first page and each page after it are pushed screens on the grouped gray", () => {
-    expect(existsSync(join(MAIN, "connect-ai.tsx"))).toBe(false);
     const layout = mainLayout();
     for (const page of ["index", "have", "plans", "plan", "key", "makers"]) {
       expect({ page, exists: existsSync(join(MAIN, "connect-ai", `${page}.tsx`)) }).toEqual({ page, exists: true });
@@ -43,9 +42,10 @@ describe("the flow's pages are routes of their own", () => {
       expect(source).not.toContain("setView(");
     }
     expect(steps).not.toContain("flowBack");
-    // A page past the first is pushed one deeper; Pronto takes them all, down to the first.
+    // A page past the first is pushed one deeper; Done takes them all, down to the first (and, as a step of an
+    // agent's brain screens, its "Add account" too).
     expect(sheet).toContain("router.push(connectAiHref(flowId, depth + 1, next) as never)");
-    expect(sheet).toContain("const leave = () => router.dismiss(depth);");
+    expect(sheet).toContain('const leave = () => router.dismiss(depth + (ask.brain === "1" ? 1 : 0));');
     expect(sheet).toMatch(/label=\{t\("connectAi\.done"\)\} onPress=\{leave\} \/>/);
     // Criar agente takes the flow's place, its back landing where the flow was opened from.
     expect(sheet).toMatch(/leave\(\);\s+router\.push\(`\/new-agent\?account=/);

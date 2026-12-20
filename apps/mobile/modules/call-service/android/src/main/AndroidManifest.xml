@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- A call: its microphone and camera kept with the app in the background, and the audio routes (Bluetooth). -->
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+  <application>
+    <service
+      android:name="chat.agentes.callservice.CallService"
+      android:enabled="true"
+      android:exported="false"
+      android:foregroundServiceType="microphone|camera|mediaPlayback" />
+  </application>
+</manifest>

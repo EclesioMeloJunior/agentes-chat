@@ -13,8 +13,10 @@ import type { LayerRoute } from "../../host/types";
 export type Tone = "warn" | "ok" | "muted" | "danger";
 
 /**
- * The line under this computer's name: how many things need the person (essentials off, folder requests, permissions
- * an agent's work waits on), else paused, else every workspace out of reach, else all set.
+ * How this computer is, from the head down: how many things need the person (essentials off, folder requests,
+ * permissions an agent's work waits on), else paused, else every workspace out of reach, else all set. The head says
+ * only a count above one: one is its own note right below, and paused, out of reach or all set are said by the notes
+ * and the portrait.
  */
 export type HeadLine =
   | { kind: "needs"; count: number }
@@ -33,12 +35,9 @@ export function headLine(input: {
   return { kind: "allSet" };
 }
 
-export const HEAD_TONE: Record<HeadLine["kind"], Tone> = {
-  needs: "warn",
-  paused: "muted",
-  offline: "danger",
-  allSet: "ok",
-};
+/** The head's count, or null when the notes below say it already. */
+export const needsCount = (line: HeadLine): number | null =>
+  line.kind === "needs" && line.count > 1 ? line.count : null;
 
 /** An essential's words on the banner: its title and the line under it (i18n keys). */
 export interface EssentialWords {
@@ -168,7 +167,8 @@ export function hereState(local: LocalServerStatus): { key: string; tone: Tone; 
     case "updating":
       return { key: "desktop.server.updating", tone: "muted", busy: true };
     case "failing":
-      return { key: "desktop.server.failing", tone: "danger", busy: false };
+      // Warn, as This Mac's settings say it: one colour for the same state in both places.
+      return { key: "desktop.server.failing", tone: "warn", busy: false };
     default:
       return { key: "desktop.server.stopped", tone: "warn", busy: false };
   }

@@ -1,5 +1,5 @@
 import { type CodeToken, codeLabel, formatJson, highlightCode, isJsonLang } from "@agenteschat/client/lib/code";
-import { BoundedMap, Button, Dialog, DialogBody } from "@agenteschat/ui";
+import { BoundedMap, Button, Dialog, DialogBody, matchesNow, PHONE_QUERY } from "@agenteschat/ui";
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useGrowFrom } from "@/lib/grow";
@@ -48,7 +48,8 @@ export function CodeBlock({
   const lines = useMemo(() => highlightedCode(shown, lang), [shown, lang]);
   const label = codeLabel(lang) || t("common.code");
   const [open, setOpen] = useState(false);
-  const [wrap, setWrap] = useState(false);
+  // A phone shows a long line whole: the sheet is too narrow to scroll one sideways and read it.
+  const [wrap, setWrap] = useState(() => matchesNow(PHONE_QUERY));
   const [code, setCode] = useState(false);
   const drawing = code ? null : preview;
   const card = useRef<HTMLDivElement>(null);

@@ -40,6 +40,11 @@ export const outbox = {
   remove(clientId: string) {
     if (outbox.has(clientId)) set(waiting.filter((w) => w.message.clientId !== clientId));
   },
+  /** What a waiting message got done so far (the phone's files that went up), kept in its place in the line. */
+  update(clientId: string, message: Message) {
+    if (!outbox.has(clientId)) return;
+    set(waiting.map((w) => (w.message.clientId === clientId ? { ...w, message: { ...message, local: "failed" } } : w)));
+  },
   has: (clientId: string | null | undefined) =>
     Boolean(clientId) && waiting.some((w) => w.message.clientId === clientId),
   /** What waits in an organization, in the order it was sent. */
@@ -96,12 +101,16 @@ export const outbox = {
   },
 };
 
-/** This message (its `clientId`) waits for the connection. */
+const noop = () => {};
+const skipOutbox = () => noop;
+const notWaiting = () => false;
+
+/** Only a locally failed message can be waiting. A page of delivered rows needs no outbox listeners. */
 export function useWaiting(clientId: string | null | undefined) {
   return useSyncExternalStore(
-    outbox.subscribe,
-    () => outbox.has(clientId),
-    () => false,
+    clientId ? outbox.subscribe : skipOutbox,
+    clientId ? () => outbox.has(clientId) : notWaiting,
+    notWaiting,
   );
 }
 

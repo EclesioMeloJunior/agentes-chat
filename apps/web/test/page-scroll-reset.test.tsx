@@ -154,11 +154,14 @@ describe("page column scroll", () => {
 // The router hands a scrolled element's place to whatever sits at the same spot in the next page's DOM, unless the
 // element names itself: every column of a split does, so its scroll stays on its own page.
 describe("a split's columns name their scroll", () => {
-  for (const path of ["proposals", "settings/account"])
+  for (const [path, selector] of [
+    ["notifications?filter=proposals", ".ib > *"],
+    ["settings/account", ".page-split > *"],
+  ] as const)
     test(path, async () => {
       await renderApp(`/org/${ORG_ID}/${path}`, { api: createFakeApi(seedState()) });
       await settle(4);
-      const columns = [...document.querySelectorAll(".page-split > *")];
+      const columns = [...document.querySelectorAll(selector)];
       expect(columns.length).toBe(2);
       const ids = columns.map((c) => c.getAttribute("data-scroll-restoration-id"));
       expect(ids.every(Boolean)).toBe(true);

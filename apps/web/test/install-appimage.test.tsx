@@ -21,7 +21,7 @@ const release = (over: Partial<DesktopRelease> = {}): DesktopRelease => ({
   ...over,
 });
 
-const steps = (system: "linux" | "mac", r: DesktopRelease) =>
+const steps = (system: "linux" | "mac" | "windows", r: DesktopRelease | null) =>
   render(
     <I18nextProvider i18n={createI18n("en")}>
       <InstallSteps build={{ system, arm: false }} release={r} />
@@ -52,6 +52,18 @@ describe("the download page on Linux: the AppImage for a distribution that takes
   test("the line names the file the link downloads", () => {
     expect(appImageCommand(`${APP_IMAGE}?x=1`)).toBe(
       "chmod +x ./agentes_0.7.1_amd64.AppImage && ./agentes_0.7.1_amd64.AppImage",
+    );
+  });
+});
+
+describe("no build yet: the names the steps show", () => {
+  test("a drawing's file has no version in it, and Linux's command keeps the shell's *", () => {
+    const windows = steps("windows", null);
+    expect(windows.textContent).toContain("agentes_x64-setup.exe");
+    expect(windows.textContent).not.toContain("*");
+    cleanup();
+    expect(steps("linux", null).querySelector(".ist__text")?.textContent).toContain(
+      "sudo apt install ./agentes_*_amd64.deb",
     );
   });
 });

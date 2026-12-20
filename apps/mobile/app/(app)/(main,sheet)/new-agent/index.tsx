@@ -2,11 +2,11 @@ import { useLocalSearchParams } from "expo-router";
 import { NewAgentScreen } from "@/features/agents/NewAgentScreen";
 
 /**
- * "Criar agente", its first screen; each step after it is pushed as a screen of its own (`role`, `identity`,
- * `instructions`, `review` here). `?what=` (the examples of an empty Conversas) starts from scratch on who it is, with
- * that text; `?proposal=` (an agent's proposal card, ADR 0081) starts on Revisar with its draft; `?channel=` (a
- * channel's Adicionar sheet) starts the agent in that channel; `?account=` (Connect AI's "Criar um agente com este
- * plano") thinks with that plan account. Bringing agents from another app is `import`.
+ * "Criar agente", its first screen: where it starts, its card pushed over it (`card` here). `?what=` (the examples of
+ * an empty Conversas) opens a card from scratch with that sentence; `?proposal=` (an agent's proposal card, ADR 0081)
+ * opens the card filled in with its draft; `?channel=` (a channel's Adicionar sheet) starts the agent in that channel;
+ * `?account=` (Connect AI's "Criar um agente com este plano") thinks with that plan account. Bringing agents from
+ * another app is `import` (Configurações › Importar e exportar).
  */
 export default function NewAgentRoute() {
   const { what, proposal, channel, account } = useLocalSearchParams<{

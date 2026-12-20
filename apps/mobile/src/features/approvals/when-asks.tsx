@@ -21,7 +21,7 @@ import { pickOne } from "../shared/PickerSheet";
  * every agent in the workspace" under them. A toast says the new choice, with Undo.
  *
  * The choice now, in the words of the row that shows it ("Ask before acting", with the picker's own verb): `value`, the
- * level in a word or two ("Only when risky"), the one asked for while it saves and then the saved one, which the
+ * level in a word or two ("Only what is risky"), the one asked for while it saves and then the saved one, which the
  * agents' list holds from the save on (`changeWhenAsksMutation`), so the old one never shows again in between; `note`,
  * "like the workspace" while the agent follows the workspace's choice (a choice for every agent, saving, is one).
  */
@@ -41,14 +41,14 @@ export function useWhenAsks(approval: Approval | undefined) {
     const level = approvalsLevelOf(agent);
     let everyAgent = false;
     const picked = await pickOne({
-      title: t("approvalsLevel.title"),
-      note: t("approvalsLevel.lead", { name: agent.name }),
+      title: `${t("approvalsLevel.title")} · ${agent.name}`,
       value: level,
       options: APPROVALS_LEVELS.map((value) => ({
         key: value,
         label: t(`approvalsLevel.${value}.title`),
+        // Whole: "Never"'s exception is part of the choice.
         sub: t(`approvalsLevel.${value}.text`),
-        subLines: 3,
+        subLines: 0,
       })),
       // The workspace's level reaches private agents too: owners and administrators only (ADR 0085 addendum of
       // 2026-11-17, the server's `setWorkspaceApprovalsLevel`).
@@ -84,6 +84,10 @@ export function useWhenAsks(approval: Approval | undefined) {
     shown,
     value: t(`approvalsLevel.${level}.when`),
     note: follows ? t("approvalsLevel.likeWorkspace") : undefined,
+    /** The choice as the picker words it ("Só o arriscado") and what it does, for a row of its own (its details). */
+    title: t(`approvalsLevel.${level}.title`),
+    text: t(`approvalsLevel.${level}.text`),
+    follows,
     open: () => void open(),
     pending: change.isPending || undo.isPending,
   };
@@ -92,7 +96,7 @@ export function useWhenAsks(approval: Approval | undefined) {
 /**
  * Under the right hand's digest of routine requests, when one agent asked them all: the row of the request's screen in
  * the digest's own shape, one line of words as its "See the other N" (wrapping, never cut), what it sets and the choice
- * now ("Ask before acting: Only when risky", "· like the workspace" while the agent follows it). A tap opens the same
+ * now ("Ask before acting: Only what is risky", "· like the workspace" while the agent follows it). A tap opens the same
  * choices. A conversation's approval card has none: its request's screen holds the row (`ApprovalSheet`).
  */
 export function WhenAsksLink({ approval }: { approval: Approval }) {

@@ -68,9 +68,6 @@ export function PushAskSheet({ onClose }: { onClose: () => void }) {
       <Text variant="title2" accessibilityRole="header" style={styles.center}>
         {t("mobile.push.ask.title")}
       </Text>
-      <Text variant="small" tone="muted" style={styles.center}>
-        {t("mobile.push.ask.text")}
-      </Text>
       <View style={styles.acts}>
         <Button variant="primary" wide label={t("mobile.push.ask.on")} loading={asking} onPress={turnOn} />
         <Button variant="ghost" wide label={t("mobile.push.ask.later")} disabled={asking} onPress={onClose} />

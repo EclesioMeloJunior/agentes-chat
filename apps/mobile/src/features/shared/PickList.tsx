@@ -80,7 +80,7 @@ export function PickList<O extends PickRow>({
                   {...(o.below ? { belowText: o.below } : {})}
                   {...(o.hint ? { hint: { name: t("common.about", { label: o.label }), text: o.hint } } : {})}
                   {...(o.mark
-                    ? { leading: <ProviderLogo id={o.mark} size="sm" off={o.off ?? false} /> }
+                    ? { leading: <ProviderLogo id={o.mark} size="row" off={o.off ?? false} /> }
                     : o.leading
                       ? { leading: o.leading }
                       : { icon: o.icon ?? ("sparkle" as const) })}

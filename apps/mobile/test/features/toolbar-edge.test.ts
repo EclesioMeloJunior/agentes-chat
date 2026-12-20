@@ -27,8 +27,9 @@ describe("a light fade under the iPhone's bottom toolbar (iOS 26)", () => {
     );
     // Chats, its title drawn over the sky: the scroll view first in the screen's view.
     expect(drawn).toMatch(
-      /<View style=\{\[styles\.screen, \{ backgroundColor: grouped \? colors\.grouped : colors\.bg \}\]\}>\s*\{pane \? null : <Stack\.Screen options=\{options\} \/>\}\s*<LivePause paused=\{!focused\}>\s*<Animated\.ScrollView\b/,
+      /<View style=\{\[styles\.screen, \{ backgroundColor: grouped \? colors\.grouped : colors\.bg \}\]\}>\s*\{pane \? null : <Stack\.Screen options=\{options\} \/>\}\s*<TitleFocus>\s*<Animated\.ScrollView\b/,
     );
+    expect(drawn).toContain("return <LivePause paused={!focused && away}>{children}</LivePause>;");
     // What stands at the foot (the team past the end, the work line's capsule over the toolbar) is laid after it.
     expect(system.indexOf("</Animated.ScrollView>")).toBeLessThan(system.indexOf("{searching ? null : foot?.node}"));
     expect(drawn.indexOf("</Animated.ScrollView>")).toBeLessThan(drawn.indexOf("{pastEnd?.(scroll.ref)}"));

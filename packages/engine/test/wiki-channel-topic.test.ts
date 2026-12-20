@@ -9,6 +9,7 @@ import {
   postPersonMessage,
   renameWikiPage,
   retrieveWikiForRun,
+  setAgentAccess,
   setWikiPageAgentContext,
   setWikiPageAudience,
   setWikiPagesAgents,
@@ -40,6 +41,26 @@ const ask = (text: string, channelText?: string, budgetChars?: number) =>
 const prompt = (request: ModelRequest) => `${systemText(request.system)}\n${JSON.stringify(request.messages)}`;
 
 describe("wiki links in the channel topic", () => {
+  test("10k of a named page and a separate visible index, without counting titles as reads", async () => {
+    f = await setup({ wikiTools: true });
+    await addMember(f.db, f.org.id, "member", "bia");
+    const named = await page("Ficha", `${"x".repeat(9996)}FIM!continua`);
+    await page("Bastidores", "Not in the selected text");
+    await page("Margens", "Private commercial terms.");
+    await setWikiPageAudience(deps(), f.owner.id, f.org.id, "margens", { roleIds: [], userIds: [f.owner.id] });
+    const result = await retrieveWikiForRun(
+      { db: f.db },
+      { orgId: f.org.id, reader, text: "[[Ficha]]", withIndex: true },
+    );
+    expect(result.text).toContain("FIM!");
+    expect(result.text).not.toContain("FIM!continua");
+    expect(result.text).toContain("read_wiki_page");
+    expect(result.text).toContain("Bastidores");
+    expect(result.text).not.toContain("Margens");
+    expect(result.text).not.toContain("Not in the selected text");
+    expect(result.pageIds).toEqual([named.id]);
+  });
+
   test("a topic brings its page even with an empty message and without the search index", async () => {
     f = await setup();
     const acme = await page("Acme", "A retainer client with a monthly campaign.");
@@ -119,6 +140,57 @@ describe("wiki links in the channel topic", () => {
       acme.id,
     ]);
   });
+});
+
+test("the visible wiki index reaches the first prompt while browsing more titles loads on demand", async () => {
+  let step = 0;
+  f = await setup({
+    wikiTools: true,
+    toolsOnDemand: true,
+    reply: () => {
+      step++;
+      if (step === 1) return { chunks: [], toolUses: [{ name: "find_tools", input: { query: "list wiki pages" } }] };
+      if (step === 2)
+        return { chunks: [], toolUses: [{ name: "use_tool", input: { tool: "list_wiki_pages", arguments: {} } }] };
+      return { chunks: ["ok"] };
+    },
+  });
+  await page("Bastidores", "Keep this body out of the index.");
+  const hidden = await page("Margens");
+  await setWikiPagesAgents(deps(), f.owner.id, f.org.id, [hidden.id], []);
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
+  await drainOutbox(f.db, f.handlers);
+
+  const [first, found, listed] = f.provider.calls.map((c) => c.request);
+  if (!first || !found || !listed) throw new Error("missing wiki tool call");
+  const names = first.tools?.map((t) => t.name);
+  expect(names).toContain("read_wiki_page");
+  expect(names).toContain("search_wiki");
+  expect(names).not.toContain("list_wiki_pages");
+  expect(prompt(first)).toContain("Bastidores");
+  expect(JSON.stringify(found.messages.at(-1)?.content)).toContain("list_wiki_pages");
+  expect(JSON.stringify(listed.messages.at(-1)?.content)).toContain("Bastidores");
+  for (const request of [first, found, listed]) {
+    expect(prompt(request)).not.toContain("Margens");
+    expect(prompt(request)).not.toContain("Keep this body out of the index.");
+  }
+});
+
+test("denying list_wiki_pages keeps the index out of the prompt even with wiki reads enabled", async () => {
+  f = await setup({ wikiTools: true, toolsOnDemand: true, reply: () => ({ chunks: ["ok"] }) });
+  await page("Bastidores");
+  await setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, {
+    all: false,
+    connectors: {},
+    scopes: [{ connectionId: null, scope: "wiki:read" }],
+    tools: { allow: [], deny: [{ connectionId: null, name: "list_wiki_pages" }] },
+  });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, { body: "@dev oi" });
+  await drainOutbox(f.db, f.handlers);
+  const request = f.provider.calls.at(-1)?.request;
+  if (!request) throw new Error("no model call");
+  expect(request.tools?.map((t) => t.name)).toContain("read_wiki_page");
+  expect(prompt(request)).not.toContain("Bastidores");
 });
 
 test("the executor reads topic pages on ordinary runs and follows topic edits on the next run", async () => {

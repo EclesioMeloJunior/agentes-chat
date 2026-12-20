@@ -87,6 +87,7 @@
   border-radius: 1.6cqw;
   background: var(--surface-sunken);
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 2.8cqw;
   white-space: pre;
   overflow: hidden;

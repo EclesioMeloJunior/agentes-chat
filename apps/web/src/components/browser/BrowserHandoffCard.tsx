@@ -11,7 +11,7 @@ import {
   useDesktopStatus,
 } from "@agenteschat/client";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
-import { formatTime } from "@agenteschat/client/lib/format";
+import { formatTime, upperFirst } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { Button, Icon } from "@agenteschat/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -114,12 +114,14 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
           status === "done"
             ? current.controllerUserId === me.user.id
               ? t(onDesktop ? "desktop.card.doneByYou" : "browser.card.doneByYou", { time, ...g, agent: name })
-              : t(onDesktop ? "desktop.card.doneBy" : "browser.card.doneBy", {
-                  ...g,
-                  time,
-                  agent: name,
-                  name: helper ?? "",
-                })
+              : helper
+                ? t(onDesktop ? "desktop.card.doneBy" : "browser.card.doneBy", {
+                    ...g,
+                    time,
+                    agent: name,
+                    name: helper,
+                  })
+                : t(onDesktop ? "desktop.card.doneAt" : "browser.card.doneAt", { ...g, time, agent: name })
             : status === "failed"
               ? t("browser.card.failed")
               : status === "cancelled"
@@ -143,7 +145,7 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
           active
             ? mineInControl
               ? t("browser.card.helpingYou")
-              : t("browser.card.helping", { name: helper ?? "" })
+              : upperFirst(t("browser.card.helping", { name: helper ?? t("agentActions.someone") }), i18n.language)
             : askedName
               ? t("ask.waitingFor", { name: askedName })
               : undefined
@@ -157,7 +159,6 @@ export function BrowserHandoffCard({ handoff }: { handoff: BrowserHandoff }) {
             </RequestTile>
           ),
           title: onDesktop ? t("desktop.card.where", g) : t("browser.card.where", g),
-          detail: agent?.handle ? `@${agent.handle}` : undefined,
           ...(waiting ? { more: t("ask.seeScreen") } : {}),
         }}
         open={!opensDesktop && showBrowser}

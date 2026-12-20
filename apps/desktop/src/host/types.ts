@@ -1,4 +1,5 @@
 import type { OsPermission } from "@agenteschat/adapters/machine-protocol";
+import type { AppProgram, AppProgramInfo } from "@agenteschat/adapters/runner-control";
 import type { ServerCheck } from "@agenteschat/client/lib/server";
 import type { HelloLine } from "../control/client";
 import type { Health, NotifyPermission } from "../control/essentials";
@@ -90,6 +91,7 @@ export interface AppInfo {
   arch: string;
   /** The system's own version where the app reads it (macOS: `15.1`). */
   system?: string | null;
+  renderer: "gpu" | "cpu";
   /** The line to copy: versions, and on Linux how it draws ("agentes.chat 0.8.9 · Linux · Ubuntu 26.04 LTS · …"). */
   details: string;
 }
@@ -114,6 +116,9 @@ export interface BadgeCounts {
   waiting: number;
   unread: number;
 }
+
+/** The window's buttons the app's pages draw on Windows (title_bar.rs `window_button`). */
+export type WindowButton = "minimize" | "maximize" | "close";
 
 /**
  * What the web view may ask of the app around it: the Tauri shell in the real app, an in-browser fake
@@ -148,6 +153,11 @@ export interface Host {
   onLayer(cb: (state: LayerState) => void): () => void;
   /** The layer painted route `seq`: it shows now. */
   layerPainted(seq: number): Promise<void>;
+  /**
+   * One of the main window's buttons, where the layer draws them (Windows, ADR 0306): minimize, maximize or restore,
+   * close (the window goes to the background).
+   */
+  windowButton(button: WindowButton): Promise<void>;
   /** A workspace section of the layer's settings list: the layer steps aside and the site moves to `path`. */
   siteGo(path: string): Promise<void>;
   /** The first run's sign-in to agentes.chat: the window loads its sign-in, Google and Apple going to the browser. */
@@ -274,6 +284,8 @@ export interface Host {
   onBadge(cb: (counts: BadgeCounts) => void): () => void;
   /** The server here (`local_server.rs`): whether this build carries it, what `~/.agentes` holds, its state. */
   localServer(): Promise<LocalServerStatus>;
+  /** Inspect the computer, or prepare just the programs chosen here, even before the first workspace. */
+  appPrograms(install: AppProgram[]): Promise<AppProgramInfo[]>;
   onLocalServer(cb: (status: LocalServerStatus) => void): () => void;
   /**
    * "Run agentes.chat on this computer": sets it up, starts it, makes the owner, makes this computer its agents'

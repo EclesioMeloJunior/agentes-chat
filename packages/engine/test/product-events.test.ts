@@ -4,14 +4,19 @@ import { asc, type Database, type Executor, eq, schema, sql } from "@agenteschat
 import { createTestDatabase } from "@agenteschat/db/testing";
 import {
   createOrganization,
+  deleteAccount,
   enableProductEvents,
   firstIn,
   forgetIdentified,
+  PRODUCT_DELETE_JOB,
   PRODUCT_EVENT_JOB,
+  type ProductDeletePayload,
   type ProductEventPayload,
   productEvent,
   productEventsOn,
+  sendProductDelete,
   sendProductEvents,
+  setAnalyticsAsk,
   setMyProductAnalytics,
 } from "../src";
 import { addMember, addUser } from "./fixtures";
@@ -163,7 +168,7 @@ test("the first member is the first one in after whoever made the workspace", as
 test("the job says who the person is once, then their events, while they allow it", async () => {
   const db = await start();
   const person = await addUser(db, "person");
-  await db.update(schema.users).set({ locale: "en" }).where(eq(schema.users.id, person.id));
+  await db.update(schema.users).set({ locale: "en", productAnalyticsAsk: false }).where(eq(schema.users.id, person.id));
   const email = person.email;
   const payload: ProductEventPayload = {
     userId: person.id,
@@ -215,7 +220,7 @@ test("the job says who the person is once, then their events, while they allow i
 test("a refused batch says who the person is again next time; no language, none said", async () => {
   const db = await start();
   const person = await addUser(db, "person");
-  await db.update(schema.users).set({ locale: null }).where(eq(schema.users.id, person.id));
+  await db.update(schema.users).set({ locale: null, productAnalyticsAsk: false }).where(eq(schema.users.id, person.id));
   const payload: ProductEventPayload = {
     userId: person.id,
     items: [{ type: "track", id: "e-1", event: "skill_added", props: {}, at: "2026-12-03T12:00:00.000Z" }],
@@ -227,4 +232,55 @@ test("a refused batch says who the person is again next time; no language, none 
   expect(sent[0]?.map((c) => c.type)).toEqual(["identify", "track"]);
   const identify = sent[0]?.[0];
   expect(identify?.type === "identify" && identify.traits).toEqual({ email: person.email });
+});
+
+test("without a choice, events go only once the person was seen where nobody asks first; a yes goes anywhere", async () => {
+  const db = await start();
+  const person = await addUser(db, "person");
+  const { sent, sender } = recordingSender();
+  const payload: ProductEventPayload = {
+    userId: person.id,
+    items: [{ type: "track", id: "e-1", event: "skill_added", props: {}, at: "2026-12-03T12:00:00.000Z" }],
+  };
+  const batches = async () => {
+    await sendProductEvents({ db, sender }, payload);
+    return sent.length;
+  };
+  expect(await batches()).toBe(0);
+  await setAnalyticsAsk(db, person.id, false);
+  expect(await batches()).toBe(1);
+  await setAnalyticsAsk(db, person.id, true);
+  expect(await batches()).toBe(1);
+  await setMyProductAnalytics(db, person.id, true);
+  expect(await batches()).toBe(2);
+});
+
+test("a deleted account: the collector is told to delete the person, whatever they chose, with one id for every try", async () => {
+  const db = await start();
+  const person = await addUser(db, "person");
+  await setMyProductAnalytics(db, person.id, false);
+  enableProductEvents();
+  await deleteAccount(db, person.id);
+  const jobs = await db.select().from(schema.outbox).where(eq(schema.outbox.kind, PRODUCT_DELETE_JOB));
+  expect(jobs.map((j) => j.orgId)).toEqual([null]);
+  const payload = jobs[0]?.payload as unknown as ProductDeletePayload;
+  const { sent, sender } = recordingSender();
+  await sendProductDelete(sender, payload);
+  await sendProductDelete(sender, payload);
+  expect(sent[1]).toEqual(sent[0] as AnalyticsCall[]);
+  expect(sent[0]).toEqual([
+    {
+      type: "delete",
+      messageId: expect.any(String),
+      userId: person.id,
+      timestamp: expect.any(String),
+      context: { traits: { email: person.email }, library: { name: "agentes.chat-server" } },
+    },
+  ]);
+  // The collector out of reach: the job fails, for a retry.
+  const down = { ...sender, send: () => Promise.reject(new Error("down")) };
+  await expect(sendProductDelete(down, payload)).rejects.toThrow("down");
+  // Refused, or no collector for now: an event would be dropped, a deletion isn't.
+  await expect(sendProductDelete({ ...sender, send: async () => "refused" }, payload)).rejects.toThrow("refused");
+  await expect(sendProductDelete(null, payload)).rejects.toThrow("no collector");
 });

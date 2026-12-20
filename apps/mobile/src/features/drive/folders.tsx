@@ -3,7 +3,7 @@ import { folderAndInside, folderOutline } from "@agenteschat/client/lib/drive";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { GroupedList, GroupedRow, SCREEN_X, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { shareFile } from "../files/source";
@@ -11,6 +11,7 @@ import { useOrgId } from "../shared/hooks";
 import { pickOne, showActionSheet } from "../shared/PickerSheet";
 import { PromptForm } from "../shared/PromptForm";
 import { useSheet } from "../shared/SheetHost";
+import { folderSteps } from "./logic";
 
 /** The top level, as a pick (a key can't be null). */
 const TOP = "top";
@@ -183,10 +184,22 @@ export function useFolderActions() {
         { label: t("drive.openFolder"), icon: "drive", onPress: () => openFolder(f.id) },
         ...(may ? folderArrange(f) : []),
       ]),
-    /** A file's long press: the web's right click. Open and send a copy for all; the rest by permission. */
+    /**
+     * A file's long press: the web's right click. Open, Compartilhar (who sees it, ADR 0157) and send a copy for all;
+     * the rest by permission.
+     */
     fileMenu: (a: Artifact, open: () => void, may: boolean) =>
       showActionSheet(a.title, [
         { label: t("artifacts.openFile"), icon: "doc", onPress: open },
+        ...(a.inDrive !== false
+          ? [
+              {
+                label: t("share.button"),
+                icon: "person" as const,
+                onPress: () => router.push({ pathname: "/file-share", params: { id: a.id } }),
+              },
+            ]
+          : []),
         { label: t("mobile.files.sendCopy"), icon: "share", onPress: () => void sendCopy(a) },
         ...(may
           ? [
@@ -223,67 +236,56 @@ export function FolderRows({
 }) {
   const { t } = useTranslation();
   if (folders.length === 0) return null;
+  const rows = folders.map((f) => (
+    <GroupedRow
+      key={f.id}
+      icon="drive"
+      label={f.name}
+      labelLines={0}
+      // One centred line for the folder's tile, its name and its "…" (a long name still wraps): as a wrapping
+      // row, the tile and the "…" sat a few points under a one-line name's middle.
+      media
+      chevron={!more}
+      onPress={() => openFolder(f.id)}
+      onLongPress={() => onMenu(f)}
+      {...(more
+        ? {
+            buttons: [
+              { icon: "more" as const, label: t("drive.folderMore", { name: f.name }), onPress: () => onMenu(f) },
+            ],
+          }
+        : {})}
+    />
+  ));
   return (
-    <View style={styles.rows}>
-      <GroupedList>
-        {folders.map((f) => (
-          <GroupedRow
-            key={f.id}
-            icon="drive"
-            label={f.name}
-            labelLines={0}
-            // One centred line for the folder's tile, its name and its "…" (a long name still wraps): as a wrapping
-            // row, the tile and the "…" sat a few points under a one-line name's middle.
-            media
-            chevron={!more}
-            onPress={() => openFolder(f.id)}
-            onLongPress={() => onMenu(f)}
-            {...(more
-              ? {
-                  buttons: [
-                    { icon: "more" as const, label: t("drive.folderMore", { name: f.name }), onPress: () => onMenu(f) },
-                  ],
-                }
-              : {})}
-          />
-        ))}
-      </GroupedList>
-    </View>
+    // Android: the rows alone, flat on the page in both looks (a list's containers showed only in dark, edge to edge).
+    <View style={styles.rows}>{Platform.OS === "android" ? rows : <GroupedList>{rows}</GroupedList>}</View>
   );
 }
 
-/** "Drive / Reports / 2026" under a folder's title: each step goes back there. */
+/** "Drive / Reports" under a folder's title ("2026"): the folders above it, each going back there (`folderSteps`). */
 export function FolderPath({ trail }: { trail: readonly DriveFolder[] }) {
   const { t } = useTranslation();
-  const steps = [
-    { id: null as string | null, name: t("drive.title") },
-    ...trail.map((f) => ({ id: f.id, name: f.name })),
-  ];
+  const steps = folderSteps(trail, t("drive.title"));
+  if (steps.length === 0) return null;
   return (
     <View style={styles.path} accessibilityRole="toolbar" accessibilityLabel={t("drive.path")}>
-      {steps.map((s, i) => {
-        const last = i === steps.length - 1;
-        return (
-          <View key={s.id ?? TOP} style={styles.step}>
-            {i > 0 ? (
-              <Text variant="footnote" tone="faint">
-                {" / "}
-              </Text>
-            ) : null}
-            {last ? (
-              <Text variant="footnote">{s.name}</Text>
-            ) : (
-              // An 18-point line: 13 above and under reach the 44 a finger needs, as the crumb's own room (a hitSlop
-              // past a parent as tall as the line is cut at the parent's edge on Android).
-              <Pressable accessibilityRole="link" style={styles.crumbTouch} onPress={() => goTo(s.id)}>
-                <Text variant="footnote" tone="muted">
-                  {s.name}
-                </Text>
-              </Pressable>
-            )}
-          </View>
-        );
-      })}
+      {steps.map((s, i) => (
+        <View key={s.id ?? TOP} style={styles.step}>
+          {i > 0 ? (
+            <Text variant="footnote" tone="faint">
+              {" / "}
+            </Text>
+          ) : null}
+          {/* An 18-point line: 13 above and under reach the 44 a finger needs, as the crumb's own room (a hitSlop
+              past a parent as tall as the line is cut at the parent's edge on Android). */}
+          <Pressable accessibilityRole="link" style={styles.crumbTouch} onPress={() => goTo(s.id)}>
+            <Text variant="footnote" tone="muted">
+              {s.name}
+            </Text>
+          </Pressable>
+        </View>
+      ))}
     </View>
   );
 }
@@ -291,7 +293,9 @@ export function FolderPath({ trail }: { trail: readonly DriveFolder[] }) {
 const styles = StyleSheet.create({
   crumbTouch: { paddingVertical: 13, marginVertical: -13, paddingHorizontal: 6, marginHorizontal: -6 },
   // 16 under the chips (their own 4 and these 12); under the folders, the next header's own 24.
-  rows: { paddingHorizontal: SCREEN_X, paddingTop: 12 },
+  // Android's list rows lie on the page's white with no card to see, so they reach its edges and their tiles start on
+  // the page's margin, as the search and the files under them do; iOS's inset card shows its edge.
+  rows: { paddingHorizontal: Platform.OS === "android" ? 0 : SCREEN_X, paddingTop: 12 },
   path: { flexDirection: "row", flexWrap: "wrap", paddingHorizontal: SCREEN_X, paddingBottom: 10 },
   step: { flexDirection: "row", alignItems: "center" },
 });

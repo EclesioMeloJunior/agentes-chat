@@ -152,6 +152,22 @@ describe("endpoint models in the pickers", () => {
     );
   });
 
+  test("a model a key lists before the catalog has it shows only in a workspace with that key", () => {
+    const listed = {
+      id: "claude-zephyr-6",
+      label: "claude-zephyr-6",
+      provider: "anthropic",
+      inputUsdPerMTok: 10,
+      outputUsdPerMTok: 50,
+      estimated: true,
+      listedBy: ["k"],
+    };
+    const ids = (keys: Parameters<typeof modelChoices>[1]) =>
+      modelChoices([listed], keys, true).flatMap(([, list]) => list.map((c) => c.model.id));
+    expect(ids([cred("k", "anthropic")])).toEqual(["claude-zephyr-6"]);
+    expect(ids([cred("other", "anthropic")])).toEqual([]);
+  });
+
   test("an endpoint's model runs on its own key only; the budget's note for an unpriced one", () => {
     expect(keyRuns(cred("c1"), "custom:c1:llama", models)).toBe(true);
     expect(keyRuns(cred("c1"), "auto", models)).toBe(false);

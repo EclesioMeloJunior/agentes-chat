@@ -115,6 +115,33 @@
 .team-scene__trail[data-state="done"] i {
   background: #fff;
 }
+/* A key its provider refused: the trail broken in the middle, red on the night, and the mark ringed in it, shaken once. */
+.team-scene__trail[data-state="failed"] i {
+  background: var(--on-dark-danger);
+}
+.team-scene__trail[data-state="failed"] i:nth-child(3) {
+  visibility: hidden;
+}
+.team-scene__mark[data-state="failed"] {
+  box-shadow:
+    0 0 0 2px var(--on-dark-danger),
+    0 6px 18px -6px #00000059;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-scene__mark[data-state="failed"] {
+    animation: team-refused 0.42s var(--out) both;
+  }
+}
+@keyframes team-refused {
+  20%,
+  60% {
+    transform: translateX(-3px);
+  }
+  40%,
+  80% {
+    transform: translateX(3px);
+  }
+}
 @keyframes team-walk {
   0% {
     background: #fff;
@@ -215,17 +242,12 @@
 .arrival .ac-dialog__foot-note {
   line-height: 18px;
 }
-.arrival .ac-dialog__foot-note .ac-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--faint);
-}
 
 /* ---------- Connect an AI, with the team on its stage ---------- */
+/* As tall as its column of choices: the stage beside it takes that height. */
 .ac-dialog.arrival-connect {
   display: grid;
   grid-template-columns: 320px minmax(0, 1fr);
-  min-height: 548px;
 }
 .arrival-stage {
   position: relative;
@@ -334,8 +356,7 @@
 .arrival-chat__acts:empty {
   display: none;
 }
-/* With no footer under it, the body keeps the dialog's own edge at its foot. */
-.arrival-chat > .ac-dialog__body:last-child,
+/* Before the plan's empty actions, the body keeps the dialog's own edge at its foot, as the kit gives a last body. */
 .arrival-chat > .ac-dialog__body:has(+ .arrival-chat__acts:empty) {
   padding-bottom: var(--dialog-pad);
 }
@@ -874,11 +895,6 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 .arrival-chat .ai-panel > .ac-card__foot {
   padding-block: 12px 0;
 }
-/* With no card's padding round it, a note keeps its own line: trimmed to its capitals (layout.css) it would stand past
-   the panel, and the dialog's body would scroll by that much. */
-.arrival-chat .ai-panel--plan > .ac-setnote {
-  margin-block: 0;
-}
 .arrival-chat .ai-panel .setup-line.ac-iconline > .ac-icon:first-child {
   display: none;
 }
@@ -892,7 +908,6 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   .ac-dialog.arrival-connect {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 150px minmax(0, 1fr);
-    min-height: 0;
   }
   .arrival-stage__cap {
     display: none;
@@ -957,7 +972,6 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 .arrival-feedback__text {
   min-height: 112px;
-  resize: vertical;
 }
 
 /* What the feedback is about: its name, then its words behind a rule, as a quote. No box inside the dialog. */
@@ -1059,30 +1073,30 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   line-height: 18px;
 }
 
-/* The way to the feedback form: a quiet row at the sidebar's bottom, over its foot when it has one. In a personal
-   workspace Settings' gear (a tile, as under Agora in a team's column) starts the line, and the row fills the rest. */
-.sidebar__feedback {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-top: auto;
+/* The support chat: a narrower pane on a wide window, since the chat's page is made for a phone's width, which its
+   page fills. Under 1200 it keeps the thread panel's width, and under 861 the whole screen (threads.css). */
+@media (min-width: 1200px) {
+  .thread-panel.support-chat-panel {
+    width: min(420px, calc(100vw - 16px));
+  }
 }
-.sidebar__feedback > .sidebar__item {
-  flex: 1;
-  min-width: 0;
+.support-chat {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
 }
-.sidebar__feedback + .sidebar__foot {
-  margin-top: 0;
+.support-chat > iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  visibility: hidden;
 }
-.sidebar__feedback > .sidebar__item {
-  color: var(--muted);
-}
-.sidebar__feedback > .sidebar__item > .ac-icon {
-  color: inherit;
-}
-.sidebar__feedback .ac-chip {
-  margin-left: auto;
+.support-chat[data-ready] > iframe {
+  visibility: visible;
 }
 
 /* A screen that changes slides in from the side it comes from (deeper ones from the end), its title with it; who is
@@ -1196,18 +1210,24 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   box-shadow: var(--e3);
   animation: arrival-in var(--dur-base) var(--out) both;
 }
+/* Over a conversation it stands above the message box at the window's foot, never on its send button: 12 over the box
+   at rest (52 tall) and the room under it (the page's 20 and the shell's 8). */
+.paid-card[data-composer] {
+  bottom: 92px;
+}
 .paid-card__band {
   position: relative;
   height: 112px;
 }
-.paid-card__band .team-scene__row {
+/* The team on a card's 112 band, here and on the consent page (`.consent__band`). */
+:is(.paid-card__band, .consent__band) .team-scene__row {
   bottom: var(--space-3);
 }
-.paid-card__band .team-scene__agent .ac-avatar {
+:is(.paid-card__band, .consent__band) .team-scene__agent .ac-avatar {
   width: 36px;
   height: 36px;
 }
-.paid-card__band .team-scene__agent[data-lead] .ac-avatar {
+:is(.paid-card__band, .consent__band) .team-scene__agent[data-lead] .ac-avatar {
   width: 44px;
   height: 44px;
 }
@@ -1244,6 +1264,10 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
   .paid-card {
     bottom: calc(env(safe-area-inset-bottom, 0px) + var(--space-4));
   }
+  /* A phone's message box has 10 under it, over the home bar. */
+  .paid-card[data-composer] {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 74px);
+  }
   /* A card's lone primary button fills it on a phone. */
   .paid-card__go {
     align-self: stretch;
@@ -1267,10 +1291,11 @@ html:not([data-pointer]) .arrival-have__link:focus-visible {
 }
 /*
  * The AI's choices as flat rows (ConnectChoices, ADR 0264): one mark column on every row, as wide as the other plans'
- * stack of three makers' tiles; each maker's own mark bare at a line icon's size, in ink where it is one color.
+ * deck of makers (kept when the row opens into the plans, so no word moves); each maker's own mark bare at a line
+ * icon's size, in ink where it is one color.
  */
 .arrival-opts.ac-optlinks--flat {
-  --optlinks-lead: 56px;
+  --optlinks-lead: var(--optlinks-deck);
 }
 .arrival-opts.ac-optlinks--flat > .ac-optrow--link > .ac-optrow__lead {
   color: var(--ink);

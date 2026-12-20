@@ -6,6 +6,7 @@ import {
   useThreadList,
   useUnreadThreads,
 } from "@agenteschat/client";
+import { threadWorkState } from "@agenteschat/client/lib/agent-work";
 import { relativeTime } from "@agenteschat/client/lib/format";
 import { previewBody } from "@agenteschat/client/lib/message-body";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -47,6 +48,7 @@ import { SidePanel } from "@/components/SidePanel";
 import { ThreadStatusChip, useThreadControls } from "@/components/threads/ThreadBits";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
 import { useOpenParam } from "@/lib/open-param";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import { workArea } from "@/lib/work-area";
 import { ThreadPage } from "./ThreadPage";
@@ -93,6 +95,7 @@ export function ThreadsPage({ initialTab, initialChannel }: { initialTab?: Threa
       return next;
     });
   const missions = tab === "missions";
+  usePageTitle([missions ? t("missions.title") : t("threads.title")]);
   // The server's rule. With none yet, the empty state holds the button (the same two lists it reads, unfiltered).
   const opensMissions = can(org, "post") && can(org, "assign_work");
   const openMissions = useMissionList(org.id, { status: "open" }, missions);
@@ -116,6 +119,8 @@ export function ThreadsPage({ initialTab, initialChannel }: { initialTab?: Threa
   const markAllRead = useMarkAllThreadsRead(org.id);
   const selected = threads.filter((x) => picked.has(x.id));
   const filtered = Boolean(channel.length || agent.length || needsYou || mine || query);
+  // No thread anywhere yet: the empty state alone, with no search or filters over a list of nothing.
+  const nothingYet = tab === "all" && !filtered && list.isSuccess && threads.length === 0;
   const clearFilters = () => {
     setChannel([]);
     setAgent([]);
@@ -198,86 +203,92 @@ export function ThreadsPage({ initialTab, initialChannel }: { initialTab?: Threa
             }))}
           />
         </div>
-        <Toolbar
-          search={
-            <SearchField
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              onClear={() => setQ("")}
-              clearLabel={copy.clearSearch}
-              placeholder={
-                tab === "archived" ? t("threads.searchArchived") : missions ? t("missions.search") : t("threads.search")
-              }
-              aria-label={t("threads.search")}
+        {!nothingYet && (
+          <Toolbar
+            search={
+              <SearchField
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onClear={() => setQ("")}
+                clearLabel={copy.clearSearch}
+                placeholder={
+                  tab === "archived"
+                    ? t("threads.searchArchived")
+                    : missions
+                      ? t("missions.search")
+                      : t("threads.search")
+                }
+                aria-label={t("threads.search")}
+              />
+            }
+          >
+            <FilterBar
+              label={t("threads.filters")}
+              clearText={copy.clearAll}
+              onClear={clearFilters}
+              filters={[
+                {
+                  key: "channel",
+                  active: channel.length > 0,
+                  node: (
+                    <FilterChip
+                      label={t("threads.filterChannel")}
+                      icon="channel"
+                      options={channelOptions}
+                      value={channel}
+                      onChange={(v) => setChannel(v.slice(-1))}
+                      valueText={(o) => o.label}
+                      clearLabel={copy.clearOf(t("threads.filterChannel"))}
+                      searchLabel={copy.searchLabel}
+                      searchPlaceholder={copy.searchPlaceholder}
+                      noResults={copy.noResults}
+                    />
+                  ),
+                },
+                {
+                  key: "agent",
+                  active: agent.length > 0,
+                  node: (
+                    <FilterChip
+                      label={t("threads.filterAgent")}
+                      icon="agent"
+                      options={agentOptions}
+                      value={agent}
+                      onChange={(v) => setAgent(v.slice(-1))}
+                      valueText={(o) => o.label}
+                      clearLabel={copy.clearOf(t("threads.filterAgent"))}
+                      searchLabel={copy.searchLabel}
+                      searchPlaceholder={copy.searchPlaceholder}
+                      noResults={copy.noResults}
+                    />
+                  ),
+                },
+                ...(missions
+                  ? []
+                  : [
+                      {
+                        key: "needsYou",
+                        active: needsYou,
+                        node: (
+                          <FilterToggle icon="waiting" pressed={needsYou} onPressedChange={setNeedsYou}>
+                            {t("threads.needsYou")}
+                          </FilterToggle>
+                        ),
+                      },
+                      {
+                        key: "mine",
+                        active: mine,
+                        node: (
+                          <FilterToggle icon="person" pressed={mine} onPressedChange={setMine}>
+                            {t("threads.mine")}
+                          </FilterToggle>
+                        ),
+                      },
+                    ]),
+              ]}
             />
-          }
-        >
-          <FilterBar
-            label={t("threads.filters")}
-            clearText={copy.clearAll}
-            onClear={clearFilters}
-            filters={[
-              {
-                key: "channel",
-                active: channel.length > 0,
-                node: (
-                  <FilterChip
-                    label={t("threads.filterChannel")}
-                    icon="channel"
-                    options={channelOptions}
-                    value={channel}
-                    onChange={(v) => setChannel(v.slice(-1))}
-                    valueText={(o) => o.label}
-                    clearLabel={copy.clearOf(t("threads.filterChannel"))}
-                    searchLabel={copy.searchLabel}
-                    searchPlaceholder={copy.searchPlaceholder}
-                    noResults={copy.noResults}
-                  />
-                ),
-              },
-              {
-                key: "agent",
-                active: agent.length > 0,
-                node: (
-                  <FilterChip
-                    label={t("threads.filterAgent")}
-                    icon="agent"
-                    options={agentOptions}
-                    value={agent}
-                    onChange={(v) => setAgent(v.slice(-1))}
-                    valueText={(o) => o.label}
-                    clearLabel={copy.clearOf(t("threads.filterAgent"))}
-                    searchLabel={copy.searchLabel}
-                    searchPlaceholder={copy.searchPlaceholder}
-                    noResults={copy.noResults}
-                  />
-                ),
-              },
-              ...(missions
-                ? []
-                : [
-                    {
-                      key: "needsYou",
-                      active: needsYou,
-                      node: (
-                        <FilterToggle icon="waiting" pressed={needsYou} onPressedChange={setNeedsYou}>
-                          {t("threads.needsYou")}
-                        </FilterToggle>
-                      ),
-                    },
-                    {
-                      key: "mine",
-                      active: mine,
-                      node: (
-                        <FilterToggle icon="person" pressed={mine} onPressedChange={setMine}>
-                          {t("threads.mine")}
-                        </FilterToggle>
-                      ),
-                    },
-                  ]),
-            ]}
-          />
-        </Toolbar>
+          </Toolbar>
+        )}
         {tab === "archived" && (
           <p className="threads-note ac-iconline">
             <Icon name="lock" size={14} />
@@ -466,7 +477,7 @@ function ThreadRow({
 }) {
   const { t, i18n } = useTranslation();
   const actors = useActors();
-  const title = threadTitle(thread);
+  const title = threadTitle(thread, actors.dir.mentionName);
   const people = actorsOf(thread);
   const last = thread.lastMessage;
   const more = t("threads.more", { title });
@@ -476,7 +487,10 @@ function ThreadRow({
   const unread = thread.unread ?? 0;
   // The agent at it wears its aura on its face here, the row's lead's or else its own in the stack, and the tag says
   // it in words (ADR 0084 §26).
-  const worker = thread.working ? (thread.worker ?? thread.mission?.agentId ?? null) : null;
+  const worker =
+    thread.state === "open" && threadWorkState(thread) === "working"
+      ? (thread.worker ?? thread.mission?.agentId ?? null)
+      : null;
   const leadWorks = lead.type === "agent" && lead.id === worker;
   // The tag shows only what asks for something: open and quiet shows nothing.
   const tag =
@@ -580,12 +594,7 @@ function ThreadRow({
             </MenuItem>
             {quickActions(thread).length > 0 && <MenuSeparator />}
             {quickActions(thread).map((a) => (
-              <MenuItem
-                key={a}
-                icon={ACTION_ICON[a]}
-                description={a === "close" ? t("threads.actions.closeHint") : undefined}
-                onSelect={() => onAction(a)}
-              >
+              <MenuItem key={a} icon={ACTION_ICON[a]} onSelect={() => onAction(a)}>
                 {t(`threads.actions.${a}`)}
               </MenuItem>
             ))}
@@ -671,9 +680,7 @@ function ThreadsEmpty({
             </Button>
           )
         }
-      >
-        {t("threads.empty.all")}
-      </EmptyState>
+      />
     );
   }
   return (

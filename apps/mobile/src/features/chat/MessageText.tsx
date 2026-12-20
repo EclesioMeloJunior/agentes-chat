@@ -2,7 +2,7 @@ import { parseChart } from "@agenteschat/client/lib/chart";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { memo, useMemo, useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { Icon, Text } from "@/ui";
+import { type ChipLine, Icon, Text, useTextScale } from "@/ui";
 import { RADIUS } from "@/ui/radius";
 import { useColors } from "../shared/hooks";
 import { tapHaptic } from "../shared/parts";
@@ -10,7 +10,7 @@ import { ChartCard } from "./ChartCard";
 import { CodeCard } from "./CodeCard";
 import { keepOpen, keptOpen } from "./kept-sizes";
 import { blockGap, blocksOf, CHAT_TEXT_MAX_SCALE, type ChatText, type Inline } from "./logic";
-import { useRowLook } from "./look";
+import { chipLineOf, useRowLook, WordsSurfaceContext } from "./look";
 import { Spans } from "./MessageSpans";
 import { TableCard } from "./TableCard";
 
@@ -28,6 +28,7 @@ export const MessageText = memo(function MessageText({
   ink,
   small = false,
   card = false,
+  stamp,
 }: {
   body: string;
   muted?: boolean;
@@ -51,6 +52,11 @@ export const MessageText = memo(function MessageText({
    * conversation's size; its headings only bolder.
    */
   card?: boolean;
+  /**
+   * The bubble's time, which stands at its end after the words (`MessageRow`): its words, unseen, end the last line
+   * (with room for a receipt's mark when `marks`), so that line breaks before the time rather than under it.
+   */
+  stamp?: { time: string; marks: boolean };
 }) {
   const c = useColors();
   const look = useRowLook();
@@ -62,14 +68,36 @@ export const MessageText = memo(function MessageText({
   const sized = small || card ? null : look.text;
   const line = card ? styles.lineCard : small ? undefined : (sized ?? styles.line);
   const fit = sized ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {};
-  const spans = (inline: Inline[]) => <Spans inline={inline} channelRefs={channelRefs} everyone={everyone} ink={ink} />;
-  const tone = muted ? "muted" : "ink";
+  const textScale = useTextScale();
+  // The line a block's words stand in, for a chip in them (a message's link): a heading's own.
+  const chipLine = chipLineOf(sized, variant, line?.lineHeight, textScale);
+  const chipHead = sized
+    ? chipLineOf(headingOf(sized), variant, undefined, textScale)
+    : card
+      ? chipLine
+      : small
+        ? styles.headingSmall
+        : styles.headingBody;
+  const spans = (inline: Inline[], at: ChipLine = chipLine) => (
+    <Spans inline={inline} channelRefs={channelRefs} everyone={everyone} ink={ink} line={at} />
+  );
+  // A conversation's words in the near-black ink: the pure one read harsh on a bubble's gray, and left the name no
+  // darker than what it heads.
+  const tone = muted ? "muted" : sized ? "ink2" : "ink";
   // A list's marker stands in the middle of its first line.
   const lineHeight = sized?.lineHeight ?? (card ? CARD_LINE : small ? SMALL_LINE : styles.line.lineHeight);
   const headed = [
     sized ? headingOf(sized) : card ? null : small ? styles.headingSmall : styles.headingBody,
     styles.heading,
   ];
+  // Nested Text is part of its parent's spoken text (accessibility props on it are ignored): the room is what a screen
+  // reader reads as the time, and the time drawn over it is hidden from them (`MessageRow`'s `stampOf`).
+  const room = (i: number) =>
+    stamp && i === blocks.length - 1 ? (
+      <Text variant="caption" style={styles.room}>
+        {`\u2002${stamp.time}${stamp.marks ? "\u2003\u2002" : ""}`}
+      </Text>
+    ) : null;
   return (
     <View style={styles.wrap}>
       {blocks.map((b, i) => {
@@ -88,15 +116,22 @@ export const MessageText = memo(function MessageText({
           case "table":
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
-              <View key={i} style={[above, ink ? [styles.cut, { backgroundColor: c.bg }] : null]}>
-                <TableCard header={b.header} rows={b.rows} align={b.align} />
+              <View key={i} style={[above, ink ? [styles.cut, styles.cutRoom, { backgroundColor: c.bg }] : null]}>
+                {ink ? (
+                  // On the page's color here, not the bubble's: the table paints that under what passes it.
+                  <WordsSurfaceContext.Provider value={c.bg}>
+                    <TableCard header={b.header} rows={b.rows} align={b.align} />
+                  </WordsSurfaceContext.Provider>
+                ) : (
+                  <TableCard header={b.header} rows={b.rows} align={b.align} />
+                )}
               </View>
             );
           case "heading":
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
               <Text key={i} variant={variant} tone="ink" style={[line, headed, inked, above]} {...fit}>
-                {spans(b.inline)}
+                {spans(b.inline, chipHead)}
               </Text>
             );
           case "bullet":
@@ -115,13 +150,14 @@ export const MessageText = memo(function MessageText({
                 )}
                 <Text variant={variant} tone={tone} style={[line, styles.item, inked]} {...fit}>
                   {spans(b.inline)}
+                  {room(i)}
                 </Text>
               </View>
             );
           case "details":
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
-              <View key={i} style={[above, ink ? [styles.cut, { backgroundColor: c.bg }] : null]}>
+              <View key={i} style={[above, ink ? [styles.cut, styles.cutRoom, { backgroundColor: c.bg }] : null]}>
                 <Details summary={b.summary} body={b.body} muted={muted} accent={accent} channelRefs={channelRefs} />
               </View>
             );
@@ -141,6 +177,7 @@ export const MessageText = memo(function MessageText({
               // biome-ignore lint/suspicious/noArrayIndexKey: the blocks of one text, in order
               <Text key={i} variant={variant} tone={tone} style={[line, inked, above]} selectable={selectable} {...fit}>
                 {spans(b.inline)}
+                {room(i)}
               </Text>
             );
         }
@@ -153,6 +190,8 @@ export const MessageText = memo(function MessageText({
 const SMALL_LINE = 18;
 /** A card's words (`card`): the `small` variant's line. */
 const CARD_LINE = 20;
+/** A collapsed block's summary: a line of words, 10 over and under it and 8 at its ends make the 44 a finger needs. */
+const SUMMARY_SLOP = { top: 10, bottom: 10, left: 8, right: 8 };
 
 /** A heading in a conversation: two points over its words, on their line and one point more. */
 const headingOf = (text: ChatText) => ({ fontSize: text.fontSize + 2, lineHeight: text.lineHeight + 1 });
@@ -184,7 +223,11 @@ function Fenced({ lang, text, accent }: { lang: string; text: string; accent?: A
   return <CodeCard lang={isChart ? "json" : lang} text={text} />;
 }
 
-/** A collapsed block (`<details>`, ADR 0147): its summary opens what only some want to read. */
+/**
+ * A collapsed block (`<details>`, ADR 0147): its summary opens what only some want to read. No box of its own in the
+ * message: its summary is a line of the words, in the quiet tone and regular, with the chevron right after it, and
+ * opened, its body follows under it.
+ */
 function Details({
   summary,
   body,
@@ -204,7 +247,7 @@ function Details({
   const keep = `details:${body}`;
   const [open, setOpen] = useState(() => keptOpen(keep));
   return (
-    <View style={[styles.details, { borderColor: c.line }]}>
+    <View style={styles.details}>
       <Pressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
@@ -213,12 +256,13 @@ function Details({
           keepOpen(keep, !open);
           setOpen(!open);
         }}
+        hitSlop={SUMMARY_SLOP}
         style={({ pressed }) => [styles.summary, pressed && styles.pressed]}
       >
         <Text
           variant="body"
           tone="muted"
-          style={[sized ?? styles.line, styles.flex, styles.heading]}
+          style={[sized ?? styles.line, styles.item]}
           {...(sized ? { maxFontSizeMultiplier: CHAT_TEXT_MAX_SCALE } : {})}
         >
           {summary.length > 0 ? <Spans inline={summary} channelRefs={channelRefs} /> : "…"}
@@ -245,7 +289,6 @@ const styles = StyleSheet.create({
   line: { lineHeight: 24 },
   /** Inside a card: the card's own words, on their 20-point line. */
   lineCard: { lineHeight: CARD_LINE },
-  flex: { flex: 1 },
   /**
    * A list item's words: as wide as they are, wrapping where the row ends. Never `flex: 1`: my own bubble is as
    * wide as its words, and a basis of zero there leaves the item no width (a tall bubble with only the number).
@@ -264,16 +307,14 @@ const styles = StyleSheet.create({
   quote: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS.md },
   /** On a solid bubble: a table or a collapsed block stays on the page's color, in the page's ink. */
   cut: { borderRadius: 10, overflow: "hidden" },
-  details: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 8,
-  },
-  // From the top: a summary that wraps keeps its chevron on the first line.
-  summary: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  // On my solid bubble, the page's plate keeps the block's quiet words readable: room inside it.
+  cutRoom: { paddingHorizontal: 12, paddingVertical: 8 },
+  details: { gap: 8 },
+  // As wide as its words, the chevron after them; from the top: a summary that wraps keeps the chevron on its first
+  // line.
+  summary: { flexDirection: "row", alignItems: "flex-start", alignSelf: "flex-start", gap: 4 },
   chev: { marginTop: 4 },
   pressed: { opacity: 0.6 },
   flip: { transform: [{ rotate: "180deg" }] },
+  room: { color: "transparent" },
 });

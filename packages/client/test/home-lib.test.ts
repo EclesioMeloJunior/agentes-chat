@@ -113,7 +113,7 @@ describe("Início's sections", () => {
       n({ id: "old", kind: "widget_failed", updatedAt: at(60) }),
       n({ id: "new", kind: "widget_failed", updatedAt: at(5) }),
       n({ id: "done", kind: "widget_failed", updatedAt: at(1), doneAt: at(1) }),
-      n({ id: "alert", kind: "widget_alert", waiting: true, updatedAt: at(2) }),
+      n({ id: "alert", kind: "widget_alert", updatedAt: at(2) }),
     ];
     expect(homeWidgetFailures(list, NOW).map((x) => x.id)).toEqual(["new", "old"]);
   });

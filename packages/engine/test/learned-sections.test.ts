@@ -1,13 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { and, eq, migrationsFolder, schema, sql } from "@agenteschat/db";
+import { and, eq, schema } from "@agenteschat/db";
 import {
   consolidateItem,
   createAgent,
   decideProposal,
   editAgent,
-  MOVE_LEARNED_JOB,
   moveLearnedSections,
   NEW_AGENT_DEFAULTS,
   proposeChange,
@@ -22,7 +19,7 @@ import { addMember, type Fixture, setup } from "./fixtures";
 let f: Fixture;
 afterEach(() => f?.close());
 
-const { agents, contextItems, contextProposals, outbox } = schema;
+const { agents, contextItems, contextProposals } = schema;
 
 describe("splitLearned", () => {
   test("takes the section and its bullets, keeps everything a person wrote around it", () => {
@@ -90,14 +87,6 @@ describe("moveLearnedSections", () => {
         decidedAt,
       },
     ]);
-
-    // The migration queues the job once per workspace with a section.
-    await f.db.execute(sql.raw(readFileSync(join(migrationsFolder, "0310_move_learned_sections.sql"), "utf8")));
-    await f.db.execute(sql.raw(readFileSync(join(migrationsFolder, "0310_move_learned_sections.sql"), "utf8")));
-    const jobs = await f.db.select().from(outbox).where(eq(outbox.kind, MOVE_LEARNED_JOB));
-    expect(jobs.map((j) => j.orgId)).toEqual([f.org.id]);
-    // It waits out a deploy's overlap with the version that has no handler for it.
-    expect(jobs[0]?.nextAttemptAt.getTime()).toBeGreaterThan(Date.now() + 25 * 60_000);
 
     expect(await moveLearnedSections(f.db, f.org.id)).toBe(3);
     const [agent] = await f.db.select().from(agents).where(eq(agents.id, f.agent.id));

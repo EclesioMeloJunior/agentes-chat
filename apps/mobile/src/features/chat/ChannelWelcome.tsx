@@ -1,16 +1,30 @@
 import { type Message, useChannels, useMe, useMembers, useOverview, useSidebarView } from "@agenteschat/client";
-import { joinNames, namesText, whenAt } from "@agenteschat/client/lib/format";
+import { namesText, whenAt } from "@agenteschat/client/lib/format";
 import { agentActivitySince, dayPart, isNewDay, welcomeClock } from "@agenteschat/client/lib/welcome";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { type GestureResponderEvent, StyleSheet, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { readValueSync, STORED, writeValueSync } from "@/lib/storage";
 import { useOrg } from "@/providers/org";
 import { WorkspaceSky } from "@/sky/Sky";
-import { Button, haptics, IconButton, insetPastFold, Text, useFoldRoom, useReducedMotion } from "@/ui";
+import {
+  ACT_LINE,
+  Button,
+  FacePile,
+  haptics,
+  Icon,
+  IconButton,
+  insetPastFold,
+  padPastFold,
+  Text,
+  useFoldRoom,
+  useReducedMotion,
+  useTheme,
+} from "@/ui";
+import { BUTTON_SIZES } from "@/ui/Button";
 import { router } from "@/ui/navigation";
 import { useOpenDm } from "../new/useOpenDm";
 import { AgentFace, Face } from "../shared/Face";
@@ -18,15 +32,24 @@ import { useDirectory, useOrgId } from "../shared/hooks";
 import { useSurface } from "../shared/parts";
 import { requestComposerText } from "./composer-request";
 import { arrivalOf } from "./logic";
+import { DOCK_SIDE } from "./screen/constants";
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 /** How long after joining someone is still arriving (ADR 0090, as on the web). */
 const ARRIVING_MS = 86_400_000;
-/** Faces on the card. */
+/** Faces on a newcomer's welcome. */
 const CREW = 3;
+/** The agents the day's greeting shows by face and by name, as the web's; the rest are a count. */
+const GREETING_FACES = 2;
+/** The greeting's sky as the web's: bare card behind the title, the sky in from 38% of the width, whole from 86%. */
+const GREETING_SKY_SIDE = [0.38, 0.86] as const;
+/** A face on a fact's line, which the line's words and "Ler" centre on. */
+const FACT_FACE = 24;
+/** A fact's line of words (the small text's): its first one centres on "Ler". */
+const FACT_LINE = 20;
 const NO_PINS: string[] = [];
-/** A swipe up this far, or a flick, puts it away. */
-const DISMISS_Y = -36;
+/** A swipe this far toward where it came from, or a flick that way, puts it away. */
+const DISMISS = 36;
 const FLICK = 500;
 
 type Visits = Record<string, number>;
@@ -71,31 +94,35 @@ const closedArrivals = (): string[] => {
 const firstNameOf = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /**
- * The top of a channel when it greets you, as the web's (ADR 0090): a newcomer's first #general welcomes them to the
- * workspace, says the channels they're in besides it (an invitation's, ADR 0184), shows its agents first (the ones
- * pinned for them first) and a few people, and offers saying hi here, talking to the first agent and meeting the team;
- * otherwise, on the first channel of a new day, "Boa tarde, Ana." with what its agents left since your last visit and
- * the requests waiting for you. A card on the workspace's sky under the bar, with who did it; it drops in once, and a
- * swipe up or × puts it away (where it came from). The day's greeting also goes by itself a while after the person's
- * first touch elsewhere, never under their finger.
+ * A channel greeting you, as the web's. Under the bar (`place` "bar", ADR 0090), a newcomer's first #general welcomes
+ * them to the workspace, says the channels they're in besides it (an invitation's, ADR 0184), shows its agents first
+ * (the ones pinned for them first) and a few people, and offers saying hi here, talking to the first agent and meeting
+ * the team: a card on the workspace's sky that drops in once, and a swipe up or × puts it away (where it came from).
+ * On the composer (`place` "dock"), the first channel of a new day says "Boa tarde, Ana." and, each with its way there,
+ * what its agents left since your last visit ("Ler" goes to the first of those messages) and the requests waiting for
+ * you ("Ver", the inbox's): a card that rises from above the box, and the keyboard when it is up, with the sky in its
+ * head; a swipe down or × puts it back, and it also goes by itself a while after the person's first touch elsewhere,
+ * never under their finger. Each place draws only its own.
  */
 export function ChannelWelcome({
+  place,
   channelId,
   channelName,
   messages,
-  agentIds,
-  top,
+  top = 0,
   touched,
+  onRead,
 }: {
+  place: "bar" | "dock";
   channelId: string;
   channelName: string;
   messages: Message[] | undefined;
-  /** The channel's agents, the crew when none of them wrote since. */
-  agentIds: string[];
-  /** Where it sits: under the floating bar. */
-  top: number;
+  /** Under the bar: where it sits, under the floating bar. */
+  top?: number;
   /** The person touched the conversation, the box or the bar since it opened. */
   touched: boolean;
+  /** "Ler": goes to a message of this conversation, found among its rows or read from the server around it. */
+  onRead?: (messageId: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const orgId = useOrgId();
@@ -109,7 +136,9 @@ export function ChannelWelcome({
   const members = useMembers(orgId).data ?? [];
   const channels = useChannels(orgId).data ?? [];
   const reduced = useReducedMotion();
+  const { colors } = useTheme();
   const surface = useSurface("e2");
+  const dock = place === "dock";
   const [greeting] = useState(() => claimGreeting(orgId, channelId));
   const meId = me?.user.id ?? "";
   const joinedAt = dir.memberById.get(meId)?.joinedAt;
@@ -123,9 +152,10 @@ export function ChannelWelcome({
     !arrivalClosed;
   const [closed, setClosed] = useState(greeting.closed ?? false);
   const greets = !arriving && greeting.show && greeting.channelId === channelId && !closed && greeting.last !== null;
-  const shows = Boolean(me) && (arriving || (greets && messages !== undefined));
+  const shows = Boolean(me) && (dock ? greets && messages !== undefined : arriving);
 
-  const y = useSharedValue(reduced ? 0 : -12);
+  // Under the bar it drops in from above it; on the composer it rises from the box.
+  const y = useSharedValue(reduced ? 0 : dock ? 16 : -12);
   const shown = useSharedValue(0);
   useEffect(() => {
     if (!shows) return;
@@ -146,18 +176,20 @@ export function ChannelWelcome({
   // elsewhere (a newcomer's welcome stays): a finger on it holds it, and it goes 2 s after the finger lifts.
   const held = useRef(false);
   const clock = useRef<ReturnType<typeof welcomeClock> | null>(null);
-  // Leaves upward, the way it came; gone from the tree once it's out. A tap or a swipe is felt; going by itself isn't.
+  // Leaves the way it came (up past the bar, down into the box); gone from the tree once it's out. A tap or a swipe is
+  // felt; going by itself isn't.
   const putAway = (felt = true) => {
     if (felt) haptics.light();
     shown.set(withTiming(0, { duration: 180, easing: EASE_OUT }));
-    if (!reduced) y.set(withTiming(-24, { duration: 180, easing: EASE_OUT }));
+    if (!reduced) y.set(withTiming(dock ? 24 : -24, { duration: 180, easing: EASE_OUT }));
     setTimeout(close, 190);
   };
   const away = useRef(putAway);
   away.current = putAway;
   const autoCloses = Boolean(me) && greets && messages !== undefined && touched;
   useEffect(() => {
-    if (!autoCloses) return;
+    // The greeting's own, on the composer: the bar's place never draws it.
+    if (!autoCloses || !dock) return;
     const run = welcomeClock(
       () => away.current(false),
       () => held.current,
@@ -170,24 +202,27 @@ export function ChannelWelcome({
       // Leaving the channel once its clock runs counts as closed.
       if (run.running()) greeting.closed = true;
     };
-  }, [autoCloses, greeting]);
+  }, [autoCloses, dock, greeting]);
   const lift = () => {
     held.current = false;
     clock.current?.left();
   };
+  // The way it came: up under the bar, down on the composer.
+  const way = dock ? 1 : -1;
   const pan = usePanGesture({
-    // Up only: [start, end] offsets, activating 8 above; a move down or sideways first is not this.
-    activeOffsetY: [-8, 1e6],
+    // That way only: [start, end] offsets, activating 8 past one end; a move the other way or sideways first is not
+    // this.
+    activeOffsetY: dock ? [-1e6, 8] : [-8, 1e6],
     failOffsetX: [-12, 12],
     onUpdate: (e) => {
       "worklet";
       const ty = e.translationY;
-      // Up follows the finger; down resists (rubber band), there is nowhere to go.
-      y.set(ty < 0 ? ty : ty * 0.2);
+      // That way follows the finger; the other resists (rubber band), there is nowhere to go.
+      y.set(ty * way > 0 ? ty : ty * 0.2);
     },
     onDeactivate: (e) => {
       "worklet";
-      if (e.translationY < DISMISS_Y || e.velocityY < -FLICK) scheduleOnRN(putAway, true);
+      if (e.translationY * way > DISMISS || e.velocityY * way > FLICK) scheduleOnRN(putAway, true);
       else y.set(withSpring(0, { duration: 300, dampingRatio: 0.8, velocity: e.velocityY }));
     },
   });
@@ -199,55 +234,124 @@ export function ChannelWelcome({
   if (!shows || !me) return null;
 
   const name = firstNameOf(me.user.name);
-  let when: string | null = null;
-  let title: string;
-  let lead: string;
-  let crew: string[];
-  let people: string[] = [];
-  let host: string | null = null;
-  if (arriving) {
-    const arrival = arrivalOf({ agents: dir.agents, pinned, people: members, meId, channels });
-    title = t("members.arrival.title", { org: org?.name ?? "", name });
-    lead = arrival.alsoIn.length
-      ? t("members.arrival.alsoIn", { channels: namesText(t, arrival.alsoIn, 3) })
-      : t("members.arrival.lead", { channel: channelName });
-    crew = arrival.agents;
-    people = arrival.people;
-    host = arrival.host;
-  } else {
+  // Its own touches are reading it, not using the conversation under it; a finger on it holds it.
+  const hold = (e: GestureResponderEvent) => {
+    e.stopPropagation();
+    held.current = true;
+  };
+  if (dock) {
     const since = greeting.last ?? Date.now();
     const activity = agentActivitySince(messages ?? [], since);
-    const names = joinNames(
-      activity.agentIds.slice(0, 3).map((id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent")),
+    const crew = activity.agentIds.slice(0, GREETING_FACES);
+    const more = activity.agentIds.length - crew.length;
+    // The first two by name and face, the rest a count ("Atlas, Ada e mais 2", two faces and "+2").
+    const names = namesText(
       t,
+      crew.map((id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent")),
+      GREETING_FACES,
+      activity.agentIds.length,
     );
     const waiting = overview.data?.approvalsWaitingForMe ?? 0;
-    when = t("sky.welcome.lastVisit", { when: whenAt(t, i18n.language, new Date(since).toISOString()) });
-    title = t(`sky.welcome.${dayPart(new Date().getHours())}`, { name });
-    lead = [
+    const title = t(`sky.welcome.${dayPart(new Date().getHours())}`, { name });
+    const when = t("sky.welcome.lastVisit", { when: whenAt(t, i18n.language, new Date(since).toISOString()) });
+    const did =
       activity.count === 0
         ? t("sky.welcome.quiet")
         : activity.agentIds.length === 1
           ? t("sky.welcome.activityOne", { names, count: activity.count })
-          : t("sky.welcome.activityMany", { names, count: activity.count }),
-      waiting > 0 ? t("sky.welcome.approvals", { count: waiting }) : null,
-    ]
-      .filter(Boolean)
-      .join(" ");
-    crew = (activity.agentIds.length ? activity.agentIds : agentIds).slice(0, CREW);
+          : t("sky.welcome.activityMany", { names, count: activity.count });
+    const firstId = activity.firstId;
+    const read =
+      firstId && onRead
+        ? () => {
+            putAway();
+            onRead(firstId);
+          }
+        : undefined;
+    const seeWaiting = () => {
+      putAway();
+      router.push({ pathname: "/activity", params: { filter: "waiting" } });
+    };
+    return (
+      <GestureDetector gesture={pan}>
+        <Animated.View
+          style={[styles.onBox, room && padPastFold(room, DOCK_SIDE), style]}
+          onTouchStart={hold}
+          onTouchEnd={lift}
+          onTouchCancel={lift}
+        >
+          <View style={[styles.card, styles.greeting, surface]}>
+            <WorkspaceSky fade={0.3} fadeLeft={GREETING_SKY_SIDE} style={styles.sky} />
+            <View style={[styles.head, styles.greetingHead]}>
+              <View style={styles.grow}>
+                <Text variant="title" numberOfLines={2}>
+                  {title}
+                </Text>
+                <Text variant="footnote" tone="muted" numberOfLines={1}>
+                  {when}
+                </Text>
+              </View>
+              <IconButton icon="x" plate small label={t("sky.welcome.dismiss")} onPress={() => putAway()} />
+            </View>
+            {/* The faces or the glyph lead each fact, outside its words and their way there: "Ler" that wraps goes
+                under the words, from their edge. */}
+            <View style={styles.fact}>
+              <View style={styles.factLead}>
+                {crew.length > 0 ? (
+                  <FacePile size={FACT_FACE} ground={colors.raised} more={more}>
+                    {crew.map((id) => (
+                      <AgentFace key={id} agentId={id} size={FACT_FACE} framed />
+                    ))}
+                  </FacePile>
+                ) : (
+                  <View style={[styles.glyph, { backgroundColor: colors.tonal }]}>
+                    <Icon name="message" size={16} color={colors.muted} />
+                  </View>
+                )}
+              </View>
+              <View style={[ACT_LINE.row, styles.factLine]}>
+                <Text variant="subhead" style={[ACT_LINE.text, styles.factWords]}>
+                  {did}
+                </Text>
+                {read ? <Button variant="text" size="sm" label={t("sky.welcome.read")} onPress={read} /> : null}
+              </View>
+            </View>
+            {waiting > 0 ? (
+              <View style={styles.fact}>
+                <View style={styles.factLead}>
+                  <View style={[styles.glyph, { backgroundColor: colors.tonal }]}>
+                    <Icon name="checkc" size={16} color={colors.muted} />
+                  </View>
+                </View>
+                <View style={[ACT_LINE.row, styles.factLine]}>
+                  <Text variant="subhead" style={[ACT_LINE.text, styles.factWords]}>
+                    {t("sky.welcome.approvals", { count: waiting })}
+                  </Text>
+                  <Button variant="text" size="sm" label={t("sky.welcome.see")} onPress={seeWaiting} />
+                </View>
+              </View>
+            ) : null}
+          </View>
+        </Animated.View>
+      </GestureDetector>
+    );
   }
+  const arrival = arrivalOf({ agents: dir.agents, pinned, people: members, meId, channels });
+  const title = t("members.arrival.title", { org: org?.name ?? "", name });
+  const lead = arrival.alsoIn.length
+    ? t("members.arrival.alsoIn", { channels: namesText(t, arrival.alsoIn, 3) })
+    : t("members.arrival.lead", { channel: channelName });
+  const crew = arrival.agents.slice(0, CREW);
+  const people = arrival.people;
+  const host = arrival.host;
 
   return (
     <GestureDetector gesture={pan}>
       <Animated.View
         style={[styles.at, { top }, room && insetPastFold(room, 16), style]}
         accessibilityRole="summary"
-        accessibilityLabel={[when, title, lead].filter(Boolean).join(". ")}
-        // Its own touches are reading it, not using the conversation under it.
-        onTouchStart={(e) => {
-          e.stopPropagation();
-          held.current = true;
-        }}
+        accessibilityLabel={[title, lead].join(". ")}
+        onTouchStart={hold}
         onTouchEnd={lift}
         onTouchCancel={lift}
       >
@@ -255,11 +359,6 @@ export function ChannelWelcome({
           <WorkspaceSky style={StyleSheet.absoluteFill} />
           <View style={styles.head}>
             <View style={styles.grow}>
-              {when ? (
-                <Text variant="footnote" tone="muted" numberOfLines={1}>
-                  {when}
-                </Text>
-              ) : null}
               <Text variant="title" numberOfLines={2}>
                 {title}
               </Text>
@@ -279,7 +378,7 @@ export function ChannelWelcome({
               ))}
             </View>
           ) : null}
-          {arriving ? (
+          {
             // The first things to do, each as wide as the card: say hi here, talk to the first agent, meet the team.
             <View style={styles.acts}>
               <Button
@@ -302,7 +401,7 @@ export function ChannelWelcome({
               ) : null}
               <Button variant="ghost" wide label={t("members.arrival.team")} onPress={() => router.push("/team")} />
             </View>
-          ) : null}
+          }
         </View>
       </Animated.View>
     </GestureDetector>
@@ -312,12 +411,33 @@ export function ChannelWelcome({
 const styles = StyleSheet.create({
   // On the 16 margin, under the bar, over the conversation.
   at: { position: "absolute", left: 16, right: 16, zIndex: 20 },
+  // On the composer, in its dock: as wide as the box, 8 over it.
+  onBox: { paddingHorizontal: DOCK_SIDE, paddingBottom: 8 },
   // The app's card (radius 20, raised, the lit top), the sky inside it.
   card: { borderRadius: 20, overflow: "hidden", padding: 16, gap: 8 },
+  // The facts are rows, each 8 in from the card's sides as the web's: the head keeps the card's 16.
+  greeting: { paddingHorizontal: 8, paddingBottom: 8, gap: 0 },
+  greetingHead: { paddingHorizontal: 8, paddingBottom: 8 },
+  // In the head, fading into the card before the facts.
+  sky: { position: "absolute", top: 0, left: 0, right: 0, height: 96 },
   // The close sits on the title's first line (never centered beside two lines).
   head: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   grow: { flex: 1, minWidth: 0, gap: 2 },
   lead: { marginTop: -2 },
   crew: { flexDirection: "row", gap: 8, marginTop: 4 },
   acts: { gap: 8, marginTop: 8 },
+  // A fact and its way there: the words beside "Ler" while they fit on one line, else "Ler" under them.
+  // A row 40 tall, as the web's: the small button's 32 and 4 above and under it.
+  fact: { flexDirection: "row", alignItems: "flex-start", gap: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  // The faces or the glyph, and the words' first line, on the small button's middle.
+  factLead: { height: BUTTON_SIZES.sm.height, justifyContent: "center" },
+  factLine: { flex: 1, minWidth: 0, columnGap: 16, rowGap: 0 },
+  factWords: { paddingTop: (BUTTON_SIZES.sm.height - FACT_LINE) / 2 },
+  glyph: {
+    width: FACT_FACE,
+    height: FACT_FACE,
+    borderRadius: FACT_FACE / 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

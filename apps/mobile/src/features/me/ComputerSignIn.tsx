@@ -84,6 +84,7 @@ export function ComputerSignInPage() {
           </View>
           <Button
             variant="primary"
+            wide
             label={t("mobile.me.computerSignIn.share")}
             onPress={() => void Share.share({ message: signInLink(data.server, data.token) }).catch(() => undefined)}
           />

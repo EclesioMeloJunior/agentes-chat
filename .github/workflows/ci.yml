@@ -3,25 +3,21 @@ name: CI
 # All verification runs here: on every pull request (when it opens and on each push to it, drafts included),
 # every push to main, every `v*` release tag, and on demand (`gh workflow run CI --ref <branch>` or "Run
 # workflow" in Actions). The pull request's run gives it the "CI result" check main requires. A branch with
-# no pull request starts nothing by itself.
+# no pull request starts nothing by itself. The merge queue checks each queued pull request again on main plus
+# the pull requests ahead of it (`merge_group`), and merges it only once that run's "CI result" passes.
 #
 # The `changes` job narrows a run to the jobs its files touch: a pull request by the files it changes, a push
-# to main by what the push changed, a manual run on a branch by what the branch changed since it left main. A
-# manual run on main, one started with `scope: all`, and a release tag check everything.
+# to main by what the push changed, a merge queue entry and a manual run on a branch by what they change since
+# they left main. A manual run on main, one started with `scope: all`, and a release tag check everything.
 #
 # Only jobs gated on a push or a tag (the images, the release assets) write anything or read a secret.
 #
-# Runners: GitHub's own (4 vCPU, 16 GB on Linux), which cost a public repository nothing; no variable is set.
-# No label is written here: each job names a repository variable (Settings → Secrets and variables → Actions
-# → Variables) and falls back to GitHub's runner, so moving to another provider, or back, is a change of
-# variables:
-#   CI_RUNNER        the light jobs
-#   CI_RUNNER_LARGE  the tests and the isolation job's QEMU guest (16 GB: the guest takes 8)
-#   CI_RUNNER_ARM    the arm64 image, built natively
-# The tests use the cores the runner has, so a smaller runner is slower, not broken. Everything else runs
-# on x64: on ARM the backend shards took 2.5x as long (603 and 667 s against 229 and 275 s, 2026-10-26).
+# Runners: GitHub's own (4 vCPU, 16 GB on Linux), which cost a public repository nothing. The tests use the cores
+# the runner has, so a smaller runner is slower, not broken. Everything but the arm64 image runs on x64: on ARM the backend shards took 2.5x as long (603 and 667 s against 229 and 275 s, 2026-10-26).
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [main]
     tags: ["v*"]
@@ -44,7 +40,8 @@ env:
 
 # A newer push supersedes a running check of the same branch or pull request (on main only the newest
 # commit's image matters); a release tag's run is never cancelled. A pull request's runs and a manual run
-# on its branch are two groups.
+# on its branch are two groups. Each merge queue entry has a ref of its own (gh-readonly-queue/main/pr-<n>-<sha>),
+# so entries never cancel each other.
 concurrency:
   # Main keeps every run: a merge must not cancel the run of the one before it, or a busy day leaves no
   # commit with a finished, green run to deploy. Branches still cancel their superseded runs.
@@ -58,7 +55,7 @@ defaults:
 jobs:
   changes:
     name: What changed
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
       # Everything: a release tag, a manual run asked for all, a manual run on main (nothing to compare it with).
@@ -76,12 +73,14 @@ jobs:
       web: ${{ steps.groups.outputs.web }}
       mobile: ${{ steps.groups.outputs.mobile }}
       desktop: ${{ steps.groups.outputs.desktop }}
+      catalog: ${{ steps.groups.outputs.catalog }}
       image: ${{ steps.groups.outputs.image }}
       docker: ${{ steps.groups.outputs.docker }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # A pull request: the files it changes. A push to main: what the push changed. A manual run on a branch:
-      # what the branch changed since it left main (the merge base), which is what its pull request would change.
+      # A pull request: the files it changes. A push to main: what the push changed. A merge queue entry or a
+      # manual run on a branch: what it changed since it left main (the merge base); for a branch that is what its
+      # pull request would change, for a queue entry its pull request and the ones queued ahead of it.
       - name: Changed files
         id: filter
         if: env.ALL != 'true'
@@ -114,6 +113,10 @@ jobs:
               - "apps/mobile/**"
             desktop:
               - "apps/desktop/**"
+            catalog:
+              - "tools/catalog/**"
+              - "scripts/catalog/**"
+              - ".github/actions/chrome-for-testing/**"
             docker:
               - "Dockerfile"
               - ".dockerignore"
@@ -129,7 +132,7 @@ jobs:
           CHANGES: ${{ steps.filter.outputs.changes || '[]' }}
         run: |
           changed() { [ "$ALL" = true ] || { [ "$CODE" = true ] && jq -e --arg g "$1" 'any(.[]; . == $g)' <<<"$CHANGES" >/dev/null; }; }
-          for g in code shared backend web mobile desktop docker; do
+          for g in code shared backend web mobile desktop catalog docker; do
             if changed "$g"; then echo "$g=true"; else echo "$g=false"; fi >> "$GITHUB_OUTPUT"
           done
           if changed shared || changed backend || changed web || changed docker; then echo image=true; else echo image=false; fi >> "$GITHUB_OUTPUT"
@@ -139,8 +142,15 @@ jobs:
     name: Lint, boundaries, typecheck, build
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # What the stories show or the picture scripts read changed (catalog.yml and phone.yml picture a pull request
+      # only when it has the label "pictures"): the catalog's own checks run below.
+      CATALOG: >-
+        ${{ needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true' ||
+        needs.changes.outputs.mobile == 'true' || needs.changes.outputs.desktop == 'true' ||
+        needs.changes.outputs.catalog == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # A tag publishes exactly the version /api/health reports; a tag that disagrees with
@@ -185,13 +195,36 @@ jobs:
         env:
           BASE: ${{ github.base_ref }}
         # The checked-out merge commit's own history (its pull request's commits) and the base branch's, nothing else.
+        # Fetched by its id: `--deepen` deepens only what the branches reach, and the merge commit stops being on any
+        # ref once GitHub makes a new one (the base moved, the pull request was reopened); it then kept no parents, and
+        # the check found no merge base.
         run: |
-          git fetch --no-tags --deepen=500
+          git fetch --no-tags --depth=500 origin "$(git rev-parse HEAD)"
           git fetch --no-tags --depth=500 origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
           bun scripts/geometry/baseline-shrinks.ts "origin/$BASE" HEAD
       - name: Bundle budget's own test
         if: success() || failure()
         run: bun test scripts/bundle-budget.test.ts
+      - name: UI check's own test
+        if: success() || failure()
+        run: bun test scripts/ui-check.test.ts scripts/ui-counters.test.ts
+      # A pull request is counted against the commit it sits on: the checked-out merge commit's first parent, main as
+      # it was when this run started. A push only lists the totals, so main is never held to a number and cannot turn
+      # red from this. A commit line `ui-counters-accept: <counter id>` lets a deliberate rise through.
+      - name: UI counters (no new kit restyle, raw control, raw type size or off-scale breakpoint)
+        if: success() || failure()
+        run: |
+          base=()
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git rev-parse -q --verify HEAD^1 >/dev/null || git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            base=(--base HEAD^1)
+          fi
+          set +e
+          bun scripts/ui-counters.ts "${base[@]}" > "$RUNNER_TEMP/ui-counters.txt"
+          status=$?
+          cat "$RUNNER_TEMP/ui-counters.txt"
+          { echo '```'; cat "$RUNNER_TEMP/ui-counters.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - name: Dependency licenses (no GPL, AGPL, source-available or unlicensed packages)
         if: success() || failure()
         run: |
@@ -273,6 +306,36 @@ jobs:
       - name: WhatsApp service
         if: success() || failure()
         run: bun test ./deploy/whatsapp/src
+      # The catalog (tools/catalog) has its own lockfile, and Storybook needs Node 22.12 or newer.
+      - name: Node for the catalog
+        if: (success() || failure()) && env.CATALOG == 'true'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Install the catalog
+        id: catalog
+        if: (success() || failure()) && env.CATALOG == 'true'
+        working-directory: tools/catalog
+        run: bun install --frozen-lockfile
+      - name: Type-check the stories and the emails' samples
+        if: (success() || failure()) && steps.catalog.outcome == 'success'
+        working-directory: tools/catalog
+        run: bun run typecheck:stories
+      - name: Build the catalog
+        id: catalog-build
+        if: (success() || failure()) && steps.catalog.outcome == 'success'
+        run: bun run catalog:build
+      - name: Every story file is in the catalog's index
+        if: (success() || failure()) && steps.catalog-build.outcome == 'success'
+        run: scripts/catalog/stories-indexed.sh
+      # The picture jobs' Chrome: the capture tests' timings hold on it, not on the runner's own.
+      - name: Chrome for the picture scripts
+        if: (success() || failure()) && env.CATALOG == 'true'
+        uses: ./.github/actions/chrome-for-testing
+      # Not the fonts' test: it checks the picture jobs' machine, which installs a Chinese, Japanese and Korean font.
+      - name: Picture scripts' own tests
+        if: (success() || failure()) && env.CATALOG == 'true'
+        run: bun test scripts/catalog --path-ignore-patterns=scripts/catalog/fonts.test.ts
       # GitHub's log storage sometimes loses logs; keep the errors as an artifact and in the summary.
       - name: Keep errors
         if: always()
@@ -300,7 +363,7 @@ jobs:
     name: Test (backend ${{ matrix.shard }}/5)
     needs: changes
     if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.backend == 'true'
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -348,7 +411,7 @@ jobs:
     name: Test (web ${{ matrix.shard }}/4)
     needs: changes
     if: needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true'
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -405,8 +468,8 @@ jobs:
     if: >-
       !cancelled() && needs.test-web.result != 'skipped' &&
       (needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true')
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
-    timeout-minutes: 25
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -426,7 +489,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/geometry"
           for pack in "$RUNNER_TEMP"/packs/*/screens.tgz; do tar -xzf "$pack" -C "$RUNNER_TEMP/geometry"; done
       - name: Geometry (the layout rules on every screen the tests reach)
-        timeout-minutes: 20
+        # A slice runs 11 to 20 minutes on GitHub's runners (2026-12-20): 20 here timed out slices that were finishing.
+        timeout-minutes: 30
         run: GEOMETRY_BROWSERS=$(nproc) bun run check:geometry "$RUNNER_TEMP/geometry" --shard ${{ matrix.shard }}/4 --report geometry-report.md --text-size xs,xl
       - name: Upload the report
         if: always()
@@ -445,7 +509,7 @@ jobs:
     if: >-
       needs.changes.outputs.shared == 'true' || needs.changes.outputs.web == 'true' ||
       needs.changes.outputs.mobile == 'true' || needs.changes.outputs.desktop == 'true'
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       SHARED: ${{ needs.changes.outputs.shared }}
@@ -467,12 +531,44 @@ jobs:
         if: (success() || failure()) && (env.SHARED == 'true' || env.MOBILE == 'true' || env.DESKTOP == 'true')
         timeout-minutes: 5
         run: |
-          # Only the apps whose code changed (shared packages change both).
-          paths=()
+          # Only the apps whose code changed (shared packages change both). The guard on what their tests may pin lives
+          # with the web's tests, which a change to one app alone does not run: it runs here too.
+          paths=(apps/web/test/text-pin-ratchet.test.ts)
           if [ "$SHARED" = true ] || [ "$MOBILE" = true ]; then paths+=(apps/mobile/test); fi
           if [ "$SHARED" = true ] || [ "$DESKTOP" = true ]; then paths+=(apps/desktop/test); fi
           # Shared runners render the apps' windows far slower than a laptop: the web new-event step's limit, not bun's 5 s.
           bun test --timeout 20000 "${paths[@]}" 2>&1 | tee -a test.log
+      - if: (success() || failure()) && (env.SHARED == 'true' || env.MOBILE == 'true')
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      # The phone's made-up workspace (apps/mobile/pictures and the web tests' fakes) is for its picture builds only
+      # (phone.yml): the flag that switches it in is refused in a store build and in any EAS build, and the store
+      # bundle holds none of its files, even one an app file imported by mistake.
+      - name: No made-up data in a phone store build
+        if: (success() || failure()) && (env.SHARED == 'true' || env.MOBILE == 'true')
+        timeout-minutes: 8
+        working-directory: apps/mobile
+        run: |
+          for env in "APP_VARIANT=production" "APP_VARIANT=preview EAS_BUILD=true"; do
+            # shellcheck disable=SC2086
+            if env EXPO_PUBLIC_PICTURES=1 $env node -e "require('./metro.config.js')" 2> "$RUNNER_TEMP/refused.txt"; then
+              echo "::error::EXPO_PUBLIC_PICTURES=1 with $env was not refused"; exit 1
+            fi
+            grep -qF "EXPO_PUBLIC_PICTURES=1 is for picture builds" "$RUNNER_TEMP/refused.txt"
+          done
+          entry=$(node -e "require('expo/scripts/resolveAppEntry')" "$PWD" android absolute | tail -n 1)
+          APP_VARIANT=production bunx expo export:embed --platform android --dev false --reset-cache \
+            --entry-file "$entry" --bundle-output "$RUNNER_TEMP/store.bundle" --assets-dest "$RUNNER_TEMP/store-res" \
+            --sourcemap-output "$RUNNER_TEMP/store.bundle.map"
+          # Metro may write an indexed map (its sources under `sections`): every `sources` list, wherever it is.
+          jq -r '.. | .sources? | arrays | .[]' "$RUNNER_TEMP/store.bundle.map" > "$RUNNER_TEMP/sources.txt"
+          echo "$(wc -l < "$RUNNER_TEMP/sources.txt") source files in the store bundle, such as $(head -1 "$RUNNER_TEMP/sources.txt")"
+          grep -q 'apps/mobile/app/_layout\.tsx$' "$RUNNER_TEMP/sources.txt"
+          grep -E 'apps/mobile/pictures/|apps/web/test/' "$RUNNER_TEMP/sources.txt" > "$RUNNER_TEMP/made-up.txt" || true
+          if [ -s "$RUNNER_TEMP/made-up.txt" ]; then
+            echo "::error::The phone's store bundle holds the made-up workspace:"; cat "$RUNNER_TEMP/made-up.txt"; exit 1
+          fi
       - *keep-test-errors
       - name: Upload logs
         if: always()
@@ -491,7 +587,7 @@ jobs:
     name: Test (desktop, Rust)
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -526,7 +622,7 @@ jobs:
   # --verbose with --redact names each finding's file, line, commit and rule, never its value.
   secrets:
     name: Secret scan and boundaries
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     # main's whole-history scan passed 4.5 minutes on 2026-11-13 and grows with every migration snapshot.
     timeout-minutes: 15
     steps:
@@ -564,7 +660,7 @@ jobs:
     name: Isolation as root (${{ matrix.leg }})
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -578,11 +674,17 @@ jobs:
       # What the agents' users run in the bind check, built as the image builds it.
       - name: The runner bundle
         run: bun build apps/server/runner/main.ts --target=node --banner '#!/usr/bin/env node' --outfile "$RUNNER_TEMP/agentes-runner.mjs"
+      # The guest's image, Gradle, and the Kotlin plugin's read-only dependency cache, which isolation-vm.sh fetches
+      # here with this JDK once per key: the guest's builds run offline.
       - name: The guest's image
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/isolation-image
           key: isolation-image-${{ matrix.leg }}-${{ hashFiles('scripts/isolation-vm.sh') }}
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: 21
       - name: Test as root (in QEMU)
         timeout-minutes: 45
         run: |
@@ -596,7 +698,7 @@ jobs:
   # probe, the first sign-up (the installation's owner), an organization, a second sign-up refused
   # (sign-up is closed by default), the web app, the runner download and install.sh at /install,
   # then an upgrade's steps on the same volumes, the usage report the image prints (`agentes telemetry`),
-  # and the backup profile: a dump and its restore.
+  # and the backup profile: a dump and its restore, then continuous backups and restores to a point.
   # amd64 only, nothing pushed.
   # Only pushes write the layer cache, which the image build below then reuses: entries scoped to a
   # branch would crowd main's out of the repository's cache quota.
@@ -604,8 +706,8 @@ jobs:
     name: Image boots with docker compose
     needs: changes
     if: needs.changes.outputs.image == 'true'
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       AGENTES_IMAGE: agentes:ci
       AGENTES_BACKUP_IMAGE: agentes-backup:ci
@@ -679,9 +781,64 @@ jobs:
           docker compose exec -T postgres createdb -U agentes restored
           docker compose exec -T postgres pg_restore -U agentes -d restored --exit-on-error < ci.dump
           docker compose exec -T postgres psql -U agentes -d restored -tAc 'select email from users' | grep -x owner@ci.invalid
+      # Continuous backups as SELF_HOSTING.md turns them on, encrypted to a key made here: pitr refused while
+      # archiving is off; then archiving on (a restart of Postgres), the service's first base backup read from
+      # its read-only mount of the data directory, a row, a restore point, another row, Postgres killed mid-way,
+      # and two restores into the data directory the restore empties: the newest WAL (both rows: no gap across
+      # the kill) and the restore point (the first row alone). The private key comes in on stdin.
+      - name: Continuous backup and restore to a point
+        run: |
+          sql() { docker compose exec -T postgres psql -U agentes -d agentes -tAc "$1"; }
+          status() { docker compose exec -T backup backup.sh status; }
+          # WAL files waiting in the spool: Postgres's archiving puts them there, the service deletes each once pushed.
+          spooled() { docker compose exec -T backup sh -c 'find /wal-spool -name "[0-9A-F]*" | wc -l'; }
+          rows() { sql 'select string_agg(n::text, $$,$$ order by n) from pitr_check'; }
+          export GNUPGHOME=$RUNNER_TEMP/gnupg
+          mkdir -m 700 "$GNUPGHOME"
+          gpg --batch --passphrase '' --quick-gen-key 'agentes.chat backups' rsa3072 cert,encr never
+          gpg --armor --export > backup-public.asc
+          (umask 077 && gpg --armor --export-secret-keys > backup-private.asc)
+          echo "BACKUP_PGP_PUBLIC_KEY='$(awk 1 ORS='\\n' backup-public.asc)'" >> .env
+          if docker compose run --rm -T -e BACKUP_MODE=pitr backup base 2> refused.txt; then exit 1; fi
+          grep -q 'set POSTGRES_ARCHIVE_MODE=on in .env' refused.txt
+          printf 'BACKUP_MODE=pitr\nPOSTGRES_ARCHIVE_MODE=on\nBACKUP_BASE_HOUR=03\n' >> .env
+          docker compose up -d --wait postgres
+          test "$(sql 'show archive_mode')" = on
+          docker compose up -d backup
+          for _ in $(seq 60); do status 2>/dev/null | jq -e .last_base_backup >/dev/null && break; sleep 5; done
+          status
+          status | jq -e .last_base_backup
+          sql 'create table pitr_check (n int)'
+          sql 'insert into pitr_check values (1)'
+          sql "select pg_create_restore_point('ci-point')"
+          sql 'insert into pitr_check values (2)'
+          docker compose kill -s SIGKILL postgres
+          docker compose up -d --wait postgres
+          segment=$(sql 'select pg_walfile_name(pg_switch_wal())')
+          archived() { test "$(sql "select coalesce(last_archived_wal >= '$segment', false) from pg_stat_archiver")" = t; }
+          for _ in $(seq 60); do archived && test "$(spooled)" = 0 && break; sleep 5; done
+          archived
+          test "$(spooled)" = 0
+          status | jq -e '.last_wal_pushed != null and .last_base_backup != null'
+          # Encrypted in the bucket: each WAL object starts with an OpenPGP public-key-encrypted session key.
+          docker exec s3 sh -c 'head -c 1 "$(find /tmp/s3/backups/pitr/wal_005 -type f | head -1)"' | od -An -tx1 | grep -q c1
+          docker compose stop agentes backup postgres
+          BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps -T backup restore --latest < backup-private.asc
+          docker compose up -d --wait postgres
+          test "$(rows)" = 1,2
+          # The new timeline's history goes up before the next restore, which then branches past it.
+          docker compose up -d backup
+          for _ in $(seq 60); do test "$(spooled)" = 0 && break; sleep 5; done
+          test "$(spooled)" = 0
+          docker compose stop backup postgres
+          BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps -T backup restore --name ci-point < backup-private.asc
+          docker compose up -d --wait postgres
+          test "$(rows)" = 1
+          docker compose up -d --wait agentes
+          curl -fs "$URL/api/health" | jq -e '.status == "ok"'
       - name: Logs
         if: failure()
-        run: docker compose logs --no-color
+        run: docker compose --profile backup logs --no-color
 
   # Images publish only from a green run on a push to main or a version tag, never from a pull
   # request, so a tag a deployment tracks can never point at a build the tests rejected. main → :edge
@@ -712,10 +869,10 @@ jobs:
       matrix:
         include:
           - platform: linux/amd64
-            runner: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+            runner: ubuntu-latest
             slug: amd64
           - platform: linux/arm64
-            runner: ${{ vars.CI_RUNNER_ARM || 'ubuntu-24.04-arm' }}
+            runner: ubuntu-24.04-arm
             slug: arm64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -807,7 +964,7 @@ jobs:
     # Without its own condition a job is skipped when any job earlier in its chain was, and on main the
     # jobs a push doesn't touch are skipped, so the images were built and never tagged.
     if: ${{ !cancelled() && needs.build.result == 'success' }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
@@ -875,7 +1032,7 @@ jobs:
     if: >-
       github.ref_type == 'tag' && !cancelled() &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write
@@ -900,7 +1057,7 @@ jobs:
     if: >-
       github.ref_type == 'tag' && !cancelled() &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: write
@@ -951,7 +1108,7 @@ jobs:
         release-install,
         release-native,
       ]
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')

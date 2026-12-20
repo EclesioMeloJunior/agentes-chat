@@ -63,9 +63,6 @@ import "./missions.css";
  * comment, handing it over; the computer never moves by itself).
  */
 
-/** The composer command (English, like the server's). */
-const MISSION_COMMAND = "/mission";
-
 // ── Nova missão ───────────────────────────────────────────────────────────────
 
 export function NewMissionDialog({
@@ -172,20 +169,8 @@ export function NewMissionDialog({
       },
     );
   };
-  const approvalsNote = (
-    <span className="ac-iconline">
-      <Icon name="shield" size={14} />
-      <span>{t("missions.new.approvals")}</span>
-    </span>
-  );
   return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t("missions.new.title")}
-      description={t("missions.new.text")}
-      closeLabel={t("common.close")}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange} title={t("missions.new.title")} closeLabel={t("common.close")}>
       <Locked when={create.isPending}>
         <DialogBody>
           <div className="ac-field">
@@ -329,7 +314,6 @@ export function NewMissionDialog({
             </span>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <Segmented
-                size="sm"
                 label={t("missions.new.home")}
                 value={home}
                 onValueChange={setHome}
@@ -341,7 +325,6 @@ export function NewMissionDialog({
               {home === "channel" ? (
                 <div style={{ flex: 1, minWidth: 160 }}>
                   <Select
-                    size="sm"
                     aria-label={t("missions.new.channel")}
                     value={channelId || undefined}
                     onValueChange={setChannelId}
@@ -360,12 +343,6 @@ export function NewMissionDialog({
               <span>{t("missions.new.offline", { name: machine.name })}</span>
             </div>
           )}
-          <div className="mi-notes ac-iconline">
-            <Icon name="bolt" size={14} />
-            <span>
-              {t("missions.new.commandHint")} <code className="mi-mono">{MISSION_COMMAND}</code>
-            </span>
-          </div>
           {error && (
             <p className="ac-field__error" role="alert">
               {error}
@@ -373,7 +350,7 @@ export function NewMissionDialog({
           )}
         </DialogBody>
       </Locked>
-      <DialogFooter note={approvalsNote}>
+      <DialogFooter>
         <Button onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
         <Button
           variant="primary"
@@ -665,69 +642,78 @@ export function ShareMissionDialog({
               </>
             )}
             {mission.canAct && <JoinRequests mission={mission} enabled={open} />}
-            <GroupHeading level={3} title={t("missions.share.who")} />
-            <ul className="mi-people">
-              {list?.owner && (
-                <li className="mi-person">
-                  <ActorAvatar actor={{ type: "person", id: list.owner.userId }} name={list.owner.name} size="sm" />
-                  <span className="mi-person__name">
-                    {list.owner.name}
-                    {list.owner.userId === me.user.id && <small> · {t("missions.share.you")}</small>}
+            {/* The heading and its rows in one section: the heading 8 above its list, not the body's gap more. */}
+            <section aria-label={t("missions.share.who")}>
+              <GroupHeading
+                level={3}
+                title={
+                  <span className="ac-hintline">
+                    {t("missions.share.who")}
+                    <InfoHint name={t("common.about", { label: t("missions.share.who") })}>
+                      {t("missions.share.seeing")}
+                    </InfoHint>
                   </span>
-                  <span className="mi-hint">{t("missions.share.owner")}</span>
-                </li>
-              )}
-              {(list?.participants ?? []).map((p) => (
-                <li key={p.userId} className="mi-person">
-                  <ActorAvatar actor={{ type: "person", id: p.userId }} name={p.name} size="sm" />
-                  <span className="mi-person__name">
-                    {p.name}
-                    {p.userId === me.user.id && <small> · {t("missions.share.you")}</small>}
-                  </span>
-                  {manage ? (
-                    <>
-                      <div style={{ width: 150 }}>
-                        <Select
-                          size="sm"
-                          aria-label={t("missions.share.roleOf", { name: p.name })}
-                          value={p.role}
-                          onValueChange={(v) =>
-                            void run(() => api.missions.setParticipant(org.id, mission.id, p.userId, v, true))
-                          }
-                          options={roleOptions}
-                        />
-                      </div>
-                      <MoreMenu label={t("missions.share.more", { name: p.name })}>
-                        {mission.role === "owner" && (
-                          <MenuItem icon="arrowRight" onSelect={() => setHanding({ userId: p.userId, name: p.name })}>
-                            {t("missions.share.handOver")}
+                }
+              />
+              <ul className="mi-people">
+                {list?.owner && (
+                  <li className="mi-person">
+                    <ActorAvatar actor={{ type: "person", id: list.owner.userId }} name={list.owner.name} size="sm" />
+                    <span className="mi-person__name">
+                      {list.owner.name}
+                      {list.owner.userId === me.user.id && <small> · {t("missions.share.you")}</small>}
+                    </span>
+                    <span className="mi-hint">{t("missions.share.owner")}</span>
+                  </li>
+                )}
+                {(list?.participants ?? []).map((p) => (
+                  <li key={p.userId} className="mi-person">
+                    <ActorAvatar actor={{ type: "person", id: p.userId }} name={p.name} size="sm" />
+                    <span className="mi-person__name">
+                      {p.name}
+                      {p.userId === me.user.id && <small> · {t("missions.share.you")}</small>}
+                    </span>
+                    {manage ? (
+                      <>
+                        <div style={{ width: 150 }}>
+                          <Select
+                            size="sm"
+                            aria-label={t("missions.share.roleOf", { name: p.name })}
+                            value={p.role}
+                            onValueChange={(v) =>
+                              void run(() => api.missions.setParticipant(org.id, mission.id, p.userId, v, true))
+                            }
+                            options={roleOptions}
+                          />
+                        </div>
+                        <MoreMenu label={t("missions.share.more", { name: p.name })}>
+                          {mission.role === "owner" && (
+                            <MenuItem icon="arrowRight" onSelect={() => setHanding({ userId: p.userId, name: p.name })}>
+                              {t("missions.share.handOver")}
+                            </MenuItem>
+                          )}
+                          {mission.role === "owner" && <MenuSeparator />}
+                          <MenuItem
+                            icon="trash"
+                            onSelect={() =>
+                              void run(
+                                () => api.missions.removeParticipant(org.id, mission.id, p.userId),
+                                t("missions.share.removed", { name: p.name }),
+                              )
+                            }
+                          >
+                            {t("missions.share.remove")}
                           </MenuItem>
-                        )}
-                        {mission.role === "owner" && <MenuSeparator />}
-                        <MenuItem
-                          icon="trash"
-                          onSelect={() =>
-                            void run(
-                              () => api.missions.removeParticipant(org.id, mission.id, p.userId),
-                              t("missions.share.removed", { name: p.name }),
-                            )
-                          }
-                        >
-                          {t("missions.share.remove")}
-                        </MenuItem>
-                      </MoreMenu>
-                    </>
-                  ) : (
-                    <span className="mi-hint">{t(`missions.share.${p.role}`)}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
+                        </MoreMenu>
+                      </>
+                    ) : (
+                      <span className="mi-hint">{t(`missions.share.${p.role}`)}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
             {list && list.participants.length === 0 && <p className="mi-hint">{t("missions.share.onlyOwner")}</p>}
-            <div className="mi-notes ac-iconline">
-              <Icon name="lock" size={14} />
-              <span>{t("missions.share.seeing")}</span>
-            </div>
           </DialogBody>
         </Locked>
         <DialogFooter>
@@ -763,10 +749,6 @@ export function ShareMissionDialog({
                 <Switch id={lendId} checked={lend} onCheckedChange={setLend} />
               </div>
             )}
-            <div className="mi-notes ac-iconline">
-              <Icon name="info" size={14} />
-              <span>{t("missions.share.handNote")}</span>
-            </div>
           </DialogBody>
         </Locked>
         <DialogFooter>
@@ -803,7 +785,7 @@ function JoinRequests({ mission, enabled }: { mission: Mission; enabled: boolean
     );
   };
   return (
-    <>
+    <section aria-label={t("missions.join.title", { count: list.length })}>
       <GroupHeading level={3} title={t("missions.join.title", { count: list.length })} />
       <ul className="mi-people">
         {list.map((r) => (
@@ -830,6 +812,6 @@ function JoinRequests({ mission, enabled }: { mission: Mission; enabled: boolean
           </li>
         ))}
       </ul>
-    </>
+    </section>
   );
 }

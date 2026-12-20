@@ -127,6 +127,23 @@ test("a thread reply, socket first or POST first: out of the channel, once in th
   }
 });
 
+test("a first reply the server moved to a file's comments (ADR 0199) leaves the conversation it was written in", async () => {
+  for (const socketFirst of [true, false]) {
+    const s = setup();
+    s.qc.setQueryData(keys.messages("o1", "c1"), []);
+    s.qc.setQueryData(keys.messages("o1", "file"), []);
+    s.send("k1", "root");
+    await s.tick();
+    expect(ids(s.list())).toEqual(["local-k1:pending"]);
+    const moved = server("k1", { channelId: "file" });
+    if (socketFirst) cacheMessage(s.qc, "o1", moved);
+    s.answer.resolve(moved);
+    await s.tick();
+    expect(ids(s.list())).toEqual([]);
+    expect(ids(s.qc.getQueryData<Message[]>(keys.messages("o1", "file")) ?? [])).toEqual(["real-k1"]);
+  }
+});
+
 test("a read made before my message was written, answered after its copy came live, keeps that copy", async () => {
   const s = setup();
   s.qc.setQueryData(keys.messages("o1", "c1"), []);

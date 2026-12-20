@@ -13,7 +13,7 @@ import { useToast } from "@/lib/toast";
 import { CardHead, useAgentEdit } from "./context";
 
 /**
- * Ferramentas e acesso → Bancos de dados (ADR 0039): one row per database of
+ * Aplicativos → Bancos de dados (ADR 0039): one row per database of
  * the organization, "Sem acesso" or "Ler", and the rules. Each database
  * saves on its own ("Salvar"), outside the page's save bar, like email.
  */

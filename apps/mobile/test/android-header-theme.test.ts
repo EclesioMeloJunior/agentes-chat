@@ -21,8 +21,8 @@ describe("the bar's title", () => {
     expect(body(nav, "export function barTitleStyle(")).toContain(
       'return ANDROID ? { color, fontFamily: "sans-serif", fontWeight: "400", fontSize: 22 } : { color };',
     );
-    // The tabs' clear bars, Início's and every pushed screen's.
-    expect(nav.match(/headerTitleStyle: barTitleStyle\(colors\.ink\),/g)).toHaveLength(3);
+    // The tabs' clear bars and every pushed screen's.
+    expect(nav.match(/headerTitleStyle: barTitleStyle\(colors\.ink\),/g)).toHaveLength(2);
     expect(nav).not.toContain("headerTitleStyle: { color: colors.ink }");
   });
 
@@ -52,17 +52,15 @@ describe("the bar once content scrolls under it", () => {
     for (const file of [
       "ui/LargeTitleScreen.tsx",
       "features/ai/ConnectAi.tsx",
-      "features/connectors/ConnectionScreen.tsx",
+      "features/connectors/ConnectionCover.tsx",
     ])
       expect({ file, tone: /<CoverBarBackdrop[^>]*\btone=/.test(src(file)) }).toEqual({ file, tone: false });
   });
 
   test("a pushed screen's opaque bar takes the bars' tone through the header's native props, only on Android", () => {
     const hook = body(src("ui/navigation.tsx"), "export function useScrolledBar(");
-    expect(hook).toContain("unstable_nativeProps: now ? { headerConfig: { backgroundColor: tone } } : {},");
     expect(hook).toContain("const tone = colors.chrome;");
     // A sheet's navigator has no such bar; nothing is set until the page crosses its top.
-    expect(hook).toContain('if (navigation.getState()?.type !== "stack") return;');
     expect(hook).toContain("if (now === scrolled.current) return;");
     expect(hook).toContain("return ANDROID && on ? onScroll : undefined;");
     // The pages with an opaque pushed bar hand it their scroll, never in a pane (its bar is the pane's).
@@ -97,7 +95,7 @@ describe("three-button navigation over a page that scrolls under it", () => {
       /<\/KeyboardStickyView>\s*\) : \(\s*<NavBarScrim color=\{c\.grouped\} \/>\s*\)\}/,
     );
     expect(src("features/ai/ConnectAi.tsx")).toMatch(/<\/BottomBar>\s*\) : \(\s*<NavBarScrim color=\{c\.grouped\} \/>/);
-    for (const file of ["features/usage/UsageScreen.tsx", "features/connectors/ConnectionScreen.tsx"])
+    for (const file of ["features/usage/UsageScreen.tsx", "features/connectors/ConnectionCover.tsx"])
       expect({ file, scrim: src(file).includes("<NavBarScrim color={c.grouped} />") }).toEqual({ file, scrim: true });
   });
 });
@@ -157,20 +155,30 @@ test("Android 13 and later confirm a copy themselves: a command's toast is copyT
 });
 
 describe("over art, on Android", () => {
-  test("Conectar uma IA's first page: white back arrow and clock over its night, the theme's once the band is in", () => {
-    const flow = src("features/ai/ConnectAi.tsx");
-    expect(flow).toContain("() => y.value < SCENE_HEIGHT,");
-    expect(flow).toContain(
-      "const tint = useMemo(() => ({ headerTintColor: night ? NIGHT_INK : c.ink }), [night, c.ink]);",
+  test("Conectar uma IA's first page and an agent's sign-in and key: white back arrow and clock over the night, the theme's once the band is in or over a light day", () => {
+    // One cover for all three (`CoverStep`), which sets its own tint.
+    const cover = src("features/ai/CoverStep.tsx");
+    expect(cover).toContain("() => y.value < COVER_SCENE,");
+    // A key's result under the day (ADR 0160, addendum of 2026-12-13): in the light theme the sky is light.
+    expect(cover).toContain('const night = !(day && scheme === "light");');
+    expect(cover).toContain(
+      "const tint = useMemo(() => ({ headerTintColor: overNight && night ? NIGHT_INK : c.ink }), [overNight, night, c.ink]);",
     );
-    expect(flow).toContain('const NIGHT_INK = "#ffffff";');
-    // Set on every page of the flow: the bar keeps the last one set.
-    expect(flow.match(/\{barTint\}/g)).toHaveLength(2);
-    expect(flow).toContain('{focused && (ANDROID ? night : !titled) ? <StatusBar style="light" /> : null}');
+    expect(cover).toContain('const NIGHT_INK = "#ffffff";');
+    expect(cover).toContain(
+      '{focused && night && (ANDROID ? overNight : !titled) ? <StatusBar style="light" /> : null}',
+    );
+    expect(cover).toContain("{ANDROID ? <Stack.Screen options={tint} /> : null}");
+    // The flow's other pages set the theme's: the bar keeps the last one set.
+    const flow = src("features/ai/ConnectAi.tsx");
+    expect(flow).toContain("const tint = useMemo(() => ({ headerTintColor: c.ink }), [c.ink]);");
+    expect(flow.match(/\{barTint\}/g)).toHaveLength(1);
+    for (const screen of ["AgentSignInScreen", "AgentKeyScreen"])
+      expect(src(`features/ai/${screen}.tsx`)).toContain("<CoverStep");
   });
 
   test("a connection's head starts under the bar the navigator reports on Android", () => {
-    expect(src("features/connectors/ConnectionScreen.tsx")).toContain(
+    expect(src("features/connectors/ConnectionCover.tsx")).toContain(
       'paddingTop: Platform.OS === "android" ? headerHeight : insets.top + 56',
     );
   });

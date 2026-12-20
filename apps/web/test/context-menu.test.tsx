@@ -5,7 +5,7 @@ setupDom();
 
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { messageLink } from "@/components/MessageMore";
-import { type MenuEntry, setMenuLook, tidy, toSystem } from "@/lib/context-menu";
+import { copyText, keepsSystemMenu, type MenuEntry, setMenuLook, tidy, toSystem } from "@/lib/context-menu";
 import { createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -49,6 +49,45 @@ beforeAll(() => {
     configurable: true,
     value: { writeText: async (s: string) => void copied.push(s) },
   });
+});
+
+test("an HTTP page copies the requested text during the click and never confirms an unavailable clipboard", async () => {
+  const clipboard = navigator.clipboard;
+  const exec = document.execCommand;
+  const results: string[] = [];
+  const done = () => results.push("copied");
+  const failed = () => results.push("failed");
+  const dispatch = () => {
+    const event = new Event("copy", { cancelable: true });
+    Object.assign(event, { clipboardData: { setData: (type: string, value: string) => results.push(type, value) } });
+    document.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  try {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+    document.execCommand = (name) => name === "copy" && dispatch();
+    await copyText("public address", done, failed);
+    expect(dispatch()).toBe(false);
+    expect(results).toEqual(["text/plain", "public address", "copied"]);
+    document.execCommand = () => false;
+    await copyText("blocked", done, failed);
+    expect(dispatch()).toBe(false);
+    document.execCommand = () => true; // The command ran without a writable copy event.
+    await copyText("missing", done, failed);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          throw new Error("denied");
+        },
+      },
+    });
+    await copyText("denied", done, failed);
+    expect(results.slice(3)).toEqual(["failed", "failed", "failed"]);
+  } finally {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
+    document.execCommand = exec;
+  }
 });
 
 const messageOf = (text: string) => {
@@ -172,6 +211,18 @@ describe("right click on a message", () => {
     expect(copied.length).toBe(before);
   });
 
+  test("in the app: empty space has no menu, neither ours nor the web view's Back and Reload", async () => {
+    const drawn = inTheApp();
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seedState()) });
+    await settle(8);
+    const page = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 60 });
+    await act(async () => void document.body.dispatchEvent(page));
+    await settle(2);
+    expect(page.defaultPrevented).toBe(true);
+    expect(screen().queryByRole("menu")).toBeNull();
+    expect(drawn).toEqual([]);
+  });
+
   test("in the browser: a message gets our menu too; empty space keeps the browser's", async () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(seedState()) });
     await settle(8);
@@ -196,5 +247,19 @@ describe("the Mac's menu bar", () => {
     await act(async () => win().__agentesMenu?.("goTasks"));
     await settle(4);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/issues`);
+  });
+});
+
+describe("where the browser keeps its own menu", () => {
+  test("a picture or a video inside something with its own menu (a call's tile) gets that menu; elsewhere the browser's", () => {
+    document.body.innerHTML =
+      '<div data-own-menu><img alt="" id="face"><video id="camera"></video><input id="field"></div><img alt="" id="photo">';
+    const at = (id: string) => document.getElementById(id);
+    expect(keepsSystemMenu(at("face"))).toBe(false);
+    expect(keepsSystemMenu(at("camera"))).toBe(false);
+    // Typing keeps spelling and paste wherever it is.
+    expect(keepsSystemMenu(at("field"))).toBe(true);
+    expect(keepsSystemMenu(at("photo"))).toBe(true);
+    document.body.innerHTML = "";
   });
 });

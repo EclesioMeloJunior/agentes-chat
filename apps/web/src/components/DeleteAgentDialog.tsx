@@ -4,16 +4,16 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { matchesName } from "@agenteschat/client/lib/text";
 import { Button, Dialog, DialogBody, DialogFooter, Field, Icon, Input, Locked } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { useOrg } from "@/components/org-context";
 import { useToast } from "@/lib/toast";
 
 /**
- * Deleting an agent for good (ADR 0082), from its page or, archived, from Equipe: what goes and what stays, then its
- * name typed to confirm. `onDeleted` runs after the toast,
- * before the dialog closes.
+ * Deleting an agent for good (ADR 0082), from its page, its right click or, archived, from Equipe: what goes and what
+ * stays, then its name typed to confirm. `onDeleted` runs after the toast, before the dialog closes.
  */
 export function DeleteAgentDialog({
   agent,
@@ -100,5 +100,34 @@ export function DeleteAgentDialog({
         </DialogFooter>
       </form>
     </Dialog>
+  );
+}
+
+type Deleting = { id: string; name: string };
+const DeleteAgentContext = createContext<((agent: Deleting) => void) | null>(null);
+
+/** Opens "Apagar agente" for an agent; null outside the workspace shell. */
+export const useDeleteAgentDialog = () => useContext(DeleteAgentContext);
+
+/**
+ * One delete dialog for the workspace: an agent's right click opens it wherever the agent shows (the sidebar, a
+ * message, its card). Deleted while its conversation or page was open, the workspace opens instead.
+ */
+export function DeleteAgentProvider({ children }: { children: ReactNode }) {
+  const { org } = useOrg();
+  const navigate = useNavigate();
+  const router = useRouter();
+  const [agent, setAgent] = useState<Deleting | null>(null);
+  const open = useMemo(() => (a: Deleting) => setAgent({ id: a.id, name: a.name }), []);
+  const leave = (id: string) => {
+    const path = router.state.location.pathname;
+    if (path.includes(`/dm/agent/${id}`) || path.includes(`/agents/${id}`))
+      void navigate({ to: "/org/$orgId", params: { orgId: org.id } });
+  };
+  return (
+    <DeleteAgentContext.Provider value={open}>
+      {children}
+      <DeleteAgentDialog agent={agent} onClose={() => setAgent(null)} onDeleted={() => agent && leave(agent.id)} />
+    </DeleteAgentContext.Provider>
   );
 }

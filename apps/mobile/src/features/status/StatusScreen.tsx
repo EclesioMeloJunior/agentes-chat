@@ -16,35 +16,31 @@ import {
   GroupedList,
   GroupedRow,
   Icon,
-  MEDIA_ROW,
-  MediaRow,
   PresenceBadge,
   PressScale,
   SCREEN_X,
   Text,
   useTheme,
   useToast,
-  WithPresence,
 } from "@/ui";
 import { chooseAction, Gap, SettingsPage } from "../settings/parts";
-import { Face } from "../shared/Face";
-import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
+import { useMeId, useOrgId } from "../shared/hooks";
 import { SheetTitle } from "../shared/PromptForm";
 import { ActionList, successHaptic, tapHaptic } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 import { useLeavePage } from "../shared/SplitPanes";
 import { useMyPerson } from "./hooks";
-import { draftOf, inputOf, isSuggestion, lineText, STATUS_EMOJIS, type StatusDraft, type UntilPick } from "./logic";
+import { draftOf, inputOf, isSuggestion, STATUS_EMOJIS, type StatusDraft, type UntilPick } from "./logic";
 
 /** A line is at most this long (the server's limit). */
 const TEXT_MAX = 100;
 
 /**
- * Status (ADR 0084), pushed from Você on the grouped gray, "Salvar" in the bar: how people see you (a preview that
- * follows the draft), the line with its emoji key and ✕, the suggestions (each fills the line, its emoji, when it
- * clears and how you appear), "Limpar depois de" (with a line), "Aparecer como" (Online, Ausente, Ocupado, Oculto)
- * and "Limpar status" when one is saved. The emoji is picked in its grid's sheet, the end in the app's short menu; the
- * line sits in a grouped card as every field does, the suggestions are the app's chips.
+ * Status (ADR 0084), pushed from Você on the grouped gray, "Salvar" in the bar: the line with its emoji key and ✕, the
+ * suggestions (each fills the line, its emoji, when it clears and how you appear), "Limpar depois de" (with a line),
+ * "Aparecer como" (Online, Ausente, Ocupado, Oculto) and "Limpar status" when one is saved. The emoji is picked in its
+ * grid's sheet, the end in the app's short menu; the line sits in a grouped card as every field does, the suggestions
+ * are the app's chips.
  */
 export function StatusScreen() {
   return (
@@ -60,7 +56,6 @@ function StatusEditor() {
   const orgId = useOrgId();
   const meId = useMeId();
   const me = useMyPerson();
-  const dir = useDirectory();
   const toast = useToast();
   const sheet = useSheet();
   const set = useSetMyStatus(orgId, meId ?? undefined);
@@ -70,9 +65,7 @@ function StatusEditor() {
   const d = draft ?? draftOf(me);
   const edit = (patch: Partial<StatusDraft>) => setDraft((prev) => ({ ...(prev ?? draftOf(me)), ...patch }));
   const language = i18n.language || "en";
-  const shown = presenceOfAvailability(d.availability);
   const text = d.text.trim();
-  const name = me?.name ?? (meId ? dir.memberById.get(meId)?.name : undefined) ?? "";
 
   // Saving goes back at once (your row changes at once, `useSetMyStatus`); the answer comes as a toast.
   const save = () => {
@@ -164,28 +157,6 @@ function StatusEditor() {
       title={t("mobile.status.title")}
       action={{ label: t("common.save"), onPress: save, disabled: !meId || !me }}
     >
-      <Gap />
-      {/* How people see you, as you edit: what it is over the row, your face and name on one line, your status under. */}
-      <GroupedList>
-        <View style={styles.preview}>
-          <Text variant="caption" tone="faint">
-            {d.availability === "hidden" ? t("presence.hiddenPreview") : t("presence.howOthersSee")}
-          </Text>
-          <MediaRow
-            face={
-              <WithPresence size={MEDIA_ROW.card.face} presence={shown} ring={c.raised}>
-                <Face who={meId ? { type: "person", id: meId } : null} size={MEDIA_ROW.card.face} live={false} />
-              </WithPresence>
-            }
-            name={name}
-          >
-            <Text variant="small" tone="muted">
-              {text ? lineText({ emoji: d.emoji, text }) : t(`presence.${shown}`)}
-            </Text>
-          </MediaRow>
-        </View>
-      </GroupedList>
-
       <GroupedHeader>{t("mobile.status.doing")}</GroupedHeader>
       <GroupedList>
         <View style={styles.field}>
@@ -267,8 +238,8 @@ function StatusEditor() {
                 </View>
               }
               label={t(`presence.${p}`)}
-              sub={t(`presence.help.${a}`)}
-              subLines={2}
+              // Only Invisible needs its line: the other names say what they are.
+              {...(a === "hidden" ? { sub: t(`presence.help.${a}`), subLines: 3 } : {})}
               checked={d.availability === a}
               onPress={() => edit({ availability: a })}
             />
@@ -289,7 +260,6 @@ function StatusEditor() {
 }
 
 const styles = StyleSheet.create({
-  preview: { gap: 8, paddingHorizontal: 16, paddingVertical: 14 },
   // The line inside its grouped card: the emoji's key, the words, the ×.
   field: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6, paddingLeft: 6, paddingRight: 12 },
   key: { width: 38, height: 38, borderRadius: 11 },

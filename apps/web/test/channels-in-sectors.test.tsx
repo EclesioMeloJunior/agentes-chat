@@ -48,7 +48,7 @@ const go = async (state: State = acme(), { api = createFakeApi(state), channel =
 const nav = () => screen().getByRole("navigation", { name: "Navegação do workspace" });
 /** A channel's row, in sight or not (a hidden one has no accessible name to find it by). */
 const channel = (name: string) => {
-  const row = nav().querySelector(`a.sidebar__item[title="#${name}"]`);
+  const row = nav().querySelector(`a.sidebar__item [data-tip-whole="#${name}"]`)?.closest("a");
   if (!row) throw new Error(`no #${name} in the sidebar`);
   return row;
 };

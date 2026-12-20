@@ -123,9 +123,10 @@ export function cleanWebsite(raw: string | undefined | null): string {
   return origin;
 }
 
+/** A login with no match said works on its whole site: sign-in pages are often on another subdomain. */
 export function cleanMatch(match: unknown): VaultMatch {
-  if (match === undefined || match === null || match === "exact") return "exact";
-  if (match === "site") return "site";
+  if (match === undefined || match === null || match === "site") return "site";
+  if (match === "exact") return "exact";
   throw new ValidationError("Unknown match", "vault.invalid");
 }
 

@@ -55,20 +55,11 @@
   flex: none;
   color: var(--muted);
 }
+/* No AI to think with: the plug in the waiting tone, as the "No AI" chip has it. */
+.mp-trigger__none {
+  color: var(--attention);
+}
 
-/* The dialog: the agent's sky at its top, scrolling inside past its room. */
-.ac-dialog.mp {
-  padding: 0;
-  overflow: hidden auto;
-}
-/* Still reading: the picker's own shape (its AIs, its account, its models, its effort), so nothing jumps. */
-.mp__loading .ac-skeleton-group {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding-block: var(--space-3) var(--space-4);
-}
 .mp__body {
   display: flex;
   flex-direction: column;
@@ -101,12 +92,6 @@
   gap: 6px;
   margin-top: var(--space-3);
 }
-/* The kit's split at the small size, as the git button: the AI's name, a line, its account (which opens the rest). */
-.mp__who.ac-split {
-  --split-r: var(--control-r-sm);
-  max-width: 100%;
-  height: var(--control-h-sm);
-}
 .mp__ai {
   flex: none;
   display: inline-flex;
@@ -127,10 +112,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.mp__account > .ac-icon {
-  flex: none;
-  color: var(--muted);
 }
 .mp__usage {
   color: var(--muted);
@@ -160,12 +141,6 @@
 /* Their names start on the line the AI's name does: the rows' own inset taken from the column's. */
 .mp__body > .mp__models {
   margin-inline: calc(var(--space-3) - var(--menu-item-px));
-}
-.mp__model[data-refused] .ac-menu__label {
-  opacity: 0.55;
-}
-.mp__model .ac-menu__label {
-  flex: 1;
 }
 .mp__model-name {
   overflow-wrap: anywhere;
@@ -197,9 +172,71 @@
   color: var(--muted);
 }
 
-/* A phone's header: the mark alone (its words are the button's name), so the header's glyphs keep their line. */
+/* A header with no room for the AI's words (`form` "mark", DmPage's `DmHeadLine`): its mark alone, as one of the
+   header's glyphs (their 32 box, the plate under the pointer or while open), so the name and its line keep their room.
+   The words stay laid out, clipped rather than removed: the product's tip says them whole (`data-tip-whole`), and the
+   read-only label, with no name of its own, keeps them for screen readers. The button's name is its `aria-label`. */
+.channel__acts :is(.mp-trigger, .mp-label)[data-form="mark"] {
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h-sm);
+  min-height: var(--control-h-sm);
+  padding: 0;
+  border-radius: var(--control-r-sm);
+  background: none;
+  box-shadow: none;
+}
+.channel__acts :is(.mp-trigger, .mp-label)[data-form="mark"] > * {
+  translate: none;
+}
+.channel__acts .mp-trigger[data-form="mark"] > .mp-trigger__chevron {
+  display: none;
+}
+.channel__acts :is(.mp-trigger, .mp-label)[data-form="mark"] > .mp-label__text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.channel__acts .mp-trigger[data-form="mark"]:is(:hover, :active, [aria-expanded="true"]) {
+  background: var(--plate);
+  box-shadow: none;
+}
+/* A phone's header: the mark alone whatever its line measured. The forms above wait for the line to be measured
+   (`useLineFit`), and a layout without the app's script would draw the words there, three lines tall. */
 @media (max-width: 560px) {
-  .channel__acts .mp-trigger .mp-label__text {
+  .channel__acts :is(.mp-trigger, .mp-label) {
+    align-items: center;
+    justify-content: center;
+    width: var(--control-h-sm);
+    min-height: var(--control-h-sm);
+    padding: 0;
+    border-radius: var(--control-r-sm);
+    background: none;
+    box-shadow: none;
+  }
+  .channel__acts :is(.mp-trigger, .mp-label) > * {
+    translate: none;
+  }
+  .channel__acts .mp-trigger > .mp-trigger__chevron {
+    display: none;
+  }
+  .channel__acts :is(.mp-trigger, .mp-label) > .mp-label__text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .channel__acts .mp-trigger:is(:hover, :active, [aria-expanded="true"]) {
+    background: var(--plate);
+    box-shadow: none;
+  }
+  /* The DM's line under the name (DmPage) keeps only what the agent is. */
+  .channel__topic-tail {
     display: none;
   }
 }

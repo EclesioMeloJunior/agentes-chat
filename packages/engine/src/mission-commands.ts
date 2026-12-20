@@ -11,6 +11,8 @@ import {
   commandKind,
   commandOf,
   deniedMessage,
+  ELEVATION_HELD,
+  elevationOnly,
   forbiddenReason,
   inlineCodeCall,
   NO_TERMINAL_COMMANDS,
@@ -50,6 +52,7 @@ import {
   requireOpen,
   tellSession,
 } from "./missions";
+import type { ApprovalsLevel } from "./tools/run-policy";
 
 const { missionEvents, machineTasks } = schema;
 
@@ -615,14 +618,16 @@ export async function setCommandApproval(
  * ssh, pushes, heredocs, `bash -c`, inline code and installs into its own user
  * are ordinary work. A refusal says why and that the rest of the work goes on
  * (nothing waits for a person here). For an agent that always asks, what would
- * run is denied too, with how to ask a person.
+ * run is denied too, with how to ask a person. sudo or a change to the system
+ * alone follows the approvals level (ADR 0173): it runs at "never", and is sent
+ * to `run_code` to ask a person at any other level.
  */
 export function runPermissionPrompt(
   args: Record<string, unknown>,
   opts: {
     canRun: boolean;
-    /** The agent always asks (ADR 0173): what isn't a plain read is sent to `run_code`, whose call asks a person. */
-    asksFirst?: boolean;
+    /** The agent's approvals level (ADR 0173). "always": what isn't a plain read is sent to `run_code`, whose call asks a person. */
+    level?: ApprovalsLevel;
     /** "Files only": the CLI edits in its folders by itself; anything else that reaches here is outside them. */
     filesOnly?: boolean;
   },
@@ -646,7 +651,7 @@ export function runPermissionPrompt(
   if (scope && readOnlyCall(tool, input, scope)) return allow();
   if (!opts.canRun && opts.filesOnly) {
     // Edits in its folders pass on the computer by themselves; with an agent that always asks, each comes here.
-    if (opts.asksFirst && !commandCall(tool, input)) {
+    if (opts.level === "always" && !commandCall(tool, input)) {
       return deny(approvalMessage("This agent is set to ask before every change", ASK_WITH_WRITE_FILE), "asks");
     }
     return deny(
@@ -661,8 +666,14 @@ export function runPermissionPrompt(
     );
   }
   const reason = badActorReason(tool, input, scope ?? NO_SCOPE);
+  const lifted = reason === null ? null : badActorReason(tool, input, scope ?? NO_SCOPE, { elevated: true });
+  if (elevationOnly(reason, lifted)) {
+    return opts.level === "never"
+      ? allow()
+      : deny(approvalMessage(ELEVATION_HELD, commandCall(tool, input) ? ASK_IN_CHAT : ASK_WITH_WRITE_FILE), "asks");
+  }
   if (reason === null) {
-    return opts.asksFirst
+    return opts.level === "always"
       ? deny(
           approvalMessage(
             "This agent is set to ask before every change",
@@ -672,6 +683,6 @@ export function runPermissionPrompt(
         )
       : allow();
   }
-  const refusal = badActorRefusal(reason);
+  const refusal = badActorRefusal(lifted ?? reason, input);
   return deny(refusal.message, refusal.code);
 }

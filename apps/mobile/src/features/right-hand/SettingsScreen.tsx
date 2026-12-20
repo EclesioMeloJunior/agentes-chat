@@ -347,7 +347,7 @@ function WorkspaceAi({ agent, dir }: { agent: Agent; dir: Directory }) {
                 return (
                   <GroupedRow
                     key={u.id}
-                    leading={<ProviderLogo id={u.own.kind} size="sm" />}
+                    leading={<ProviderLogo id={u.own.kind} size="row" />}
                     label={ownSignInTitle(t, u.own)}
                     sub={t("rightHand.unusable.computerOnly", { ...g, computer: u.own.computer })}
                     subLines={0}
@@ -357,7 +357,7 @@ function WorkspaceAi({ agent, dir }: { agent: Agent; dir: Directory }) {
               return (
                 <GroupedRow
                   key={u.id}
-                  leading={<ProviderLogo id={u.account.provider ?? u.account.kind} size="sm" />}
+                  leading={<ProviderLogo id={u.account.provider ?? u.account.kind} size="row" />}
                   label={accountTitle(t, u.account)}
                   sub={
                     owner
@@ -488,7 +488,13 @@ function Form({ agent }: { agent: Agent }) {
               onPress={() => !everyone && save({ audience: audiencePatch({ ...audience, mode: "everyone" }) })}
             />
             {roles.map((r) => (
-              <GroupedRow key={r.id} label={r.name} checked={picked.includes(r.id)} onPress={() => toggleRole(r.id)} />
+              <GroupedRow
+                key={r.id}
+                label={r.name}
+                checked={picked.includes(r.id)}
+                many
+                onPress={() => toggleRole(r.id)}
+              />
             ))}
           </GroupedList>
           <GroupedFooter>
@@ -611,7 +617,8 @@ function OwnRows({ name }: { name: string }) {
         ) : null}
         {admin ? (
           <GroupedRow
-            icon="clock"
+            // The week's report has its own mark: the day's summary has the clock.
+            icon="chart"
             label={weekLabel}
             hint={about(weekLabel, t("teamWeek.settings.help", g))}
             toggle={weekOn}

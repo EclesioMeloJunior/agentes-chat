@@ -13,7 +13,7 @@ import {
   useWorkspaceLimits,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatShortDate } from "@agenteschat/client/lib/format";
+import { formatShortDate, heldWhole } from "@agenteschat/client/lib/format";
 import { useHeldWhile } from "@agenteschat/client/lib/hold";
 import {
   INVITE_LINK_DEFAULTS,
@@ -31,6 +31,7 @@ import { overLimitText } from "@agenteschat/client/lib/message-length";
 import { aiStateOf, onlyOwnerReplies } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
 import { playSound } from "@agenteschat/client/lib/sounds";
+import { breaksAfterSlashes } from "@agenteschat/client/lib/text";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -56,7 +57,7 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
-import { usePlanHold } from "../ai/parts";
+import { Note, usePlanHold } from "../ai/parts";
 import { Page } from "../me/parts";
 import { Gap } from "../settings/parts";
 import { useColors, useMeId } from "../shared/hooks";
@@ -108,10 +109,21 @@ export function InvitePeopleScreen() {
   const params = useLocalSearchParams<{ emails?: string; channel?: string; role?: string; family?: string }>();
   // Family or friends, in a personal workspace: the form's own step, pushed over the question (ADR 0159 §4).
   const family = params.family === "1";
+  // Who may not invite suggests someone, as on Members: the lock says why, the row is the way on.
   if (!allowed)
     return (
       <Page title={t("members.inviteTitle")}>
-        <GroupedFooter>{t("common.notAllowed")}</GroupedFooter>
+        <Note icon="lock" inset>
+          {t("common.notAllowed")}
+        </Note>
+        <Gap />
+        <GroupedList>
+          <GroupedRow
+            icon="plus"
+            label={t("members.suggest.button")}
+            onPress={() => router.replace("/suggest-person")}
+          />
+        </GroupedList>
       </Page>
     );
   if (held)
@@ -334,12 +346,7 @@ function InviteForm({ family }: { family: boolean }) {
         <>
           <Gap />
           <GroupedList>
-            <GroupedField
-              key="to"
-              stacked
-              label={t("invites.to")}
-              hint={{ name: t("common.about", { label: t("invites.to") }), text: t("members.dialog.pasteHelp") }}
-            >
+            <GroupedField key="to" stacked label={t("invites.to")}>
               {draft.addresses.length > 0 ? (
                 <TokenWrap>
                   {draft.addresses.map((a) => {
@@ -513,7 +520,14 @@ function LinkMode({
       <GroupedList>
         {shown || renewing
           ? [
-              <GroupedRow key="url" icon="link" label={shown?.url ?? ADDRESS_PENDING} labelLines={0} faint={!shown} />,
+              // Broken after its slashes, never at a hyphen.
+              <GroupedRow
+                key="url"
+                icon="link"
+                label={shown ? breaksAfterSlashes(heldWhole(shown.url)) : ADDRESS_PENDING}
+                labelLines={0}
+                faint={!shown}
+              />,
               <GroupedRow
                 key="copy"
                 icon={copied ? "check" : "copy"}

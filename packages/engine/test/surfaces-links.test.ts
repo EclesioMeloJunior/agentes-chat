@@ -13,8 +13,13 @@ import {
   PENDING_LINK_MS,
   removeLink,
   revokeUserApps,
+  senderWorkspaces,
+  setNudge,
   setSurface,
   setUserBlocked,
+  surfaceWorkspaces,
+  switchLinkWorkspace,
+  switchSenderWorkspace,
   undoSurfaceLink,
   unlinkExternal,
 } from "../src";
@@ -88,7 +93,9 @@ test("wrong, used and expired codes answer the same", async () => {
   await f.db
     .update(schema.verifications)
     .set({ expiresAt: new Date(Date.now() - 1000) })
-    .where(eq(schema.verifications.value, JSON.stringify({ userId: f.owner.id, orgId: f.org.id })));
+    .where(
+      eq(schema.verifications.value, JSON.stringify({ userId: f.owner.id, orgId: f.org.id, surface: "example chat" })),
+    );
   for (const code of [used, expired, "AAAA-AAAA", "nonsense!"]) {
     expect(await errorOf(claim(code, "sender-other"))).toBe("surface.code_gone");
   }
@@ -145,14 +152,9 @@ test("confirm makes the link active, tells the apps, and writes one linked deliv
   expect(await errorOf(confirmLink(deps(), f.owner.id, link.id))).toBe("surface.link_gone");
 });
 
-test("a sender active for one account: another's claim is taken (code unspent); the owner's second claim moves it", async () => {
-  const bea = await addMember(f.db, f.org.id, "member", "bea");
+test("a sender active for one account: the owner's second claim moves its link to the code's workspace", async () => {
   const first = await claim(await codeOf());
   await confirmLink(deps(), f.owner.id, first.link.id);
-  const beaCode = await codeOf(bea.id);
-  expect(await errorOf(claim(beaCode))).toBe("surface.taken");
-  // Still unspent: the same code works for a sender nobody holds.
-  expect(await errorOf(claim(beaCode, "sender-bea"))).toBe("ok");
 
   const { organization: other } = await createOrganization(f.db, f.owner.id, { name: "Beta", context: "Beta." });
   const second = await claim(await codeOf(f.owner.id, other.id));
@@ -261,7 +263,7 @@ test("confirm emails the account once that the surface was linked, with a single
   const token = url.searchParams.get("token") ?? "";
   expect(token.length).toBeGreaterThanOrEqual(40);
   // The workspace assistant's own look, for the picture.
-  expect(sent?.template.assistant).toEqual({ color: "teal", eyes: "happy", accessory: "headset" });
+  expect(sent?.template.assistant).toEqual({ color: "sky", eyes: "round", accessory: "headset" });
 
   const events: RealtimeEvent[] = [];
   f.pubsub.subscribe(userTopic(f.org.id, f.owner.id), (e) => events.push(e));
@@ -325,7 +327,7 @@ test("an identity change emails the account and posts one line in its DM with th
     to: [f.owner.email],
     template: { surface: "Example Chat", display: "+1 555 0100", url: "https://chat.example.com/" },
   });
-  expect(sent?.template.assistant).toEqual({ color: "teal", eyes: "happy", accessory: "headset" });
+  expect(sent?.template.assistant).toEqual({ color: "sky", eyes: "round", accessory: "headset" });
   const lines = (await f.db.select().from(schema.messages)).filter((m) => m.meta.bodyCode === "surfaceUnlinked");
   expect(lines).toHaveLength(1);
   expect(lines[0]?.meta.bodyParams).toEqual({ surface: "Example Chat" });
@@ -334,7 +336,7 @@ test("an identity change emails the account and posts one line in its DM with th
   );
 });
 
-test("two confirms racing for one sender: one links, the other is surface.taken, never an internal error", async () => {
+test("two confirms racing for one sender, each from its own account: both link, never an internal error", async () => {
   const bea = await addMember(f.db, f.org.id, "member", "bea");
   const mine = await claim(await codeOf());
   const hers = await claim(await codeOf(bea.id));
@@ -342,8 +344,181 @@ test("two confirms racing for one sender: one links, the other is surface.taken,
     confirmLink(deps(), f.owner.id, mine.link.id),
     confirmLink(deps(), bea.id, hers.link.id),
   ]);
-  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-  const refused = results.find((r) => r.status === "rejected");
-  expect((refused as PromiseRejectedResult | undefined)?.reason?.code).toBe("surface.taken");
+  expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+  const active = await f.db.select().from(schema.surfaceLinks).where(eq(schema.surfaceLinks.status, "active"));
+  expect(active.map((l) => l.userId).sort()).toEqual([f.owner.id, bea.id].sort());
+});
+
+test("two confirms racing for one account, each from another sender: one link is left, never an internal error", async () => {
+  const mine = await claim(await codeOf());
+  const other = await claim(await codeOf(), "sender-new-phone");
+  const results = await Promise.allSettled([
+    confirmLink(deps(), f.owner.id, mine.link.id),
+    confirmLink(deps(), f.owner.id, other.link.id),
+  ]);
+  // The later one replaces the earlier, which may read that its link is gone by the time it answers.
+  expect(results.some((r) => r.status === "fulfilled")).toBe(true);
+  for (const r of results) if (r.status === "rejected") expect(r.reason?.code).toBe("surface.link_gone");
   expect(await f.db.select().from(schema.surfaceLinks).where(eq(schema.surfaceLinks.status, "active"))).toHaveLength(1);
+});
+
+/** The owner's sender linked in Acme, with nudge settings of their own. */
+async function linkedWithSettings() {
+  const { link } = await claim(await codeOf());
+  await confirmLink(deps(), f.owner.id, link.id);
+  await setNudge(f.db, f.owner.id, link.id, { on: false, afterHours: 8, quietFrom: 21, quietTo: 6 });
+  const seen = new Date(Date.now() - 60_000);
+  await f.db
+    .update(schema.surfaceLinks)
+    .set({ nudgedAt: seen, lastSeenAt: seen })
+    .where(eq(schema.surfaceLinks.id, link.id));
+  const [row] = await links();
+  if (!row) throw new Error("no link");
+  return row;
+}
+
+/** What a move must leave as it was. */
+const settingsOf = (l: typeof schema.surfaceLinks.$inferSelect) => ({
+  nudgeOn: l.nudgeOn,
+  nudgeAfterHours: l.nudgeAfterHours,
+  quietFrom: l.quietFrom,
+  quietTo: l.quietTo,
+  nudgedAt: l.nudgedAt,
+  lastSeenAt: l.lastSeenAt,
+});
+
+const beta = async (ownerId = f.owner.id, name = "Beta") =>
+  (await createOrganization(f.db, ownerId, { name, context: `${name}.` })).organization;
+
+test("switching the workspace in place keeps the link: its id and its nudge settings", async () => {
+  const before = await linkedWithSettings();
+  const other = await beta();
+  const here: RealtimeEvent[] = [];
+  const there: RealtimeEvent[] = [];
+  f.pubsub.subscribe(userTopic(f.org.id, f.owner.id), (e) => here.push(e));
+  f.pubsub.subscribe(userTopic(other.id, f.owner.id), (e) => there.push(e));
+
+  const { view } = await switchLinkWorkspace(deps(), { userId: f.owner.id }, before.id, other.id);
+  expect(view).toMatchObject({ id: before.id, status: "active", orgId: other.id, orgName: "Beta" });
+  expect(view.nudge).toEqual({ on: false, afterHours: 8, quietFrom: 21, quietTo: 6 });
+  const [after] = await links();
+  expect(after?.id).toBe(before.id);
+  expect(after?.orgId).toBe(other.id);
+  expect(after && settingsOf(after)).toEqual(settingsOf(before));
+  const told = { type: "surface_link.changed", linkId: before.id, status: "active" };
+  expect(here).toContainEqual(told);
+  expect(there).toContainEqual(told);
+  // No notice goes out on the surface for it: the service that asked says so itself.
+  expect((await f.db.select().from(schema.surfaceDeliveries)).map((d) => d.kind)).toEqual(["linked"]);
+
+  // From the surface, by the sender, and back: the same link again.
+  const back = await switchSenderWorkspace(deps(), { externalId: SENDER, linkId: before.id, orgId: f.org.id });
+  expect(back).toMatchObject({ orgName: "Acme", locale: "pt-BR", workspaces: 2 });
+  expect((await links()).map((l) => [l.id, l.orgId])).toEqual([[before.id, f.org.id]]);
+});
+
+test("a switch is refused for a workspace the account isn't in, one whose right hand can't talk, and a link that isn't theirs", async () => {
+  const mine = await linkedWithSettings();
+  const bea = await addMember(f.db, f.org.id, "member", "bea");
+  const hers = await beta(bea.id, "Gamma");
+  expect(await errorOf(switchLinkWorkspace(deps(), { userId: f.owner.id }, mine.id, hers.id))).toBe(
+    "surface.no_workspace",
+  );
+  expect(await errorOf(switchSenderWorkspace(deps(), { externalId: SENDER, linkId: mine.id, orgId: hers.id }))).toBe(
+    "surface.no_workspace",
+  );
+
+  // Another account, and another sender, can't move my link, even to a workspace we share.
+  const shared = await beta();
+  await f.db.insert(schema.organizationMembers).values({ orgId: shared.id, userId: bea.id, role: "member" });
+  const beaLink = await claim(await codeOf(bea.id), "sender-bea");
+  await confirmLink(deps(), bea.id, beaLink.link.id);
+  expect(await errorOf(switchLinkWorkspace(deps(), { userId: bea.id }, mine.id, shared.id))).toBe("surface.link_gone");
+  expect(
+    await errorOf(switchSenderWorkspace(deps(), { externalId: "sender-bea", linkId: mine.id, orgId: shared.id })),
+  ).toBe("surface.link_gone");
+  expect(
+    await errorOf(switchSenderWorkspace(deps(), { externalId: "sender-nobody", linkId: mine.id, orgId: shared.id })),
+  ).toBe("surface.unlinked");
+  // A pending link is not one to move.
+  const pending = await claim(await codeOf(), "sender-pending");
+  expect(await errorOf(switchLinkWorkspace(deps(), { userId: f.owner.id }, pending.link.id, shared.id))).toBe(
+    "surface.link_gone",
+  );
+
+  await f.db
+    .update(schema.agents)
+    .set({ archivedAt: new Date() })
+    .where(and(eq(schema.agents.orgId, shared.id), eq(schema.agents.builtin, "right_hand")));
+  expect(await errorOf(switchLinkWorkspace(deps(), { userId: f.owner.id }, mine.id, shared.id))).toBe(
+    "surface.no_assistant",
+  );
+  expect((await activeLinkOf(f.db, f.owner.id))?.orgId).toBe(f.org.id);
+});
+
+test("moving by a new code keeps the nudge settings; a new sender starts with the defaults", async () => {
+  const before = await linkedWithSettings();
+  const other = await beta();
+  const second = await claim(await codeOf(f.owner.id, other.id));
+  await confirmLink(deps(), f.owner.id, second.link.id);
+  const [moved] = await links();
+  expect(moved?.id).toBe(second.link.id);
+  expect(moved?.orgId).toBe(other.id);
+  expect(moved && settingsOf(moved)).toEqual(settingsOf(before));
+
+  const phone = await claim(await codeOf(), "sender-new-phone");
+  await confirmLink(deps(), f.owner.id, phone.link.id);
+  const [fresh] = await links();
+  expect(fresh && settingsOf(fresh)).toEqual({
+    nudgeOn: true,
+    nudgeAfterHours: 4,
+    quietFrom: 22,
+    quietTo: 8,
+    nudgedAt: null,
+    lastSeenAt: null,
+  });
+});
+
+test("the sender's workspaces: only their account's, only where the right hand may talk, with what waits in each", async () => {
+  const mine = await linkedWithSettings();
+  const other = await beta();
+  const closed = await beta(f.owner.id, "Closed");
+  await f.db
+    .update(schema.agents)
+    .set({ archivedAt: new Date() })
+    .where(and(eq(schema.agents.orgId, closed.id), eq(schema.agents.builtin, "right_hand")));
+  const bea = await addMember(f.db, f.org.id, "member", "bea");
+  await beta(bea.id, "Gamma");
+  const waits = (userId: string, count: number, waiting: boolean) => ({
+    orgId: other.id,
+    userId,
+    kind: "agent_reply",
+    groupKey: `test:${crypto.randomUUID()}`,
+    count,
+    waiting,
+  });
+  await f.db
+    .insert(schema.notifications)
+    .values([waits(f.owner.id, 2, false), waits(f.owner.id, 1, true), waits(bea.id, 9, false)]);
+
+  expect(await surfaceWorkspaces(f.db, f.owner.id)).toEqual([
+    { orgId: f.org.id, name: "Acme" },
+    { orgId: other.id, name: "Beta" },
+  ]);
+  const listed = await senderWorkspaces(f.db, SENDER);
+  expect(listed.link.id).toBe(mine.id);
+  expect(listed.locale).toBe("pt-BR");
+  expect(listed.workspaces).toEqual([
+    { orgId: f.org.id, name: "Acme", current: true, unread: 0, waiting: 0 },
+    { orgId: other.id, name: "Beta", current: false, unread: 3, waiting: 1 },
+  ]);
+  expect(await errorOf(senderWorkspaces(f.db, "sender-nobody"))).toBe("surface.unlinked");
+  // Off the list of who may use it: the link stays, and lists nothing.
+  setSurface({
+    id: "example chat",
+    name: "Example Chat",
+    openUrl: "https://chat.example.com/open?text={text}",
+    only: [],
+  });
+  expect(await errorOf(senderWorkspaces(f.db, SENDER))).toBe("surface.unlinked");
 });

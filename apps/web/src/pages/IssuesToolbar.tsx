@@ -163,7 +163,8 @@ export function IssueFilters({
  * "Exibição": the button reads the layout and the grouping ("Quadro · Etapa") and opens the choices: board or list,
  * group by stage, assignee or priority, the order inside each group, what the cards show, which finished tasks show,
  * canceled tasks, groups with no task. Every
- * change is kept for the person in this workspace at once; "Voltar ao padrão" when it differs from the default.
+ * change is kept for the person in this workspace at once, as a person expects, so nothing says it; "Voltar ao padrão"
+ * when it differs from the default.
  */
 export function DisplayButton({
   view,
@@ -195,7 +196,7 @@ export function DisplayButton({
           picture: l,
         }))}
       />
-      <div className="view-options__row">
+      <div className="view-options__row view-options__row--col">
         <span className="view-options__label">{t("issues.display.group")}</span>
         <Segmented
           size="sm"
@@ -264,17 +265,13 @@ export function DisplayButton({
         </label>
         <Switch id={`${id}-empty`} checked={view.hideEmpty} onCheckedChange={(hideEmpty) => onChange({ hideEmpty })} />
       </div>
-      <div className="view-options__foot">
-        <span>
-          <Icon name="check" size={14} />
-          {t("issues.display.saved")}
-        </span>
-        {!isDefaultIssuesView(view) && (
+      {!isDefaultIssuesView(view) && (
+        <div className="view-options__foot">
           <button type="button" className="ac-link view-options__reset" onClick={() => onChange(null)}>
             {t("issues.display.reset")}
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </ViewOptions>
   );
 }

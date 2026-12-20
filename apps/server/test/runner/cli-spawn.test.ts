@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { brainProfileLaunch, claudeBrainArgs } from "../../runner/brain";
 import {
+  CLAUDE_MODELS_ARGS,
   cliSpawn,
   envValue,
   execResult,
@@ -187,6 +188,17 @@ test("a turn on the computer's own key reaches Claude Code on Windows with --set
   // npm's launcher hands `%*` on as written; Node's C runtime splits it back into the same argv.
   expect(line).toContain('"--setting-sources" "" "--tools"');
   expect(splitWindows(line)).toEqual([NPM_SHIM, ...args]);
+});
+
+test("the model-list probe reaches Claude Code on Windows whole: no settings and no MCP servers, no empty argument", () => {
+  expect(CLAUDE_MODELS_ARGS).toContain("--strict-mcp-config");
+  expect(CLAUDE_MODELS_ARGS).not.toContain("--mcp-config");
+  expect(CLAUDE_MODELS_ARGS).not.toContain("");
+  for (const exists of [has(NPM_SHIM), has(NPM_SHIM.replace(/\.cmd$/, ".exe"))]) {
+    const win = cliSpawn(["claude"], CLAUDE_MODELS_ARGS, PATH_WIN, "win32", { exists });
+    const argv = win.windowsVerbatimArguments ? splitWindows((win.args[4] ?? "").slice(1, -1)).slice(1) : win.args;
+    expect(argv.slice(-2)).toEqual(["--strict-mcp-config", "--setting-sources="]);
+  }
 });
 
 test("the Windows lookup: PATHEXT's runnable extensions in its order, quoted and relative entries, full paths", () => {

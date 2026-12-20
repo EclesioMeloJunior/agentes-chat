@@ -117,6 +117,8 @@ export function SearchResultsPanel({
   const card = (hit: SearchHit) => {
     const author = hit.kind === "message" || hit.kind === "action" ? hit.author : null;
     const name = author?.name || hit.title;
+    // "Ir para" ends the name's line: under it the words take the card's whole width, never a column beside them.
+    const jumpable = ws.placeOf(hit.channelIds[0]) && (hit.messageId || hit.channelIds[0] !== channelId);
     return (
       <div key={`${hit.kind}-${hit.sourceId}`} className="search-result">
         <Message
@@ -124,6 +126,24 @@ export function SearchResultsPanel({
           avatar={author ? <ActorAvatar actor={author} name={author.name} /> : undefined}
           author={<b>{name}</b>}
           time={<time dateTime={hit.createdAt}>{clockAt(i18n.language, hit.createdAt)}</time>}
+          aside={
+            jumpable && (
+              <Button
+                variant="link"
+                className="search-result__jump"
+                aria-label={t("searchPage.panel.jumpLabel", { name })}
+                disabled={Boolean(jumping)}
+                loading={Boolean(jumping) && jumping === hit.messageId}
+                onClick={(e) => {
+                  jumpedFrom.current = e.currentTarget;
+                  ws.remember();
+                  jump(hit);
+                }}
+              >
+                {t("searchPage.panel.jump")}
+              </Button>
+            )
+          }
         >
           <MessageText>
             {markTerms(hitText(t, hit), terms).map((s, i) =>
@@ -138,22 +158,6 @@ export function SearchResultsPanel({
             )}
           </MessageText>
         </Message>
-        {ws.placeOf(hit.channelIds[0]) && (hit.messageId || hit.channelIds[0] !== channelId) && (
-          <Button
-            size="sm"
-            className="search-result__jump"
-            aria-label={t("searchPage.panel.jumpLabel", { name })}
-            disabled={Boolean(jumping)}
-            loading={Boolean(jumping) && jumping === hit.messageId}
-            onClick={(e) => {
-              jumpedFrom.current = e.currentTarget;
-              ws.remember();
-              jump(hit);
-            }}
-          >
-            {t("searchPage.panel.jump")}
-          </Button>
-        )}
       </div>
     );
   };

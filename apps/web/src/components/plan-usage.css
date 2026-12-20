@@ -263,16 +263,6 @@ html:not([data-pointer]) .plan-row__place--grip:focus-visible {
 .plan-row__body > .plan-details:last-child {
   margin-bottom: var(--space-2);
 }
-/* The head already says where the plan stands. */
-.plan-row__body .ac-planmeter > .ac-planmeter__state {
-  display: none;
-}
-.plan-row__body .ac-planmeter {
-  gap: var(--space-4);
-}
-.plan-row__body .ac-planmeter__windows {
-  gap: var(--space-3);
-}
 /* Open, the bars below say what the head's meter said: it fades and keeps its room, so the name never moves. */
 .plan-row__head > .plan-row__meter {
   transition: opacity var(--dur-base) ease;
@@ -536,15 +526,24 @@ html:not([data-pointer]) .plan-row__place--grip:focus-visible {
 }
 
 /* The API per agent. */
+/*
+ * The API per agent, one line each: the face, the name, the bar in the agent's colour, its share of the budget and,
+ * where the server sends it, the money. The rows are a subgrid of the list, so the bars start and end on one edge
+ * however long a name or an amount.
+ */
 .plan-api {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 150px) minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+}
+.plan-api[data-money] {
+  grid-template-columns: 28px minmax(0, 150px) minmax(0, 1fr) auto auto;
 }
 .plan-api__row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 150px) minmax(0, 1fr) 170px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 12px;
   /* The accounts' rows' depth (`.plan-row__head`), so the page's two lists keep one rhythm. */
   padding: var(--row-py) 0;
   color: inherit;
@@ -554,31 +553,29 @@ html:not([data-pointer]) .plan-row__place--grip:focus-visible {
   border-top: 1px solid var(--line);
 }
 .plan-api__name {
-  display: flex;
-  flex-direction: column;
   min-width: 0;
-}
-.plan-api__name b {
   font-weight: 600;
 }
-.plan-api__name small,
-.plan-api__value small {
-  font-size: 13px;
-  color: var(--muted);
-}
-/* text-align too: a line that wraps fills the column, and flex-end alone would leave its text on the left. */
+.plan-api__pct,
 .plan-api__value {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  text-align: right;
-  font-size: 14px;
-  color: var(--ink2);
+  text-align: end;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-/* "(padrão do workspace)" moves to the next line whole; only wider than the column does it wrap inside. */
-.plan-api__note {
-  display: inline-block;
+.plan-api__pct {
+  font-weight: 600;
+  color: var(--ink);
+}
+/* Near the budget (its alert's 80%) and at it, where the agent stops. */
+.plan-api__pct[data-level="almost"] {
+  color: var(--warn);
+}
+.plan-api__pct[data-level="over"] {
+  color: var(--danger);
+}
+.plan-api__value {
+  font-size: var(--text-sm);
+  color: var(--muted);
 }
 
 /* The agent's "Uso" tab. */
@@ -625,7 +622,7 @@ html:not([data-pointer]) .plan-row__place--grip:focus-visible {
   color: var(--agent);
   box-shadow: inset 0 0 0 1px var(--line);
 }
-/* Right-aligned like `.plan-api__value`, wrapped lines included. */
+/* Right-aligned, wrapped lines included (text-align too: flex-end alone would leave a wrapped line on the left). */
 .plan-source__n {
   display: flex;
   flex-direction: column;
@@ -642,19 +639,25 @@ html:not([data-pointer]) .plan-row__place--grip:focus-visible {
   color: var(--muted);
 }
 
-/* A phone: the face and the name on one line, the figures under them as wide as the row, left-aligned (a column of
-   their own squeezed "US$ 0,32 de US$ 50,00 (padrão do workspace)" into five lines). */
+/* A phone: the face, the name and the share on one line, the bar and the money under them as wide as the row, the
+   money left-aligned (a column of their own squeezed the bar to a sliver and the money into several lines). */
 @media (max-width: 720px) {
+  .plan-api,
+  .plan-api[data-money] {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+  }
   .plan-api__row {
-    grid-template-columns: 28px minmax(0, 1fr);
-    row-gap: var(--space-1);
+    row-gap: var(--space-2);
   }
-  .plan-api__meter {
-    display: none;
+  .plan-api__pct {
+    grid-row: 1;
+    grid-column: 3;
   }
+  .plan-api__meter,
   .plan-api__value {
     grid-column: 1 / -1;
-    align-items: flex-start;
+  }
+  .plan-api__value {
     text-align: left;
   }
   .plan-source {

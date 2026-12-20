@@ -28,7 +28,6 @@ describe("headers are the system's own", () => {
     expect(page).toContain("menu: items.map((i) => ({");
     // Android lists the same choices in the app's sheet.
     expect(page).toContain("chooseAction(\n              p.title,");
-    expect(page).not.toContain("barWordText");
   });
 
   test("a wiki page's name comes into the bar as its heading scrolls away", () => {
@@ -43,7 +42,6 @@ describe("headers are the system's own", () => {
     }
     const move = src("wiki/WikiScreen.tsx");
     expect(move).toContain('<GroupedField label={t("wiki.form.title")}>');
-    expect(move).not.toContain("backgroundColor: c.sunken, color: c.ink");
   });
 
   test("New page is the sheet's bar and form fields; who sees never opens a list under a row", () => {
@@ -57,14 +55,14 @@ describe("headers are the system's own", () => {
 
 describe("states: the rows' shape while loading, LoadFailed when it failed", () => {
   test.each([
-    ["chats/ArchivedChannelsScreen.tsx", "<LoadFailed onRetry={() => void list.refetch()} />"],
-    ["chats/ThreadsScreen.tsx", "<LoadFailed onRetry={() => void list.refetch()} />"],
-    ["activity/ActivityScreen.tsx", "<LoadFailed onRetry={() => void list.refetch()} />"],
-    ["wiki/WikiScreen.tsx", "<LoadFailed onRetry={() => void tree.refetch()} />"],
+    ["chats/ArchivedChannelsScreen.tsx", '<LoadFailed onRetry={() => void list.refetch()} size="page" />'],
+    ["chats/ThreadsScreen.tsx", '<LoadFailed onRetry={() => void list.refetch()} size="page" />'],
+    ["activity/ActivityScreen.tsx", '<LoadFailed onRetry={() => void list.refetch()} size="page" />'],
+    ["wiki/WikiScreen.tsx", '<LoadFailed onRetry={() => void tree.refetch()} size="page" />'],
     ["wiki/WikiScreen.tsx", "<LoadFailed onRetry={() => void page.refetch()} />"],
     ["wiki/WikiScreen.tsx", "<LoadFailed onRetry={() => void history.refetch()} />"],
     ["wiki/WikiBulk.tsx", "<LoadFailed onRetry={() => void trash.refetch()} />"],
-    ["memory/MemoryScreen.tsx", "<LoadFailed onRetry={() => void memories.refetch()} />"],
+    ["memory/MemoryScreen.tsx", '<LoadFailed onRetry={() => void memories.refetch()} size="page" />'],
     ["search/SearchFilters.tsx", "<LoadFailed onRetry={() => void hits.refetch()} />"],
   ])("%s says it failed", (file, failed) => {
     expect(src(file)).toContain(failed);

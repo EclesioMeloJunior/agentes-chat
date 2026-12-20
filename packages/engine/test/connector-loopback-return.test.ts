@@ -21,6 +21,8 @@ const SERVER = "https://tickets.example.com/mcp";
 const PUBLIC = "https://agentes.tailnet-example.ts.net";
 const LOOPBACK = "http://127.0.0.1:4310";
 const callback = (origin: string) => `${origin}/api/app/connectors/oauth/callback`;
+/** The desktop app's addresses (ADR 0299), registered after these with every new client. */
+const RELAY = ["http://127.0.0.1:47823", "http://localhost:47823"].map(callback);
 
 const connect: McpConnect = async () => {
   const server = new McpServer({ name: "tickets", version: "1" });
@@ -108,18 +110,18 @@ describe("an MCP server's sign-in started at the loopback origin", () => {
     f = await setup();
     const auth = authServer();
     const at = await signIn(f, depsOf(f, { http: auth.http, loopbackUrl: LOOPBACK, atLoopback: true }));
-    expect(auth.seen.registered).toEqual([[callback(PUBLIC), callback(LOOPBACK)]]);
+    expect(auth.seen.registered).toEqual([[callback(PUBLIC), callback(LOOPBACK), ...RELAY]]);
     expect(at).toEqual({ redirectUri: callback(LOOPBACK), stored: callback(LOOPBACK) });
     expect(auth.seen.tokenRedirects).toEqual([callback(LOOPBACK)]);
     const [client] = await f.db.select().from(schema.oauthClients).where(eq(schema.oauthClients.orgId, f.org.id));
-    expect(client?.redirectUris).toEqual([callback(PUBLIC), callback(LOOPBACK)]);
+    expect(client?.redirectUris).toEqual([callback(PUBLIC), callback(LOOPBACK), ...RELAY]);
   });
 
   test("started at PUBLIC_URL on the same server, it returns to PUBLIC_URL", async () => {
     f = await setup();
     const auth = authServer();
     const at = await signIn(f, depsOf(f, { http: auth.http, loopbackUrl: LOOPBACK, atLoopback: false }));
-    expect(auth.seen.registered).toEqual([[callback(PUBLIC), callback(LOOPBACK)]]);
+    expect(auth.seen.registered).toEqual([[callback(PUBLIC), callback(LOOPBACK), ...RELAY]]);
     expect(at).toEqual({ redirectUri: callback(PUBLIC), stored: null });
     expect(auth.seen.tokenRedirects).toEqual([callback(PUBLIC)]);
   });
@@ -128,7 +130,7 @@ describe("an MCP server's sign-in started at the loopback origin", () => {
     f = await setup();
     const auth = authServer({ httpsOnly: true });
     const at = await signIn(f, depsOf(f, { http: auth.http, loopbackUrl: LOOPBACK, atLoopback: true }));
-    expect(auth.seen.registered).toEqual([[callback(PUBLIC), callback(LOOPBACK)], [callback(PUBLIC)]]);
+    expect(auth.seen.registered).toEqual([[callback(PUBLIC), callback(LOOPBACK), ...RELAY], [callback(PUBLIC)]]);
     expect(at).toEqual({ redirectUri: callback(PUBLIC), stored: null });
     expect(auth.seen.tokenRedirects).toEqual([callback(PUBLIC)]);
   });
@@ -137,7 +139,7 @@ describe("an MCP server's sign-in started at the loopback origin", () => {
     f = await setup();
     const auth = authServer();
     const at = await signIn(f, depsOf(f, { http: auth.http, atLoopback: true }));
-    expect(auth.seen.registered).toEqual([[callback(PUBLIC)]]);
+    expect(auth.seen.registered).toEqual([[callback(PUBLIC), ...RELAY]]);
     expect(at).toEqual({ redirectUri: callback(PUBLIC), stored: null });
   });
 
@@ -148,7 +150,7 @@ describe("an MCP server's sign-in started at the loopback origin", () => {
     await signIn(f, depsOf(f, { http: auth.http }));
     await f.db.delete(schema.oauthStates).where(eq(schema.oauthStates.orgId, f.org.id));
     const at = await signIn(f, depsOf(f, { http: auth.http, loopbackUrl: LOOPBACK, atLoopback: true }));
-    expect(auth.seen.registered).toEqual([[callback(PUBLIC)]]);
+    expect(auth.seen.registered).toEqual([[callback(PUBLIC), ...RELAY]]);
     expect(at).toEqual({ redirectUri: callback(PUBLIC), stored: null });
   });
 });

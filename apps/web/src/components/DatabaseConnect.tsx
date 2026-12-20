@@ -5,7 +5,7 @@ import type {
   DatabasePolicy,
   DatabaseProvider,
 } from "@agenteschat/client";
-import { keys, useAgentDatabases, useAgents, useDatabaseAction, useServerDatabases } from "@agenteschat/client";
+import { keys, useAgentDatabases, useAgents, useDatabaseAction } from "@agenteschat/client";
 import type { Level } from "@agenteschat/client/lib/access-levels";
 import {
   activeGrantCount,
@@ -21,12 +21,10 @@ import {
   readOnlyRoleSql,
   widensDatabaseScope,
 } from "@agenteschat/client/lib/databases";
-import { relativeTime } from "@agenteschat/client/lib/format";
 import {
   Alert,
   Button,
   CheckboxPill,
-  Chip,
   codeAndBold,
   Dialog,
   DialogBody,
@@ -45,13 +43,12 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
 import { AgentAvatar } from "@/components/AgentAvatar";
-import { ConnectedRow } from "@/components/ConnectedRow";
 import { DatabaseRulesPanel } from "@/components/DatabaseRules";
 import { FlowTitle } from "@/components/FlowTitle";
 import { LoadingList, useStepText } from "@/components/Loading";
 import { CommandBlock } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
-import { reviewNote, ToolReview, type ToolReviewState } from "@/components/ToolReview";
+import { ToolReview, type ToolReviewState } from "@/components/ToolReview";
 import { useEdited } from "@/hooks/useEdited";
 import { useToast } from "@/lib/toast";
 
@@ -65,10 +62,10 @@ import { useToast } from "@/lib/toast";
 /** Read-only for now: "Sem acesso" or "Ler". */
 const DB_LEVELS: Level[] = ["none", "read"];
 
-export function DatabaseIcon({ size = "md" }: { size?: "md" | "lg" }) {
+export function DatabaseIcon({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
   return (
     <span
-      className={`connector-icon${size === "lg" ? " connector-icon--lg" : ""} connector-icon--brand`}
+      className={`connector-icon${size === "md" ? "" : ` connector-icon--${size}`} connector-icon--brand`}
       aria-hidden="true"
     >
       <img className="connector-icon__img" src={POSTGRES_MARK} alt="" />
@@ -148,7 +145,10 @@ export function DatabaseConnectFlow({
   );
 }
 
-/** "Como criar um usuário só de leitura?": where the address is, three steps, the SQL to paste and the provider's page. */
+/**
+ * "Como criar um usuário só de leitura?", folded under its question: why, three steps, the SQL to paste, the provider's
+ * page and a replica's tip. Open, it fills the form's width; closed, the form reads in one screen.
+ */
 export function ReadOnlyUserHelp({
   provider,
   database,
@@ -161,23 +161,25 @@ export function ReadOnlyUserHelp({
   const { t } = useTranslation();
   const url = DATABASE_PROVIDER_URLS[provider];
   return (
-    <div className="mail-howto">
-      <b>{t("database.howTitle")}</b>
-      <span className="small muted">{t("database.howText")}</span>
-      <ol className="mail-howto__steps small">
-        {(["1", "2", "3"] as const).map((n) => (
-          <li key={n}>{codeAndBold(t(`database.how.${provider}.${n}`))}</li>
-        ))}
-      </ol>
-      <CommandBlock command={readOnlyRoleSql(database || "postgres", { wholeServer })} />
-      {wholeServer && <span className="small muted">{t("database.howAll")}</span>}
-      {url && (
-        <a className="ac-link small mail-howto__link" href={url} target="_blank" rel="noreferrer noopener">
-          <Icon name="external" size={14} />
-          {t("database.openPage", { name: t(`database.provider.${provider}`) })}
-        </a>
-      )}
-    </div>
+    <Disclosure summary={t("database.howTitle")} className="cflow__more">
+      <div className="mail-howto">
+        <span className="small muted">{t("database.howText")}</span>
+        <ol className="mail-howto__steps small">
+          {(["1", "2", "3"] as const).map((n) => (
+            <li key={n}>{codeAndBold(t(`database.how.${provider}.${n}`))}</li>
+          ))}
+        </ol>
+        <CommandBlock command={readOnlyRoleSql(database || "postgres", { wholeServer })} />
+        {wholeServer && <span className="small muted">{t("database.howAll")}</span>}
+        {url && (
+          <a className="ac-link small mail-howto__link" href={url} target="_blank" rel="noreferrer noopener">
+            <Icon name="external" size={14} />
+            {t("database.openPage", { name: t(`database.provider.${provider}`) })}
+          </a>
+        )}
+        <span className="small muted">{t("database.dedicated")}</span>
+      </div>
+    </Disclosure>
   );
 }
 
@@ -274,18 +276,14 @@ function ConnectStep({
               options={DATABASE_PROVIDERS.map((p) => ({ value: p, label: t(`database.provider.${p}`) }))}
             />
           </Field>
-          <Field
-            label={t("connectFlow.name")}
-            id="db-label"
-            hint={{ name: t("common.about", { label: t("connectFlow.name") }), text: t("database.nameHelp") }}
-          >
+          <Field label={t("connectFlow.name")} id="db-label">
             <Input
               value={label}
               placeholder={t("database.namePlaceholder")}
               onChange={(e) => setLabel(e.target.value)}
             />
           </Field>
-          <Field label={t("database.url")} id="db-url" example={t("database.urlHelp")} error={urlError}>
+          <Field label={t("database.url")} id="db-url" error={urlError}>
             <Input
               autoComplete="off"
               data-1p-ignore
@@ -309,10 +307,6 @@ function ConnectStep({
             onPrefix={setPrefix}
           />
           <ReadOnlyUserHelp provider={provider} database={dbName} wholeServer={whole} />
-          <p className="small muted mail-hint">
-            <Icon name="info" size={14} />
-            <span>{t("database.dedicated")}</span>
-          </p>
           <Disclosure summary={t("mail.advanced")} className="cflow__more" open={advanced} onOpenChange={setAdvanced}>
             <div className="cflow__key">
               <p className="small muted">{t("database.advancedText")}</p>
@@ -341,11 +335,7 @@ function ConnectStep({
               <Field label={t("mail.username")} id="db-username">
                 <Input autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} />
               </Field>
-              <Field
-                label={t("database.password")}
-                id="db-password"
-                hint={{ name: t("common.about", { label: t("database.password") }), text: t("mail.passwordHelp") }}
-              >
+              <Field label={t("database.password")} id="db-password">
                 <Input
                   type="password"
                   // "new-password": the browser must not fill a saved login into this form (it put the
@@ -374,7 +364,7 @@ function ConnectStep({
           {error && <Alert>{codeAndBold(t(`database.error.${error}`))}</Alert>}
         </DialogBody>
       </Locked>
-      <DialogFooter bar note={t("connectFlow.nothingYet")} busyNote={testing}>
+      <DialogFooter bar busyNote={testing}>
         <Button type="button" onClick={onClose}>
           {t("common.cancel")}
         </Button>
@@ -452,7 +442,6 @@ function ActionsStep({
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const toast = useToast();
   const { update } = useDatabaseAction(org.id);
   const tools = databaseReviewTools(t, connection);
   const [state, setState] = useState<ToolReviewState>({ levels: {}, decided: new Set() });
@@ -468,17 +457,11 @@ function ActionsStep({
         <DialogBody className="cflow__body tr-body">
           {connection.canWrite && <Alert tone="neutral">{t("database.canWrite")}</Alert>}
           <p className="muted cflow__text">{t("database.toolsLead", { name: connection.label })}</p>
-          <ToolReview
-            name={connection.label}
-            tools={tools}
-            state={state}
-            onChange={setState}
-            onMoved={(m) => toast.show(m)}
-          />
+          <ToolReview name={connection.label} tools={tools} state={state} onChange={setState} />
           {update.isError && <Alert>{t("mail.actionsError")}</Alert>}
         </DialogBody>
       </Locked>
-      <DialogFooter bar note={reviewNote(t, tools, state)}>
+      <DialogFooter bar note={t("toolReview.later")}>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
         <Button variant="primary" disabled={update.isPending} loading={update.isPending} onClick={next}>
           {t("connectFlow.next")}
@@ -795,102 +778,6 @@ function AgentRules({
   );
 }
 
-/** One connected database in "Conectados": the same row as the other connectors. */
-export function DatabaseRow({
-  connection,
-  agents,
-  admin,
-  onTools,
-  onWho,
-  onReconnect,
-  onScope,
-  onDisconnect,
-}: {
-  connection: DatabaseConnection;
-  agents: Agent[];
-  admin: boolean;
-  onTools: () => void;
-  onWho: () => void;
-  onReconnect: () => void;
-  onScope: () => void;
-  onDisconnect: () => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const { org } = useOrg();
-  const servers = useServerDatabases(org.id, connection.id, connection.wholeServer);
-  const using = agents.filter((a) => connection.agents.some((x) => x.agentId === a.id));
-  const name = connection.label;
-  const count = servers.data?.length ?? connection.databaseCount;
-  const meta = connection.wholeServer
-    ? [
-        t("connectors.connectedAs", { account: `${connection.username}@${connection.host}` }),
-        ...(count !== null ? [t("database.count", { count })] : []),
-        ...(connection.databasePrefix ? [t("database.prefixRow", { prefix: connection.databasePrefix })] : []),
-        relativeTime(t, i18n.language, connection.createdAt),
-      ]
-    : [
-        t("connectors.connectedAs", { account: `${connection.username}@${connection.host}/${connection.database}` }),
-        relativeTime(t, i18n.language, connection.createdAt),
-      ];
-  return (
-    <ConnectedRow
-      icon={<DatabaseIcon />}
-      name={name}
-      chips={
-        <>
-          {connection.status === "needs_reconnect" ? (
-            <Chip icon="alert" tone="waiting">
-              {t("mail.status.needs_reconnect")}
-            </Chip>
-          ) : (
-            <Chip icon="check" tone="done">
-              {t("mail.status.active")}
-            </Chip>
-          )}
-          <Chip icon="eyeOff">{t("database.readOnlyChip")}</Chip>
-        </>
-      }
-      using={using}
-      total={agents.length}
-      details={[meta.join(" · ")]}
-      actions={
-        admin && (
-          <>
-            {connection.status === "needs_reconnect" && (
-              <Button size="sm" variant="primary" aria-label={t("mail.reconnectName", { name })} onClick={onReconnect}>
-                {t("mail.reconnect")}
-              </Button>
-            )}
-            <Button variant="link" aria-label={t("connectors.whoName", { name })} onClick={onWho}>
-              {t("connectors.who")}
-            </Button>
-            <Button variant="link" aria-label={t("connectors.toolsName", { name })} onClick={onTools}>
-              {t("connectors.tools")}
-            </Button>
-            <Button variant="link" aria-label={t("database.scopeEditName", { name })} onClick={onScope}>
-              {t("database.scopeEdit")}
-            </Button>
-            {connection.wholeServer && (
-              <Button
-                variant="link"
-                aria-label={t("database.refreshName", { name })}
-                disabled={servers.refresh.isPending}
-                loading={servers.refresh.isPending}
-                onClick={() => servers.refresh.mutate()}
-              >
-                {t("database.refresh")}
-              </Button>
-            )}
-            <Button variant="link" aria-label={t("connectors.disconnectName", { name })} onClick={onDisconnect}>
-              {t("connectors.disconnect")}
-            </Button>
-          </>
-        )
-      }
-    />
-  );
-}
-
 /**
  * "Quais bancos" of a connected database (tested first, like a reconnect). Letting agents that already read it
  * see more databases asks once, in place: "Abrir o servidor inteiro?".
@@ -1067,7 +954,6 @@ export function DatabaseReconnectDialog({
             <Field
               label={t("database.password")}
               id="db-reconnect-password"
-              hint={{ name: t("common.about", { label: t("database.password") }), text: t("mail.passwordHelp") }}
               error={touched && !password ? t("database.passwordInvalid") : undefined}
             >
               <Input

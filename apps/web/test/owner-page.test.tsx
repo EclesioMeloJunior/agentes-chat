@@ -74,16 +74,19 @@ describe("the owner link", () => {
     expect((screen().getByLabelText("Crie uma senha") as HTMLInputElement).value).toBe("");
   });
 
-  test("without the claim it says where the link is", async () => {
+  test("without the claim it says where the link is, and the way on for an account here", async () => {
     await renderApp("/owner", { api: createFakeApi(seedState({ me: null })) });
     expect(heading()).toBe("Abra o link de dono deste servidor");
+    expect(document.body.textContent).toContain("Ele aparece quando este servidor é configurado.");
     expect(screen().queryByRole("textbox")).toBeNull();
+    expect(screen().getByRole("link", { name: "Entrar" }).getAttribute("href")).toBe("/login");
   });
 
   test("another server's link, or a server that already has its owner", async () => {
     await openOwnerLink({ claim: { ok: false, status: 401, message: "" } });
     await fillOwnerForm();
     expect(heading()).toBe("Este link não é deste servidor.");
+    expect(screen().getByRole("link", { name: "Entrar" }).getAttribute("href")).toBe("/login");
     cleanup();
     await openOwnerLink({ claim: { ok: false, status: 409, message: "" } });
     await fillOwnerForm();
@@ -112,9 +115,12 @@ describe("signing in", () => {
     await settle(4);
     expect(heading()).toBe("Esta conta entra pelo app do agentes.chat.");
     expect(document.querySelector(".auth__lead")?.textContent).toBe(
-      "No computador onde este servidor roda, abra o app e escolha Adicionar uma senha em Configurações\u00a0›\u00a0Sua conta.",
+      "Num dispositivo em que você já entrou, clique no seu nome e escolha Abrir em outro dispositivo\u00a0›\u00a0Computador.",
     );
     expect(screen().getByRole("button", { name: "Usar outro e-mail" })).toBeTruthy();
+    await click(screen().getByRole("button", { name: "Tem um código?" }));
+    await settle(2);
+    expect(heading()).toBe("Digite o código");
   });
 });
 

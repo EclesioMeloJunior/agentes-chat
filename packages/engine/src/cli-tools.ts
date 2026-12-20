@@ -94,6 +94,7 @@ const VERBS: Record<string, CliVerb> = {
   list: "read",
   list_dir: "read",
   list_files: "read",
+  search_files: "search",
   grep_search: "search",
   file_search: "search",
   codebase_search: "search",

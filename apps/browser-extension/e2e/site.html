@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8"/>
+<title>Estúdio Aurora · Hoje</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<style>
+ * { box-sizing:border-box; }
+ body { margin:0; background:#faf9f6; color:#272d28; font:16px/1.45 system-ui,sans-serif; }
+ header { display:flex; gap:12px; align-items:center; padding:20px 6%; font-weight:650; background:white; border-bottom:1px solid #e3e6de; }
+ header svg { width:30px; }
+ main { margin:7vh auto; max-width:740px; padding:0 26px; }
+ small { color:#56655b; font-size:14px; }
+ h1 { font-size:44px; letter-spacing:-.05em; margin:4px 0 24px; }
+ ul { list-style:none; padding:0; margin:0 0 34px; border-top:1px solid #dcdfd8; }
+ li { padding:20px 0; display:flex; align-items:center; gap:14px; font-weight:500; border-bottom:1px solid #dcdfd8; }
+ li::before { content:""; border:1.5px solid #9da89e; border-radius:50%; height:17px; width:17px; }
+ li span { font-size:13px; color:#365344; background:#e6efe7; border-radius:8px; padding:5px 10px; margin-left:auto; }
+ form { padding:24px; border:1px solid #dcdfd8; border-radius:18px; background:white; display:flex; gap:14px; flex-wrap:wrap; align-items:flex-end; }
+ label { display:grid; gap:8px; font-weight:600; font-size:14px; }
+ label:first-child { flex:1; min-width:180px; }
+ input,select,button { height:44px; border-radius:10px; border:1px solid #c4cdc5; background:white; padding:0 14px; font:inherit; font-weight:400; color:inherit; }
+ button { background:#245846; border:0; color:white; font-size:14px; cursor:pointer; font-weight:600; }
+ #saved { color:#245846; font-weight:500; }
+</style>
+<header><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 26L15 4l-1 22Z" fill="#245846"/><path d="M17 26V4l13 22Z" fill="#8bb89e"/></svg>Estúdio Aurora</header>
+<main>
+  <small>Planejamento semanal</small>
+  <h1>Hoje</h1>
+  <ul>
+    <li>Confirmar a reunião de equipe<span>Equipe</span></li>
+    <li>Organizar as fotos da campanha<span>Criação</span></li>
+  </ul>
+  <form>
+    <label>Nova tarefa<input name="task" placeholder="O que precisa ser feito?" required/></label>
+    <label>Área<select aria-label="Área"><option>Projetos</option><option>Equipe</option><option>Criação</option></select></label>
+    <button>Adicionar</button>
+  </form>
+  <p role="status" id="saved"></p>
+</main>
+<script>
+ if(location.pathname==="/hoje") document.title="Hoje · Estúdio Aurora";
+ if(location.pathname==="/amanha"){
+   document.title="Amanhã · Estúdio Aurora";
+   document.querySelector("h1").textContent="Amanhã";
+   document.querySelector("li:first-child").firstChild.textContent="Enviar briefing para a equipe";
+   document.querySelector("li:last-child").firstChild.textContent="Preparar a apresentação";
+ }
+ if(location.pathname==="/next") document.body.style.minHeight="180vh";
+ if(location.pathname==="/parceiro"){
+   document.title="Parceiro · Estúdio Aurora";
+   document.querySelector("h1").textContent="Parceiro";
+ }
+ const form=document.querySelector("form");
+ form.addEventListener("submit",e=>{
+   e.preventDefault();
+   const item=document.createElement("li");
+   item.textContent=form.elements.task.value;
+   const team=document.createElement("span");
+   team.textContent=document.querySelector("select").value;
+   item.append(team);
+   document.querySelector("ul").append(item);
+   document.querySelector("#saved").textContent="Tarefa adicionada à lista.";
+   form.reset();
+ });
+</script>
+</html>

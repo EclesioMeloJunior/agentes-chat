@@ -44,6 +44,15 @@ export function agentWork(
   };
 }
 
+/** Availability and waits follow the agent. A scheduled return belongs to the conversation where it will land. */
+export function workForConversation(
+  work: AgentWork | null | undefined,
+  channelId: string | null | undefined,
+): AgentWork | null {
+  if (work?.state === "later" && (!channelId || work.channelId !== channelId || work.threadId !== null)) return null;
+  return work ?? null;
+}
+
 /**
  * What a hand-off's run (`runId`, the list's) waits on the viewer for, from its agent's work for them: only when that
  * work is this run, since another run of the agent may be the one that waits on them.

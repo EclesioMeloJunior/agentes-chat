@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["FileExportModule"]
+  },
+  "android": {
+    "modules": ["chat.agentes.fileexport.FileExportModule"]
+  }
+}

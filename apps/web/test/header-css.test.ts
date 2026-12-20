@@ -11,9 +11,14 @@ test("the channel header's icons take every icon button's plate on hover, are 32
       .at(-1)?.[1];
 
   expect(last(shipped, ".channel__acts", "gap")).toBe("var(--space-2)");
-  // At rest no plate (the minifier writes `background: none` as `0 0`). Hover, a press or an open popover show the
-  // plate every icon button shows, as a dialog head's.
-  expect(last(shipped, ".channel__icon.ac-btn", "background")).toBe("0 0");
+  // At rest no plate: the header's icons are ghost buttons, and the kit's ghost draws none (the minifier writes
+  // `background: transparent` as `0 0`). Hover, a press or an open popover show the plate every icon button shows, as
+  // a dialog head's.
+  expect(last(shipped, ".channel__icon.ac-btn", "background")).toBeUndefined();
+  expect([last(shipped, ".ac-btn--ghost", "background"), last(shipped, ".ac-btn--ghost", "box-shadow")]).toEqual([
+    "0 0",
+    "none",
+  ]);
   for (const state of [":hover", ":active", "[aria-pressed=true]", "[aria-expanded=true]"]) {
     const selector = `.channel__icon.ac-btn${state}`;
     expect([selector, last(shipped, selector, "background")]).toEqual([selector, "var(--plate)"]);
@@ -44,14 +49,18 @@ test("the channel header's icons take every icon button's plate on hover, are 32
   // On a phone the nav toggle stays on the name's first row.
   expect(last(phone, ".channel__header:has(>.channel__line)", "align-items")).toBe("flex-start");
   expect(last(phone, ".channel__head-text", "padding-block")).toContain("var(--control-h-md)");
-  const name = ".channel__head-text .channel__title>span";
+  const name = ".channel__name-menu>span";
   expect(last(shipped, name, "text-overflow")).toBeUndefined();
   expect(last(shipped, name, "white-space")).toBeUndefined();
   expect(last(shipped, name, "overflow-wrap")).toBe("anywhere");
   expect(last(shipped, ".channel__head-text", "height")).toBeUndefined();
   expect(last(shipped, ".channel__head-text .channel__topic", "contain")).toBe("inline-size");
   expect(last(shipped, ".channel__head-text .channel__topic", "overflow")).toBe("hidden");
+  // Its one line decides whether it fits; on the hidden line it shrinks to the box, cut there out of sight.
+  expect(last(shipped, ".channel__head-text .channel__topic>span", "flex")).toBe("0 auto");
+  expect(last(shipped, ".channel__head-text .channel__topic>span", "min-width")).toBe("0");
   expect(last(shipped, ".channel__head-text .channel__topic>span", "white-space")).toBe("nowrap");
+  expect(last(shipped, ".channel__head-text .channel__topic>span", "text-overflow")).toBe("ellipsis");
 
   // The field: a soft plate with no line at rest, and it grows while it is used.
   expect(last(shipped, ".channel__search.search-box", "width")).toBe("220px");
@@ -67,11 +76,9 @@ test("the channel header's icons take every icon button's plate on hover, are 32
   expect(last(shipped, ".channel__head-text .channel__topic>span", "border-left")).toBeUndefined();
   expect(last(shipped, ".channel__head-text .channel__topic>span", "color")).toBe("var(--muted)");
 
-  // A phone: the topic, pins, settings and the field go; the search is an icon that opens a sheet.
+  // A phone: the topic and the field go; the search is an icon that opens a sheet.
   expect(last(phone, ".channel__head-text .channel__topic", "display")).toBe("none");
   expect(last(phone, ".channel__acts>.channel__search", "display")).toBe("none");
-  // The cog stays when there is no members sheet to move it into.
-  expect(last(phone, ".channel__acts:has(.channel__members-toggle)>.channel__cog", "display")).toBe("none");
   // The icon shows at every width (the field opens in its place): nothing hides it.
   expect(last(shipped, ".channel__search-icon.ac-btn", "display")).toBeUndefined();
   expect(last(phone, ".channel__search-icon.ac-btn", "display")).toBeUndefined();

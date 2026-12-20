@@ -1,0 +1,1 @@
+ALTER TABLE "routing_decisions" ADD COLUMN "dropped" jsonb;

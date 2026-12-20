@@ -1,5 +1,5 @@
 import { type CalendarProposal, useCalendar, useCalendarAction } from "@agenteschat/client";
-import { type CalItem, sameDay, startOfDay } from "@agenteschat/client/lib/calendar";
+import { type CalItem, proposalConfirmedText, sameDay, startOfDay, viewRange } from "@agenteschat/client/lib/calendar";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { toYmd } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
@@ -15,10 +15,12 @@ import { type HeaderAction, RefreshControl, SkeletonList, TOUCH, useReducedMotio
 import { router } from "@/ui/navigation";
 import { chatHref } from "../links/logic";
 import { LoadFailed } from "../shared/FirstUse";
-import { useDirectory, useNow, useOrgId, usePullRefresh } from "../shared/hooks";
+import { useDirectory, useMeId, useNow, useOrgId, usePullRefresh } from "../shared/hooks";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
 import { successHaptic } from "../shared/parts";
+import { CalendarTabs } from "./CalendarTabs";
 import { CalRow, DayHeading, NothingOn, NowLine, type RowContext, rowProps } from "./DayParts";
+import { DayRoutines } from "./DayRoutines";
 import { listedParams } from "./EventScreen";
 import {
   busyDays,
@@ -52,7 +54,7 @@ const GRABBER = 5;
  * The grid is the list's header, so the large title folds with the list as it scrolls. Pulled up (or tapped), the
  * handle folds the month into its week strip; pulled down, it opens it again. A swipe on the grid pages months, on the
  * strip weeks; a tap on a day shows it. A row opens what it stands for: an event its page, a reminder its conversation,
- * a task due the task. Routines stay on their own page (ADR 0053's 2026-11-27 addendum).
+ * a task due the task. Scheduled routines fold under the day heading, outside its timeline (ADR 0053).
  */
 export function CalendarScreen() {
   const { t, i18n } = useTranslation();
@@ -63,7 +65,8 @@ export function CalendarScreen() {
   const orgId = useOrgId();
   const { org } = useOrg();
   const dir = useDirectory();
-  const { day: linked } = useLocalSearchParams<{ day?: string }>();
+  const meId = useMeId();
+  const { day: linked, view } = useLocalSearchParams<{ day?: string; view?: string }>();
   // The clock the now line and the faint rows follow, a tick a minute; the day changes with it at midnight.
   const nowMs = useNow(60_000);
   const now = useMemo(() => new Date(nowMs), [nowMs]);
@@ -74,15 +77,17 @@ export function CalendarScreen() {
   const weeks = useMemo(() => stripWeeks(today), [today]);
   const [selected, setSelected] = useState<Date>(() => dayOfYmd(linked) ?? startOfDay(new Date()));
   const [month, setMonth] = useState<Date>(() => monthStartOf(selected));
-  const [folded, setFolded] = useState(false);
+  const [folded, setFolded] = useState(view !== "month");
 
   const { from, to } = useMemo(() => readRange(month, selected), [month, selected]);
   const range = useCalendar(orgId, from, to);
+  const daily = viewRange("day", selected);
+  const forecast = useCalendar(orgId, daily.from.toISOString(), daily.to.toISOString());
   const items = useMemo(() => calendarItems(range.data), [range.data]);
   const proposals = useMemo(() => range.data?.proposals ?? [], [range.data?.proposals]);
   // Another range's read on its way: the day's own rows' shape, not the last range's rows under this day.
   const loading = range.isLoading || range.isPlaceholderData;
-  const pull = usePullRefresh(range.refetch);
+  const pull = usePullRefresh(() => Promise.all([range.refetch(), forecast.refetch()]));
   const busy = useMemo(
     () => (loading ? new Set<string>() : busyDays(items, proposals, new Date(from), new Date(to))),
     [loading, items, proposals, from, to],
@@ -152,12 +157,12 @@ export function CalendarScreen() {
           onSuccess: () => {
             if (decision !== "confirm") return;
             successHaptic();
-            toast({ title: t("calendar.confirmed"), agentId: proposal.agentId });
+            toast({ title: proposalConfirmedText(t, proposal, meId), agentId: proposal.agentId });
           },
           onError: (error) => toast({ title: errorText(t, error, locale), icon: "x" }),
         },
       ),
-    [action, toast, t, locale],
+    [action, toast, t, locale, meId],
   );
   const onConfirm = useCallback((p: CalendarProposal) => decide(p, "confirm"), [decide]);
   const onDismiss = useCallback((p: CalendarProposal) => decide(p, "dismiss"), [decide]);
@@ -180,6 +185,7 @@ export function CalendarScreen() {
       actions={actions}
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} />}
     >
+      <CalendarTabs value={folded ? "agenda" : "month"} day={selected} onFold={fold} />
       {folded ? (
         <Animated.View key="week" {...motion}>
           <WeekStrip
@@ -218,6 +224,15 @@ export function CalendarScreen() {
       </GestureDetector>
       <View style={[styles.day, { borderTopColor: c.separator }]}>
         <DayHeading day={selected} today={today} />
+        {!loading &&
+          range.data &&
+          (forecast.isLoading || forecast.isPlaceholderData ? (
+            <SkeletonList rows={1} />
+          ) : forecast.isError && !forecast.data ? (
+            <LoadFailed onRetry={() => void forecast.refetch()} />
+          ) : (
+            <DayRoutines key={toYmd(selected)} day={selected} now={now} slots={forecast.data?.routines ?? []} />
+          ))}
         {loading ? (
           // Loading (or another range on its way): the rows' own shape, never a spinner or the last range's rows.
           <SkeletonList rows={3} />

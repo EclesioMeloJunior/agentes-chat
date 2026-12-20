@@ -47,7 +47,7 @@ describe("a bar button's menu on Android is Material 3's, from the button itself
     expect(menu).toContain("selected={m.checked}");
     expect(menu).toContain("colors={{ containerColor: colors.chrome, selectedContainerColor: colors.tonal }}");
     expect(menu).toContain('{glyph("check", m.destructive ? colors.danger : colors.ink)}');
-    expect(menu).toContain("<DropdownMenuItem key={m.label} onClick={choose(j)}>");
+    expect(menu).toContain("<DropdownMenuItem key={m.label} enabled={!m.disabled} onClick={choose(j)}>");
     expect(menu).toContain("(m.destructive ? colors.danger : colors.muted)");
     // A pick closes the menu, then does its thing.
     expect(menu).toMatch(/const choose = \(j: number\) => \(\) => \{\s*setOpen\(false\);\s*onPick\(j\);/);
@@ -171,24 +171,23 @@ describe("a sheet's action row on Android is Material 3's list item", () => {
     // A lead its caller marks as an avatar stands in the list's avatar column (`GROUPED_ROW.lead`, 40 on Android); an
     // icon or a small face in the 24 icon column, so their words start together (52; 68 beside an avatar).
     expect(parts).toContain("  avatar?: boolean;\n");
-    expect(row).toContain("<View style={[styles.actionLead, ANDROID && !it.avatar && { width: ACTION_GLYPH }]}>");
+    expect(row).toContain("<View style={[styles.actionLead, ANDROID && !it.avatar && { width: ACTION_GLYPH }, off]}>");
     expect(parts).toContain("actionLead: { width: GROUPED_ROW.lead,");
     expect(parts).toContain("const ACTION_GLYPH = 24;");
   });
 
-  test("its callers mark a lead as an avatar where it is one (the search's faces and tiles); a 20-point face stays with the icons", () => {
-    // Every lead of a search's results and of its filters' suggestions is a face or a tile of 30 points or more.
-    expect(src("features/search/SearchFilters.tsx")).toContain("export const RESULT_LEAD = 32;");
-    for (const file of ["features/search/SearchResults.tsx", "features/search/SearchFilters.tsx"]) {
-      const leads = src(file)
-        .split("leading: ")
-        .slice(1)
-        .map((rest) => rest.slice(0, rest.indexOf("label:")));
-      expect({ file, leads: leads.length > 0 }).toEqual({ file, leads: true });
-      for (const lead of leads) {
-        const sized = /size=\{(RESULT_LEAD|30)\}/.test(lead);
-        expect({ file, sized, avatar: lead.includes("avatar: true,") }).toEqual({ file, sized: true, avatar: true });
-      }
+  test("filter suggestions use the avatar column, a 20-point face stays with the icons", () => {
+    // The picker uses ActionList. Search results use ListRow, which always has the avatar column.
+    const filters = src("features/search/SearchFilters.tsx");
+    expect(filters).toContain("export const RESULT_LEAD = 32;");
+    const leads = filters
+      .split("leading: ")
+      .slice(1)
+      .map((rest) => rest.slice(0, rest.indexOf("label:")));
+    expect(leads.length).toBeGreaterThan(0);
+    for (const lead of leads) {
+      expect(lead).toContain("size={RESULT_LEAD}");
+      expect(lead).toContain("avatar: true,");
     }
     // A conversation's sheets: an agent's 20-point face among icon rows, in their 24 column.
     const sheets = src("features/chat/sheets.tsx");
@@ -201,7 +200,10 @@ describe("a sheet's action row on Android is Material 3's list item", () => {
     expect(parts).toMatch(
       /const ACTION_HINT = ANDROID\s*\? \(\{ variant: "subhead", tone: "muted" \} as const\)\s*: \(\{ variant: "footnote", tone: "faint" \} as const\);/,
     );
-    expect(row).toContain("<Text variant={ACTION_HINT.variant} tone={ACTION_HINT.tone}");
+    // Off, faint with its label, never fainter: it says why (ADR 0273, addendum of 2026-12-16).
+    expect(row).toMatch(
+      /<Text\s+variant=\{ACTION_HINT\.variant\}[^>]*tone=\{it\.disabled \? "faint" : ACTION_HINT\.tone\}/,
+    );
     expect(parts).toContain("const SWITCH_HALF = ANDROID ? 16 : 14;");
     expect(row).toContain(
       "{ marginTop: line.middle - SWITCH_HALF, marginBottom: line.height - line.middle - SWITCH_HALF }",
@@ -218,9 +220,10 @@ describe("the conversation's and a computer's title on Android is Material 3's a
       expect({ gone, there: title.includes(gone) }).toEqual({ gone, there: false });
     }
     expect(pill).toContain("const LEAD = 32;");
-    expect(pill).toContain('bar: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 48 },');
+    expect(pill).toContain("const BAR_GAP = 16;");
+    expect(pill).toContain('bar: { flexDirection: "row", alignItems: "center", gap: BAR_GAP, minHeight: 48 },');
     expect(title).toContain(
-      '<Text variant="title2" numberOfLines={1} maxFontSizeMultiplier={PILL_MAX} style={styles.barName}>',
+      '<WordCutText room={words} variant="title2" maxFontSizeMultiplier={PILL_MAX} style={styles.barName}>',
     );
     expect(pill).toContain('barName: { fontWeight: "400", letterSpacing: 0 },');
     expect(title).toMatch(/variant="caption"\s+tone="muted"\s+numberOfLines=\{1\}/);
@@ -233,19 +236,15 @@ describe("the conversation's and a computer's title on Android is Material 3's a
     expect(title).not.toContain("haptics.light");
   });
 
-  test("a group's face keeps its \"+N\" and empty tiles on the bar: a tonal step off the bars' tone", () => {
-    // Those tiles take the sunken tone, the bars' own in light, so they vanished on the opaque bar: a group's pill
-    // hands its face the tonal step there (iOS keeps the sunken tone on its glass).
+  test("a group's empty tile stands off the bar and the count has its own opaque ground over the faces", () => {
     const pills = src("features/chat/screen/pills.tsx");
     const channel = body(pills, "export const ChannelPill = memo(", "\n});\n");
-    expect(channel).toContain('const tile = Platform.OS === "android" ? c.tonal : undefined;');
-    expect(channel).toContain("<GroupFace agentIds={group.agentIds} count={group.count} size={32} tile={tile} />");
-    expect(channel).toContain("[c.muted, group, tile],");
+    expect(channel).toContain("<GroupFace agentIds={group.agentIds} count={group.count} size={32} />");
     const face = src("features/shared/GroupFace.tsx");
-    // Wherever it stands on Android (the bar, a sheet, a list), the tiles take the tonal step; iOS keeps the sunken tone.
-    expect(face).toContain('const fill = tile ?? (Platform.OS === "android" ? c.tonal : c.sunken);');
-    expect(face.match(/backgroundColor: fill/g)).toHaveLength(2);
-    expect(face).not.toContain("backgroundColor: c.sunken");
+    expect(face).toContain('backgroundColor: Platform.OS === "android" ? c.tonal : c.sunken');
+    const badge = body(face, "{badge ? (", "</Text>");
+    expect(badge).toContain("backgroundColor: c.bg");
+    expect(badge).toContain("StyleSheet.absoluteFill, { backgroundColor: c.tonal");
   });
 });
 
@@ -287,13 +286,12 @@ test("outside a pane Android's bar is '⋮' alone, its menu Material's; in a pan
   );
 });
 
-test("a docked action bar on Android: 16 at the sides, 12 above and under, in the bars' tone, no hairline", () => {
+test("a docked action bar on Android: 16 at the sides, 12 above and under, on the page's gray, no hairline", () => {
   const parts = src("features/shared/parts.tsx");
   expect(parts).toContain('const BAR_ROOM = Platform.OS === "android" ? 12 : 10;');
   const bar = body(parts, "export function BottomBar(", "\n}\n");
-  expect(bar).toContain(
-    "IOS ? { backgroundColor: c.grouped, borderTopColor: c.line2 } : { backgroundColor: c.chrome },",
-  );
+  expect(bar).toContain("{ backgroundColor: c.grouped },");
+  expect(bar).toContain("IOS ? { borderTopColor: c.line2 } : null,");
   expect(bar).toContain("{ paddingHorizontal: 16 + side, paddingBottom: bottom + BAR_ROOM },");
   expect(parts).toContain("bar: { paddingTop: BAR_ROOM, borderTopWidth: IOS ? StyleSheet.hairlineWidth : 0 },");
 });

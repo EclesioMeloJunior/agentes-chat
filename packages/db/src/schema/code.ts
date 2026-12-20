@@ -1,3 +1,4 @@
+import type { CodingAppId } from "@agenteschat/providers/coding";
 import {
   foreignKey,
   index,
@@ -5,6 +6,7 @@ import {
   jsonb,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -26,6 +28,17 @@ export interface CodeSessionPlanItem {
 export interface CodeSessionPlan {
   items: CodeSessionPlanItem[];
   at: string;
+}
+
+/**
+ * A phone a code session shows (ADR 0215 §18). `removed`: a person took it out, so the agent's next use doesn't add
+ * it back.
+ */
+export interface CodeSessionDevice {
+  phoneId: string;
+  addedBy: { type: "person" | "agent"; id: string };
+  at: string;
+  removed?: { by: string; at: string };
 }
 
 /**
@@ -82,10 +95,43 @@ export const codeSessions = pgTable(
     statAt: timestamp({ withTimezone: true }),
     /** The plan its CLI keeps, as the session pins it on top; null until it keeps one. */
     plan: jsonb().$type<CodeSessionPlan>(),
+    /**
+     * The phones its work shows (ADR 0215 §18), in the order they were added, with who added each and when. One a
+     * person took out stays as `removed`, so the agent doesn't add it back. At most 4 are shown, and a phone gone from
+     * the workspace is left out when read.
+     */
+    devices: jsonb().$type<CodeSessionDevice[]>().notNull().default([]),
+    /**
+     * The run whose turn changes the worktree's files now (ADR 0215 §15, one writer at a time); null: nobody does. No
+     * foreign key: whether that run still holds it is always read from `agent_runs`.
+     */
+    writerRunId: uuid(),
+    /**
+     * The conversation (its root message) whose turn last pushed the branch (ADR 0215 §16): a failing check is told
+     * there, and in the first conversation while this is null.
+     */
+    pushThreadId: uuid(),
+    /**
+     * What the worktree started from (ADR 0215 §3): the remote's default branch, as fetched just before (`remote`) or
+     * as an earlier fetch left it (`remote_cached`), or the checkout's branch (`checkout`). Null before the worktree is
+     * ready, for a project only on the agent's computer (no remote), and on a computer older than protocol 107.
+     */
+    baseFrom: text().$type<"remote" | "remote_cached" | "checkout">(),
+    /**
+     * The commit keeping what wasn't committed when the session closed (ADR 0215 §17), under
+     * `refs/agentes/sessions/<id>/saved` on its computer. Null until closing has kept it, when there was nothing to
+     * keep, and on a computer older than protocol 107, which removes the worktree with what wasn't committed in it.
+     */
+    savedSha: text(),
+    /** How many conversations the session has (ADR 0215 §16): its first one, and each one people added. */
+    conversations: smallint().notNull().default(1),
     createdBy: text().references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-    /** Closed by a person: out of the list; the worktree is removed from the computer. */
+    /**
+     * Closed by a person: out of the list. What wasn't committed is kept first (`saved_sha`, ADR 0215 §17), then the
+     * worktree is removed from the computer.
+     */
     archivedAt: timestamp({ withTimezone: true }),
   },
   (t) => [
@@ -140,5 +186,80 @@ export const agentCheckouts = pgTable(
   (t) => [
     primaryKey({ columns: [t.agentId, t.machineId] }),
     foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
+  ],
+);
+
+/** Where this agent delegates coding. A grant is always checked separately (ADR 0320). */
+export const codingDestinations = pgTable(
+  "coding_destinations",
+  {
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid().notNull(),
+    provider: text().$type<CodingAppId>().notNull(),
+    /** An authorized workspace MCP connection or a computer. */
+    targetId: uuid().notNull(),
+    projectId: text(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.orgId, t.agentId] }),
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
+  ],
+);
+
+/** The remote turn as of the last successful read. Opaque IDs stay on the server. */
+export interface CodingTurn {
+  id: string;
+  cursor?: string;
+  url?: string;
+  state: "working" | "waiting" | "completed" | "failed" | "stopped";
+  /** Only set when the app explicitly reports a native permission prompt. */
+  approvalRequired?: true;
+  text?: string;
+  branch?: string;
+  prUrl?: string;
+  /** Totals on the last known head of this PR. The working tree may contain further edits. */
+  prDetails?: { branch?: string; changes?: { additions: number; deletions: number } };
+  /** A temporary GitHub error while discovering an open pull request. */
+  checkRetry?: boolean;
+}
+
+/** One chat request linked to one session, including follow-up turns and PR monitoring. */
+export const codingTasks = pgTable(
+  "coding_tasks",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => Bun.randomUUIDv7()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    agentId: uuid().notNull(),
+    channelId: uuid().notNull(),
+    threadId: uuid(),
+    runId: uuid().notNull(),
+    requestKey: text().notNull(),
+    createdBy: text().references(() => users.id, { onDelete: "set null" }),
+    provider: text().$type<CodingAppId>().notNull(),
+    targetId: uuid().notNull(),
+    projectId: text().notNull(),
+    project: text().notNull(),
+    title: text().notNull(),
+    state: text().$type<CodingTurn["state"] | "starting" | "disconnected">().notNull().default("starting"),
+    session: jsonb().$type<CodingTurn>(),
+    prState: text().$type<"open" | "merged" | "closed">(),
+    ci: text().$type<"pending" | "passed" | "failed">(),
+    /** Each successful change supersedes the previous poll. A lease serializes people and workers across replicas. */
+    revision: integer().notNull().default(0),
+    leaseUntil: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.orgId, t.runId, t.requestKey),
+    foreignKey({ columns: [t.orgId, t.agentId], foreignColumns: [agents.orgId, agents.id] }).onDelete("cascade"),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }).onDelete("cascade"),
+    index().on(t.orgId, t.channelId, t.threadId, t.agentId),
   ],
 );

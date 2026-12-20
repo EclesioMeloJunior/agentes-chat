@@ -1,0 +1,165 @@
+{
+  "v": 5,
+  "entries": {
+    "fixture-plain--plain": {
+      "id": "fixture-plain--plain",
+      "title": "Fixture/Plain",
+      "name": "Plain",
+      "importPath": "./fixture/plain.stories.tsx",
+      "tags": ["dev", "test", "long-text"],
+      "type": "story"
+    },
+    "fixture-plain--docs": {
+      "id": "fixture-plain--docs",
+      "title": "Fixture/Plain",
+      "name": "Docs",
+      "importPath": "./fixture/plain.stories.tsx",
+      "tags": ["dev", "autodocs"],
+      "type": "docs"
+    },
+    "fixture-motion--animated": {
+      "id": "fixture-motion--animated",
+      "title": "Fixture/Motion",
+      "name": "Animated",
+      "importPath": "./fixture/motion.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-motion--restless": {
+      "id": "fixture-motion--restless",
+      "title": "Fixture/Motion",
+      "name": "Restless",
+      "importPath": "./fixture/motion.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-canvas--random": {
+      "id": "fixture-canvas--random",
+      "title": "Fixture/Canvas",
+      "name": "Random",
+      "importPath": "./fixture/canvas.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-menu--open": {
+      "id": "fixture-menu--open",
+      "title": "Fixture/Menu",
+      "name": "Open",
+      "importPath": "./fixture/menu.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-broken--throws": {
+      "id": "fixture-broken--throws",
+      "title": "Fixture/Broken",
+      "name": "Throws",
+      "importPath": "./fixture/broken.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-part--small": {
+      "id": "fixture-part--small",
+      "title": "Fixture/Part",
+      "name": "Small",
+      "importPath": "./fixture/part.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-empty--nothing": {
+      "id": "fixture-empty--nothing",
+      "title": "Fixture/Empty",
+      "name": "Nothing",
+      "importPath": "./fixture/empty.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-shell--screen": {
+      "id": "fixture-shell--screen",
+      "title": "Fixture/Shell",
+      "name": "Screen",
+      "importPath": "./fixture/shell.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-card--window": {
+      "id": "fixture-card--window",
+      "title": "Fixture/Card",
+      "name": "Window",
+      "importPath": "./fixture/card.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-card--alone": {
+      "id": "fixture-card--alone",
+      "title": "Fixture/Card",
+      "name": "Alone",
+      "importPath": "./fixture/card.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-phase--now": {
+      "id": "fixture-phase--now",
+      "title": "Fixture/Phase",
+      "name": "Now",
+      "importPath": "./fixture/phase.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-field--focused": {
+      "id": "fixture-field--focused",
+      "title": "Fixture/Field",
+      "name": "Focused",
+      "importPath": "./fixture/field.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-where--host": {
+      "id": "fixture-where--host",
+      "title": "Fixture/Where",
+      "name": "Host",
+      "importPath": "./fixture/where.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-media--system": {
+      "id": "fixture-media--system",
+      "title": "Fixture/Media",
+      "name": "System",
+      "importPath": "./fixture/media.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-flaky--once": {
+      "id": "fixture-flaky--once",
+      "title": "Fixture/Flaky",
+      "name": "Once",
+      "importPath": "./fixture/flaky.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-hang--forever": {
+      "id": "fixture-hang--forever",
+      "title": "Fixture/Hang",
+      "name": "Forever",
+      "importPath": "./fixture/hang.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-pointer--device": {
+      "id": "fixture-pointer--device",
+      "title": "Fixture/Pointer",
+      "name": "Device",
+      "importPath": "./fixture/pointer.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    },
+    "fixture-pointer--again": {
+      "id": "fixture-pointer--again",
+      "title": "Fixture/Pointer",
+      "name": "Again",
+      "importPath": "./fixture/pointer.stories.tsx",
+      "tags": ["dev", "test"],
+      "type": "story"
+    }
+  }
+}

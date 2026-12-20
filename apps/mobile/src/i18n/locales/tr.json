@@ -6,7 +6,10 @@
     "continue": "Devam et",
     "done": "Tamam",
     "retry": "Tekrar deneyin",
+    "loadFailed": "Yüklenemedi. Bağlantınızı kontrol edin.",
     "openSettings": "Ayarları aç",
+    "loadFailedTitle": "Yüklenemedi",
+    "loadFailedHint": "Bağlantınızı kontrol edin.",
     "loading": "Yükleniyor",
     "or": "veya"
   },
@@ -14,7 +17,8 @@
     "skyLabel": "Ajanlarla dolu gökyüzü",
     "social": {
       "failed": "Şu anda giriş yapılamadı. Tekrar deneyin.",
-      "unfinished": "Giriş tamamlanmadı. Tekrar deneyin ya da e-postanızı kullanın."
+      "unfinished": "Giriş tamamlanmadı. Tekrar deneyin ya da e-postanızı kullanın.",
+      "scanLead": "Oturum açtığınız bir bilgisayarda adınıza tıklayın ve Başka bir cihazda aç › Telefon'u seçin."
     },
     "errors": {
       "network": "Bağlantı yok. İnternetinizi kontrol edip tekrar deneyin.",
@@ -23,8 +27,16 @@
     },
     "flow": {
       "email": "E-postanız nedir?",
-      "emailLead": "Giriş yapmak ya da hesabınızı oluşturmak için.",
-      "signUp": "Tanıştığımıza memnun oldum. Ekip size nasıl hitap ediyor?"
+      "ownerElsewhere": "Bu sunucuyu kendi bilgisayarınıza mı kurdunuz? Orada adınıza tıklayın, Başka bir cihazda aç › Telefon'u seçin ve kodu tarayın.",
+      "noPasswordScan": "Oturum açtığınız bir bilgisayarda adınıza tıklayın, Başka bir cihazda aç › Telefon'u seçin ve kodu tarayın.",
+      "emailUp": "Hesabınızı oluşturun",
+      "emailUpLead": "E-postanızla başlayın.",
+      "signUp": "Ekip size nasıl hitap ediyor?"
+    },
+    "cover": {
+      "title": "Ajanlarla çalışın",
+      "lead": "Kişiler ve yapay zeka ajanları birlikte çalışıyor.",
+      "email": "E-posta ile giriş yap"
     },
     "server": {
       "line": "Sunucu: {{host}} ·",
@@ -37,13 +49,15 @@
       "checking": "Kontrol ediliyor…",
       "scan": "QR kodu tara",
       "backTo": "{{host}} sunucusuna dön",
-      "footChange": "Değiştir",
-      "footChoose": "Sunucu ve dil",
-      "footServer": "Başka bir sunucu",
-      "footLanguage": "Dil",
       "footCloud": "agentes.chat Cloud hesabına giriliyor",
       "footOn": "{{host}} sunucusuna giriş yapıyorsunuz",
-      "footSwitch": "Değiştir",
+      "menuCloud": "agentes.chat",
+      "menuTitle": "Çalışma alanınız nerede?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Kendi sunucum",
+      "menuOwnSub": "Adresini yazın",
+      "menuGet": "Kendi sunucunuzu kurun",
+      "menuGetSub": "Bilgisayarınızda ya da bir sunucuda",
       "now": "Şu an {{host}} sunucusundasınız",
       "invalid": "Adresi kontrol edin, agentes.example.com gibi bir şey olmalı.",
       "unreachable": "{{host}} sunucusuna ulaşamıyoruz. Adresi ve bağlantınızı kontrol edip tekrar deneyin.",
@@ -80,13 +94,12 @@
       "cameraTitle": "Kamerayı kullanın",
       "cameraText": "Yalnızca QR kodu okumak için kullanılır.",
       "allow": "Kameraya izin ver",
-      "settings": "Ayarlar'ı aç"
+      "settings": "Ayarlar'ı aç",
+      "deniedTitle": "Bu uygulama için kamera kapalı.",
+      "deniedText": "Kodu okutmak için Ayarlar'dan açın."
     }
   },
   "org": {
-    "noneTitle": "Henüz bir çalışma alanında değilsiniz",
-    "noneSubtitle": "Ekibinizden birinden davet isteyin ya da çalışma alanını web sitesinden oluşturun.",
-    "openSite": "Web sitesini aç",
     "signOut": "Çıkış yap"
   },
   "account": {
@@ -108,7 +121,6 @@
     },
     "ask": {
       "title": "Bir ajanın size ihtiyacı olduğunda haberiniz olsun",
-      "text": "Siz başka bir şeyle uğraşırken onlar çalışır. Onayınızı istediklerinde, istediğinizi bitirdiklerinde ya da sizi çağırdıklarında haber veririz.",
       "on": "Bildirimleri aç",
       "later": "Şimdi değil",
       "done": "Bildirimler açık",
@@ -138,7 +150,6 @@
     "person": "{{name}}",
     "loading": "Yükleniyor",
     "grabber": "Kapatmak için aşağı sürükleyin",
-    "closeSheet": "Kapat",
     "send": "Gönder",
     "attach": "Ekle ve daha fazlası",
     "hold": "Onaylamak için basılı tutun",

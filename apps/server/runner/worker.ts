@@ -19,6 +19,7 @@ import { agentAccountHome, agentAccountsDir, grantOf, lentAccounts } from "./acc
 import { dropAgySignIns } from "./agy-home";
 import { BrainManager, readyRoom, turnContext } from "./brain";
 import { CodexAppServers } from "./brain-codex-app";
+import { idleCliCandidate, reclaimIdleCli } from "./brain-route";
 import { BrowserManager, type BrowserManagerOptions, launchChrome } from "./browser";
 import type { BrowserPorts } from "./browser-ports";
 import { type Dial, RunnerConnection, type SocketHandlers } from "./connection";
@@ -36,7 +37,7 @@ import { McpBridge, type McpTaskInfo, mcpSocketPath } from "./mcp";
 import { agentWorkspace } from "./paths";
 import type { FetchLike } from "./push";
 import { ENTER_MS, type ScopeKind, type Spawn, spawnGated } from "./scope-gate";
-import { type ActivatedSecret, agentSecrets, dropStoredSiteSecrets, handleSecret, secretValue } from "./secrets";
+import { type ActivatedSecret, agentSecrets, handleSecret, secretValue } from "./secrets";
 import { AGENTS_CGROUP, agentCgroup, systemdBooted } from "./service";
 import { systemStartPage } from "./start-page";
 import {
@@ -553,8 +554,6 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
   const workspaceReal = prepareWorkspace(o.dir);
   const self = o.self ?? { command: selfCommand(currentProcess()), compiled: isCompiled(currentProcess()) };
   const secretsDir = path.join(home, "secrets");
-  // Site passwords live in memory now (ADR 0144): one an older runner kept on disk goes.
-  void dropStoredSiteSecrets(secretsDir);
   const socketPath = mcpSocketPath(home);
   const mcpCommand = { socketPath, command: self.command };
   let state = NOTHING_ALLOWED;
@@ -758,8 +757,8 @@ export async function runWorker(o: WorkerOptions): Promise<number> {
       const since = browser.reclaimCandidate();
       return { closed: false, ...(since !== null ? { browserIdle: since } : {}) };
     }
-    if (!peek) return { closed: await brains.reclaimIdle(spare) };
-    const idle = brains.idleCandidate(spare);
+    if (!peek) return { closed: await reclaimIdleCli(brains, codexApp, spare) };
+    const idle = idleCliCandidate(brains, codexApp, spare);
     return { closed: false, ...(idle ? { idle } : {}), ...(spare && brains.warm(spare) ? { warm: true } : {}) };
   };
   link.onBrowserRoom = (agentId, view) => {

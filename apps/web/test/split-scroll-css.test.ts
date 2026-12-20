@@ -4,16 +4,12 @@ import { atRule, builtCss, declarations } from "./built-css";
 
 const WIDE = "@media (min-width: 941px) and (min-height: 560px)";
 const NARROW = "@media (max-width: 940px)";
-// The pages with a list or a nav beside what it opens (requests are decided in the inbox, which has its own columns:
-// ADR 0218).
-const SPLIT_PAGES = ["src/pages/ProposalsPage.tsx", "src/pages/SettingsPage.tsx"];
-
 test("a list beside what it opens: each column scrolls on its own, and under half the work area the columns keep its height and the page scrolls to them; narrower the columns stack, and shorter the page scrolls", async () => {
-  const css = await builtCss("src/styles.css", "src/pages/approvals.css");
+  const css = await builtCss("src/styles.css");
   const wide = atRule(css, WIDE);
   // The work area holding a split scrolls only up and down, and only when its columns run past the split; the height
   // reaches the split; each column scrolls.
-  const main = declarations(wide, ".shell__main:has(.page-split)");
+  const main = declarations(wide, ".shell__main[data-has-split]");
   expect(main).toContainEqual(["overflow", "hidden auto"]);
   expect(main).toContainEqual(["container-type", "size"]);
   expect(declarations(wide, ".shell__main .page-split")).toContainEqual(["min-height", "0"]);
@@ -26,20 +22,12 @@ test("a list beside what it opens: each column scrolls on its own, and under hal
   expect(column).toContainEqual(["overscroll-behavior-x", "contain"]);
   expect(column.filter(([p]) => p === "overscroll-behavior" || p === "overscroll-behavior-y")).toEqual([]);
   expect(declarations(wide, ".shell__main .page-split>*>*")).toContainEqual(["flex-shrink", "0"]);
-  // The open proposal's column runs out over the page's side room to the work area's edge, by the page's own token.
-  const review = declarations(wide, ".page-split>.ap-review");
-  expect(review).toContainEqual(["margin-right", "calc(-1 * var(--page-x))"]);
-  expect(review).toContainEqual(["padding-right", "var(--page-x)"]);
   // A short window (small or zoomed in) keeps the page's scroll: under the header the columns would have no room.
-  expect(declarations(atRule(css, "@media (min-width: 941px)"), ".shell__main:has(.page-split)")).toEqual([]);
+  expect(declarations(atRule(css, "@media (min-width: 941px)"), ".shell__main[data-has-split]")).toEqual([]);
   // Below that width the pages stack their columns, so the page scrolls as one again.
   const narrow = atRule(css, NARROW);
-  expect(declarations(narrow, ".ap-split")).toContainEqual(["grid-template-columns", "minmax(0,1fr)"]);
   expect(declarations(narrow, ".settings")).toContainEqual(["flex-direction", "column"]);
-  // The old way, a list stuck to the top of a scrolling page, is gone.
-  expect(declarations(css, ".ap-list").filter(([p]) => p === "position" || p === "max-height")).toEqual([]);
-  for (const page of SPLIT_PAGES)
-    expect(await Bun.file(join(import.meta.dir, "..", page)).text()).toContain("page-split");
+  expect(await Bun.file(join(import.meta.dir, "..", "src/pages/SettingsPage.tsx")).text()).toContain("page-split");
 });
 
 test("the task board as Trello's: it fills the window under the page's head with the split's rule, its scrollbar along the bottom, each column's cards scrolling on their own", async () => {
@@ -52,7 +40,6 @@ test("the task board as Trello's: it fills the window under the page's head with
   const wrap = declarations(css, ".issues-boardwrap");
   expect(wrap).toContainEqual(["overflow-x", "auto"]);
   expect(wrap.filter(([p]) => p === "scrollbar-width" || p.includes("mask"))).toEqual([]);
-  expect(css).not.toContain("issues-boardframe__arrow");
   // Out over the page's side room to the work area's edges at every width, its first column on the page's line: the
   // page's own token, no number of its own anywhere (a phone's snap included).
   expect(wrap).toContainEqual(["margin", "0 calc(-1 * var(--page-x))"]);

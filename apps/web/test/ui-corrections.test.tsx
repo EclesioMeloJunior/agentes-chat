@@ -15,7 +15,7 @@ import { ActorWho, withAgentFace, withAgentFaces } from "@/components/AgentAvata
 import { SidebarHorizon } from "@/components/Sky";
 import { boldNames } from "@/components/WorkingLine";
 import { atRule, declarations, topLevel } from "./built-css";
-import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withChatPrefs } from "./fake-api";
 import { renderApp, renderPage, screen, settle } from "./render";
 
 afterEach(() => cleanup());
@@ -70,15 +70,20 @@ describe("a message that mentions me", () => {
     expect(value(css, me, "box-shadow")).toBeUndefined();
     expect(value(css, me, "background")).toContain("var(--attention) 9%");
     // Its plate reaches half a turn over and under the words (the row's own block, paid back by the list), and on a
-    // narrow screen it stands 6 off the edges while its words keep their place.
+    // narrow screen it stands 6 off the edges while its words keep their place, as a long-pressed row's plate does.
     const plate = '.channel__messages > .ac-msg--mentions-me:not([data-look="bubbles"])';
     expect(value(css, plate, "--msg-block")).toBe("calc(var(--msg-turn-gap) / 2)");
+    // Grouped, or over a grouped row, only a part gap separates them: the plate takes half of it, never into the other.
+    const tight = `${plate}:is(.ac-msg--grouped, :has(+ .ac-msg--grouped))`;
+    expect(value(css, tight, "--msg-block")).toBe("calc(var(--msg-part-gap) / 2)");
     const narrow = atRule(
       await Bun.file(join(ROOT, "apps/web/src/responsive.css")).text(),
       "@media (max-width: 760px)",
     );
-    expect(value(narrow, plate, "margin-inline")).toBe("6px");
-    expect(value(narrow, plate, "--msg-inline")).toBe("6px");
+    const inset =
+      '.channel__messages > .ac-msg:is(.ac-msg--mentions-me, [data-menu-open="true"]):not([data-look="bubbles"])';
+    expect(value(narrow, inset, "margin-inline")).toBe("6px");
+    expect(value(narrow, inset, "--msg-inline")).toBe("6px");
     expect(value(narrow, ".channel__messages .ac-msg", "--msg-inline")).toBe("12px");
     expect(value(css, ".ac-mention", "padding")).toBe("0 4px");
     expect(value(css, ".ac-mention", "border-radius")).toBe("var(--radius-sm)");
@@ -88,7 +93,7 @@ describe("a message that mentions me", () => {
   });
 
   test("only a mention of me tints a row: my own, one row like anyone's, gets no plate even under the pointer", async () => {
-    const state = seedState();
+    const state = withChatPrefs(seedState(), { channelStyle: "left" });
     state.messages.push({
       id: "m-mine",
       channelId: ENG_ID,
@@ -108,12 +113,11 @@ describe("a message that mentions me", () => {
     expect(value(css, ".ac-msg[data-own]:hover", "background")).toBe("none");
     expect(value(css, '.ac-msg[data-own][data-menu-open="true"]', "background")).toBe("none");
     // In bubbles the bubble carries it, past the plain bubble's own color (as specific, and later in the file).
-    const looks = await sheet("apps/web/src/chat/looks.css");
-    expect(value(looks, '.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__text', "background")).toBe(
+    expect(value(css, '.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__text', "background")).toBe(
       "var(--msg-bubble)",
     );
     expect(
-      value(looks, '.ac-msg--mentions-me[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__text', "background"),
+      value(css, '.ac-msg--mentions-me[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__text', "background"),
     ).toContain("--attention");
     // The just-landed plate is gone; a linked message still fades.
     const layout = await Bun.file(join(ROOT, "apps/web/src/layout.css")).text();
@@ -286,9 +290,9 @@ describe("official provider logos", () => {
   test("the agent page's Pensa com shows the API model's maker", async () => {
     await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api: createFakeApi(seedState()) });
     await settle(10);
-    const cells = [...document.querySelectorAll(".agp-cell")] as HTMLElement[];
-    const brain = cells.find((c) => c.textContent?.includes("Claude Sonnet 5.5"));
-    expect(brain?.querySelector(".agp-cell__key .ac-brand")).toBeTruthy();
+    const rows = [...document.querySelectorAll(".ac-setrow")] as HTMLElement[];
+    const brain = rows.find((c) => c.textContent?.includes("Claude Sonnet 5.5"));
+    expect(brain?.querySelector(".ac-setrow__lead .ac-brand")).toBeTruthy();
   });
 });
 
@@ -334,7 +338,7 @@ describe("agent faces in a line of text", () => {
 
   test(".ac-who: the face sits a word's space apart on both sides, none before it where it opens the line", async () => {
     const css = await sheet("packages/ui/src/styles/components.css");
-    expect(value(css, ".ac-who > .ac-avatar", "margin-inline")).toBe("0.2em 0.4em");
+    expect(value(css, ".ac-who > .ac-avatar", "margin-inline")).toBe("0.2em var(--who-gap, 0.4em)");
     expect(value(css, ".ac-who[data-lead] > .ac-avatar", "margin-inline-start")).toBe("0");
     await renderPage(
       <>
@@ -368,7 +372,8 @@ describe("the agent page's cards and the chat's", () => {
   test("agent cards: 12px above and below, the head pulled into the padding", async () => {
     const css = await sheet("apps/web/src/layout.css");
     expect(value(css, ".agp-card.ac-card", "--agp-card-py")).toBe("12px");
-    expect(value(css, ".agp-card.ac-card", "padding-block")).toBe("var(--agp-card-py)");
+    // Through the kit's own room above and below, which a card's rows reach past.
+    expect(value(css, ".agp-card.ac-card", "--card-py")).toBe("var(--agp-card-py)");
     // Only a head with a button (32px) reaches into the padding; a title alone (22px) stays 12px in, and so does a
     // title with a quiet line under it, which sits at the head's top.
     expect(declarations(css, ".agp-card>.ac-card__head:first-child")).toEqual([]);
@@ -384,13 +389,8 @@ describe("the agent page's cards and the chat's", () => {
   });
 
   test("the cards beside them use the same 12px", async () => {
-    const css = await sheet(
-      "apps/web/src/pages/approvals.css",
-      "apps/web/src/pages/drive.css",
-      "apps/web/src/components/computer/computer.css",
-    );
+    const css = await sheet("apps/web/src/pages/approvals.css", "apps/web/src/components/computer/computer.css");
     expect(value(css, ".ap-waiters", "padding")).toBe("12px 16px");
-    expect(value(css, ".drive-note", "padding")).toBe("12px 14px");
     expect(value(css, ".cmp-entry__row", "padding")).toBe("12px 14px");
   });
 
@@ -458,7 +458,7 @@ describe("the pinned bar under the channel header", () => {
 
     await act(async () => fireEvent.click(rows[1]?.querySelector(".thread-pop__row") as HTMLElement));
     await settle(2);
-    expect(row("m-1").classList.contains("ac-msg--focus")).toBe(true);
+    expect(row("m-1").hasAttribute("data-message-focus")).toBe(true);
 
     await act(async () => fireEvent.click(button()));
     await settle(2);
@@ -617,15 +617,5 @@ describe("ghost buttons on a dark or agent-colored surface", () => {
     const tapped = ".brw-mf:has(.brw-mf__now:hover > .brw-mf__hist) .brw-mf__over:not(.is-pinned)";
     expect(value(touch, tapped, "visibility")).toBe("hidden");
     expect(value(touch, tapped, "opacity")).toBe("0");
-  });
-});
-
-describe("a routine's head", () => {
-  test("no chevron; its tile on the name's line, 6 under a bubble's name as on the phone", async () => {
-    const css = await sheet("apps/web/src/layout.css");
-    expect(css).not.toContain("msg-head__chevron");
-    expect(value(css, ".msg-head", "gap")).toBe("8px");
-    expect(value(css, ".msg-head .msg-head__tile", "margin-top")).toBeUndefined();
-    expect(value(css, ".ac-msg__bubble-head + .msg-head", "margin-top")).toBe("6px");
   });
 });

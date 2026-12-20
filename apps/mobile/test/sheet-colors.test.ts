@@ -13,6 +13,8 @@ describe("a form sheet's colors", () => {
     expect(contrastRatio(sheet.raised, sheet.grouped)).toBeGreaterThan(1.1);
     // Android's opaque round buttons don't vanish into the sheet.
     expect(sheet.glassSolid).toBe(sheet.raised);
+    // Someone else's bubble (a consultation's) stands off the sheet as a card does: it was the sheet's own color.
+    expect(contrastRatio(sheet.bubble, sheet.bg)).toBeGreaterThan(1.1);
   });
 
   test("light: the screen's own (the grouped gray with white cards)", () => {

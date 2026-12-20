@@ -339,8 +339,6 @@ describe("the canvas's screens", () => {
     expect(existsSync(file)).toBe(true);
     expect(readFileSync(file, "utf8")).toContain("isSafeId(id)");
     expect(ownOptionsOf("canvas/[id]")).toBe("solid,");
-    // Pictures come from the agents in the file's conversation now (ADR 0199): no screen of its own to make them.
-    expect(existsSync(join(MAIN, "generate/[id].tsx"))).toBe(false);
   });
 
   test("the plane moves on the UI thread and writes the file once a finger lifts", () => {

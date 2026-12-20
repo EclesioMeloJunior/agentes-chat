@@ -6,7 +6,10 @@
     "continue": "Lanjut",
     "done": "Selesai",
     "retry": "Coba lagi",
+    "loadFailed": "Gagal memuat. Periksa koneksimu.",
     "openSettings": "Buka Pengaturan",
+    "loadFailedTitle": "Tidak bisa dimuat",
+    "loadFailedHint": "Periksa koneksi Anda.",
     "loading": "Memuat",
     "or": "atau"
   },
@@ -14,7 +17,8 @@
     "skyLabel": "Langit berisi agen",
     "social": {
       "failed": "Belum bisa memasukkanmu sekarang. Coba lagi.",
-      "unfinished": "Proses masuk tidak selesai. Coba lagi atau pakai emailmu."
+      "unfinished": "Proses masuk tidak selesai. Coba lagi atau pakai emailmu.",
+      "scanLead": "Di komputer tempat kamu sudah masuk, klik namamu lalu pilih Buka di perangkat lain › Ponsel."
     },
     "errors": {
       "network": "Tidak ada koneksi. Periksa internet lalu coba lagi.",
@@ -23,8 +27,16 @@
     },
     "flow": {
       "email": "Apa alamat emailmu?",
-      "emailLead": "Untuk masuk atau membuat akunmu.",
-      "signUp": "Senang bertemu denganmu. Tim memanggilmu apa?"
+      "ownerElsewhere": "Kamu memasang server ini di komputermu? Di sana, klik namamu, pilih Buka di perangkat lain › Ponsel, lalu pindai kodenya.",
+      "noPasswordScan": "Di komputer tempat kamu sudah masuk, klik namamu, pilih Buka di perangkat lain › Ponsel, lalu pindai kodenya.",
+      "emailUp": "Buat akunmu",
+      "emailUpLead": "Mulai dengan emailmu.",
+      "signUp": "Tim memanggilmu apa?"
+    },
+    "cover": {
+      "title": "Bekerja dengan agen",
+      "lead": "Orang dan agen AI, bekerja bersama.",
+      "email": "Masuk dengan email"
     },
     "server": {
       "line": "Server: {{host}} ·",
@@ -37,13 +49,15 @@
       "checking": "Memeriksa…",
       "scan": "Pindai kode QR",
       "backTo": "Kembali ke {{host}}",
-      "footChange": "Ganti",
-      "footChoose": "Server dan bahasa",
-      "footServer": "Server lain",
-      "footLanguage": "Bahasa",
       "footCloud": "Masuk ke agentes.chat Cloud",
       "footOn": "Masuk ke {{host}}",
-      "footSwitch": "Ganti",
+      "menuCloud": "agentes.chat",
+      "menuTitle": "Di mana ruang kerjamu?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Serverku",
+      "menuOwnSub": "Ketik alamatnya",
+      "menuGet": "Punya server sendiri",
+      "menuGetSub": "Di komputermu atau di server",
       "now": "Sekarang di {{host}}",
       "invalid": "Periksa alamatnya, misalnya agentes.example.com.",
       "unreachable": "Kami tidak bisa menjangkau {{host}}. Periksa alamat dan koneksimu, lalu coba lagi.",
@@ -79,13 +93,12 @@
       "cameraTitle": "Pakai kamera",
       "cameraText": "Kamera hanya dipakai untuk membaca kode QR.",
       "allow": "Izinkan kamera",
-      "settings": "Buka Pengaturan"
+      "settings": "Buka Pengaturan",
+      "deniedTitle": "Kamera dimatikan untuk aplikasi ini.",
+      "deniedText": "Nyalakan di Pengaturan untuk memindai kodenya."
     }
   },
   "org": {
-    "noneTitle": "Kamu belum ada di ruang kerja mana pun",
-    "noneSubtitle": "Minta undangan ke seseorang di timmu, atau buat ruang kerja di situs web.",
-    "openSite": "Buka situs web",
     "signOut": "Keluar"
   },
   "account": {
@@ -107,7 +120,6 @@
     },
     "ask": {
       "title": "Ketahui saat agen membutuhkanmu",
-      "text": "Mereka bekerja selagi kamu mengerjakan hal lain. Kami akan memberi tahu saat mereka butuh persetujuanmu, menyelesaikan permintaanmu, atau memanggilmu.",
       "on": "Aktifkan notifikasi",
       "later": "Nanti saja",
       "done": "Notifikasi aktif",
@@ -137,7 +149,6 @@
     "person": "{{name}}",
     "loading": "Memuat",
     "grabber": "Seret ke bawah untuk menutup",
-    "closeSheet": "Tutup",
     "send": "Kirim",
     "attach": "Lampirkan dan lainnya",
     "hold": "Tahan untuk konfirmasi",

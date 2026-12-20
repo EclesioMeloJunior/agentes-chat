@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { userTopic } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
   approverIds,
@@ -111,8 +112,22 @@ test("only while Ana is out: Bruno gets her approval instead of her, decides it 
   await drainOutbox(f.db, f.handlers);
 
   await setOut(ana.id, true);
+  const heard: { userId: string; type: string; approval?: { id: string; approveAlwaysOff: string | null } }[] = [];
+  for (const userId of [f.owner.id, bruno.id]) {
+    f.pubsub.subscribe(userTopic(f.org.id, userId), (e) =>
+      heard.push({ userId, ...(e as Omit<(typeof heard)[0], "userId">) }),
+    );
+  }
   const row = await ask(f.owner.id, "grava outra meta");
   expect(row.id).not.toBe(before.id);
+  // "Aprovar sempre" shows faint for Bruno, with why: covering Ana, he decides it this once. An admin may keep it.
+  const created = heard.filter((e) => e.type === "approval.created" && e.approval?.id === row.id);
+  expect(created.map((e) => [e.userId, e.approval?.approveAlwaysOff]).sort()).toEqual(
+    [
+      [f.owner.id, null],
+      [bruno.id, "cover"],
+    ].sort(),
+  );
   const asked = await approverIds(f.db, row);
   expect(asked).toContain(bruno.id);
   expect(asked).not.toContain(ana.id);
@@ -122,7 +137,7 @@ test("only while Ana is out: Bruno gets her approval instead of her, decides it 
     .where(and(eq(schema.notifications.kind, "approval"), eq(schema.notifications.userId, bruno.id)));
   expect(inbox).toHaveLength(1);
   const listed = await listApprovals(f.db, bruno.id, f.org.id, { status: "pending" });
-  expect(listed.find((a) => a.id === row.id)?.canDecide).toBe(true);
+  expect(listed.find((a) => a.id === row.id)).toMatchObject({ canDecide: true, approveAlwaysOff: "cover" });
 
   await expect(
     decideApproval(deps(), bruno.id, f.org.id, row.id, { decision: "approve", always: true }),
@@ -228,4 +243,15 @@ test("coveredFor: never a mailbox's action, access for good, or past what Ana is
   expect(highRisk("gmail_send", "mail:send")).toBe(true);
   expect(highRisk("gmail_draft", "mail:draft")).toBe(false);
   expect(highRisk("request_approval", "")).toBe(false);
+  expect(highRisk("send_dm", "")).toBe(false);
+  expect(highRisk("send_dm", "custom:abc:write")).toBe(true);
+  expect(highRisk("slack_send_dm", "")).toBe(true);
+  // The risky words are read in the tool's own name: MillionSend's draft broadcast sends nothing.
+  expect(highRisk("millionsend_create_broadcast", "custom:c1:write", "create_broadcast")).toBe(false);
+  expect(highRisk("millionsend_send_broadcast", "custom:c1:write", "send_broadcast")).toBe(true);
+  expect(highRisk("millionsend_deploy_site", "custom:c1:write", "deploy_site")).toBe(true);
+  // The Drive's own trash keeps a file 30 days with Undo; a connected server's tool of the same name deletes for good.
+  expect(highRisk("delete_files", "drive:write")).toBe(false);
+  expect(highRisk("restore_files", "drive:write")).toBe(false);
+  expect(highRisk("delete_files", "custom:abc:write")).toBe(true);
 });

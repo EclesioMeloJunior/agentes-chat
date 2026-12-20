@@ -1,0 +1,4 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": ["e2e", "../server/src/text-imports.d.ts", "../server/runner/text-modules.d.ts"]
+}

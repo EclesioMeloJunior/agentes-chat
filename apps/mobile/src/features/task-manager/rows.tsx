@@ -203,15 +203,16 @@ export function TaskSections({
           ))}
         </Animated.View>
       ) : null}
-      {/* The same folding header as the other lists' sections (title, count, the chevron at the right). */}
-      <Animated.View layout={layout}>
-        <CollapsibleSection
-          title={t("taskManager.ended.title")}
-          collapsed={!endedOpen}
-          onToggle={() => toggle("ended")}
-        >
-          {endedRows.length > 0 ? (
-            endedRows.map((e, i) => (
+      {/* The same folding header as the other lists' sections (title, count, the chevron at the right); only for what
+          ended, an empty fold would open on nothing. */}
+      {endedRows.length > 0 ? (
+        <Animated.View {...fade} layout={layout}>
+          <CollapsibleSection
+            title={t("taskManager.ended.title")}
+            collapsed={!endedOpen}
+            onToggle={() => toggle("ended")}
+          >
+            {endedRows.map((e, i) => (
               <Animated.View key={e.key} {...fade} layout={layout}>
                 {e.task ? (
                   <EndedRow task={e.task} face={faces} divider={i > 0} meId={meId} />
@@ -219,16 +220,10 @@ export function TaskSections({
                   <CanceledReturnRow item={e.canceled} face={faces} divider={i > 0} meId={meId} />
                 ) : null}
               </Animated.View>
-            ))
-          ) : (
-            <Animated.View {...fade}>
-              <Text variant="footnote" tone="faint" style={styles.none}>
-                {t("taskManager.ended.none")}
-              </Text>
-            </Animated.View>
-          )}
-        </CollapsibleSection>
-      </Animated.View>
+            ))}
+          </CollapsibleSection>
+        </Animated.View>
+      ) : null}
     </>
   );
 }
@@ -671,5 +666,4 @@ const styles = StyleSheet.create({
   faceDivider: { left: 16 + FACE + 12 },
   // Said once over "Mais tarde"'s rows, on the 16 margin.
   why: { paddingHorizontal: 16, paddingBottom: 6 },
-  none: { paddingHorizontal: 16, paddingBottom: 12 },
 });

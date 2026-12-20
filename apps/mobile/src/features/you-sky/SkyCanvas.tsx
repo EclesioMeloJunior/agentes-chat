@@ -42,6 +42,7 @@ export function skyBase(
     last,
     fade: 2,
     fadeTop: 0,
+    fadeLeft: [0, 0],
     clear: 0,
     pal,
     hour: sky.hour === "day" ? 0 : 1,

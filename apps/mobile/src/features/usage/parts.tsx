@@ -8,7 +8,6 @@ import {
   planModelUsage,
 } from "@agenteschat/client/lib/plan-usage";
 import { planName } from "@agenteschat/client/lib/plans";
-import { mixHex } from "@agenteschat/ui/agent/engine";
 import {
   PLAN_ALMOST,
   PLAN_TONE,
@@ -20,20 +19,49 @@ import {
   renewals,
   windowAmount,
 } from "@agenteschat/ui/plan-state";
-import { Canvas, createPicture, Picture, Skia } from "@shopify/react-native-skia";
-import { type ReactNode, useMemo, useState } from "react";
+import { useNavigation } from "expo-router";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { type IconName, InfoHint, LineIcon, ProviderLogo, Text, useTheme } from "@/ui";
+import { type HeaderAction, type IconName, InfoHint, LineIcon, ProviderLogo, Text, useFontScale, useTheme } from "@/ui";
+import { router } from "@/ui/navigation";
+import { useContentWidth } from "@/ui/pane";
 import { useColors } from "../shared/hooks";
 
 /*
- * The usage views' pieces (ADR 0063), as the web draws them (`PlanMeter`, `UsageDays`, `PlanUsage.tsx`): a plan's
- * windows as bars, an account's head, a month day by day. The words come from the shared
+ * The usage views' pieces (ADR 0063), as the web draws them (`PlanMeter`, `PlanUsage.tsx`): a plan's
+ * windows as bars and an account's head. The words come from the shared
  * `@agenteschat/client/lib/plan-usage`.
  */
 
-type MeterUsage = { windows: readonly MeterWindow[]; limited?: boolean; at: string };
+export const openAgentUsage = (id: string) => router.push({ pathname: "/agent-usage/[id]", params: { id } });
+
+/** The other half of AI and usage. Leave room for the native title when the bar is narrow or text is large. */
+export function useUsageLink(to: "/usage" | "/ai-accounts") {
+  const { t } = useTranslation();
+  const navigation = useNavigation();
+  const compact = useContentWidth() < 340 * useFontScale();
+  const usage = to === "/usage";
+  const label = t(usage ? "aiHub.usageTab" : "aiHub.accounts");
+  const onPress = () => {
+    // A round trip through Accounts keeps the chosen period, cursor and scroll position.
+    const previous = navigation.getState()?.routes.at(-2);
+    if (previous?.name === to.slice(1) && router.canGoBack()) router.back();
+    else router.push(to);
+  };
+  if (!compact) return { action: { label, onPress, opens: true } };
+  const actions: HeaderAction[] = [
+    { label, onPress, icon: usage ? "chart" : "brain", sf: usage ? "chart.bar" : "brain" },
+  ];
+  return { actions };
+}
+
+type MeterUsage = {
+  windows: readonly MeterWindow[];
+  limited?: boolean;
+  credits?: NonNullable<PlanUsage["credits"]>;
+  at: string;
+};
 
 /**
  * The bar (`.ac-meter`): a tint track, the value, an estimated part in full tone over it, the "almost" mark. Ink unless
@@ -67,6 +95,8 @@ export function Meter({
       accessibilityValue={{ min: 0, max: 100, now: Math.round(value) }}
       style={[styles.track, { backgroundColor: c.plate }]}
     >
+      {/* A tick in the track, under the fill (the web's `Meter`): a bar past its mark goes on whole. */}
+      {mark !== undefined ? <View style={[styles.mark, { left: `${mark}%`, backgroundColor: c.faint }]} /> : null}
       <View style={[styles.bar, { width: `${Math.min(100, value)}%`, backgroundColor: parts ? `${tone}4d` : tone }]} />
       {part !== undefined ? (
         <View style={[styles.bar, { width: `${Math.min(100, part)}%`, backgroundColor: tone }]} />
@@ -81,7 +111,6 @@ export function Meter({
           ))}
         </View>
       ) : null}
-      {mark !== undefined ? <View style={[styles.mark, { left: `${mark}%`, backgroundColor: c.raised }]} /> : null}
     </View>
   );
 }
@@ -91,10 +120,10 @@ export function Meter({
  * percentage and when it resets; "almost" from 80%, "at the limit until…" at 100%, and how old the numbers are. The
  * bars are ink until a window nears its limit (`planLevel`, `PLAN_TONE`): amber from 80%, red from 90% and at the
  * limit, each window by its own level and the words above by the plan's.
- * `compact` (an agent's month, Contas de IA, Você): one line with the tightest windows ("semana 40% · 5h 12%",
- * after `label`), one bar for the fullest, only near the limit when it renews, then how old the numbers are from 10
- * minutes (out of date past 6 hours); nothing while no window is known, unless the plan already refused a request
- * ("No limite").
+ * `compact` (an agent's month, Contas de IA, Você, Uso's other accounts): one line with the tightest windows ("semana
+ * 40% · 5h 12%", after `label`), one bar for the fullest (split by agent, as a full meter's bar, when its window carries
+ * `segments`), only near the limit when it renews, then how old the numbers are from 10 minutes (out of date past 6
+ * hours); nothing while no window is known, unless the plan already refused a request ("No limite").
  */
 export function PlanMeter({
   usage,
@@ -115,11 +144,12 @@ export function PlanMeter({
   const c = useColors();
   const text = planMeterText(t, i18n.language);
   const now = Date.now();
+  const passed = (iso: string | undefined) => iso !== undefined && Date.parse(iso) <= now;
   if (compact) {
     const shown = planLine(usage, text, now);
     if (!shown) return null;
     const line = [label, shown.line, shown.age].filter(Boolean).join(" · ");
-    const tone = c[PLAN_TONE[planLevel(shown.top?.used ?? 0, shown.state === "limited")]];
+    const tone = c[PLAN_TONE[shown.level]];
     return (
       <View style={styles.meterCompact}>
         {line ? (
@@ -128,7 +158,13 @@ export function PlanMeter({
           </Text>
         ) : null}
         {shown.top ? (
-          <Meter value={shown.top.used} label={text.window(shown.top)} mark={PLAN_ALMOST} color={tone} />
+          <Meter
+            value={shown.top.used}
+            label={text.window(shown.top)}
+            mark={PLAN_ALMOST}
+            color={tone}
+            {...(shown.top.segments && !passed(shown.top.resetsAt) ? { segments: shown.top.segments } : {})}
+          />
         ) : null}
         {shown.alert ? (
           <Text variant="caption" style={[styles.bold, { color: tone }]}>
@@ -139,14 +175,19 @@ export function PlanMeter({
     );
   }
   const rows = planWindows(usage, now);
-  const { state, until, used } = planState(usage, now);
-  const headline = plain ? null : state === "limited" ? text.limited(until) : state === "almost" ? text.almost : null;
-  const passed = (iso: string | undefined) => iso !== undefined && Date.parse(iso) <= now;
+  const { state, until, used, paid } = planState(usage, now);
+  const credits = usage.credits ? text.credits(usage.credits) : null;
+  const said =
+    state === "limited" ? text.limited(until) : paid ? text.paid(paid) : state === "almost" ? text.almost : null;
+  const headline = plain ? null : said;
   const renews = children ? renewals(rows, text, now) : null;
   return (
     <View style={styles.meter}>
       {headline ? (
-        <Text variant="small" style={[styles.bold, { color: c[PLAN_TONE[planLevel(used, state === "limited")]] }]}>
+        <Text
+          variant="small"
+          style={[styles.bold, { color: c[PLAN_TONE[paid ? "almost" : planLevel(used, state === "limited")]] }]}
+        >
           {headline}
         </Text>
       ) : null}
@@ -156,6 +197,10 @@ export function PlanMeter({
         const fresh = !passed(w.resetsAt) && !w.stale;
         const level = w.stale ? "ok" : planLevel(w.used);
         const tone = c[PLAN_TONE[level]];
+        // Its part and, without an account's list inside, when it renews: one caption line under its bar.
+        const caption = fresh
+          ? [w.note, w.resetsAt && !children ? text.resets(w.resetsAt) : null].filter(Boolean).join(" · ")
+          : "";
         return (
           <View key={`${w.kind}:${w.label ?? i}`} style={styles.window}>
             <View style={styles.windowLine}>
@@ -176,19 +221,24 @@ export function PlanMeter({
                 {...(w.segments && fresh ? { segments: w.segments } : {})}
               />
             )}
-            {w.note && fresh ? (
+            {caption ? (
               <Text variant="caption" tone="muted">
-                {w.note}
-              </Text>
-            ) : null}
-            {w.resetsAt && fresh && !children ? (
-              <Text variant="caption" tone="muted">
-                {text.resets(w.resetsAt)}
+                {caption}
               </Text>
             ) : null}
           </View>
         );
       })}
+      {credits ? (
+        <View style={styles.windowLine}>
+          <Text variant="small" tone="ink2" style={styles.grow}>
+            {credits.name}
+          </Text>
+          <Text variant="small" tone="muted" style={styles.tabular}>
+            {credits.amount}
+          </Text>
+        </View>
+      ) : null}
       {children}
       {children && renews ? (
         <Text variant="caption" tone="muted">
@@ -276,13 +326,17 @@ export function UsageCard({
   icon,
   title,
   hint,
+  aside,
   footer,
   footerHint,
   children,
 }: {
-  icon: IconName;
-  title: string;
+  /** With `title`: the card's head. Neither: no head, its body first (Uso's answer, ADR 0296). */
+  icon?: IconName;
+  title?: string;
   hint?: { name: string; text: string };
+  /** At the head's end, on its line (Uso's period). */
+  aside?: ReactNode;
   footer?: string;
   /** An ⓘ after the footer's words, with the rest of the explanation. */
   footerHint?: { name: string; text: string };
@@ -297,19 +351,22 @@ export function UsageCard({
   return (
     // The kit's card surface (e1 and the lit top edge), as the other cards on these screens.
     <View style={[styles.card, { backgroundColor: c.raised, boxShadow: `${shadows.e1}, ${shadows.top}` }]}>
-      <View style={styles.cardHead}>
-        {/* On the title's line: a 16-point icon at the top of a 21-point line sat above its letters. */}
-        <LineIcon variant="callout" name={icon} size={16} color={c.muted} />
-        {hint ? (
-          <View style={styles.grow}>
-            <InfoHint {...hint} variant="callout">
-              {heading}
-            </InfoHint>
-          </View>
-        ) : (
-          heading
-        )}
-      </View>
+      {title ? (
+        <View style={styles.cardHead}>
+          {/* On the title's line: a 16-point icon at the top of a 21-point line sat above its letters. */}
+          {icon ? <LineIcon variant="callout" name={icon} size={16} color={c.muted} /> : null}
+          {hint ? (
+            <View style={styles.grow}>
+              <InfoHint {...hint} variant="callout">
+                {heading}
+              </InfoHint>
+            </View>
+          ) : (
+            heading
+          )}
+          {aside}
+        </View>
+      ) : null}
       {children}
       {footer ? (
         <View style={[styles.cardFoot, { borderTopColor: c.line }]}>
@@ -330,105 +387,6 @@ export function UsageCard({
   );
 }
 
-/** One source's piece of a day: `value` is 0–100 of the column's height, in its tone. */
-export interface DayPart {
-  key: string;
-  value: number;
-  color: string;
-}
-
-const DAYS_HEIGHT = 150;
-const DAY_GAP = 3;
-
-/**
- * A month day by day (the web's `UsageDays`), drawn on one Skia canvas: a column per day, stacked by source with a
- * 1 pt gap, each piece in rows of 2 pt of its tone and 1 pt of it mixed into the card (the web's stripes); days still
- * to come a dotted stub. The day numbers under it. Decorative: `label` says it.
- */
-export function UsageDays({
-  days,
-  label,
-  marks,
-}: {
-  days: { key: string; parts: DayPart[]; ahead?: boolean }[];
-  label: string;
-  marks: number[];
-}) {
-  const c = useColors();
-  const [width, setWidth] = useState(0);
-  const n = days.length;
-  const col = n > 0 ? (width - DAY_GAP * (n - 1)) / n : 0;
-  const picture = useMemo(() => {
-    if (!width || n === 0) return null;
-    const dot = mixHex(c.lineStrong, c.raised, 0.55);
-    return createPicture(
-      (canvas) => {
-        const paint = Skia.Paint();
-        paint.setAntiAlias(false);
-        days.forEach((d, i) => {
-          const x = i * (col + DAY_GAP);
-          if (d.ahead) {
-            // Dots every 3 pt over the bottom 14 pt, as the web's radial pattern.
-            paint.setColor(Skia.Color(dot));
-            for (let y = DAYS_HEIGHT - 2; y > DAYS_HEIGHT - 14; y -= 3)
-              for (let dx = 1; dx < col; dx += 3) canvas.drawRect(Skia.XYWHRect(x + dx, y, 1, 1), paint);
-            return;
-          }
-          let base = DAYS_HEIGHT;
-          for (const p of d.parts) {
-            if (p.value <= 0) continue;
-            const h = Math.max(2, (Math.min(100, p.value) / 100) * DAYS_HEIGHT);
-            const top = base - h;
-            const light = mixHex(p.color, c.raised, 0.4);
-            for (let y = top; y < base; y += 3) {
-              paint.setColor(Skia.Color(p.color));
-              canvas.drawRect(Skia.XYWHRect(x, y, col, Math.min(2, base - y)), paint);
-              if (y + 2 < base) {
-                paint.setColor(Skia.Color(light));
-                canvas.drawRect(Skia.XYWHRect(x, y + 2, col, Math.min(1, base - y - 2)), paint);
-              }
-            }
-            base = top - 1;
-          }
-        });
-      },
-      { width, height: DAYS_HEIGHT },
-    );
-  }, [days, width, n, col, c.lineStrong, c.raised]);
-  return (
-    <View>
-      <View
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={label}
-        onLayout={(e) => setWidth(Math.floor(e.nativeEvent.layout.width))}
-        style={[styles.days, { borderBottomColor: c.line }]}
-      >
-        {picture ? (
-          <Canvas style={{ width, height: DAYS_HEIGHT }}>
-            <Picture picture={picture} />
-          </Canvas>
-        ) : null}
-      </View>
-      {/* The marked days' numbers, centered under their columns (never wrapped into a narrow column). */}
-      <View style={styles.axis} importantForAccessibility="no-hide-descendants">
-        {width
-          ? marks.map((m) => (
-              <Text
-                key={m}
-                variant="caption"
-                tone="faint"
-                style={[styles.axisDay, { left: (m - 1) * (col + DAY_GAP) + col / 2 - 15 }]}
-              >
-                {String(m)}
-              </Text>
-            ))
-          : null}
-      </View>
-    </View>
-  );
-}
-
 /** A legend swatch in a source's tone. */
 export function Swatch({ color }: { color: string }) {
   return <View style={[styles.swatch, { backgroundColor: color }]} />;
@@ -441,7 +399,7 @@ const styles = StyleSheet.create({
   tabular: { fontVariant: ["tabular-nums"] },
   track: { height: 6, borderRadius: 3, overflow: "hidden" },
   bar: { position: "absolute", top: 0, bottom: 0, left: 0, borderRadius: 3 },
-  mark: { position: "absolute", top: 0, bottom: 0, width: 2, marginLeft: -1 },
+  mark: { position: "absolute", top: 0, bottom: 0, width: 2, marginLeft: -1, opacity: 0.6 },
   segs: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, flexDirection: "row", gap: 1 },
   meter: { gap: 10 },
   meterCompact: { gap: 4 },
@@ -452,11 +410,8 @@ const styles = StyleSheet.create({
   acct: { flexDirection: "row", alignItems: "center", gap: 12 },
   // The name wraps instead of losing its end, the plan's tag after it, on the next line when there's no room.
   acctName: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 7, rowGap: 4 },
-  card: { borderRadius: 20, padding: 16, gap: 14 },
-  cardHead: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  card: { borderRadius: 20, padding: 16, gap: 16 },
+  cardHead: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   cardFoot: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
-  days: { height: DAYS_HEIGHT + 4, paddingBottom: 4, borderBottomWidth: StyleSheet.hairlineWidth },
-  axis: { height: 18, marginTop: 4 },
-  axisDay: { position: "absolute", width: 30, textAlign: "center" },
   swatch: { width: 10, height: 10, borderRadius: 2 },
 });

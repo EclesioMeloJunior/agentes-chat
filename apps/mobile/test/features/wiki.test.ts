@@ -35,6 +35,11 @@ describe("wiki home", () => {
     page("Rituais", { folder: "Processos" }),
   ];
 
+  test("no home or graph before the list has a page, even when the separately loaded graph has links", () => {
+    expect(wikiHome([])).toBeNull();
+    expect(wikiHome([], "Processos")).toBeNull();
+  });
+
   test("pinned, the top folders with every page under them, then the pages at the root", () => {
     const home = wikiHome(pages);
     expect(home?.pinned.map((p) => p.title)).toEqual(["Deploy"]);
@@ -159,5 +164,12 @@ describe("the title once", () => {
   test("a different first heading, or text first, stays", () => {
     expect(withoutTitleHeading("# Other\nText", "Product")).toBe("# Other\nText");
     expect(withoutTitleHeading("Intro\n# Product", "Product")).toBe("Intro\n# Product");
+  });
+
+  test("a very long first line is read in linear time", () => {
+    const body = `# a${"\t".repeat(100_000)}a\nText`;
+    const started = performance.now();
+    expect(withoutTitleHeading(body, "Product")).toBe(body);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

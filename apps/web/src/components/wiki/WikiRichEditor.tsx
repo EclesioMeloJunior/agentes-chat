@@ -43,8 +43,8 @@ type BlockKey =
 
 const BLOCKS: { cmd: Command; icon: IconName; key: BlockKey }[] = [
   { cmd: "p", icon: "document", key: "paragraph" },
-  { cmd: "h2", icon: "page", key: "heading" },
-  { cmd: "h3", icon: "page", key: "subheading" },
+  { cmd: "h2", icon: "textTool", key: "heading" },
+  { cmd: "h3", icon: "subheading", key: "subheading" },
   { cmd: "ul", icon: "bulletList", key: "list" },
   { cmd: "ol", icon: "numberedList", key: "numbered" },
   { cmd: "task", icon: "checks", key: "task" },

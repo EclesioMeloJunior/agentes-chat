@@ -3,8 +3,11 @@ import { formatTimeLeft } from "@agenteschat/client/lib/actions";
 import { rightHandName } from "@agenteschat/client/lib/right-hand";
 import {
   hourLabel,
+  isSurfaceLinkResult,
   RENEW_BEFORE_MS,
+  type SurfaceLinkResult,
   type SurfaceRow,
+  surfaceEntryOf,
   surfaceMarkUrl,
   surfaceViaName,
 } from "@agenteschat/client/lib/surface-links";
@@ -22,6 +25,16 @@ export function linkStep(row: SurfaceRow, linked: boolean): LinkStep {
   return row.kind === "pending" ? "confirm" : "code";
 }
 
+/**
+ * Back from a surface's sign-in page, the params name the surface whose row opens its sheet and the result it shows
+ * (an unknown one reads as none). Null when they name another surface or none.
+ */
+export const surfaceReturnOf = (
+  params: { surface?: string; result?: string },
+  id: string,
+): { result: SurfaceLinkResult | undefined } | null =>
+  params.surface === id ? { result: isSurfaceLinkResult(params.result) ? params.result : undefined } : null;
+
 /** No code yet, or the shown one is about to run out. */
 export const codeIsStale = (deadline: number | null, now: number) =>
   deadline === null || deadline - now <= RENEW_BEFORE_MS;
@@ -31,17 +44,23 @@ export const codeLeftText = (t: TFunction, deadline: number, now: number) =>
   t("openOnPhone.validFor", { time: formatTimeLeft(Math.max(0, deadline - now)) });
 
 /**
- * Who the consent line and the sheet name: null only while the agents load. A workspace with no right hand, or agents
- * that failed to load, gets the generic label, and the server's confirm says why when it refuses.
+ * Who the consent line and the sheet name: undefined only while the agents load. A workspace with no right hand, or
+ * agents that failed to load, gets null (the generic label), and the server's confirm says why when it refuses.
  */
-export const linkAssistant = (
-  agents: { isPending: boolean; data?: readonly Pick<Agent, "builtin" | "name">[] | undefined },
-  fallback: string,
-) => (agents.isPending ? null : (rightHandName(agents.data) ?? fallback));
+export const linkAssistant = (agents: {
+  isPending: boolean;
+  data?: readonly Pick<Agent, "builtin" | "name">[] | undefined;
+}) => (agents.isPending ? undefined : rightHandName(agents.data));
 
 /** A pending link whose 10 minutes ran out on this device's clock; a link removed by "Not me" has not. */
 export const linkRanOut = (link: Pick<SurfaceLink, "expiresAt">, now: number) =>
   link.expiresAt !== null && Date.parse(link.expiresAt) <= now;
+
+/**
+ * Whether the code step says the emailed request ran out: the sheet still holds `asked` (opened from that email, and
+ * nothing since started again) and no error says why instead, as one that ran out while the sheet was open does.
+ */
+export const askExpiredShown = (asked: boolean, error: string | null) => asked && !error;
 
 /** The sender the confirm step names: the number formatted, and the surface's profile name. */
 export const surfaceSenderText = (link: Pick<SurfaceLink, "display" | "profileName">) => ({
@@ -57,8 +76,9 @@ export function surfaceRowText(
   t: TFunction,
   row: Exclude<SurfaceRow, { kind: "hidden" }>,
   assistant: string | null,
+  chat = true,
 ): { sub?: string; below?: string; hint?: string; value?: string } {
-  if (row.kind === "pending") return { sub: t("surface.row.pending") };
+  if (row.kind === "pending") return { sub: t(chat ? "surface.row.pending" : "surface.app.pending") };
   if (row.kind === "active") {
     const { display, profileName } = row.link;
     return {
@@ -67,8 +87,22 @@ export function surfaceRowText(
       value: t("mobile.surface.on"),
     };
   }
-  return { ...(assistant ? { hint: t("surface.row.none", { assistant }) } : {}), value: t("surface.row.link") };
+  const none = chat ? "surface.row.none" : "surface.app.none";
+  return {
+    ...(assistant ? { hint: t(none, { assistant, surface: row.surface }) } : {}),
+    value: t("surface.row.link"),
+  };
 }
+
+/**
+ * The workspace that answers on the surface, as its row shows it: its name among the ones the link can answer in
+ * (`surfaceWorkspacesOf`), and "Choose a workspace" once it is none of them.
+ */
+export const surfaceWorkspaceText = (
+  t: TFunction,
+  link: Pick<SurfaceLink, "orgId">,
+  workspaces: readonly { orgId: string; name: string }[],
+) => workspaces.find((w) => w.orgId === link.orgId)?.name ?? t("surface.workspace.choose");
 
 /**
  * The tag on a person's message written on the surface, or null. `data`: the links answer, for the surface's name.
@@ -83,7 +117,7 @@ export function surfaceTagText(
 ): { label: string; hint: string; mark: string | null } | null {
   const via = surfaceVia(meta);
   if (!via) return null;
-  const surface = surfaceViaName(via.surface, data?.surface?.name, locale);
+  const surface = surfaceViaName(via.surface, surfaceEntryOf(data, via.surface)?.surface?.name, locale);
   return via.forwarded
     ? { label: t("surface.forwarded", { surface }), hint: t("surface.forwardedTip", { person, surface }), mark: null }
     : {

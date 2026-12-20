@@ -1,0 +1,1 @@
+ALTER TABLE "push_devices" ADD COLUMN "app_version" text;

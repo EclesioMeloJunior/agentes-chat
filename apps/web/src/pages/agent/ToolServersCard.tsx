@@ -32,7 +32,7 @@ import { CardHead } from "./context";
 type Change = { on?: boolean; keys?: string[]; hidden?: string[] };
 
 /**
- * Tools and access › the MCP servers on the computer of the person the agent works with (ADR 0032): only the ones it
+ * Apps › the MCP servers on the computer of the person the agent works with (ADR 0032): only the ones it
  * uses, each with one status line, its tools to choose from and its keys under Advanced, and a picker for the others.
  * Whoever connected the computer adds a server, a key or a tool; anyone who manages the agent takes one away. Saved
  * at once. Nothing for an agent on no such computer.

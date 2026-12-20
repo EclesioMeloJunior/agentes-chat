@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createWebTracker, type WebHost } from "../src/web";
+import { createWebTracker, forgetWebVisitor, type WebHost } from "../src/web";
 import { testClock, testServer } from "./helpers";
 
 /** A cookie jar as `document.cookie` behaves: set one at a time, read all as `a=1; b=2`; `max-age=0` removes. */
@@ -211,4 +211,34 @@ test("in a frame there is no tracker: the page around it tracks itself", () => {
   const { host } = browser("https://chat.example.com/");
   host.top = {};
   expect(createWebTracker({ send: testServer().send, prefix: "pa_", host })).toBeNull();
+});
+
+test("forgotten: every cookie and stored id goes, and nothing new is kept", () => {
+  const { host, cookies } = browser("https://app.example.com/");
+  const options = { prefix: "pa_", cookieDomain: ".example.com", host };
+  const clock = testClock();
+  const tracker = createWebTracker({ send: testServer().send, ...options, ...clock });
+  tracker?.view("/");
+  clock.advance(300);
+  expect(cookies.jar.size).toBeGreaterThan(0);
+  host.localStorage.setItem("pa_visitor_id", "visitor-0001");
+  host.sessionStorage.setItem("pa_session_id", "session-0001");
+  tracker?.stop();
+  forgetWebVisitor(options);
+  expect([cookies.jar.size, host.localStorage.map.size, host.sessionStorage.map.size]).toEqual([0, 0, 0]);
+});
+
+test("a browser that says Do Not Track or Global Privacy Control: no tracker, no cookie", () => {
+  const { host, cookies } = browser("https://app.example.com/");
+  const make = (navigator: WebHost["navigator"]) =>
+    createWebTracker({
+      send: testServer().send,
+      prefix: "pa_",
+      cookieDomain: ".example.com",
+      host: Object.assign(host, { navigator }),
+    });
+  expect(make({ doNotTrack: "1" })).toBeNull();
+  expect(make({ doNotTrack: null, globalPrivacyControl: true })).toBeNull();
+  expect(cookies.jar.size).toBe(0);
+  expect(make({ doNotTrack: "0", globalPrivacyControl: false })).not.toBeNull();
 });

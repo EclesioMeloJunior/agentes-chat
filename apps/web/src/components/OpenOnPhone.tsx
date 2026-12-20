@@ -123,8 +123,8 @@ function DeviceCode({ view, onAddPassword }: { view: DeviceTab; onAddPassword?: 
   const now = useNow(code.isSuccess);
 
   // A server only its own computer answers at (the desktop app's, with access from other devices off): no code
-  // would open on another device, so the way to turn that access on instead. An older server still mints one: its
-  // address says the same.
+  // would open on another device, so the way to turn that access on instead. A code whose address is this computer's
+  // own says the same.
   const localOnly =
     (code.error instanceof ApiError && code.error.code === "phone.local_only") ||
     (code.data !== undefined && isLoopback(code.data.server));
@@ -132,7 +132,6 @@ function DeviceCode({ view, onAddPassword }: { view: DeviceTab; onAddPassword?: 
     return (
       <LocalOnlyNote
         text={t(view === "phone" ? "openOnPhone.localOnly" : "openOnPhone.localOnlyComputer")}
-        here={t("openOnPhone.localOnlyHere")}
         how={t("openOnPhone.localOnlyHow")}
       />
     );
@@ -212,7 +211,7 @@ function PhoneCode({ data, validFor }: { data: PhoneSignIn | undefined; validFor
         )}
         <li>{t("openOnPhone.stepScan")}</li>
       </ol>
-      <span className="small muted">{t("openOnPhone.private")}</span>
+      <span className="small muted phone-code__note">{t("openOnPhone.private")}</span>
     </div>
   );
 }
@@ -266,9 +265,9 @@ function ComputerCode({
           showAlt={copied === "link"}
         />
       </Button>
-      <span className="small muted">{t("openOnPhone.privateComputer")}</span>
+      <span className="small muted phone-code__note">{t("openOnPhone.privateComputer")}</span>
       {onAddPassword && me?.user.hasPassword === false && (
-        <span className="small muted">
+        <span className="small muted phone-code__note">
           <Trans
             i18nKey="openOnPhone.passwordNudge"
             components={{ a: <button type="button" className="ac-link" onClick={onAddPassword} /> }}

@@ -146,6 +146,8 @@ export interface LiveDeps extends ArtifactDeps {
   log: LiveLog;
   now?: () => Date;
   timing?: Partial<LiveTiming>;
+  /** An agent's run came into a file (`here`) or left it, in this process: a call it is in shows the file. */
+  onAgentHere?(input: { orgId: string; fileId: string; agentId: string; here: boolean }): Promise<unknown>;
 }
 
 /** A person's socket as a document sees it. */
@@ -794,6 +796,15 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     a.clock = nextClock(a.clock);
     publishAgent(a, null);
     board.changed(a.fileId);
+    agentHere(a, false);
+  }
+
+  function agentHere(a: AgentHere, here: boolean) {
+    deps
+      .onAgentHere?.({ orgId: a.orgId, fileId: a.fileId, agentId: a.user.id, here })
+      .catch((error: unknown) =>
+        log.warn("live agent presence hook failed", { fileId: a.fileId, error: String(error) }),
+      );
   }
 
   async function setAgent(
@@ -824,6 +835,7 @@ export function createLiveDocs(deps: LiveDeps): LiveDocs {
     if (!a) {
       a = { orgId, fileId, clientId, user, state, clock: 0, until, held: 0, renew: null };
       list.set(clientId, a);
+      agentHere(a, true);
     }
     a.state = state;
     a.until = until;

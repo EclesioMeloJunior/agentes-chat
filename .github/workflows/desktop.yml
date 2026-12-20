@@ -65,7 +65,7 @@ permissions:
 
 jobs:
   version:
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
@@ -166,7 +166,7 @@ jobs:
   # packages' licenses) and shipped among each app's resources (tauri.native.conf.json), signed with the app.
   server:
     needs: version
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -520,7 +520,7 @@ jobs:
             triple: aarch64-pc-windows-msvc
             bun: bun-windows-arm64
             browser: win32-x64
-    runs-on: ${{ matrix.arch == 'arm64' && (vars.CI_RUNNER_WINDOWS_ARM || 'windows-11-arm') || 'windows-latest' }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
     timeout-minutes: 60
     env:
       BIN_DIR: apps/desktop/src-tauri/binaries
@@ -669,7 +669,7 @@ jobs:
             bun: bun-linux-arm64
             browser: linux-arm64
             pkg: arm64
-    runs-on: ${{ matrix.arch == 'arm64' && (vars.CI_RUNNER_UBUNTU_22_ARM || 'ubuntu-22.04-arm') || (vars.CI_RUNNER_UBUNTU_22 || 'ubuntu-22.04') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-22.04-arm' || 'ubuntu-22.04' }}
     timeout-minutes: 60
     env:
       BIN_DIR: apps/desktop/src-tauri/binaries
@@ -853,7 +853,7 @@ jobs:
     needs: [version, macos, windows, linux]
     # A system left out is skipped, and a skipped need would skip this job too.
     if: ${{ !cancelled() && !failure() && needs.version.outputs.tag != '' }}
-    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write

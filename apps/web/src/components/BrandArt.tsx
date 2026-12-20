@@ -212,3 +212,7 @@ export function BrandArt({
     </span>
   );
 }
+
+/** A service's dialog cover: its art, or none for a service with no mark, so the head starts at the dialog's top. */
+export const brandCover = (look: BrandLook) =>
+  look.mark ? <BrandArt look={look} template="pattern" surface="--surface-raised" /> : undefined;

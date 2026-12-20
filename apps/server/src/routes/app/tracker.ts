@@ -15,6 +15,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { sessionUser } from "../../auth";
 import { requestIp, requestLimitIp } from "../../http/client-ip";
+import { asksFirst } from "../../http/consent-region";
 import { apiError, errorResponse } from "../../http/errors";
 import { type AppDeps, body, createAppRouter, errors, json } from "./context";
 
@@ -99,14 +100,14 @@ const IdentifyAnswer = z
 
 const responses = {
   202: { description: "Taken: forwarded to the collector" },
-  204: { description: "Dropped: this server collects nothing, or the signed-in person turned it off" },
+  204: { description: "Dropped: this server collects nothing, or the person turned it off or wasn't asked yet" },
   400: errors[400],
   413: errorResponse("Too large"),
   429: errorResponse("Too many calls from this address"),
 };
 
 const ABOUT =
-  "Product analytics' tracker (ADR 0274, `@agenteschat/analytics`): the apps post each call here, and this server forwards it at once to its collector (`ANALYTICS_API_URL`, at `<url>/t/{call}`) with the visitor's address and user agent. Anyone may send it, signed in or not; for a signed-in person who turned analytics off (`PUT /me/product-analytics`), and where this server collects nothing, it is dropped.";
+  "Product analytics' tracker (ADR 0274, `@agenteschat/analytics`): the apps post each call here, and this server forwards it at once to its collector (`ANALYTICS_API_URL`, at `<url>/t/{call}`) with the visitor's address and user agent. Anyone may send it, signed in or not; for a signed-in person who turned analytics off (`PUT /me/product-analytics`), for anyone who didn't turn it on where the law asks first (the EEA, the UK, Switzerland, or a place this server can't tell), and where this server collects nothing, it is dropped.";
 
 /** A call `admit` drops with its answer, or the collector it goes to and who is signed in. */
 type Admitted =
@@ -123,7 +124,8 @@ export function trackerRoutes(deps: AppDeps) {
 
   /**
    * Whether a call goes, and who sends it: `drop` where this server collects nothing, for an address over its limit
-   * and for a signed-in person who turned analytics off; else the collector and the person, if one is signed in.
+   * for a signed-in person who turned analytics off, and where the law asks first (`asksFirst`) for anyone who didn't
+   * say yes; else the collector and the person, if one is signed in.
    */
   async function admit(c: Context): Promise<Admitted> {
     const collector = deps.adapters.productAnalytics;
@@ -131,13 +133,14 @@ export function trackerRoutes(deps: AppDeps) {
     const ip = requestLimitIp(c.req.raw.headers, config.TRUSTED_PROXIES);
     const limit = await deps.adapters.rateLimiter.consume(`tracker:${ip}`, CALLS_PER_IP);
     if (!limit.allowed) return { drop: apiError(c, 429, "rate_limited", "Too many calls") };
+    const asks = asksFirst(c.req.raw.headers);
     const user = await sessionUser(deps.auth, c.req.raw.headers);
-    if (!user) return { collector, person: null };
+    if (!user) return asks ? { drop: c.body(null, 204) } : { collector, person: null };
     const [row] = await db
       .select({ on: schema.users.productAnalytics, locale: schema.users.locale })
       .from(schema.users)
       .where(eq(schema.users.id, user.id));
-    if (!row?.on) return { drop: c.body(null, 204) };
+    if (!row || !(row.on ?? !asks)) return { drop: c.body(null, 204) };
     return { collector, person: { id: user.id, email: user.email, language: row.locale } };
   }
 

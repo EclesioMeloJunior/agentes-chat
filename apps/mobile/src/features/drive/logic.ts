@@ -160,6 +160,22 @@ export function driveView(at: {
   return at.filtered ? "noMatch" : "empty";
 }
 
+/** Nothing in it at all (no file, no folder, nothing sought): no search or filters to sift nothing, the empty state alone. */
+export const driveBare = (view: DriveView, folders: number) => view === "empty" && folders === 0;
+
+/**
+ * The path under a folder's title: the Drive (`drive`, its name), then the folders above this one, each a way back
+ * there. Never the folder itself, which the title names, and nothing right under the Drive, where the back button is
+ * the one step up.
+ */
+export function folderSteps(
+  trail: readonly { id: string; name: string }[],
+  drive: string,
+): { id: string | null; name: string }[] {
+  const steps = [{ id: null, name: drive }, ...trail.slice(0, -1).map((f) => ({ id: f.id, name: f.name }))];
+  return steps.length < 2 ? [] : steps;
+}
+
 export type DriveSectionKey = { kind: "today" } | { kind: "week" } | { kind: "month"; year: number; month: number };
 
 export interface DriveDaySection {
@@ -197,7 +213,14 @@ export function driveSections(list: Artifact[], now = new Date()): DriveDaySecti
   return out;
 }
 
-/** The 2-column grid's rows. */
+export const GRID_GAP = 12;
+
+/** A card needs space for a short name and its author. At larger text sizes let one file take the row. */
+export function driveColumns(width: number, fontScale: number): 1 | 2 {
+  return (width - GRID_GAP) / 2 < 120 * fontScale ? 1 : 2;
+}
+
+/** The grid's rows, in the order the viewer swipes through them. */
 export function gridRows<T>(items: T[], columns = 2): T[][] {
   const rows: T[][] = [];
   for (let i = 0; i < items.length; i += columns) rows.push(items.slice(i, i + columns));
@@ -216,6 +239,8 @@ export type CardPreview =
   | { kind: "image" }
   /** A live file: its card draws the preview it carries (ADR 0196 §7). */
   | { kind: "live"; content: ArtifactLiveContent }
+  /** A video: its still over its type's tile (`ext`), which stays while the still is read and when it can't be. */
+  | { kind: "video"; ext: string }
   | { kind: "file"; ext: string };
 
 const extOf = (name: string) => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "").slice(0, 4).toUpperCase();
@@ -248,10 +273,12 @@ export function cardPreview(title: string, content: ArtifactContent): CardPrevie
       }
       return { kind: "diff", lines };
     }
-    case "file":
-      return previewKind(content.contentType) === "image"
-        ? { kind: "image" }
-        : { kind: "file", ext: extOf(content.name) || extOf(title) || "FILE" };
+    case "file": {
+      const kind = previewKind(content.contentType);
+      if (kind === "image") return { kind: "image" };
+      const ext = extOf(content.name) || extOf(title) || "FILE";
+      return kind === "video" ? { kind: "video", ext } : { kind: "file", ext };
+    }
     case "diagram":
       return { kind: "file", ext: "MMD" };
     case "html":

@@ -1,72 +1,121 @@
-import { lowerFirst } from "@agenteschat/client/lib/format";
-import { IMPORT_CARDS, type ImportCard } from "@agenteschat/client/lib/import/flow";
-import { handleProblem, type RoleId } from "@agenteschat/client/lib/new-agent";
+import { FIELD_LIMITS } from "@agenteschat/client/lib/field-limits";
+import { tooLongToSend } from "@agenteschat/client/lib/message-length";
+import {
+  freeHandle,
+  handleForName,
+  PERSONAL_STARTERS,
+  type PersonalStarter,
+  ROLE_DEFAULTS,
+  type RoleId,
+} from "@agenteschat/client/lib/new-agent";
+import type { TFunction } from "i18next";
 
 /**
- * "Criar agente" on the phone, the pure part: the web's steps that fit a thumb (where it works, its
- * model and budget start at the workspace's defaults and change on its page), and what keeps each one
- * from going on (the same rules as the web's `stepErrors`).
+ * "Criar agente" on the phone, the pure part: the web's three steps (ADR 0164, addendum of 2026-12-13) on pushed
+ * screens, where it starts (the list), its AI and apps, then its card, and what the card derives from what was typed
+ * (the @, the name ideas, whether Create is ready).
  */
 
-export const NEW_AGENT_PHONE_STEPS = ["role", "identity", "instructions", "review"] as const;
-export type PhoneStep = (typeof NEW_AGENT_PHONE_STEPS)[number];
+export type TeamRole = Exclude<RoleId, "custom">;
 
-export interface PhoneDraft {
-  role: RoleId | null;
+/** Where a card starts: from scratch, a personal starter, a team's ready-made role or an agent's proposal (ADR 0081). */
+export type NewAgentPick = "zero" | "proposal" | PersonalStarter["id"] | TeamRole;
+
+export const isStarter = (pick: NewAgentPick): pick is PersonalStarter["id"] =>
+  PERSONAL_STARTERS.some((s) => s.id === pick);
+export const starterOf = (pick: NewAgentPick) => PERSONAL_STARTERS.find((s) => s.id === pick) ?? null;
+/** The ready-made role a pick is, for its setup checklist (ADR 0155 §2): none for scratch, a starter or a proposal. */
+export const roleOf = (pick: NewAgentPick): TeamRole | null =>
+  pick === "zero" || pick === "proposal" || isStarter(pick) || !(pick in ROLE_DEFAULTS) ? null : pick;
+
+/** Its AI and apps, pushed over the list (`/new-agent`) when a starting point is picked; an example's comes first. */
+export const NEW_AGENT_SETUP_HREF = "/new-agent/setup";
+/** The card, pushed over its AI and apps; a proposal's (`?proposal=`) comes first and holds all of it. */
+export const NEW_AGENT_CARD_HREF = "/new-agent/card";
+
+/** The flow's steps, the web dialog's: how it starts, its AI and apps, then its card. */
+export const NEW_AGENT_STEPS = ["start", "setup", "card"] as const;
+export type NewAgentStep = (typeof NEW_AGENT_STEPS)[number];
+
+/** Where the flow stands, the first line of its page ("Passo 2 de 3 · IA e apps"): the system's bar has no line under it. */
+export function newAgentStepLine(t: TFunction, step: NewAgentStep): string {
+  return t("newAgentCard.stepOf", {
+    n: NEW_AGENT_STEPS.indexOf(step) + 1,
+    total: NEW_AGENT_STEPS.length,
+    step: t(`newAgentCard.steps.${step}`),
+  });
+}
+
+/**
+ * Its @ in the chat: from the name, the next free one when that is taken (the card says so). A proposal keeps the @
+ * it named while its name stays.
+ */
+export function cardHandle(name: string, taken: ReadonlySet<string>, kept?: { name: string; handle: string } | null) {
+  const trimmed = name.trim();
+  const base = kept && trimmed === kept.name.trim() ? kept.handle : handleForName(trimmed);
+  const isTaken = base !== "" && taken.has(base);
+  return { handle: isTaken ? freeHandle(base, new Set(taken)) : base, isTaken };
+}
+
+/** The instructions' limit, the server's. */
+export const INSTRUCTIONS_LIMIT = { max: FIELD_LIMITS.instructions };
+
+/**
+ * Create waits for a name (so an @) and, from scratch, for what it will do (its bubble's sentence); instructions past
+ * the limit hold it too, said under the field.
+ */
+export function cardReady(card: {
+  pick: NewAgentPick;
   name: string;
   handle: string;
-  /** Handles already used, by agents or people. */
-  taken: Set<string>;
+  what: string;
+  instructions: string;
+}): boolean {
+  return (
+    card.name.trim() !== "" &&
+    card.handle !== "" &&
+    (card.pick !== "zero" || card.what.trim() !== "") &&
+    !tooLongToSend(card.instructions, INSTRUCTIONS_LIMIT.max)
+  );
 }
 
-/** How many source apps the import row shows, their logos overlapping. */
-export const IMPORT_MARKS = 3;
-
-/** The import row's tile: the first source apps that have a logo of their own, in the import's order. */
-export const importMarkCards = <C extends ImportCard>(hasLogo: (card: ImportCard) => card is C): C[] =>
-  IMPORT_CARDS.filter(hasLogo).slice(0, IMPORT_MARKS);
-
-/** Whether a step can't go on yet. */
-export function stepBlocked(step: PhoneStep, d: PhoneDraft): boolean {
-  if (step === "role") return !d.role;
-  if (step === "identity") return !d.name.trim() || handleProblem(d.handle, d.taken) !== null;
-  return false;
+/**
+ * How it works on the card's step (ADR 0164, addendum of 2026-12-13): a button that brings its field in, since what it
+ * does (the bubble's sentence) already says the job. Its field shows once asked for, on a proposal's one card, and
+ * while its words are past the limit, so what holds Create back is in sight.
+ */
+export function howShown(card: { part: "setup" | "card" | "all"; asked: boolean; instructions: string }): boolean {
+  return card.part !== "card" || card.asked || tooLongToSend(card.instructions, INSTRUCTIONS_LIMIT.max);
 }
 
-/** The first step that can't go on (-1 when it can be created). */
-export const firstBlockedStep = (d: PhoneDraft) => NEW_AGENT_PHONE_STEPS.findIndex((s) => stepBlocked(s, d));
+/** Name ideas for an agent from scratch, by what it will do (`newAgentCard.names.{theme}` and its `…Words`). */
+export const NAME_THEMES = ["agenda", "money", "travel", "training", "study", "clients"] as const;
 
 /**
- * Each step is a screen of its own on the stack (the system's back goes to the one before). The flow's first screen is
- * `/new-agent`: the role, or the step it starts on (`?what=` starts on who it is, `?proposal=` on Revisar). These are
- * the steps pushed over it.
+ * Three names for an agent from scratch that has none yet: from the pool that fits what it will do (a word of it
+ * starts like one of a theme's), else the usual one, never a name already taken here. `roll` turns the pool.
  */
-export const NEW_AGENT_STEP_HREF = {
-  role: "/new-agent/role",
-  identity: "/new-agent/identity",
-  instructions: "/new-agent/instructions",
-  review: "/new-agent/review",
-} as const satisfies Record<PhoneStep, string>;
-
-/** The step that comes after `step` (none after Revisar). */
-export const nextStep = (step: PhoneStep): PhoneStep | null =>
-  NEW_AGENT_PHONE_STEPS[NEW_AGENT_PHONE_STEPS.indexOf(step) + 1] ?? null;
-
-/**
- * A step opened from Revisar to change it: pushed over Revisar, back to it when done. `tried`: Criar found it can't go
- * on yet, so it opens saying why.
- */
-export const changeHref = (step: PhoneStep, tried = false) =>
-  `${NEW_AGENT_STEP_HREF[step]}?change=1${tried ? "&tried=1" : ""}`;
-
-/**
- * Where a step stands in its flow, for the bar's subtitle ("2 of 4"): counted from the step the flow started on, so a
- * flow that starts on who it is counts three. A flow that starts on Revisar (a proposal) has no steps to count.
- */
-export function stepOf(entry: PhoneStep, step: PhoneStep): { step: number; total: number } | null {
-  const steps = NEW_AGENT_PHONE_STEPS.slice(NEW_AGENT_PHONE_STEPS.indexOf(entry));
-  const at = steps.indexOf(step);
-  return steps.length < 2 || at < 0 ? null : { step: at + 1, total: steps.length };
+export function nameIdeas(
+  words: (key: string) => string,
+  what: string,
+  takenNames: ReadonlySet<string>,
+  roll = 0,
+): string[] {
+  const list = (key: string) =>
+    words(key)
+      .split(",")
+      .map((n) => n.trim())
+      .filter(Boolean);
+  const said = what.toLocaleLowerCase().split(/[^\p{L}0-9]+/u);
+  const theme = NAME_THEMES.find((th) =>
+    list(`newAgentCard.names.${th}Words`).some((k) => said.some((w) => w.startsWith(k.toLocaleLowerCase()))),
+  );
+  const pool = list(theme ? `newAgentCard.names.${theme}` : "newAgentCard.names.any").filter(
+    (n) => !takenNames.has(n.toLocaleLowerCase()),
+  );
+  if (pool.length === 0) return [];
+  const at = (roll * 3) % pool.length;
+  return [0, 1, 2].map((i) => pool[(at + i) % pool.length] ?? "").filter((n, i, all) => n && all.indexOf(n) === i);
 }
 
 /** The stack's names of the flow's screens (expo-router's: the folder, then the file). */
@@ -87,14 +136,4 @@ export function flowDepth(routeNames: readonly string[]): number {
     if (name === FLOW_FIRST) break;
   }
   return depth;
-}
-
-/**
- * A preset's line under its name: what it does, then who it starts as ("Codes, reviews PRs and investigates bugs ·
- * starts as Ada"). Each description is a sentence of its own in every language, so its closing stop goes before
- * the "·", and the part after it starts in lower case, unless it starts with the agent's name ("Adaとして開始").
- */
-export function roleLine(desc: string, startsAs: string, name: string, locale?: string): string {
-  const after = startsAs.startsWith(name) ? startsAs : lowerFirst(startsAs, locale);
-  return `${desc.replace(/[.。．]\s*$/u, "")} · ${after}`;
 }

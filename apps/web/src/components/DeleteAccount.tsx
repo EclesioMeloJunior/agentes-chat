@@ -13,11 +13,10 @@ import { settingUp } from "@agenteschat/client/lib/guards";
 import { Alert, Button, Dialog, DialogBody, DialogFooter, Icon, type IconName, Locked } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { DeletionLine, DeletionProofField, ProofButton, useDeletionProof } from "@/components/DeleteWorkspace";
 import { ErrorState, LoadingLine } from "@/components/Loading";
-import { useOpenParam } from "@/lib/open-param";
 import { useToast } from "@/lib/toast";
 import "./deletion.css";
 
@@ -108,7 +107,6 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
       open={open}
       onOpenChange={(o) => !o && !pending && onClose()}
       title={t("deleteAccount.title")}
-      description={t("deleteAccount.intro")}
       closeLabel={t("common.close")}
     >
       <form
@@ -213,20 +211,5 @@ export function DeleteAccountDialog({ open, onClose }: { open: boolean; onClose:
         </DialogFooter>
       </form>
     </Dialog>
-  );
-}
-
-/**
- * "Apagar conta" where Sua conta is out of reach (`accountOutOfReach`): a closed workspace's screen and the onboarding,
- * for someone with no workspace that opens. `trigger` draws the button; the dialog is kept in the address
- * (`?account=delete`), so a sign-in again (adding a password may ask for one) comes back to it.
- */
-export function DeleteAccountEntry({ trigger }: { trigger: (open: () => void) => ReactNode }) {
-  const [account, setAccount] = useOpenParam("account");
-  return (
-    <>
-      {trigger(() => setAccount("delete"))}
-      <DeleteAccountDialog open={account === "delete"} onClose={() => setAccount(null)} />
-    </>
   );
 }

@@ -20,9 +20,8 @@ import {
   SearchField,
   Segmented,
   Toolbar,
-  WorkSummary,
 } from "../src";
-import { contrastRatio } from "../src/sky/math";
+import { contrastRatio, mix } from "../src/sky/math";
 
 afterEach(() => cleanup());
 const body = () => within(document.body);
@@ -49,27 +48,29 @@ describe("buttons and kbd", () => {
       ".ac-composer__send-text .ac-kbd",
       ".ac-searchfield__hint",
       ".ac-palette .ac-kbd",
-      ".ac-mo__kbd",
     ])
       expect(hidden).toContain(hint);
-    expect(narrow).toMatch(/\.ac-mo__kbd \{\s*display: none;/);
+    expect(narrow).toMatch(/\.ac-palette \.ac-kbd \{\s*display: none;/);
   });
 
-  test("a Button that toggles stays pushed in while on (aria-pressed), hovered or not; a ghost one keeps its plate", async () => {
+  test("a Button that toggles stays pushed in while on (aria-pressed), hovered or not; a ghost one keeps its plate, a main or tinted one its own face", async () => {
     render(<Button aria-pressed>Teclado</Button>);
     expect(body().getByRole("button", { name: "Teclado" }).getAttribute("aria-pressed")).toBe("true");
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = (selector: string) =>
       new RegExp(`(^|\\n)${selector.replace(/[.[\]()"=]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[2] ?? "";
-    const pressed = rule('.ac-btn[aria-pressed="true"]');
+    // The well is the plain faces': under the pointer a main action's face came back beneath the well's ink, one tone
+    // on the other. `:where` keeps the rule at the hover's weight.
+    const well = '.ac-btn[aria-pressed="true"]:where(:not(.ac-btn--primary, .ac-btn--tint))';
+    const pressed = rule(well);
     expect(pressed).toContain("background: var(--sunken)");
     expect(pressed).toContain("color: var(--ink)");
     expect(pressed).toContain("inset 0 0 0 1px var(--line)");
     expect(rule('.ac-btn--ghost[aria-pressed="true"]')).toContain("background: var(--plate)");
     // At the hover's weight, after it, so a pressed button stays pushed in under the pointer; before the focus ring.
     const at = (selector: string) => css.lastIndexOf(`\n${selector} {`);
-    expect(at(".ac-btn:hover")).toBeLessThan(at('.ac-btn[aria-pressed="true"]'));
-    expect(at('.ac-btn[aria-pressed="true"]')).toBeLessThan(at("html:not([data-pointer]) .ac-btn:focus-visible"));
+    expect(at(".ac-btn:hover")).toBeLessThan(at(well));
+    expect(at(well)).toBeLessThan(at("html:not([data-pointer]) .ac-btn:focus-visible"));
   });
 
   test("Kbd is a <kbd>", () => {
@@ -88,6 +89,35 @@ describe("buttons and kbd", () => {
     const b = body().getByRole("button", { name: "Cancelar" });
     b.focus();
     expect(document.activeElement === b).toBe(true);
+  });
+
+  test("off, a main button's words keep 4.5:1 on its faded face in dark, and a menu's shortcut key on its plate in both themes", async () => {
+    const styles = (file: string) => Bun.file(new URL(`../src/styles/${file}`, import.meta.url).pathname).text();
+    const [css, tokens] = await Promise.all([styles("components.css"), styles("tokens.css")]);
+    const theme = (selector: string) => {
+      const block =
+        [...tokens.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{([^}]*)\}/g)].find(
+          ([, s]) => (s ?? "").trim().replace(/\s+/g, " ") === selector,
+        )?.[2] ?? "";
+      const vars = new Map([...block.matchAll(/--([\w-]+)\s*:\s*(#[0-9a-f]{6})\s*;/gi)].map(([, n, v]) => [n, v]));
+      return (name: string) => vars.get(name) ?? "";
+    };
+    const off = css.split('\n[data-theme="dark"] .ac-btn--primary:disabled:not(').at(-1)?.split("}")[0] ?? "";
+    const fade = Number(/opacity:\s*([\d.]+)/.exec(off)?.[1]);
+    const light = theme(':root, [data-theme="light"]');
+    const dark = theme('[data-theme="dark"]');
+    // The face's stop farthest from its words (`--b1-face`): dark's bottom, 10% toward the page. Light keeps half: its
+    // dark face stays legible faded, and an off control is exempt from the contrast minimum.
+    for (const { v, face } of [{ v: dark, face: mix(dark("ink"), dark("bg"), 0.1) }]) {
+      // On every surface a page puts it on, its face and its words (the page's color) fade toward that surface alike.
+      for (const under of ["raised", "pane", "bg", "sunken", "side"].map(v))
+        expect(contrastRatio(mix(under, face, fade), mix(under, v("bg"), fade))).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const v of [light, dark]) {
+      // A menu's shortcut key: the muted ink on its own 16% of it, over the menu.
+      for (const menu of ["raised", "raised-2"].map(v))
+        expect(contrastRatio(v("muted"), mix(menu, v("muted"), 0.16))).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   test("off, a button is a faint plate over what it sits on, so its shape shows on the dark page too", async () => {
@@ -199,7 +229,7 @@ describe("segmented control", () => {
 });
 
 describe("the count chip", () => {
-  test("Segmented counts use the shared CountChip (sm in a small control); the CSS centers it on its box", async () => {
+  test("a Segmented count is a quiet number, never a chip; the CountChip's CSS centers it on its box", async () => {
     render(
       <>
         <Segmented
@@ -218,13 +248,24 @@ describe("the count chip", () => {
           onValueChange={() => {}}
           options={[{ value: "a", label: "Um", count: 12 }]}
         />
+        <Segmented
+          label="Filtro"
+          value="all"
+          onValueChange={() => {}}
+          options={[{ value: "all", label: "Tudo", hint: 0 }]}
+        />
         <CountChip strong>6</CountChip>
       </>,
     );
     const tab = body().getByRole("radio", { name: /^Missões/ });
-    expect(tab.querySelector(".ac-countchip")?.textContent).toBe("1");
+    expect(tab.querySelector(".ac-countchip")).toBeNull();
+    expect(tab.querySelector(".ac-seg__count")?.textContent).toBe("1");
+    // The small control's count is the same number, in the control's own size.
     const small = body().getByRole("radio", { name: /^Um/ });
-    expect(small.querySelector(".ac-countchip")?.className).toBe("ac-countchip ac-countchip--sm");
+    expect(small.querySelector(".ac-countchip")).toBeNull();
+    expect(small.querySelector(".ac-seg__count")?.className).toBe("ac-seg__count ac-num");
+    // A hint is the same number, shown as given (0 too).
+    expect(body().getByRole("radio", { name: /^Tudo/ }).querySelector(".ac-seg__count")?.textContent).toBe("0");
     expect(body().getByText("6").className).toBe("ac-countchip ac-countchip--strong");
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = /\.ac-countchip \{(\s*--count-h[^}]*)\}/.exec(css)?.[1] ?? "";
@@ -397,11 +438,24 @@ describe("the presence badge (ADR 0084)", () => {
     expect(tones(away)).toContain("ac-presence__mark");
     expect(tones(online)).not.toContain("ac-presence__mark");
     expect(tones(online)).toContain("ac-presence__light");
-    expect(tones(offline)).not.toContain("ac-presence__mark");
-    expect(tones(offline)).toContain("ac-presence__ring");
+    // An outline is one tone, its base: dithered, its light pixels fell under 3:1 on white.
+    expect(tones(offline)).toEqual(["ac-presence__ring", "ac-presence__base"]);
     // Without its ring, 9 pixels of 1 px; the dotted outline leaves its holes empty (no ring to fill them).
     expect(hidden?.getAttribute("viewBox")).toBe("0 0 9 9");
-    expect(tones(hidden)).toEqual(["ac-presence__base", "ac-presence__light"]);
+    expect(tones(hidden)).toEqual(["ac-presence__base"]);
+  });
+
+  test("a count given as words or a number wears the count badge, in the presence badge's place", () => {
+    const { container } = render(
+      <>
+        <Avatar name="Walter" presence="online" badge="12" />
+        <Avatar name="Walter" badge={3} />
+      </>,
+    );
+    const [words, number] = Array.from(container.querySelectorAll(".ac-avatar"));
+    expect(words?.querySelector(".ac-avatar__badge--count > .ac-count")?.textContent).toBe("12");
+    expect(words?.querySelector(".ac-presence")).toBeNull();
+    expect(number?.querySelector(".ac-avatar__badge--count > .ac-count")?.textContent).toBe("3");
   });
 });
 
@@ -427,7 +481,67 @@ describe("command palette", () => {
     };
     expect(filterPalette([...items, tab], "").map((i) => i.key)).not.toContain("t1");
     expect(filterPalette([...items, tab], "ada instr").map((i) => i.key)).toEqual(["t1"]);
+    // One of a subject's options: her name alone finds her own row, not each option; a word past it finds the option.
+    const page: PaletteItem = {
+      key: "p1",
+      group: "Agents",
+      label: "Ada · Agent page",
+      searchOnly: true,
+      onSelect() {},
+    };
+    const model: PaletteItem = { ...tab, key: "t2", label: "Ada · Change AI model", subject: "Ada ada" };
+    const options = [...items, page, { ...tab, subject: "Ada ada" }, model];
+    expect(filterPalette(options, "ada").map((i) => i.key)).toEqual(["p1"]);
+    expect(filterPalette(options, "Ada").map((i) => i.key)).toEqual(["p1"]);
+    expect(filterPalette(options, "ada model").map((i) => i.key)).toEqual(["t2"]);
+    expect(filterPalette(options, "instructions").map((i) => i.key)).toEqual(["t1"]);
   });
+  test("long results grow on scroll, wrap by keyboard and search past the mounted rows", () => {
+    const chosen: number[] = [];
+    const channels: PaletteItem[] = Array.from({ length: 200 }, (_, i) => ({
+      key: String(i),
+      label: `Canal ${i}`,
+      group: "Canais",
+      mark: i === 199 ? <span>#</span> : null,
+      onSelect: () => chosen.push(i),
+    }));
+    render(
+      <CommandPalette
+        open
+        onOpenChange={() => {}}
+        items={channels}
+        label="Ir para"
+        placeholder="Buscar"
+        listLabel="Resultados"
+        emptyText={() => "Nada"}
+      />,
+    );
+    const input = body().getByRole("combobox");
+    const list = body().getByRole("listbox");
+    const options = () => list.querySelectorAll('[role="option"]');
+    const first = options().length;
+    expect(first).toBeGreaterThan(1);
+    expect(first).toBeLessThan(channels.length);
+    expect(list.hasAttribute("data-has-marks")).toBe(true);
+    expect(options()[0]?.getAttribute("aria-setsize")).toBe(String(channels.length));
+    Object.defineProperty(list, "clientHeight", { configurable: true, value: 400 });
+    Object.defineProperty(list, "scrollHeight", { configurable: true, value: 1400 });
+    fireEvent.scroll(list, { target: { scrollTop: 800 } });
+    expect(options().length).toBeGreaterThan(first);
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    const active = document.getElementById(input.getAttribute("aria-activedescendant") ?? "");
+    expect(active?.getAttribute("aria-posinset")).toBe(String(channels.length));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(chosen).toEqual([199]);
+    fireEvent.change(input, { target: { value: "Canal 188" } });
+    expect(list.scrollTop).toBe(0);
+    expect(options()).toHaveLength(1);
+    expect(options()[0]?.textContent).toContain("Canal 188");
+    expect(list.hasAttribute("data-has-marks")).toBe(false);
+    fireEvent.change(input, { target: { value: "" } });
+    expect(options()).toHaveLength(first);
+  });
+
   test("type, arrows, Enter goes; the query-built item comes last; nothing → empty text", async () => {
     picked.length = 0;
     let open = true;
@@ -511,10 +625,30 @@ test("a place's time ends the row, after ↵ on the active one, so every row's t
   );
   const rows = within(body().getByRole("listbox", { name: "Lugares" })).getAllByRole("option");
   expect(rows.map((r) => [...r.children].map((c) => c.className.split(" ").at(-1)))).toEqual([
-    ["ac-palette__mark", "ac-palette__label", "ac-palette__sub", "ac-palette__enter", "ac-palette__trail"],
-    ["ac-palette__mark", "ac-palette__label", "ac-palette__sub", "ac-palette__trail"],
+    ["ac-palette__mark", "ac-palette__text", "ac-palette__enter", "ac-palette__trail"],
+    ["ac-palette__mark", "ac-palette__text", "ac-palette__trail"],
+  ]);
+  // The name, then the place after it in one run of words: the place gives way first.
+  expect([...(rows[0]?.querySelector(".ac-palette__text")?.children ?? [])].map((c) => c.className)).toEqual([
+    "ac-palette__label",
+    "ac-palette__sub",
   ]);
   expect(rows[1]?.textContent).toContain("Ontem");
+});
+
+test("the palette says nothing matches only for a typed query", () => {
+  render(
+    <CommandPalette
+      open
+      onOpenChange={() => {}}
+      items={[]}
+      label="Ir para"
+      placeholder="…"
+      listLabel="Lugares"
+      emptyText={(q) => `Nada com “${q}”.`}
+    />,
+  );
+  expect(body().getByRole("listbox", { name: "Lugares" }).textContent).toBe("");
 });
 
 describe("composer", () => {
@@ -579,34 +713,7 @@ describe("composer", () => {
   });
 });
 
-describe("work summary and reactions", () => {
-  test("collapsed by default; expanding shows the steps with checks; failures say so", async () => {
-    const toggles: boolean[] = [];
-    render(
-      <WorkSummary
-        summary={
-          <>
-            <strong>4 passos</strong> · himetrica, Drive · 12 s
-          </>
-        }
-        onToggle={(o) => toggles.push(o)}
-        steps={[
-          { key: "1", label: "Consultou himetrica", time: "3 s" },
-          { key: "2", label: "Criou o documento no Drive", time: "3 s", failed: true },
-        ]}
-      />,
-    );
-    const head = body().getByRole("button", { name: /4 passos/ });
-    expect(head.getAttribute("aria-expanded")).toBe("false");
-    expect(body().queryByRole("listitem")).toBeNull();
-    await act(async () => fireEvent.click(head));
-    expect(head.getAttribute("aria-expanded")).toBe("true");
-    const steps = body().getAllByRole("listitem");
-    expect(steps.map((s) => s.textContent)).toEqual(["Consultou himetrica3 s", "Criou o documento no Drive3 s"]);
-    expect(steps[1]?.querySelector(".ac-tick--failed")).not.toBeNull();
-    expect(toggles).toEqual([true]);
-  });
-
+describe("reactions", () => {
   test("a reaction is a toggle button with its count", () => {
     render(<Reaction pressed count={2} label="Útil, 2" />);
     const r = body().getByRole("button", { name: "Útil, 2" });
@@ -625,5 +732,14 @@ describe("reduced motion (2026-10 block)", () => {
     expect(block).toContain("backdrop-filter");
     // Glass has a solid fallback first.
     expect(block.indexOf("var(--glass-solid)")).toBeLessThan(block.indexOf("backdrop-filter: blur"));
+  });
+
+  test("only toasts and bars take the glass: menus, ⓘ bubbles, note tips and the palette stay solid", async () => {
+    const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
+    const at = css.indexOf("@supports ((-webkit-backdrop-filter: blur(1px))");
+    const selectors = css.slice(css.indexOf("{", at) + 1, css.indexOf("{", css.indexOf("{", at) + 1));
+    expect(selectors.replace(/\s+/g, " ").trim()).toBe(
+      ".ac-toast, :where(.ac-glass):not(.ac-hint__bubble, .ac-msg__note-tip, .ac-palette)",
+    );
   });
 });

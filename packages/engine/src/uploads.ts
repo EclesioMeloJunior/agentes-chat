@@ -15,6 +15,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { formatBytes } from "./format";
 import { pictureSize } from "./image-size";
 import type { MachineCaller } from "./machine-hub";
+import type { ArtifactCapture } from "./run-tools";
 import { replyThreadOf } from "./runs";
 import { type ComputerHandle, withConnectedMachine } from "./sandbox";
 import { BUILTIN_SCOPES, freshGrantedKeys, isAllowed, toolAccess } from "./tools/scopes";
@@ -370,7 +371,8 @@ const DRIVE_FILE = { name: "create_artifact", scope: "drive:write" };
 /**
  * A file the agent just saved in its folder (`saved`: that tool's answer), shown in this conversation: it goes to
  * the Drive the way `upload_file` sends one, and its card goes with the reply (`data.artifact`). Without "Write
- * files" the file stays saved, and the answer says how to ask for it.
+ * files" the file stays saved, and the answer says how to ask for it. `capture`: a phone's recording or screenshot
+ * (ADR 0215 §6), marked on the file's link (`data.artifact.capture`), and shown in a code session too.
  */
 export async function shareSavedFile(
   deps: { machines?: { hub: MachineCaller } | null; pubsub?: PubSub; publicUrl?: string },
@@ -378,19 +380,24 @@ export async function shareSavedFile(
   machineId: string,
   path: string,
   saved: ToolOutput,
+  options: { capture?: ArtifactCapture } = {},
 ): Promise<ToolOutput> {
-  // A code session's conversation (ADR 0215): the person sees the agent's screen beside it, in the session's panel.
-  if (ctx.codeSession)
+  const { capture } = options;
+  // A code session's conversation (ADR 0215): the person sees the agent's screen beside it, in the session's panel. A
+  // phone isn't on that screen, so its capture still comes with the reply (ADR 0215 §6).
+  if (ctx.codeSession && !capture)
     return {
       ...saved,
       content: `${saved.content} It isn't shown in this conversation: in a code session the person sees your screen beside it.`,
     };
   const access = toolAccess(await freshGrantedKeys(ctx.db, ctx.orgId, ctx.agentId), DRIVE_FILE);
   if (!isAllowed(access)) {
+    // A phone tool has no `share`: the capture is taken again as it was.
+    const again = capture ? "take it again" : "take it again with share: true";
     const why =
       access === "denied"
         ? "making Drive files is turned off for you; tell the people"
-        : `that needs "${BUILTIN_SCOPES[DRIVE_FILE.scope]?.label}" (${DRIVE_FILE.scope}), which you don't have. Ask for it with request_permission, then take it again with share: true`;
+        : `that needs "${BUILTIN_SCOPES[DRIVE_FILE.scope]?.label}" (${DRIVE_FILE.scope}), which you don't have. Ask for it with request_permission, then ${again}`;
     return { ...saved, content: `${saved.content} It isn't shown in this conversation: ${why}.` };
   }
   try {
@@ -414,14 +421,23 @@ export async function shareSavedFile(
       .select({ channelId: artifacts.channelId })
       .from(artifacts)
       .where(eq(artifacts.id, done.id));
+    const here = landed?.channelId === ctx.channelId;
     return {
       content:
-        landed?.channelId === ctx.channelId
-          ? `${saved.content} It is shown in this conversation: its card goes with your reply ("${done.title}" in the Drive, ${formatBytes(done.size)}, artifact ${done.id}).`
-          : `${saved.content} Saved as "${done.title}" (${formatBytes(done.size)}), artifact ${done.id}. ${await fileReach(ctx.db, ctx.orgId, done.id)}`,
+        here && ctx.codeSession
+          ? `${saved.content} The people in this session see it with your reply ("${done.title}", ${formatBytes(done.size)}, artifact ${done.id}).`
+          : here
+            ? `${saved.content} It is shown in this conversation: its card goes with your reply ("${done.title}" in the Drive, ${formatBytes(done.size)}, artifact ${done.id}).`
+            : `${saved.content} Saved as "${done.title}" (${formatBytes(done.size)}), artifact ${done.id}. ${await fileReach(ctx.db, ctx.orgId, done.id)}`,
       data: {
         ...saved.data,
-        artifact: { id: done.id, version: done.version, title: done.title, ...pictureSize(done) },
+        artifact: {
+          id: done.id,
+          version: done.version,
+          title: done.title,
+          ...pictureSize(done),
+          ...(capture ? { capture } : {}),
+        },
       },
     };
   } catch (error) {

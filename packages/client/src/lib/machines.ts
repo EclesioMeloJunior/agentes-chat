@@ -90,6 +90,16 @@ export function commandInReason(reason: string | null | undefined): string | nul
 }
 
 /**
+ * What a Linux computer still lacks for each agent's own screen, with the code its words go by: the desktops first,
+ * since until they run nothing desktop use lacks (each agent its own user, say) is the next step; null when nothing.
+ */
+export function screensLack(m: Pick<Machine, "desktop" | "desktopUse">) {
+  if (m.desktop?.available === false) return { info: m.desktop, install: "desktop_install" };
+  if (m.desktopUse?.available === false) return { info: m.desktopUse, install: "desktop_use_install" };
+  return null;
+}
+
+/**
  * Turns a tool on at the computer (`desktop`: the agents' screens): its runner's settings, which are root's in system
  * mode (ADR 0057).
  */
@@ -368,6 +378,8 @@ export type ComputerPart = (typeof COMPUTER_PARTS)[number];
 
 /** A disk this full is filling up: the server's own line for telling admins (`DISK_WARN_USE` in notification-producers.ts). */
 export const COMPUTER_DISK_FULL = 0.85;
+/** The server's second line (`DISK_LAST_USE`): almost nothing left, so a bigger disk is worth saying. */
+export const COMPUTER_DISK_LAST = 0.95;
 
 export interface ComputerStorage {
   sizeGb: number;
@@ -756,9 +768,37 @@ export function egressViaText(t: TFunction, m: Pick<Machine, "kind" | "online" |
   return via ? t("machines.egress.via", { name: via.name }) : null;
 }
 
-/** The workspace's own computer's agents have no internet: the computer they use only the internet of is offline. */
+/**
+ * The workspace's own computer's agents have no internet: the computer they use only the internet of is offline, or
+ * online but passing nothing on.
+ */
 export function egressOfflineText(t: TFunction, m: Pick<Machine, "kind" | "egressOffline">): string | null {
-  return m.kind === "managed" && m.egressOffline ? t("machines.egress.offline", { name: m.egressOffline.name }) : null;
+  const lent = m.kind === "managed" ? m.egressOffline : null;
+  if (!lent) return null;
+  return t(lent.stalled ? "machines.egress.stalled" : "machines.egress.offline", { name: lent.name });
+}
+
+/**
+ * A computer whose agents wait for its own internet (`Machine.noInternet`): ours reconnecting the workspace's computer,
+ * or the computer's own connection down. Null: nothing waits on it.
+ */
+export function noInternetText(t: TFunction, m: Pick<Machine, "kind" | "noInternet">): string | null {
+  if (m.noInternet === "ours" && m.kind === "managed") return t("machines.egress.waiting");
+  return m.noInternet === "own" && m.kind !== "managed" ? t("machines.egress.own") : null;
+}
+
+/**
+ * Who may go back to the usual connection from the workspace's computer's page or an agent's line: the lent
+ * computer's owner and who configures the workspace (`updateComputerDevice`), never anyone else. `undo`: only its
+ * owner may turn "use only" on again.
+ */
+export function usualConnectionRight(
+  lender: { userId?: string | null } | null | undefined,
+  me: string | null | undefined,
+  configures: boolean,
+): { may: boolean; undo: boolean } {
+  const owner = Boolean(me && lender?.userId === me);
+  return { may: owner || configures, undo: owner };
 }
 
 /**

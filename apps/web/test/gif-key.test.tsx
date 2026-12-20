@@ -88,7 +88,7 @@ describe("the GIPHY key in Configurações › GIFs e figurinhas (ADR 0091)", ()
     expect(card().textContent).toContain("Termina em 7a1e");
     expect(gifsSwitch().hasAttribute("disabled")).toBe(false);
     await click(within(card()).getByRole("button", { name: "Apagar" }));
-    const ask = screen().getByRole("dialog", { name: "Remover a chave do GIPHY?" });
+    const ask = screen().getByRole("dialog", { name: "Apagar a chave do GIPHY?" });
     expect(ask.textContent).toContain("Os GIFs somem do seletor em todos os workspaces deste servidor.");
     expect(calls(state, "system.removeGifKey")).toEqual([]);
     await click(within(ask).getByRole("button", { name: "Apagar" }), 6);
@@ -104,7 +104,7 @@ describe("the GIPHY key in Configurações › GIFs e figurinhas (ADR 0091)", ()
     expect(within(card()).queryByRole("button", { name: "Apagar" })).toBeNull();
     expect(card().textContent).toContain("Os agentes só mandam figurinhas por conta própria com o Jev.");
     expect(within(card()).getByRole("link", { name: "Configurar o Jev" }).getAttribute("href")).toBe(
-      `/org/${ORG_ID}/settings/usage#jev`,
+      `/org/${ORG_ID}/settings/usage?tab=accounts#jev`,
     );
   });
 

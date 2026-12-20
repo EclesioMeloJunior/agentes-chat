@@ -52,9 +52,3 @@ function bareEnv(): RowEnv {
 
 /** The rows' environment (`RowEnv`). */
 export const useRowEnv = (): RowEnv => useContext(RowEnvContext) ?? bareEnv();
-
-/** `useTranslation` for a row: the app's one `t` and language (`RowEnv`). */
-export function useRowT(): { t: TFunction; language: string } {
-  const env = useRowEnv();
-  return { t: env.t, language: env.language };
-}

@@ -113,9 +113,10 @@ export function useSectionOrder(orgId: string, personal = false) {
             e.dataTransfer.effectAllowed = "move";
             e.dataTransfer.setData(SECTION_DRAG, id);
             // The ghost is the section's header row, not a long list over the others; the tools have no header, so all
-            // of them, which is what moves.
+            // of them, which is what moves. A part nested in the block (the agents' sectors) has a header that isn't
+            // this section's.
             const head = e.currentTarget.parentElement?.querySelector<HTMLElement>(
-              ".sidebar__tools, .sidebar__section-head",
+              ":scope > .sidebar__tools, :scope > :not(.sidebar__block) .sidebar__section-head",
             );
             if (head) {
               const r = head.getBoundingClientRect();

@@ -31,16 +31,7 @@ import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useOrg } from "@/providers/org";
-import {
-  AgentAvatar,
-  Button,
-  GroupedFooter,
-  GroupedHeader,
-  GroupedList,
-  GroupedRow,
-  SkeletonList,
-  useToast,
-} from "@/ui";
+import { AgentAvatar, Button, GroupedHeader, GroupedList, GroupedRow, rowFace, SkeletonList, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { useBulkToast } from "../agents/bulk-toast";
 import { confirmQuestion } from "../chat/ReachLines";
@@ -235,8 +226,6 @@ export function AgentSetupScreen({
           />
         ) : (
           <>
-            {/* What goes, said once over the lists, on their headers' edge; another AI picked here instead. */}
-            <GroupedFooter>{t("agentPage.work.brain.copy.sub", { setup: setupText })}</GroupedFooter>
             <AiChoiceFields
               target={target}
               value={
@@ -280,7 +269,9 @@ export function AgentSetupScreen({
                       return a ? (
                         <GroupedRow
                           key={a.id}
-                          leading={<AgentAvatar agent={{ ...agentLook(a), id: a.id }} size={32} live={false} />}
+                          leading={
+                            <AgentAvatar agent={{ ...agentLook(a), id: a.id }} size={rowFace(32)} live={false} />
+                          }
                           label={a.name}
                           sub={setupResultLine(t, r, nowOf(a))}
                           subLines={2}
@@ -303,22 +294,21 @@ export function AgentSetupScreen({
                         : t("agentPage.work.brain.copy.allLine", { count: can.length })
                     }
                     checked={can.length > 0 && chosen.length === can.length}
+                    many
                     disabled={busy || can.length === 0}
                     onPress={() => setPicked(new Set(chosen.length === can.length ? [] : can))}
                   />
-                </GroupedList>
-                <Gap />
-                <GroupedList>
                   {results.map((r) => {
                     const a = dir.agentById.get(r.agentId);
                     if (!a) return null;
                     return (
                       <GroupedRow
                         key={a.id}
-                        leading={<AgentAvatar agent={{ ...agentLook(a), id: a.id }} size={32} live={false} />}
+                        leading={<AgentAvatar agent={{ ...agentLook(a), id: a.id }} size={rowFace(32)} live={false} />}
                         label={a.name}
                         sub={setupResultLine(t, r, nowOf(a))}
                         checked={changes(r) && chosenSet.has(a.id)}
+                        many
                         disabled={busy || !changes(r)}
                         onPress={() => toggle(a.id)}
                       />

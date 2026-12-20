@@ -30,27 +30,6 @@ export const channelKindEnum = pgEnum("channel_kind", ["channel", "dm", "forum",
 /** The kinds a channel has: no row is `forum` since migration 0216. */
 export type ChannelKind = Exclude<(typeof channelKindEnum.enumValues)[number], "forum">;
 
-/**
- * Unused since migration 0352 (ADR 0240): each category became a sector (`agent_groups`) and its channels moved
- * there (`channels.group_id`). Kept until no running version reads it, then dropped in a later migration.
- */
-export const channelCategories = pgTable(
-  "channel_categories",
-  {
-    id: uuid().primaryKey().defaultRandom(),
-    orgId: uuid()
-      .notNull()
-      .references(() => organizations.id, { onDelete: "cascade" }),
-    /** As people typed it ("Marketing"); unique per organization, ignoring case (checked by the engine). */
-    name: text().notNull(),
-    /** Order in the sidebar, from 0. */
-    position: integer().notNull().default(0),
-    createdByUserId: text().references(() => users.id, { onDelete: "set null" }),
-    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [unique().on(t.orgId, t.id), unique().on(t.orgId, t.name)],
-);
-
 /** A conversation space. `public`: any member of the organization may join; `private`: invite only. */
 export const channels = pgTable(
   "channels",
@@ -79,8 +58,6 @@ export const channels = pgTable(
      * job and the row stays as a tombstone, named `deleted-<id>`, for its runs, usage and audit. Never undone.
      */
     deletedAt: timestamp({ withTimezone: true }),
-    /** Unused since migration 0352 (ADR 0240): read `groupId`. Dropped once no running version reads it. */
-    categoryId: uuid().references(() => channelCategories.id, { onDelete: "set null" }),
     /** Its sector (ADR 0240; channels only); null: under Canais, with none. Deleting the sector clears it. */
     groupId: uuid().references(() => agentGroups.id, { onDelete: "set null" }),
     /** Order inside its sector (or among the channels with none), from 0. */
@@ -97,6 +74,8 @@ export const channels = pgTable(
      * Regular channels only; cleared when the agent leaves the channel.
      */
     leadAgentId: uuid().references(() => agents.id, { onDelete: "set null" }),
+    /** A voice channel (ADR 0298): a regular channel whose page is a call people and agents drop into. */
+    voice: boolean().notNull().default(false),
   },
   (t) => [unique().on(t.orgId, t.name), unique().on(t.orgId, t.id), unique().on(t.orgId, t.dmKey)],
 );
@@ -111,6 +90,11 @@ export const channelReads = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     lastReadAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /**
+     * The furthest this person had read when they marked it unread (`lastReadAt` moves back then): the other people's
+     * "Visto" never goes back. Null until then.
+     */
+    seenAt: timestamp({ withTimezone: true }),
     /** Muted by this person: never looks unread to them; mentions of them still count. */
     muted: boolean().notNull().default(false),
   },
@@ -207,9 +191,10 @@ export const channelPermissionOverrides = pgTable(
 export const authorTypeEnum = pgEnum("author_type", ["person", "agent", "app"]);
 
 /**
- * How a message reached the server (ADR 0250). Only `app` (typed in our own web, desktop or phone app through a
- * signed-in session) is a person's own words: `mcp` (an AI app or a script with a personal token) and `surface` (an
- * outside chat bridged in, ADR 0187) may carry anyone's text under the person's name. `system`: written by the server
+ * How a message reached the server (ADR 0250). `app` (typed in our own web, desktop or phone app through a signed-in
+ * session) is a person's own words; `mcp` (an AI app or a script with a personal token) and `surface` (an outside chat
+ * bridged in, ADR 0187) are only with the server-set `meta.ownWords` (a `manage` connection, a linked sender's own
+ * message), else they may carry anyone's text under the person's name. `system`: written by the server
  * (a routine's brief, a notice, a root). `integration`: posted by an integration app as itself (ADR 0251). `unknown`:
  * written before origins were recorded, never trusted as anyone's.
  */

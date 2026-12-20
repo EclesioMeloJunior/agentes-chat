@@ -1,19 +1,6 @@
 import { execFile, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
-import {
-  chmodSync,
-  chownSync,
-  closeSync,
-  constants,
-  lstatSync,
-  mkdirSync,
-  openSync,
-  readdirSync,
-  renameSync,
-  rmdirSync,
-  unlinkSync,
-} from "node:fs";
+import { chmodSync, chownSync, lstatSync, mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -43,13 +30,14 @@ import {
 import { saysDiskFull } from "@agenteschat/adapters/redact";
 import type { AccountGrant } from "./accounts";
 import { type AgentUser, keepContainers, readAgentUsers, rootlessContainers, systemLauncher } from "./agent-users";
+import type { IdleCli } from "./brain-route";
 import { type BindPolicyOptions, ensureBrowserBindPolicy } from "./browser-bind-policy";
 import type { BrowserViews } from "./browser-views";
 import { backoffDelay } from "./connection";
 import type { DelegatedBridge } from "./delegated-tools";
 import { DESKTOP_USE_OPS } from "./desktop";
 import { SHOW_MS } from "./desktop-browser";
-import { errnoCode, NetworkChangingError, RunnerError, toMachineError } from "./errors";
+import { NetworkChangingError, RunnerError, toMachineError } from "./errors";
 import { localCloneSlot } from "./git";
 import type { RequestScope } from "./handlers";
 import { readJson, writeJson } from "./json-file";
@@ -58,14 +46,7 @@ import { type NetworkConfig, networkConfig, networkKey } from "./network-state";
 import { PULL_TIMEOUT_MS } from "./pull";
 import { type FetchLike, UPLOAD_TIMEOUT_MS, uploadUrl } from "./push";
 import type { ScopeKind } from "./scope-gate";
-import {
-  type ActivatedSecret,
-  activatedSecret,
-  dropStoredSiteSecrets,
-  handedSiteSecret,
-  handleSecret,
-  handOffSiteSecret,
-} from "./secrets";
+import { type ActivatedSecret, activatedSecret, handedSiteSecret, handleSecret, handOffSiteSecret } from "./secrets";
 import { agentCategorySlice, agentSlice, scopeOomPolicy } from "./service";
 import type { RelayCount } from "./streams";
 import type { HostedExit } from "./tasks";
@@ -230,11 +211,14 @@ function desktopUseOf(req: MachineRequest): WorkerDesktopUse | null {
   return BROWSER_SETUP_OPS.has(req.op) && "desktop" in req && req.desktop === true ? "browser" : null;
 }
 
+/** Which worker's idle CLI closes first: a Claude Code, then a Codex app-server, the waiting session's own last. */
+const reclaimRank = (idle: IdleCli) => (idle.spare ? 2 : idle.codex ? 1 : 0);
+
 /** The link's own frames, besides the machine protocol's. */
 /** A worker's answer to `brain.reclaim`. */
 export interface BrainReclaimed {
   closed: boolean;
-  idle?: { since: number; spare: boolean };
+  idle?: IdleCli;
   /** A peek: `spare` has an open CLI. */
   warm?: boolean;
   /** A browser peek: when the agent's browser `BrowserManager.reclaimIdle` would close was last used. */
@@ -274,8 +258,9 @@ export type WorkerLinkFrame =
   /** From the worker: its agent's Chrome is in use on the agent's desktop (`BROWSER_LEASE_MS`). */
   | { type: "browser.desktop" }
   /**
-   * To the worker: close its least recently used idle brain CLI (`BrainManager.reclaimIdle`), `spare` last, or with
-   * `browser` its agent's idle browser (`BrowserManager.reclaimIdle`); with `peek`, only say which it would.
+   * To the worker: close its least recently used idle brain CLI (`BrainManager.reclaimIdle`), `spare` last, else its
+   * idle Codex app-server (`CodexAppServers.reclaimIdle`), or with `browser` its agent's idle browser
+   * (`BrowserManager.reclaimIdle`); with `peek`, only say which it would.
    */
   | { type: "brain.reclaim"; reclaimId: string; spare?: string; peek?: boolean; browser?: boolean }
   /** From the worker: whether it closed one, or (`peek`) when the one it would close was last used. */
@@ -544,8 +529,6 @@ export class Supervisor {
   constructor(private readonly opts: SupervisorOptions) {
     this.network = networkConfig(opts.network ?? {});
     this.secretRoot = secureSecretRoot(opts.home, opts.requireRootBroker);
-    // A site's password an older runner kept in the broker's `store.json` goes (ADR 0144).
-    void dropStoredSiteSecrets(this.secretRoot);
     const saved = readJson<Record<string, { agentId?: unknown; startedAt?: unknown } | null>>(this.ownersFile);
     const cutoff = Date.now() - TASK_OWNER_KEEP_MS;
     for (const [taskId, o] of Object.entries(saved ?? {})) {
@@ -860,7 +843,8 @@ export class Supervisor {
 
   /**
    * A brain turn found no room on the computer: one idle CLI closes, the least recently used across the workers
-   * (never one mid-turn or holding its agent's work; `spare`, the waiting turn's own session, last). Every worker
+   * (never one mid-turn or holding its agent's work; Claude Code's before Codex app-servers, `spare`, the waiting
+   * turn's own session, last: `reclaimRank`). Every worker
    * says which it would close, then they are asked in that order until one did. A worker that doesn't answer in
    * time counts as none.
    */
@@ -871,7 +855,7 @@ export class Supervisor {
     );
     const order = peeks
       .flatMap(({ w, idle }) => (idle ? [{ w, idle }] : []))
-      .sort((a, b) => Number(a.idle.spare) - Number(b.idle.spare) || a.idle.since - b.idle.since);
+      .sort((a, b) => reclaimRank(a.idle) - reclaimRank(b.idle) || a.idle.since - b.idle.since);
     for (const { w } of order) if ((await this.askBrains(w, { spare }))?.closed) return true;
     return false;
   }
@@ -1562,7 +1546,15 @@ export class Supervisor {
       const valid = typeof idle?.since === "number" && Number.isFinite(idle.since) && typeof idle.spare === "boolean";
       w.reclaims.get(typeof f.reclaimId === "string" ? f.reclaimId : "")?.({
         closed: f.closed === true,
-        ...(valid ? { idle: { since: idle.since as number, spare: idle.spare as boolean } } : {}),
+        ...(valid
+          ? {
+              idle: {
+                since: idle.since as number,
+                spare: idle.spare as boolean,
+                ...(idle.codex === true ? { codex: true } : {}),
+              },
+            }
+          : {}),
         ...(f.warm === true ? { warm: true } : {}),
         ...(typeof f.browserIdle === "number" && Number.isFinite(f.browserIdle) ? { browserIdle: f.browserIdle } : {}),
       });
@@ -1878,93 +1870,6 @@ export function workerHome(base: string, user: AgentUser): string {
   return dir;
 }
 
-/**
- * Pre-broker keys were readable by the agent UID. They cannot be trusted for
- * a later committed delivery, even if copied into a root directory: the
- * agent may already have copied or changed them. Retire them before the new
- * worker starts. Active values in store.json remain available to the agent.
- * Linux /proc/self/fd pins both agent-owned parent directories, so a symlink
- * swap cannot redirect root's rename into another tree.
- */
-export function retireLegacyPending(
-  base: string,
-  home: string,
-  user: AgentUser,
-  afterRetire?: (name: string, attempt: number) => void,
-): void {
-  if (process.platform !== "linux" || process.getuid?.() !== 0)
-    throw new RunnerError("internal", "Retiring legacy secrets requires root on Linux");
-  const baseStat = lstatSync(base);
-  if (!baseStat.isDirectory() || baseStat.uid !== 0 || baseStat.mode & 0o022)
-    throw new RunnerError("internal", "The worker home base is not owned securely");
-  const quarantine = path.join(base, ".legacy-secret-quarantine");
-  mkdirSync(quarantine, { mode: 0o700, recursive: true });
-  const qst = lstatSync(quarantine);
-  if (!qst.isDirectory() || qst.uid !== 0 || qst.mode & 0o077)
-    throw new RunnerError("internal", "The legacy secret quarantine is not owned securely");
-  const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
-  let secretsFd: number;
-  try {
-    secretsFd = openSync(path.join(home, "secrets"), flags);
-  } catch (err) {
-    if (errnoCode(err) === "ENOENT") return;
-    throw err;
-  }
-  try {
-    const id8 = user.user.slice(3);
-    if (!/^[a-z0-9]{8}$/.test(id8)) throw new RunnerError("internal", "Invalid agent user");
-    let agentFd: number;
-    try {
-      agentFd = openSync(`/proc/self/fd/${secretsFd}/${id8}`, flags);
-    } catch (err) {
-      if (errnoCode(err) === "ENOENT") return;
-      throw err;
-    }
-    try {
-      for (const name of ["keys", "staged"]) {
-        // An agent that continually recreates this directory makes startup
-        // fail closed. No new broker key is ever written under this home.
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const source = `/proc/self/fd/${agentFd}/${name}`;
-          const retired = path.join(quarantine, randomUUID());
-          try {
-            renameSync(source, retired);
-          } catch (err) {
-            if (errnoCode(err) === "ENOENT") break;
-            throw err;
-          }
-          afterRetire?.(name, attempt);
-          const retiredFd = openSync(retired, flags);
-          try {
-            for (const entry of readdirSync(retired)) {
-              if (entry === "." || entry === "..") continue;
-              const file = `/proc/self/fd/${retiredFd}/${entry}`;
-              const item = lstatSync(file);
-              if (item.isDirectory()) throw new RunnerError("internal", "Legacy pending secrets contain a directory");
-              unlinkSync(file);
-            }
-          } finally {
-            closeSync(retiredFd);
-          }
-          rmdirSync(retired);
-          if (attempt === 2) {
-            try {
-              lstatSync(source);
-              throw new RunnerError("internal", "Legacy pending secrets were recreated during startup");
-            } catch (err) {
-              if (errnoCode(err) !== "ENOENT") throw err;
-            }
-          }
-        }
-      }
-    } finally {
-      closeSync(agentFd);
-    }
-  } finally {
-    closeSync(secretsFd);
-  }
-}
-
 /** `agentes-runner worker` for one agent through its launcher (its user, its slice, only its environment). */
 export function workerCommand(
   user: AgentUser,
@@ -1999,7 +1904,6 @@ export function launchWorker(
     const problem = rootlessContainers() ? keepContainers(user, containers(user.id)) : null;
     if (problem) log?.(`[${user.user}] containers unavailable: ${problem}`);
     const home = workerHome(base, user);
-    retireLegacyPending(base, home, user);
     const { argv, cwd, env } = workerCommand(user, runner, home);
     const [file = "", ...args] = argv;
     const child = spawn(file, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });

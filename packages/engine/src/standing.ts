@@ -1,10 +1,10 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, isNotNull, ne, schema, sql } from "@agenteschat/db";
+import { and, type Database, type Executor, eq, isNotNull, ne, type SQL, schema, sql } from "@agenteschat/db";
 import { en } from "@agenteschat/i18n/en";
 import { enqueueAccountContact } from "./account-contacts";
 import { recordAudit } from "./audit";
 import { profileIdOfKey } from "./browser/profiles";
-import { caches } from "./cache";
+import { caches, STANDING_CACHE_MS } from "./cache";
 import { ForbiddenError } from "./errors";
 import { publishOrgEvent } from "./events";
 import type { Judge } from "./judge";
@@ -13,6 +13,7 @@ import { notifyAgentHold, notifyOrgStanding, resolveAgentHold } from "./notifica
 import { enqueue } from "./outbox";
 import { productEvent, productEventsOn } from "./product-events";
 import { RIGHT_HAND } from "./right-hand";
+import { surfaceOn } from "./surfaces/config";
 import { unlinkAllFor } from "./surfaces/links";
 import { isAgentesCloud } from "./telemetry";
 
@@ -385,6 +386,12 @@ export const TEAM_HELLO_JOB = "team.hello";
 export const FIRST_DELIVERY_JOB = "first_delivery.check";
 
 /**
+ * Tells the workspace's people on the outside chat that its plan started, and answers the message each had kept
+ * there (`surfacePlanStarted` in surfaces/deliveries.ts). Kept here beside the hello for the same reason.
+ */
+export const SURFACE_PLAN_JOB = "surface.plan_started";
+
+/**
  * Puts the billing service's hold on a workspace, moves it to another code, or lifts it (`null`), through the same
  * write as `setOrgStanding`. Lifting the first plan's hold queues the team's hello; lifting any of them looks at the
  * first deliveries waiting (`FIRST_DELIVERY_JOB`). A suspension or any other hold is never replaced nor lifted from here: `applied` false,
@@ -394,6 +401,8 @@ export async function setBillingHold(
   deps: StandingDeps,
   orgId: string,
   hold: BillingHold | null,
+  /** `payer`: the account that paid, when the billing service knows it (product analytics' `plan_started`). */
+  opts: { payer?: string | null } = {},
 ): Promise<{ applied: boolean; standing: OrgStanding } | null> {
   const done = await deps.db.transaction(async (tx) => {
     const [before] = await lockStanding(tx, orgId);
@@ -410,6 +419,16 @@ export async function setBillingHold(
     // The work its people's first deliveries waited for can start now (the first plan, above all): looked at at once,
     // not at the sweep's next turn.
     if (written && hold === null) await enqueue(tx, { orgId, kind: FIRST_DELIVERY_JOB, payload: {}, maxAttempts: 3 });
+    // Once: a line said twice is worse than none, and the page they paid on already said it. Run only once every
+    // process's cached standing has seen the lift, or the answer it restarts meets the hold again.
+    if (written && hold === null && surfaceOn())
+      await enqueue(tx, {
+        orgId,
+        kind: SURFACE_PLAN_JOB,
+        payload: { first: before.reason === "payment" },
+        maxAttempts: 1,
+        runAt: new Date(Date.now() + STANDING_CACHE_MS + 1_000),
+      });
     return { before, written };
   });
   if (!done) return null;
@@ -417,14 +436,19 @@ export async function setBillingHold(
   // A first plan is a start, not a return: the person paying just saw it, and nobody else is in yet to tell.
   const firstPlan = hold === null && done.before.reason === "payment";
   await standingWritten(deps, orgId, done.written, { notify: !firstPlan });
-  // Product analytics: the workspace's first plan, under the owner who made it (the billing service is who lifts it).
+  // Product analytics: the workspace's first plan, under the member who paid for it when the billing service (who lifts
+  // it) says who, else its first owner.
   if (firstPlan && productEventsOn()) {
-    const [owner] = await deps.db
-      .select({ userId: schema.organizationMembers.userId })
-      .from(schema.organizationMembers)
-      .where(and(eq(schema.organizationMembers.orgId, orgId), eq(schema.organizationMembers.role, "owner")))
-      .orderBy(schema.organizationMembers.createdAt)
-      .limit(1);
+    const m = schema.organizationMembers;
+    const memberOf = (who: SQL) =>
+      deps.db
+        .select({ userId: m.userId })
+        .from(m)
+        .where(and(eq(m.orgId, orgId), who))
+        .orderBy(m.createdAt)
+        .limit(1);
+    const [buyer] = opts.payer ? await memberOf(eq(m.userId, opts.payer)) : [];
+    const [owner] = buyer ? [buyer] : await memberOf(eq(m.role, "owner"));
     await productEvent(deps.db, { orgId, userId: owner?.userId, event: "plan_started", once: orgId });
   }
   return { applied: true, standing: done.written.after };

@@ -3,7 +3,7 @@
 - Status: Accepted (built)
 - Date: 2026-11-04
 - Extends: ADR 0007 (provider keys sealed per org), 0012 (budget reservations), 0087 (OpenRouter's Chat Completions adapter)
-- Code: providers `custom.ts` (`createCustomProvider`, `listEndpointModels`, `parseEndpointModels`), `catalog.ts` (`custom` in `PROVIDERS`, `customModelId`, `parseCustomModel`, `setCustomModels`, `customModelOf`, `ModelInfo.unpriced` and `endpoint`), `openrouter.ts` (`compatible`), `types.ts` (`StreamOptions.endpoint`); engine `endpoints.ts` (`endpointAddress`, `cleanEndpointModels`, `loadEndpointModels`, `listEndpoint`, `checkEndpoint`, `updateEndpointModels`, `allowsPrivateEndpoints`, `endpointOrgsOf`, `pickerEndpoint`), `credentials.ts` (`createCredential` with `endpoint`, `modelInfoFor` and `pickerModels` by organization), `gateway.ts` (the model's own credential, `OrgCall.tools`), `agents.ts`; db `schema/agents.ts` (`StoredEndpoint` in `provider_credentials.options`, no migration); config `MODEL_ENDPOINTS_PRIVATE`; server `routes/app/agents.ts` (`POST …/credentials` with `endpoint` and `checks`, `POST …/credentials/endpoint-models`, `PUT …/credentials/{id}/models`, endpoint models on `GET /models`), `credential-view.ts`, `management.ts`, `start.ts`; client `lib/endpoints.ts`, `lib/providers.ts` (`modelChoices` by endpoint); web `components/ai/EndpointForm.tsx`, `ConnectAiSteps.tsx` (`KeyPanel`), `ConnectAi.tsx`, `pages/SettingsPage.tsx`, `pages/agent/SettingsTab.tsx`; phone `features/ai/EndpointForm.tsx`, `ConnectAiSteps.tsx`, `features/agents/AgentProfileScreen.tsx`
+- Code: providers `custom.ts` (`createCustomProvider`, `listEndpointModels`, `parseEndpointModels`), `catalog.ts` (`custom` in `PROVIDERS`, `customModelId`, `parseCustomModel`, `setCustomModels`, `customModelOf`, `ModelInfo.unpriced` and `endpoint`), `openrouter.ts` (`compatible`), `types.ts` (`StreamOptions.endpoint`); engine `endpoints.ts` (`endpointAddress`, `cleanEndpointModels`, `loadEndpointModels`, `listEndpoint`, `checkEndpoint`, `updateEndpointModels`, `allowsPrivateEndpoints`, `modelListOrgsOf`, `pickerEndpoint`), `credentials.ts` (`createCredential` with `endpoint`, `modelInfoFor` and `pickerModels` by organization), `gateway.ts` (the model's own credential, `OrgCall.tools`), `agents.ts`; db `schema/agents.ts` (`StoredEndpoint` in `provider_credentials.options`, no migration); config `MODEL_ENDPOINTS_PRIVATE`; server `routes/app/agents.ts` (`POST …/credentials` with `endpoint` and `checks`, `POST …/credentials/endpoint-models`, `PUT …/credentials/{id}/models`, endpoint models on `GET /models`), `credential-view.ts`, `management.ts`, `start.ts`; client `lib/endpoints.ts`, `lib/providers.ts` (`modelChoices` by endpoint); web `components/ai/EndpointForm.tsx`, `ConnectAiSteps.tsx` (`KeyPanel`), `ConnectAi.tsx`, `pages/SettingsPage.tsx`, `pages/agent/SettingsTab.tsx`; phone `features/ai/EndpointForm.tsx`, `ConnectAiSteps.tsx`, `features/agents/AgentProfileScreen.tsx`
 
 ## Context
 
@@ -43,5 +43,19 @@ On agentes.chat Cloud the address must be https and every address its host resol
 
 ## Consequences
 
-- A workspace with only an endpoint has no model for routing, the judge or summaries: those need a provider that follows a JSON schema.
+- A workspace with only an endpoint needs another provider for routing, the judge and other jobs that require a JSON schema. See the plain-text exception below.
 - Telemetry counts endpoint models as `other`; their names never leave the server.
+
+## Addendum (2026-12-15) · The selected models' limits
+
+A workspace endpoint can list a model the catalog has never seen. Its credential now keeps the last model list in `options.listed`, separate from the administrator's choices in `options.endpoint`. The first picker or turn reads the list, including for an existing key. A turn only asks its selected key. Later reads use the stored values while an hourly refresh runs. A failed read keeps the previous list. The request uses the same network restrictions as calls to the endpoint, with a ten-second timeout and a 2 MB response limit. A rotated key cannot inherit a late answer from the old one.
+
+Only an exact id chosen by the administrator can acquire a context window, output ceiling, supported efforts or the Chat Completions replay field. The list cannot add a model, change a price or select a route. Missing limits keep the existing defaults. The output reservation on a small endpoint stays within a quarter of its window. The gateway still honors a lower limit learned from a refusal.
+
+The [OpenCode Go model list](https://opencode.ai/inference/go/v1/models) carries nested `limit.context`, `limit.output` and `capabilities.reasoning.effort`. Its public list also supplies limits for the same ids at Go's official Anthropic address and for its coding plan. The apps show the supported efforts. Adapters map a previously saved unsupported level to the nearest supported one. With low, high and max, medium and xhigh both go as high. An unset effort on a custom endpoint stays unset.
+
+When a Chat Completions endpoint declares `reasoning_content`, the adapter keeps the streamed field on tool calls in an opaque transcript block, as required for [continued tool use](https://api-docs.deepseek.com/guides/thinking_mode/). Only requests with tools for the same credential-qualified model can replay it. It never goes to the chat text or the progress stream.
+
+### Plain-text summaries (2026-12-15)
+
+The workspace summary model takes priority when it has a usable credential. Otherwise the API agent's selected custom model can summarize its own run and thread, including a request through `get_summary` (ADR 0051). The executor supplies the credential-qualified model id. The tool caller cannot choose an endpoint. These are plain-text calls without tools through the Model Gateway. Structured reflection, routing and judging keep their existing requirements.

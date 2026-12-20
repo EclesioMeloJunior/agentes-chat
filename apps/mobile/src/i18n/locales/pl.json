@@ -6,7 +6,10 @@
     "continue": "Dalej",
     "done": "Gotowe",
     "retry": "Spróbuj ponownie",
+    "loadFailed": "Nie udało się wczytać. Sprawdź połączenie.",
     "openSettings": "Otwórz Ustawienia",
+    "loadFailedTitle": "Nie udało się wczytać",
+    "loadFailedHint": "Sprawdź połączenie.",
     "loading": "Ładowanie",
     "or": "lub"
   },
@@ -14,7 +17,8 @@
     "skyLabel": "Niebo z agentami",
     "social": {
       "failed": "Nie udało się teraz zalogować. Spróbuj ponownie.",
-      "unfinished": "Logowanie się nie zakończyło. Spróbuj ponownie albo użyj adresu e-mail."
+      "unfinished": "Logowanie się nie zakończyło. Spróbuj ponownie albo użyj adresu e-mail.",
+      "scanLead": "Na komputerze, na którym jesteś zalogowany, kliknij swoje imię i wybierz Otwórz na innym urządzeniu › Telefon."
     },
     "errors": {
       "network": "Brak połączenia. Sprawdź internet i spróbuj ponownie.",
@@ -23,8 +27,16 @@
     },
     "flow": {
       "email": "Jaki masz adres e-mail?",
-      "emailLead": "Aby się zalogować albo utworzyć konto.",
-      "signUp": "Miło mi. Jak mówi do ciebie zespół?"
+      "ownerElsewhere": "Ten serwer działa na Twoim komputerze? Tam kliknij swoje imię, wybierz Otwórz na innym urządzeniu › Telefon i zeskanuj kod.",
+      "noPasswordScan": "Na komputerze, na którym jesteś zalogowany, kliknij swoje imię, wybierz Otwórz na innym urządzeniu › Telefon i zeskanuj kod.",
+      "emailUp": "Załóż konto",
+      "emailUpLead": "Zacznij od adresu e-mail.",
+      "signUp": "Jak mówi do ciebie zespół?"
+    },
+    "cover": {
+      "title": "Pracuj z agentami",
+      "lead": "Osoby i agenci AI pracują razem.",
+      "email": "Zaloguj się e-mailem"
     },
     "server": {
       "line": "Serwer: {{host}} ·",
@@ -37,13 +49,15 @@
       "checking": "Sprawdzanie…",
       "scan": "Zeskanuj kod QR",
       "backTo": "Wróć do {{host}}",
-      "footChange": "Zmień",
-      "footChoose": "Serwer i język",
-      "footServer": "Inny serwer",
-      "footLanguage": "Język",
       "footCloud": "Logowanie do agentes.chat Cloud",
       "footOn": "Logowanie na {{host}}",
-      "footSwitch": "Zmień",
+      "menuCloud": "agentes.chat",
+      "menuTitle": "Gdzie jest twoja przestrzeń robocza?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Mój serwer",
+      "menuOwnSub": "Wpisz jego adres",
+      "menuGet": "Postaw własny serwer",
+      "menuGetSub": "Na swoim komputerze albo na serwerze",
       "now": "Teraz na {{host}}",
       "invalid": "Sprawdź adres, na przykład agentes.example.com.",
       "unreachable": "Nie możemy połączyć się z {{host}}. Sprawdź adres i połączenie, a potem spróbuj ponownie.",
@@ -82,13 +96,12 @@
       "cameraTitle": "Użyj aparatu",
       "cameraText": "Służy tylko do odczytania kodu QR.",
       "allow": "Zezwól na aparat",
-      "settings": "Otwórz Ustawienia"
+      "settings": "Otwórz Ustawienia",
+      "deniedTitle": "Aparat jest wyłączony dla tej aplikacji.",
+      "deniedText": "Włącz go w Ustawieniach, aby zeskanować kod."
     }
   },
   "org": {
-    "noneTitle": "Nie należysz jeszcze do żadnej przestrzeni roboczej",
-    "noneSubtitle": "Poproś kogoś z zespołu o zaproszenie albo utwórz przestrzeń roboczą na stronie.",
-    "openSite": "Otwórz stronę",
     "signOut": "Wyloguj się"
   },
   "account": {
@@ -110,7 +123,6 @@
     },
     "ask": {
       "title": "Wiedz, kiedy agent cię potrzebuje",
-      "text": "Agenci pracują, gdy ty zajmujesz się czymś innym. Damy ci znać, gdy potrzebują twojej zgody, skończą to, o co prosisz, albo cię zawołają.",
       "on": "Włącz powiadomienia",
       "later": "Nie teraz",
       "done": "Powiadomienia włączone",
@@ -140,7 +152,6 @@
     "person": "{{name}}",
     "loading": "Ładowanie",
     "grabber": "Przeciągnij w dół, aby zamknąć",
-    "closeSheet": "Zamknij",
     "send": "Wyślij",
     "attach": "Załącz i więcej",
     "hold": "Przytrzymaj, aby potwierdzić",

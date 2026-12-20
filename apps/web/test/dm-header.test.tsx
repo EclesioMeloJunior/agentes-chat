@@ -13,6 +13,7 @@ import {
   ORG_ID,
   seedDm,
   seedState,
+  withChatPrefs,
   withRightHand,
 } from "./fake-api";
 import { headerSearchBox, renderApp, screen, settle } from "./render";
@@ -52,6 +53,18 @@ describe("who the DM is with, one button", () => {
     expect(line.classList.contains("channel__topic--line")).toBe(true);
     expect(within(header).getByRole("button", { name: "Perfil de Ada" }).getAttribute("title")).toBe(line.textContent);
     expect(line.textContent).toContain("observabilidade de tudo · de");
+  });
+
+  test("on a phone the line says only what it is, as the phone app's bar: whose goes, and stays in the tip", async () => {
+    // The tail is what a phone's CSS hides (`.channel__topic-tail`, at the width the AI's pill turns into its mark).
+    const head = (h: HTMLElement) => h.querySelector(".dm-who .channel__topic--line")?.firstChild?.textContent;
+    const tail = (h: HTMLElement) => h.querySelector(".dm-who .channel__topic-tail")?.textContent;
+    const tip = (h: HTMLElement) => h.querySelector(".dm-who__hit")?.getAttribute("title");
+    let header = await go(seedState(), `dm/agent/${ADA_ID}`);
+    expect([head(header), tail(header), tip(header)]).toEqual(["Dev", " · de João", "Dev · de João"]);
+    cleanup();
+    header = await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
+    expect([head(header), tail(header)]).toEqual(["seu braço direito", undefined]);
   });
 
   test("a person's opens their profile card, as their name in a message does", async () => {
@@ -126,7 +139,7 @@ describe("the DM's search is the channel's, held to the DM", () => {
     await click(within(panel).getByRole("button", { name: "Ir para a mensagem de Ada" }));
     expect(screen().queryByRole("complementary", { name: "Resultados da busca" })).toBeNull();
     const row = document.querySelector(`article[data-message-id="m-${dm}"]`);
-    expect(row?.classList.contains("ac-msg--focus")).toBe(true);
+    expect(row?.hasAttribute("data-message-focus")).toBe(true);
   });
 
   test("a DM opened for the first time, after the DM list loaded, holds its search to it too", async () => {
@@ -137,8 +150,8 @@ describe("the DM's search is the channel's, held to the DM", () => {
       router.navigate({ to: "/org/$orgId/dm/person/$userId", params: { orgId: ORG_ID, userId: "u-joao" } }),
     );
     await settle(8);
-    const header = document.querySelector(".channel__header") as HTMLElement;
-    const box = headerSearchBox(header);
+    const box = headerSearchBox();
+    expect(box.getAttribute("placeholder")).toBe("Buscar nesta conversa");
     await act(async () => fireEvent.change(box, { target: { value: "zebra" } }));
     await act(async () => fireEvent.keyDown(box, { key: "Enter" }));
     await act(() => new Promise((r) => setTimeout(r, 300)));
@@ -152,7 +165,7 @@ describe("where Lodi's name comes from", () => {
   const story = "O nome vem de lodestar, a estrela que guia os navegantes.";
   const cardOf = async (state: FakeState) => {
     seedDm(state, { type: "agent", id: LODI_ID });
-    await go(state, `dm/agent/${LODI_ID}`);
+    await go(withChatPrefs(state, { dmStyle: "comfortable" }), `dm/agent/${LODI_ID}`);
     await click(document.querySelector("article .profile-trigger--name") as HTMLElement);
     return screen().getByRole("dialog", { name: "Perfil" });
   };

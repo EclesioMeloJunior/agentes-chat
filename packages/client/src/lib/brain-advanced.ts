@@ -1,8 +1,8 @@
-import { catalogModelOf, MODEL_CATALOG } from "@agenteschat/providers/catalog";
-import { ANTIGRAVITY_LEVEL, speedFits } from "@agenteschat/providers/plans";
+import { catalogModelOf, listedEffort, MODEL_CATALOG, REASONING_EFFORTS } from "@agenteschat/providers/catalog";
+import { antigravityTakesEffort, planModel, planOf, speedFits } from "@agenteschat/providers/plans";
 import type { TFunction } from "i18next";
-import type { AgentBrain, BrainKind, BrainOption, BrainSpeed } from "../api/types";
-import { type ContextLimit, contextSize } from "./context-limits";
+import type { AgentBrain, BrainKind, BrainOption, BrainSpeed, Model } from "../api/types";
+import { contextSize } from "./context-limits";
 import { AUTO, isAuto } from "./providers";
 
 /*
@@ -13,21 +13,22 @@ import { AUTO, isAuto } from "./providers";
  */
 
 /** Every effort level, lowest first; a model takes some of them (`effortLevelsOf`). */
-export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
-export const EFFORT_LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
+export type EffortLevel = (typeof REASONING_EFFORTS)[number];
+export const EFFORT_LEVELS: readonly EffortLevel[] = REASONING_EFFORTS;
 const UP_TO_HIGH: readonly EffortLevel[] = ["low", "medium", "high"];
 const FIXED_PLAN_LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "max"];
 
 /**
  * The effort levels a model takes on `kind`, lowest first: its catalog row's (`efforts`), else up to high, as the
  * gateway sends them (`effortWithin`). `model` is a catalog id (an alias resolved, `[1m]` and dates allowed). Codex,
- * Grok and Antigravity's CLIs stop at high; Cursor and OpenCode take none, nor an Antigravity slug that names its level.
+ * Grok and Antigravity's CLIs stop at high; Cursor and OpenCode take none, nor an Antigravity model that takes none
+ * (`antigravityTakesEffort`).
  * No `model` at all: the fixed list the pickers before the one AI choice show (a key's three, a plan's four).
  */
 export function effortLevelsOf(kind: BrainKind | undefined, model?: string | null): readonly EffortLevel[] {
   if (model === undefined) return kind === "model" ? UP_TO_HIGH : FIXED_PLAN_LEVELS;
   if (kind === "cursor" || kind === "opencode") return [];
-  if (kind === "antigravity" && model && ANTIGRAVITY_LEVEL.test(model)) return [];
+  if (kind === "antigravity" && !antigravityTakesEffort(model)) return [];
   const listed = model ? MODEL_CATALOG[catalogModelOf(model) ?? ""]?.efforts : undefined;
   const levels = listed ? EFFORT_LEVELS.filter((l) => listed.includes(l)) : UP_TO_HIGH;
   return kind === "codex" || kind === "grok" || kind === "antigravity"
@@ -43,12 +44,23 @@ export function effortLevelsFor(
   kind: BrainKind,
   model: string | null | undefined,
   options: readonly Pick<BrainOption, "kind" | "models" | "defaultModel">[],
+  source?: { catalog?: readonly Pick<Model, "id" | "efforts">[]; provider?: string | null },
 ): readonly EffortLevel[] {
   const option = options.find((o) => o.kind === kind);
   const value = model ?? option?.defaultModel;
+  const plan = kind === "claude_code" && planOf(source?.provider);
+  const listed =
+    kind === "model"
+      ? source?.catalog?.find((m) => m.id === value)?.efforts
+      : plan
+        ? planModel(plan, model).efforts
+        : undefined;
+  if (listed) return EFFORT_LEVELS.filter((l) => listed.includes(l));
   const found = option?.models.find((m) => m.value === value);
   // A Devin family's own levels, as its account listed them (ADR 0253).
   if (found?.efforts?.length) return EFFORT_LEVELS.filter((l) => found.efforts?.includes(l));
+  // An Antigravity slug's catalog id drops the level it names (`gemini-4-argon-high` → `gemini-4-argon`).
+  if (kind === "antigravity" && !antigravityTakesEffort(value)) return [];
   return effortLevelsOf(kind, found?.modelId ?? value ?? null);
 }
 
@@ -80,7 +92,7 @@ export function effortChoices(
 }
 
 /**
- * The stored effort as one of `effortChoices`: a level the model doesn't take as the one under it. Null: none stored on
+ * The stored effort as one of `effortChoices`, following the provider's mapping for unsupported levels. Null: none stored on
  * a plan, which runs at its CLI's own default (shown as the model's default, never as a level it isn't).
  */
 export function effortChoiceOf(
@@ -93,7 +105,8 @@ export function effortChoiceOf(
   if (levels.length === 0) return "";
   if (isAuto(stored)) return kind === "model" ? "" : AUTO;
   if (!stored) return kind === "model" ? "" : null;
-  return shownEffort(effortLevel(stored), levels);
+  const level = effortLevel(stored);
+  return kind === "model" || kind === "claude_code" ? (listedEffort(level, levels) ?? "") : shownEffort(level, levels);
 }
 
 /** An Esforço choice as saved: the model's default on a key is `auto` there (its default unless the model is). */
@@ -122,7 +135,7 @@ export interface Advanced {
   effort: EffortLevel | null;
   /** Always `standard` where Velocidade doesn't show (`viewSpeedFits`). */
   speed: BrainSpeed;
-  contextTokens: ContextLimit | null;
+  contextTokens: number | null;
   /** "Atende outras pessoas" off. */
   onlyOwner: boolean;
   /** "Só esta conta" (ADR 0041 §6); absent where the agent's account never moves on. */

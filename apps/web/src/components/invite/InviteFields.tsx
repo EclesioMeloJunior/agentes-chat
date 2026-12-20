@@ -153,7 +153,7 @@ export function RoleField({ choices, id }: { choices: InviteChoices; id: string 
   const everyone = everyoneOf(roles);
   const picked = sortRoles(roles.filter((r) => choices.roleIds.includes(r.id)));
   return (
-    <Field label={label} id={id} hint={{ name: t("common.about", { label }), text: t("invites.roleHint") }}>
+    <Field label={label} id={id}>
       <Menu
         label={label}
         align="start"
@@ -310,14 +310,7 @@ export function ChannelsField({
   const label = personal ? t("invites.channelsPersonal") : t("invites.channels");
   const lineId = `${id}-line`;
   return (
-    <Field
-      label={label}
-      id={id}
-      hint={{
-        name: t("common.about", { label }),
-        text: t(personal ? "invites.channelsHintPersonal" : "invites.channelsHint"),
-      }}
-    >
+    <Field label={label} id={id}>
       <ChipField
         tokens={tokens}
         onRemove={(cid) => choices.set("channelIds", cid, false)}
@@ -496,7 +489,7 @@ export function AgentsField({
     opening.length ? t("invites.opens", { count: opening.length, names: joinNames(opening, t) }) : null,
   ].filter((n): n is string => n !== null);
   return (
-    <Field label={label} id={id} hint={{ name: t("common.about", { label }), text: t("invites.agentsHint") }}>
+    <Field label={label} id={id}>
       <ChipField
         tokens={reach.talks ? tokens : tokens.slice(0, right ? 1 : 0)}
         onRemove={(aid) => choices.set("agentIds", aid, false)}

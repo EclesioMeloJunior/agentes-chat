@@ -14,11 +14,11 @@ import { artifactPlace } from "@agenteschat/client/lib/drive";
 import { joinNames } from "@agenteschat/client/lib/format";
 import type { OpenTarget } from "@agenteschat/client/lib/notifications";
 import { Icon } from "@agenteschat/ui";
-import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useMaybeArtifactViewer } from "@/components/artifacts/viewer-context";
 import { useOrg } from "@/components/org-context";
+import { PlaceLink } from "@/components/PlaceLink";
 import { useDirectory } from "@/hooks/useDirectory";
 import { TYPED_VALUES } from "@/i18n";
 import { useOpenLive } from "./open";
@@ -30,9 +30,17 @@ import "./talk.css";
  * a message about part of a file, and where the file was made. Light on purpose: every conversation loads them.
  */
 
-/** A file's icon by what its conversation is about: a live kind's, or a picture's, a video's or a PDF's (ADR 0208). */
+/** A file's icon by what its conversation is about: a live kind's, or a picture's, a video's, a PDF's or a page's. */
 export const talkIcon = (kind: TalkKind) =>
-  kind === "image" ? "image" : kind === "video" ? "video" : kind === "pdf" ? "file" : KIND_ICON[kind];
+  kind === "image"
+    ? "image"
+    : kind === "video"
+      ? "video"
+      : kind === "pdf"
+        ? "file"
+        : kind === "page"
+          ? "page"
+          : KIND_ICON[kind];
 
 /**
  * The app's picture of a comment's place, small (ADR 0208): over the composer while it is written (`src`), on the
@@ -90,7 +98,7 @@ export function LiveRefLine({ liveRef }: { liveRef: LiveRef }) {
       return;
     }
     if (liveRef.selection) revealOnOpen(liveRef.artifactId, liveRef.selection);
-    // A picture, a video or a PDF opens in the viewer with its comments, at this one (ADR 0208).
+    // A picture, a video, a PDF or a page opens in the viewer with its comments, at this one (ADR 0208).
     if (viewer && isMediaKind(liveRef.kind)) viewer.open(liveRef.artifactId, undefined, undefined, {});
     else openLive(liveRef.artifactId);
   };
@@ -163,21 +171,6 @@ export function useMadeFrom(artifact: Artifact | null | undefined): MadeFrom | n
     } else place = t("live.shell.meta.inConversation");
   }
   return { by, name, place, link: place ? artifactPlace(artifact) : null, imported: importedFrom(artifact) };
-}
-
-/** A link to a conversation (`OpenTarget`), in the house link style; its words come from `Trans`. */
-function PlaceLink({ target, children }: { target: OpenTarget; children?: ReactNode }) {
-  const { org } = useOrg();
-  return (
-    <Link
-      to={target.to as never}
-      params={{ orgId: org.id, ...("params" in target ? target.params : {}) } as never}
-      search={(("search" in target && target.search) || {}) as never}
-      className="ac-link"
-    >
-      {children}
-    </Link>
-  );
 }
 
 /**

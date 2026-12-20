@@ -12,13 +12,23 @@ Everything it keeps is in Postgres, except uploaded files, which the compose fil
 `PUBLIC_URL` must be the exact address people open, scheme, host and port included
 (`https://agentes.tail1234.ts.net`, `https://chat.example.com`, or `http://localhost:3000` on your
 own machine). The setup writes it for you. Sign-in cookies, the only browser origin allowed to change
-anything, and every link the app sends come from it. Opened at any other address, sign-in fails with
+anything, and the default address for links come from it. Opened at any other address, sign-in fails with
 "Invalid origin" and saving fails with `bad_origin`. To reach the same instance at more than one
 address (the machine's LAN IP and a tunnel hostname, say), list the others in
 `EXTRA_TRUSTED_ORIGINS`, comma-separated; `PUBLIC_URL` stays trusted either way. With the operator
 API on (below), a browser that opens the app at a hostname that is neither of these nor a host registered
 through that API sees only an "address isn't set up yet" page, so a proxy in front must pass the
 browser's `Host` through unchanged.
+
+**Public Drive links.** Each link opens one saved version of a file. Upgrading revokes any existing
+links to folders or the entire Drive. Visitors need the link and network access to the server. For a
+workspace on a private network or behind a sign-in proxy, you can set
+`DRIVE_PUBLIC_URL=https://files.example.com`.
+Point that hostname at the same server. Forward only GET and HEAD for `/api/public-drive/`, `/s/` and
+`/assets/` without a sign-in prompt, preserving range requests. Keep link paths out of proxy logs and
+caches. The hostname needs no entry in `EXTRA_TRUSTED_ORIGINS`. Setting the URL alone does not make
+a private host reachable. Share a test file and open the copied address from a signed-out browser on
+the recipient's network.
 
 The server needs no model key of its own. Each organization adds its own keys (Claude, OpenAI,
 Gemini, DeepSeek, Kimi, Z.ai, MiniMax, Command Code or OpenRouter) in **Settings → AI and usage**. Keys are stored encrypted with a key derived from `AGENTES_SECRET` and are
@@ -103,8 +113,10 @@ gets the computer ready, then hands over to the setup: on Linux, Docker (with Do
 once you say yes, or started with `systemctl` when it's stopped) and the Compose plugin; on a Mac,
 the Docker Desktop, OrbStack or Colima it finds, started when it isn't running, or Colima with its
 `docker` command and Compose installed with Homebrew (Homebrew first when it's missing), each once
-you say yes (`--yes` doesn't ask); and a pinned Bun (in `.runtime`) to run the setup with. Downloads are HTTPS, and the
-pinned ones are checked against the SHA-256 in the script before anything runs them. Without root,
+you say yes (`--yes` doesn't ask), and a pinned Bun (in `.runtime`) to run the setup with. On a minimal
+Linux server with neither `unzip` nor Python 3, the installer offers to install `unzip` with apt as
+root (`--yes` accepts). Downloads are HTTPS, and the pinned ones are checked against the SHA-256
+in the script before anything runs them. Without root,
 it runs itself again with `sudo` before anything else when it has no access to Docker, or for
 `--computer yes` on Linux (the agents' computer needs root there), and a download cut short runs
 nothing. To read it before it runs:
@@ -183,6 +195,10 @@ device › Computer** on a device where you are signed in (or **Sign in on a com
 app's account page). Type its 8-character code at **Have a code?** on the other computer's sign-in
 page, or open its link there. It works once, within 3 minutes, and shows in your inbox and the
 audit log.
+
+A sign-in on a self-hosted server doesn't end from disuse: it is renewed each day it is used, and only
+400 days with no use at all (the longest a browser keeps a cookie), signing out, a new password, a block
+or deleting the account end it. To end idle sign-ins after a number of days, set `SESSION_IDLE_DAYS`.
 
 </details>
 
@@ -382,7 +398,7 @@ curl -fsSL https://agentes.chat/install | AGENTES_SETUP_TAILSCALE_KEY='tskey-cli
   two yes/no questions take their defaults. The server becomes its agents' computer where it can be
   (on Linux as root, with systemd built with `BPF_FRAMEWORK`, apt-get and 4 GB of memory or more, in simple
   mode where systemd lacks `BPF_FRAMEWORK`, and on a Mac; `--computer no` says otherwise), what the agents
-  need there is installed when missing (`--requirements none` says otherwise), and the usage statistics are
+  need there is installed when missing (`--requirements none` skips optional programs), and the usage statistics are
   on (`--telemetry off` says otherwise).
 - stdout is one JSON object, and progress goes to stderr. Exit code 0: done; 1: a check failed;
   2: a wrong option.
@@ -451,6 +467,7 @@ A failure names the check, what happened and the fix:
 | `app.config` | The app refused a value in `.env` | The values `error` names. |
 | `app.health`, `tailscale.timeout` | Something didn't answer in time (`--timeout`, 300 s by default) | `docker compose logs agentes`, or `tailscale`. |
 | `computer` | `--computer yes` on a machine that can't be the agents' computer, said before Docker or any question: sign-up is open, a provisioner gives workspaces their computers, no root or no systemd on Linux, or it's already connected as a computer. Or one of the first two was turned on after a yes, and agentes.chat won't start with the token | What `fix` says, or `--computer no`. |
+| `computer.requirements` | The app is up, but some programs for the agents failed to install. | Check the installer output. Run the setup in the same directory with the `--requirements` list in `fix`. The JSON result keeps `url` and lists the groups still missing in `missingRequirements`. |
 | `computer.install`, `computer.off`, `computer.token` | The agents' computer didn't install or wasn't accepted (agentes.chat itself is up, and the result still has `url` and `appLink`) | What `fix` says, then the same command again. Its log shows its state: `journalctl -u agentes-runner` on Linux, `~/.agentes-runner/runner.log` on a Mac. On any computer you connected, `agentes-runner doctor` lists what it gives agents (connections, agent apps, toolchains, phones) and what needs you, and waits there until each is fixed. |
 
 </details>
@@ -488,7 +505,8 @@ point the proxy at `127.0.0.1:3000`. The proxy must:
 
 - upgrade WebSockets on `/api/ws` (browsers), `/api/machines/connect` (connected computers), and
   `/api/desktop`, `/api/terminal` and `/api/machines/stream` (agents' screens and terminals);
-- accept request bodies up to 100 MB: files for the Drive (50 MB each) and agents' git pushes (up to 100 MB);
+- allow request bodies of at least 257 MiB for Drive uploads (256 MiB per file plus multipart headers).
+  Skill archives can use about 194 MiB on the wire, including base64. A smaller proxy limit still blocks those requests;
 - keep sockets open: the app and its clients exchange a ping at least every 30 s, so a read timeout
   of 60 s (nginx's default) or more works;
 - send the client's address in `X-Forwarded-For`.
@@ -646,7 +664,7 @@ the Tailscale you installed, or uses an address of your own instead (below).
 
 **From the desktop app** (macOS, Windows and Linux). On its first screen, under **Other ways to use it**,
 click **Run free on this Mac** (this PC on Windows, this computer on Linux). On Windows the folder is
-`%USERPROFILE%\.agentes`. Three steps, all in the app's one window:
+`%USERPROFILE%\.agentes`. The app asks up to three questions in the same window.
 
 1. **Who will be the owner?** Your name and email (your team sees it). **Send anonymous usage
    statistics** is on (it writes `TELEMETRY` in `~/.agentes/.env`).
@@ -664,9 +682,23 @@ click **Run free on this Mac** (this PC on Windows, this computer on Linux). On 
      path. The app checks that it leads to this very server before and after moving `PUBLIC_URL` to
      it, and says why when it doesn't (not https, doesn't open, another server, an error).
 
-It then prepares the folder and the database (the first time takes a little longer), starts it,
-creates your owner account, makes this computer your agents' computer and opens agentes.chat, signed
-in; with the phone and the team, it ends with the phone's QR code. The window on this computer always
+On the first run, **What should we install for your agents?** lists only what still needs installing.
+You can select a browser, Claude Code, Codex, developer tools (Git, ripgrep, Python 3 and Node.js) and,
+on Linux, a virtual desktop (TigerVNC and XFCE). Clear any selection or choose **Do it later**.
+When everything is already available, the app skips this screen.
+
+- The app uses Homebrew on macOS, WinGet on Windows or APT on Debian and Ubuntu for system packages.
+  The system may ask for permission. If Linux can't ask graphically, copy the command and run it in
+  your terminal. Then choose **Check again**.
+- The app checks each installation. If something fails, retry the remaining items or continue without
+  them. In **Settings › This Mac › Folders and tools**, **Install for me** works even before connecting
+  a workspace. Each download leaves existing permissions and accounts alone. Once connected, use the
+  switches there to allow the browser, coding programs or the Linux virtual desktop. A coding program
+  may still need a sign-in. An agent's first use can also fetch a missing browser or coding program.
+
+The app then prepares the folder and database, starts the server, creates your owner account and
+checks that the server accepts this computer for agents. If this fails, the setup shows the failed
+step and offers **Try again**. With the phone and the team, it ends with the phone's QR code. The window on this computer always
 opens it at `http://127.0.0.1:<PORT>`, so an outage of Tailscale or of your tunnel never locks you out
 here; the phone, the team and the links the site hands out use the address for people (`PUBLIC_URL`).
 
@@ -884,6 +916,17 @@ internet instead, and need it public:
   (`/api/webhooks/meta/…`) need it too.
 - AI apps that call from their own servers (Apps de IA, below): claude.ai, the Claude apps and ChatGPT reach
   `/mcp` from the internet. Claude Code, Cursor and VS Code on a computer that reaches the server don't need it.
+- MCP servers that sign in a client by its metadata document instead of registering it (CIMD, ADR 0297): the vendor
+  fetches `PUBLIC_URL` + `/oauth/connector-client`, so this way needs an https `PUBLIC_URL` at a public address. On a
+  private network or plain http the app says so when such a server is connected, and the server logs why it skipped
+  this way. The document's URL is your server's own client ID: a vendor that lets in only clients it listed knows the
+  Cloud's (`https://app.agentes.chat/oauth/connector-client`), not yours. Behind Cloudflare, never challenge that
+  path. If `PUBLIC_URL` changes, accounts signed in this way stop renewing: disconnect them and connect them again.
+- MCP servers that let in only the apps they listed and apps on a person's computer can sign in through the
+  agentes.chat desktop app (ADR 0299), with any `PUBLIC_URL`, private or plain http included (the vendors known to need
+  it stay "Em breve" in the catalog until a real sign-in proves each; added by their address, they use it): the vendor returns to `http://127.0.0.1:47823` on the person's computer, and the app hands the return to
+  the server its window shows. Port 47823 must be free on that computer; when it isn't, or there is no app, the dialog
+  takes the address the sign-in ended on instead. Nothing to open on the server.
 
 **Tailscale Funnel** opens the same address to the internet, still with no domain and no open port.
 The whole instance becomes public, as on a domain: sign-up stays closed (the default), and the owner
@@ -915,6 +958,7 @@ ones a self-hosted instance usually touches:
 | Variable | Default | What it does |
 | --- | --- | --- |
 | `PUBLIC_URL` | `http://localhost:3000` | The exact address people open. |
+| `DRIVE_PUBLIC_URL` | | Optional public origin for the Drive viewer and direct file links, such as `https://files.example.com`. |
 | `EXTRA_TRUSTED_ORIGINS` | | Other addresses this instance is opened at, comma-separated, each an origin such as `http://192.168.0.10:3000` or `https://agentes.tail1234.ts.net`. Sign-in and saving work from them too; `PUBLIC_URL` is always trusted. |
 | `AGENTES_SECRET` | required | Master secret, at least 32 characters. Never change it on an instance in use. |
 | `POSTGRES_PASSWORD` | required | Database password. Read by the compose file only. |
@@ -1049,7 +1093,11 @@ except one a sign-in provider confirmed, which needs email to change.
 
 **Voice messages on this machine.** The `speech` profile runs NVIDIA's Parakeet on this server, as agentes.chat's Cloud does: add `speech` to `COMPOSE_PROFILES` and set `LOCAL_SPEECH_URL=http://speech:8000/v1`, then `docker compose up -d`. The first pull is about 1 GB, its models included; once it has started, it needs no internet, and its network reaches only the app. Parakeet knows 25 European languages and picks the one spoken, once a language guess gives them together at least `SPEECH_LANGUAGE_MIN` (0.7); another language, an unsure guess, a recording it hears no words in, or one that arrives when every worker is taken, goes to the next engine at once, so give it one: `SPEECH_ENGINES=local,deepinfra` with `DEEPINFRA_API_KEY`, for example. Without one, a recording in another language goes out as audio with no words, and a busy server's wait for the job's retries; `SPEECH_LANGUAGE_MIN=0` then gives Parakeet every recording, unsure ones included. By default it takes up to 4 CPUs and 4 GB of memory (`SPEECH_CPUS`, `SPEECH_MEMORY`; Docker refuses more CPUs than the machine has, so set `SPEECH_CPUS=2` on a 2-CPU server), runs 2 recordings at once on 2 threads each (`SPEECH_WORKERS`, `SPEECH_THREADS`) and lets 4 more wait up to 3 seconds each (`SPEECH_QUEUE`, `SPEECH_WAIT_SECONDS`); a short note takes a few seconds. `LOCAL_SPEECH_API_KEY`, when set, is the key both sides use. The service runs `ghcr.io/agentes-chat/speech`, published with each release under the app's tags, and `AGENTES_SPEECH_IMAGE` holds a version; from a checkout, `docker build -t agentes-speech:local deploy/speech` builds it (downloading the models from Hugging Face), with `AGENTES_SPEECH_IMAGE=agentes-speech:local`.
 
+**Calls.** Voice and video calls, with people and with agents, need a voice service: it carries the calls' audio and video, hears what is said and gives agents their voices. agentes.chat Cloud provides it; this project doesn't include one. Without `VOICE_SERVICE_URL`, `VOICE_SERVICE_TOKEN` and `VOICE_BRIDGE_TOKEN` (all three or none) a self-hosted server has no calls, and the apps show no call button. The protocol a voice service speaks is in `docs/adr/0298-calls.md`.
+
 Recordings are kept with your files, outside the Drive, for `VOICE_RETENTION_DAYS` (90 by default; 0 keeps them forever). A daily sweep then deletes the audio; the message and its words stay for agents and search, and the player says the recording is gone.
+
+**Search by words, out of the box.** With only Postgres (no embeddings, `EMBEDDINGS_PROVIDER` unset), search and agents' memory match words forgivingly: accents don't matter ("anuncio" finds "anúncio"), a word of four letters or more finds its longer forms ("anúncio" finds "anúncios", ranked after the exact word), and when the words match nothing, a near spelling still finds the newest documents that hold it ("planejamneto"). Accents fold with Postgres's `unaccent` extension and near spellings come from `pg_trgm`; both ship with Postgres (the compose file's image has them) and the migrations create them. A Postgres without them, or a database user not allowed to create extensions, still works: Latin accents are folded without `unaccent`, and there is no near-spelling search without `pg_trgm` (create it later with `CREATE EXTENSION pg_trgm;` and restart). The migration that brings this builds one index over the search index with `CREATE INDEX CONCURRENTLY`: writes go on meanwhile, and on a big install the first start after the upgrade takes longer.
 
 **Search across languages.** Search matches words, so a request in Portuguese misses a memory saved in English, and one in other words misses it too. Before every run an agent searches its memory with the message that started it; with vectors it finds what it needs by meaning, in any language. Set `EMBEDDINGS_PROVIDER=openai` and `EMBEDDINGS_URL` to a server with OpenAI's embeddings API, with `EMBEDDINGS_API_KEY` if it asks for a key:
 
@@ -1387,6 +1435,7 @@ party only when you turn that service on:
 | TypeSafe Jev | `TYPESAFE_API_KEY`, or the key the owner adds in **Settings → AI and usage** (the variable wins). Either way it is your own key, so TypeSafe bills your account; with an OpenRouter key (`sk-or-…`) the same requests go through OpenRouter, which passes them on to TypeSafe and bills your OpenRouter account. | To pick which agent answers a message nobody @mentioned: the channel's name and topic, the message (up to 4,000 characters), recent messages (up to 800 each), and the name, role, description and tools of the channel's agents. To pick an agent's model or the tools it loads: its name, role and instructions (up to 1,500 characters), the message (up to 2,000) and recent messages (up to 400 each). Also the messages and memory items it is asked to judge (a request to stop, a hand-off, a permission change, whether to archive a memory), a long run's task and latest words with the tool calls and the start of the results it may set aside, a mission's commands it is asked to rate with the mission's goal and current step, the names and descriptions of a connector's tools, and, when a message meets no AI connected, that message (up to 4,000 characters), to tell whether it asks to connect one. On agents' computers, what is on the screen it is asked to look at: the page's address, its text and a screenshot. Without it, a small model on one of the organization's API keys picks and judges instead, each person's own plan picks for their own messages on a server that had a workspace before 2026-11-18, and simple rules do the rest. Some memory and tool decisions go back to what they did before Jev, nothing guesses what to connect, and nothing is read from images. |
 | Voyage AI, DeepInfra, OpenAI or another embeddings server | `EMBEDDINGS_PROVIDER=voyage` with `VOYAGE_API_KEY`, or `EMBEDDINGS_PROVIDER=openai` with `EMBEDDINGS_URL` | The text of what `EMBEDDINGS_KINDS` lists (memory items by default) as it is indexed, up to 8,000 characters each, and search queries. The `embeddings` profile keeps them on this machine. Without one, search is full-text only. |
 | Web search for agents | Always on: DuckDuckGo's HTML page with no key, unless `BRAVE_SEARCH_API_KEY` (Brave Search) or `SEARXNG_URL` (your own SearXNG) is set; an agent with a browser on its computer searches there instead (Google, then Bing or DuckDuckGo) | The words an agent searches for (`web_search`). `web_fetch` opens the public pages an agent asks for, from this server: never an internal or private address. |
+| Websites' icons | Always on | Each website whose icon the apps show beside a link, a login or a browser: by its registrable domain alone (`example.com`, never the page), once and then about once a day while people look at it, its own front page and icon files, from this server. Only for a site a person typed or saved, one an agent's search found or its browser opened, or a well-known one (a list built in). For a well-known site that turns the server away, DuckDuckGo's icon service (`icons.duckduckgo.com`) gets its domain instead. The apps load the icons from this server only. Offline, the apps show the site's letter. |
 | Composio | `COMPOSIO_API_KEY` | Gmail and Outlook mailboxes for agents, and the services connected through it (Google Drive, Calendar, Sheets and Docs, Slack, Microsoft Teams, OneDrive, HubSpot, Salesforce, Zendesk, Asana, Figma, Canva, Intercom, Dropbox, Square, Instagram, Facebook, LinkedIn, YouTube, Pinterest, Reddit and WhatsApp Business): Composio holds those connections, and what agents read or write there passes through it, files included. IMAP mailboxes and the other connectors connect directly. |
 | WhatsApp | The `whatsapp` profile with `WHATSAPP_URL`, once a workspace links a phone | Each message an agent sends, with its recipient's number or group, from your server to WhatsApp, as the linked phone. Nothing else of the workspace. |
 | MillionSend or Resend | `MILLIONSEND_API_KEY` | Each email the app sends: recipients, subject and body, links included. `SMTP_URL` uses your own mail server instead. |
@@ -1395,6 +1444,8 @@ party only when you turn that service on:
 | Apple Push Notification service | An iPhone signed in to the instance (through the relay above, or directly with `APNS_KEY`) | For each push to that iPhone: its device token, the app's bundle id, the title, the line of text and what the notification opens. Directly, each request also carries a token signed with the APNs key. |
 | Your browser's push service (Google, Mozilla, Apple, Microsoft) | Someone turns on **Notifications in this browser** (`WEB_PUSH=off` hides it) | For each push to that browser: the notification encrypted to that browser (RFC 8291), which the push service can't read, the instance's public key, and a contact for the instance: `PUBLIC_URL` when it is a public https address, else the `EMAIL_FROM` address, else agentes.chat's site. |
 | A Sentry-compatible server you choose | `SENTRY_DSN`, `SENTRY_WEB_DSN`, `SENTRY_DESKTOP_DSN`, `SENTRY_MOBILE_DSN` | Error reports, below. |
+| A Chatwoot-compatible support chat you choose | `SUPPORT_CHAT_URL`, `SUPPORT_CHAT_WEBSITE_TOKEN` and `SUPPORT_CHAT_HMAC_TOKEN`, all three | When a signed-in person opens **Contact us**, their browser or phone loads that server's chat page and sends it their id (signed with `SUPPORT_CHAT_HMAC_TOKEN` by this server), name and email, the workspace's id, their role and the app's version, then what they write there. Nothing before they open it. |
+| The picture host of a bridged surface | A surface (`SURFACE_*` or `SURFACES`) whose service sends the sender's picture when it links them | When an account with a linked sender who has a picture opens **Linked accounts** or the link's confirm step, their browser or phone loads that picture straight from the address the service sent (https only): the host gets the viewer's IP address and user agent and when they looked, no referrer and no cookie of this server. Nothing when the service sends no picture: the apps show initials. |
 | Tailscale | `COMPOSE_PROFILES=tailscale`, or the desktop app's **Reach it from your phone and teammates** | Its coordination server keeps the server's name, tailnet addresses and public keys, as for any device in your tailnet. Connections are encrypted end to end (WireGuard), through Tailscale's relays when no direct path exists; with Funnel, visitors' connections pass through Tailscale's servers, still encrypted to this server. The HTTPS certificate comes from Let's Encrypt, which publishes the server's name in the public Certificate Transparency log. |
 
 **Error reports (optional).** With `SENTRY_DSN` (a project's DSN on a Sentry-compatible server), the
@@ -1519,11 +1570,40 @@ your organization. Then it installs a background service
 `--dir <folder>` (where agents work, default `~/agentes`), `--name <name>`, `--no-exec` (files only,
 no commands) and `--no-service`.
 
-That computer runs the commands agents execute, the browser they drive (the computer's own Google
-Chrome, which must be installed there: get it from google.com/chrome; it keeps itself up to date, and
-each agent uses a profile of its own, never yours), and Claude Code, Codex, Cursor's, OpenCode's, xAI's Grok
-Build, Google's Antigravity CLI or Cognition's Devin CLI when an agent thinks with a subscription signed in there (OpenCode's free models need no sign-in at all).
-Install the ones you want on that computer, as the user that runs the runner: Cursor's with
+**Give your agents a desktop.** Out of the box an agent on a connected computer has its browser, which
+you watch and take control of from its page. A desktop of its own (a whole screen with its browser,
+files and a terminal, that you watch live and take control of) takes one more step, by system:
+
+- **Linux, x64 or ARM (arm64), Debian or Ubuntu.** In the desktop app, open **Settings › This computer ›
+  Folders and tools**. Next to **Virtual desktop for agents**, choose **Install for me** or copy the
+  command if prompted. After connecting your workspace, turn the switch on.
+  For a terminal install, run the commands below. Put `sudo` before `agentes-runner` in system mode.
+
+  ```sh
+  curl -fsSL https://chat.example.com/api/machines/install.sh | sudo sh -s -- --requirements desktop
+  agentes-runner tools enable desktop terminal
+  ```
+
+  The first line installs only the packages (TigerVNC, XFCE and fonts, the same on x64 and ARM) and
+  leaves the runner as it is. The server setup includes them in system mode (`--system --desktop`).
+  Within a minute the computer tells your server, and the agent's page shows its screen. The
+  computer's page in **Settings › Devices** says what is still missing there, with the command to
+  copy, and `agentes-runner status` says it on the computer. On other distributions, install the
+  packages listed under Desktops and terminal (below) with their own names.
+- **macOS and Windows.** Agents get no desktop of their own there: they work in their browser, which
+  you watch and take control of. For a desktop, connect a Linux VM instead (UTM, Parallels or
+  OrbStack on a Mac, Hyper-V or VirtualBox on Windows, ARM or x64 to match the computer)
+  and follow the Linux step inside it.
+
+The details (memory, the look, who may take control) are under **Desktops and terminal (Linux)** below.
+
+The computer runs the agents' commands and their browser. Each agent uses a profile of its own.
+The desktop app can download Chrome for Testing when it finds no compatible browser. In **Folders
+and tools**, you can also install the coding programs available for your platform.
+These include Claude Code, Codex, Cursor CLI, OpenCode, xAI's Grok Build, Google's Antigravity CLI and
+Cognition's Devin CLI. Sign in to the subscription you want your agents to use. OpenCode's free models
+need no sign-in.
+To install them by hand, use the same account that runs the runner. Install Cursor's with
 `curl https://cursor.com/install -fsS | bash` (it lands in `~/.local/bin`, which the runner looks in
 even when its service's PATH lacks it), OpenCode's with `npm install -g opencode-ai@1.19.5`, Grok Build with
 `curl -fsSL https://x.ai/cli/install.sh | bash` (it puts `grok` in `~/.local/bin` too; agents think with it only
@@ -1819,11 +1899,11 @@ Mac and Windows computers get no agents' desktops: the agent's browser runs head
 shows it live. A Mac connected with the command above opens terminals
 (`agentes-runner tools enable terminal`); the desktop app doesn't have them yet.
 
-**Codex on Windows.** Codex runs on Windows itself, on a PC connected with the desktop app's **Use this PC**:
-no WSL. Install it as the Windows user that runs the app, with `npm install -g @openai/codex` (or OpenAI's
-installer), so `codex` is on that user's PATH; the app looks at the PATH again each time, so it needs no
-restart. The app can install Claude Code there for you, but not Codex. Then sign in to ChatGPT in
-**Settings → AI and usage**. What differs from Linux and macOS:
+**Codex on Windows.** Codex runs directly on Windows without WSL. In the desktop app, go to
+**Settings › This PC › Folders and tools** and choose **Install for me** next to **Codex**.
+You can also use OpenAI's installer or run `npm install -g @openai/codex` as the Windows user that
+runs the app, then choose **Check again**. Once the PC is connected, sign in to ChatGPT in
+**Settings → AI and usage**. Windows has a few differences from Linux and macOS.
 
 - Every turn that can run commands runs isolated, and how well depends on the Windows:
   - **Windows 11 24H2 with the August 2026 update** (build 26100.9278 or newer, `winver` shows yours) runs
@@ -1916,19 +1996,37 @@ every workspace its computer (`MACHINE_PROVISIONING=external`), since the server
 token then; on Linux without root or systemd; inside the image; and on a machine already connected as
 a computer, whose connection stays as it is.
 
-**What the agents need there.** On Linux the setup then checks what the agents use on that machine:
-their browser (Google Chrome, or Chromium on ARM, where Google makes none), the packages for their
-screens (Xtigervnc and XFCE), Claude Code and Codex. It says what's there and asks about each one missing,
-yes by default (`--requirements all`, `none` or a list such as `browser,claude` answers for all; without
-a terminal, yes). System mode's installer brings the browser and the screens itself, so only Claude Code
-and Codex are asked about there. It installs them as root with the computers' installer
-(`curl -fsSL http://127.0.0.1:3000/api/machines/install.sh | sh -s -- --requirements browser,desktop,claude,codex`,
-which also works by hand): Chromium from Debian's apt, or Ubuntu's snap where apt has none; Claude Code
-with Anthropic's installer, copied to `/usr/local/bin`; Codex's whole package from the latest release
-of OpenAI's `codex` on GitHub, in `/usr/local/lib/codex`, linked from `/usr/local/bin`. Running the
-setup again installs nothing that's there; Claude Code and Codex update themselves where they can, or
-with that command. A Codex an earlier setup installed as its lone binary can't run code mode (its
-agents fail on a missing `codex-code-mode-host`): `--requirements codex` installs it again, whole.
+**What the agents need there.** On a Linux server, the setup lists the missing programs. Press Enter
+once to install them all, choose them individually or skip the optional programs. Without a terminal
+it takes the defaults. Use `--requirements all`, `--requirements none` or a comma-separated list such as
+`--requirements desktop,tools` to answer in advance.
+
+| Group | What the setup prepares |
+| --- | --- |
+| `browser` | Google Chrome, or on ARM Chromium from Debian's apt or Ubuntu's snap. |
+| `desktop` | TigerVNC (the Xvnc server is called `Xtigervnc`), XFCE, the file manager and terminal. The runner starts a screen when needed. |
+| `claude` | Claude Code from Anthropic's installer, copied to `/usr/local/bin`. |
+| `codex` | The latest Codex release from OpenAI's GitHub, including its helpers, in `/usr/local/lib/codex` and linked from `/usr/local/bin`. |
+| `tools` | Git, ripgrep (`rg`), Python 3 and Node.js (`node`) from apt, when agents can run commands. |
+| `desktop-use` | The extra packages for agents to read and control apps, when commands are on and each agent has its own user. The permissions above still apply. |
+
+In system mode the service installer brings the browser and screens with it, even when you skip the
+optional programs. In simple mode the setup offers the browser and screens too. People can watch and
+take control, but agents sharing one Linux user can't drive desktop apps themselves. On a Mac the
+setup offers just the two coding CLIs.
+
+The setup checks the programs again after installation. If anything is missing, the result keeps
+the chat address and names the groups to retry. Run the setup again as root in the same directory.
+It can repair an incomplete screen or an older Codex that lacks `codex-code-mode-host` without
+restarting a healthy, up-to-date runner. If a simple-mode runner fell back to Node.js, choosing
+`desktop` also retries Bun and restarts the service. Screens and terminals need Bun 1.3.5 or newer.
+If you started the containers yourself, use `--computer yes` to set up the host.
+To install just the programs on an existing computer, you can also run its installer
+directly (replace 3000 with `HOST_PORT` if you changed it).
+
+```sh
+curl -fsSL http://127.0.0.1:3000/api/machines/install.sh | sudo sh -s -- --requirements browser,desktop,claude,codex,tools
+```
 
 By hand on Linux (a server set up before, say): set a token in `.env` and give the same one to the
 agents' computer, as root, in the folder with `.env` (3000 is the app's port, `HOST_PORT` if you
@@ -1991,6 +2089,23 @@ own messages that mention nobody: Claude Code or Codex reads the message and the
 computer, with every tool off, in a few seconds, and only while nothing else runs on that sign-in. It
 never picks for other people's messages, a sign-in made with an API key never picks, and a Windows
 computer doesn't pick yet.
+
+**Going on at a plan's limit.** When the account an agent thinks with hits its plan's limit, the agent
+goes on with the next Claude (or ChatGPT) account on the same computer, and back to its own once that
+resets. The computer's own Claude Code or Codex sign-in takes part only as the agent's own: with the
+agent on it, the added accounts follow. Add a second account in the agent's **Who thinks** (**Add
+another account**) or in **Settings → AI and usage**, where **Order of use** sets which goes first and
+lets an admin go on with the workspace's API key once every plan is at its limit. An agent set to
+**This account only** waits instead, and so do Gemini, Grok, Cursor and OpenCode.
+
+**Memory needs an API key with a small model.** What agents learn on their own from finished work, the
+summaries of long threads and conversations, and memory's nightly upkeep run on a small model through an
+API key: the workspace's own in **Settings → AI and usage**, or the server's `PLATFORM_ANTHROPIC_API_KEY`
+(or another `PLATFORM_*_API_KEY`) for every workspace that has none. With plans alone, agents still read
+and search what was said and remember what they save themselves, but nothing is learned or summarized for
+them, and **Settings → AI and usage** says so. For memory found by meaning and across languages, not only
+by its exact words, add vectors (Search across languages, under Configuration): the `embeddings` profile
+with `EMBEDDINGS_PROVIDER=openai` keeps them on this machine.
 
 **Coding plans.** A GLM Coding Plan, Kimi Code, MiniMax or OpenCode Go key thinks through Claude Code
 on that computer, in its own account folder: the key is encrypted in the browser to the computer and
@@ -2205,6 +2320,17 @@ Either way its `/api/health` says `overloaded`
 reverse proxy in front of several app processes at that one (Caddy: `health_uri /api/health?load=1`),
 so it sends new requests to the others. Never on a single process's check: it would take out the only one.
 
+A restart drops no request when a proxy with an active health check and a retry window sits in front
+(Caddy: `health_uri /api/health`, `health_interval 1s`, `lb_try_duration 45s`) and the app has
+`SHUTDOWN_DELAY_MS=2000`. On `SIGTERM` its `/api/health` answers 503 (`draining`) at once, so the proxy
+holds new requests for the next process; then it stops taking requests, lets runs in progress finish
+or hands them to the next process, and closes every open connection asking it to come back at a moment
+of its own (the apps after 1 to 3 seconds and more, the computers spread over 30 seconds). Each process
+takes at most `MACHINE_HELLOS_AT_ONCE` computers' reconnects at once and asks the rest to try again a
+few seconds later. `/api/health` is the readiness check (whether to send requests); `/api/health/live`
+answers 200 whenever the process answers at all, database down or draining included, for a supervisor
+that restarts a stuck process.
+
 </details>
 
 <details>
@@ -2252,8 +2378,11 @@ anyone who holds both can read those keys.
 
 **Every day, to a bucket.** The `backup` service dumps the database at 03:00 UTC to a bucket on
 Cloudflare R2 or another S3-compatible store, and deletes dumps older than `BACKUP_RETENTION_DAYS`
-(14 by default). To lose less than a day if the server is lost, dump more often:
-`BACKUP_INTERVAL_HOURS=6` dumps at 03:00, 09:00, 15:00 and 21:00 UTC, and `1` every hour. Each dump is
+(14 by default). Continuous backups (below) lose at most about a minute instead, and restore to any moment.
+To lose less than a day with dumps, dump more often:
+`BACKUP_INTERVAL_HOURS=6` dumps at 03:00, 09:00, 15:00 and 21:00 UTC, and `1` every hour. To dump at
+hours of your choice instead, such as the quiet hours of your users, `BACKUP_HOURS` lists them in UTC
+(`BACKUP_HOURS=2,8` dumps at 02:00 and 08:00 UTC) and replaces `BACKUP_INTERVAL_HOURS`. Each dump is
 the whole database, so with hourly dumps a shorter `BACKUP_RETENTION_DAYS` keeps the bucket small. While
 a dump runs, an upgrade's migration that changes a table waits for it to end, and the app's requests to
 that table wait behind the migration: once a dump takes minutes, upgrade between dumps.
@@ -2291,6 +2420,10 @@ from the last 26 hours (the interval plus 2), and `docker compose logs backup` s
 Outside R2, set `S3_PROVIDER` to rclone's name for the store (`AWS`, `Minio`, `Other` and so on) and
 `S3_REGION` if it needs one. The service runs `ghcr.io/agentes-chat/backup`, published with each
 release under the app's tags; `AGENTES_BACKUP_IMAGE` holds a version the way `AGENTES_IMAGE` does.
+A dump of 200 MiB or more goes up in parts of 32 MiB, each one write request, which stores bill or
+count against a free allowance; `BACKUP_PART_SIZE` sets another size (`64M`, at least `5M`). Only a
+dump under 256 MiB keeps parts in memory as it uploads, four at most (128 MiB at 32 MiB); a bigger
+one is read from disk part by part.
 
 ```sh
 docker compose run --rm backup now     # a dump right away, before a big upgrade for example
@@ -2299,6 +2432,77 @@ docker compose run --rm backup list    # the dumps in the bucket
 
 The dumps cover the database, files kept in Postgres included. Files in an S3 bucket stay there;
 files in the `files` volume need the commands below.
+
+**Continuous backups (restore to any moment).** With `BACKUP_MODE=pitr` the same service keeps a copy that
+is never more than about a minute behind, and restores the database as it was at any moment of the last
+`BACKUP_RETENTION_DAYS` days (7 in this mode). Postgres copies each piece of its write-ahead log (WAL) into
+the `walspool` volume as it fills, and at least once a minute; the service uploads each one to the bucket
+with [WAL-G](https://github.com/wal-g/wal-g), under `pitr/`, and deletes it from the volume once it is
+there. Once a day, at `BACKUP_BASE_HOUR` UTC (`03` by default), it also takes a base backup: a copy of the
+data directory, read at `BACKUP_DISK_RATE_LIMIT` MiB/s at most (120; `0` for no limit), which takes no lock,
+so upgrades never wait for it. It keeps the base backups of the window plus one, and the WAL they need. It
+needs Postgres in this compose file (it reads the data directory); with a Postgres elsewhere, keep dumps.
+
+Encrypt it: create an OpenPGP key pair on another machine, without a passphrase, and keep the private half
+apart from the server and the bucket, as with age above (without it, nothing can be restored):
+
+```sh
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --passphrase '' --quick-gen-key 'agentes.chat backups' rsa3072 cert,encr never
+gpg --armor --export > backup-public.asc
+(umask 077 && gpg --armor --export-secret-keys > backup-private.asc)
+```
+
+Then, on the server, with `backup-public.asc` copied beside `.env` (the key goes in on one line):
+
+```sh
+echo "BACKUP_PGP_PUBLIC_KEY='$(awk 1 ORS='\\n' backup-public.asc)'" >> .env
+printf 'BACKUP_MODE=pitr\nPOSTGRES_ARCHIVE_MODE=on\n' >> .env
+docker compose up -d
+```
+
+`POSTGRES_ARCHIVE_MODE=on` restarts Postgres once (a few seconds of failed requests; pick a quiet
+moment), and the first base backup starts right away. Set both together, and only with the `backup` profile
+on and a bucket set: with archiving on and nothing uploading, the `walspool` volume grows until the disk is
+full. The service refuses `pitr` while archiving is off and says so in `docker compose logs backup`; when
+the bucket can't be reached, the WAL waits in the volume and goes up once it can. What it did last, for a
+look or a monitor (`spool_files` that keeps growing means uploads are failing):
+
+```sh
+docker compose exec backup backup.sh status   # newest base backup, newest WAL uploaded, last errors, spool size
+docker compose exec backup backup.sh list     # the base backups in the bucket
+docker compose exec backup backup.sh verify   # WAL-G's check that the WAL in the bucket has no gap
+```
+
+Dumps and continuous backups share the bucket and its settings; `docker compose run --rm backup now`
+still takes a dump, before a big upgrade for example, and the dumps already there expire as before.
+
+**Restore to a moment** with everything stopped. The restore moves the data directory's files aside
+(`before-restore-<time>` in the same volume), fetches the newest base backup that ends before the target,
+and replays the WAL up to it: a moment in UTC (`--time 2026-10-20T14:05:00Z`), a restore point made
+earlier with `select pg_create_restore_point('name')` (`--name name`, from the newest base backup unless
+`--base` names an older one from `list`), or everything uploaded (`--latest`). The private key goes in on
+stdin, for this run only:
+
+```sh
+docker compose stop
+BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps -T backup restore --time 2026-10-20T14:05:00Z < backup-private.asc
+docker compose up -d
+docker compose exec backup backup.sh base
+```
+
+The last line starts a new base backup at once: the restored database writes on a new timeline, and later
+restores are quicker from a base backup taken on it. The `files` volume needs its own restore, as below.
+Once the restored instance looks right, delete what the restore set aside:
+
+```sh
+BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps --entrypoint sh backup -c 'rm -rf /var/lib/postgresql/before-restore-*'
+```
+
+On a new server: the compose file and the old `.env`, `POSTGRES_ARCHIVE_MODE=off docker compose up -d --wait
+postgres` (archiving off, so the empty database's WAL never goes up under the names of the old one's) and
+`docker compose stop`, then the restore above. Rehearse it now and then on another machine: a backup that
+was never restored is a guess.
 
 **By hand**, on the server:
 
@@ -2397,8 +2601,10 @@ pgvector for its Postgres version (15 or newer).
 **`refusing to migrate: the database's migrations don't match this build`, then the app exits.** The
 `reason` in that log line says which case. "It was migrated by a newer version": the image is older
 than the database, after a rollback; run that version or a newer one, or restore the dump taken
-before the upgrade. "Migration … was changed after it was applied": the image was built from edited
-migrations, and committed migrations never change.
+before the upgrade. "Migration … does not match the database's applied migration": the reason names
+the migration, the field that differs (hash or date) and both values. Either the image was built from
+edited migrations (committed migrations never change), or the database once ran a build that was never
+released. Nothing was migrated; open an issue with that line.
 
 **`Invalid configuration`, then restarts.** A required value is missing or malformed in `.env`; the
 log lists each one.

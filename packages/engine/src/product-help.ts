@@ -1,6 +1,7 @@
 import { DOCS_SITE, docsUrl } from "@agenteschat/i18n/docs";
 import { HELP, HELP_PAGES, type HelpBlock, type HelpDocument, type HelpSlug } from "@agenteschat/i18n/help";
 import type { AppLocale } from "@agenteschat/i18n/locale";
+import { placeName } from "./places";
 import { lineLocale } from "./requester";
 import type { ToolDefinition, ToolSource } from "./tools/types";
 
@@ -9,14 +10,16 @@ type Edition = Exclude<(typeof HELP_PAGES)[HelpSlug], "both">;
 /** At most this many sections per answer: enough to answer, little enough to stay cheap. */
 const MAX_SECTIONS = 3;
 
-const wordsOf = (text: string) =>
-  text
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((w) => w.length > 1);
+// Keep the extension distinct from the very common Portuguese noun "agentes".
+const wordsOf = (text: string) => text.toLowerCase().match(/\.agentes(?![\p{L}\p{N}.])|[\p{L}\p{N}]{2,}/gu) ?? [];
 
-const blockText = (b: HelpBlock) =>
-  typeof b === "string" ? b : "list" in b ? b.list.map((l) => `- ${l}`).join("\n") : `\`\`\`\n${b.code}\n\`\`\``;
+function blockText(b: HelpBlock) {
+  if (typeof b === "string") return b;
+  if ("list" in b) return b.list.map((l) => `- ${l}`).join("\n");
+  // A copyable SKILL.md can have its own fenced examples inside the guide's code block.
+  const fence = b.code.includes("```") ? "````" : "```";
+  return `${fence}\n${b.code}\n${fence}`;
+}
 
 /** The pages' links between themselves, made public addresses an agent can hand a person. */
 const publicLinks = (text: string, locale: AppLocale) =>
@@ -96,12 +99,32 @@ export function productHelp(query: string, locale: AppLocale, edition: Edition, 
     .join("\n\n");
 }
 
+const EDITION_WORDS = {
+  both: "agentes.chat Cloud and self-hosted servers",
+  cloud: "agentes.chat Cloud only",
+  selfhost: "self-hosted servers only",
+} as const;
+
+/** Every English help page whole, as Markdown with public links, each with the edition it speaks to. */
+export const helpPagesMarkdown = () =>
+  (Object.keys(HELP_PAGES) as HelpSlug[])
+    .map((slug) => {
+      const doc = HELP.en[slug] as HelpDocument;
+      return [
+        `## ${doc.title}`,
+        `For: ${EDITION_WORDS[HELP_PAGES[slug]]}. Link: ${docsUrl("en", slug)}`,
+        doc.summary,
+        ...doc.sections.map((s) => `### ${s.heading}\n\n${publicLinks(s.blocks.map(blockText).join("\n\n"), "en")}`),
+      ].join("\n\n");
+    })
+    .join("\n\n");
+
 /**
  * The line "What you can do" gives every agent with `product_help`, the right hand included. The help pages are where
  * product facts live: a prompt points at them instead of copying them.
  */
 export const productHelpGuidance = (openPage: boolean) =>
-  `- Asked about agentes.chat itself (where a setting is, what a feature does, whether something is possible): answer from \`product_help\` and link its page${openPage ? ", or open the screen with `offer_open_page`" : ""}. If it isn't there, say you're not sure rather than guess. A computer, a server or a VPS is connected under Settings › Devices.`;
+  `- Asked about agentes.chat itself (where a setting is, what a feature does, whether something is possible): answer from \`product_help\` and link its page${openPage ? ", or open the screen with `offer_open_page`" : ""}. Never write a path, a menu or a link that \`product_help\`, a tool's answer${openPage ? " or `offer_open_page`" : ""} didn't give you: if nothing matches, say you're not sure rather than guess. A computer, a server or a VPS is connected under ${placeName("devices")}.`;
 
 /**
  * `product_help`: how agentes.chat itself works, from the help pages the server ships with. No scope, like the web

@@ -10,7 +10,6 @@ import { useDirectory } from "@/hooks/useDirectory";
 import { useTextLimit } from "@/hooks/useTextLimit";
 import { Markdown } from "@/lib/markdown";
 import { CardHead, useAgentEdit } from "./context";
-import { ReadOnlyNote } from "./pieces";
 
 /** Instruções: the text, edited in place (admins); what changed, as a diff; tips to add a line. */
 export function InstructionsTab() {
@@ -27,8 +26,8 @@ export function InstructionsTab() {
     (agent.ownerUserId ? dir.memberById.get(agent.ownerUserId)?.name : me.user.name)?.split(/\s+/)[0] ?? me.user.name;
   return (
     <>
-      <ReadOnlyNote field="instructions" />
-      <div className="agp-cols">
+      {/* Who changes them is the card's own lock line: no note over it saying it again. */}
+      <div className="agp-cols agp-cols--one">
         <div className="agp-col">
           <Card as="section" className="agp-card" data-changed={changed || undefined} aria-labelledby="in-title">
             <CardHead
@@ -54,7 +53,14 @@ export function InstructionsTab() {
                   value={draft.instructions}
                   onChange={(e) => set("instructions", e.target.value)}
                 />
-                <div className="newag__ta-meta" style={{ justifyContent: "flex-end" }}>
+                {/* "See what changed" on the count's line, right under the box: the save bar that comes with a change
+                    sits over whatever is lower on the screen. */}
+                <div className="newag__ta-meta" style={changed ? undefined : { justifyContent: "flex-end" }}>
+                  {changed && (
+                    <Button variant="link" aria-expanded={showDiff} onClick={() => setShowDiff((v) => !v)}>
+                      {showDiff ? t("agentPage.instructions.hideDiff") : t("agentPage.instructions.showDiff")}
+                    </Button>
+                  )}
                   <span className="newag__count ac-num">
                     <span aria-hidden="true">{draft.instructions.length}</span>
                     <span className="ac-visually-hidden">
@@ -62,24 +68,24 @@ export function InstructionsTab() {
                     </span>
                   </span>
                 </div>
-                {changed && (
-                  <div className="agp-stack">
-                    <Button
-                      size="sm"
-                      className="agp-self-start"
-                      aria-expanded={showDiff}
-                      onClick={() => setShowDiff((v) => !v)}
-                    >
-                      {showDiff ? t("agentPage.instructions.hideDiff") : t("agentPage.instructions.showDiff")}
-                    </Button>
-                    {showDiff && (
-                      <ProseDiff
-                        label={t("agentPage.instructions.diff")}
-                        lines={diffLines(saved.instructions.split("\n"), draft.instructions.split("\n"))}
-                      />
-                    )}
-                  </div>
+                {changed && showDiff && (
+                  <ProseDiff
+                    label={t("agentPage.instructions.diff")}
+                    lines={diffLines(saved.instructions.split("\n"), draft.instructions.split("\n"))}
+                  />
                 )}
+                <InstructionTips
+                  helper={helper}
+                  onAdd={(line) => {
+                    const v = draft.instructions;
+                    set("instructions", (v.trim() ? `${v.replace(/\s+$/, "")}\n` : "") + line);
+                    setTimeout(() => {
+                      const ta = area.current;
+                      ta?.focus();
+                      ta?.setSelectionRange?.(ta.value.length, ta.value.length);
+                    });
+                  }}
+                />
               </>
             ) : agent.instructions.trim() ? (
               <Markdown source={agent.instructions} variant="message" className="agp-prose" />
@@ -87,25 +93,6 @@ export function InstructionsTab() {
               <p className="muted">{t("agent.noInstructions", g)}</p>
             )}
           </Card>
-        </div>
-        <div className="agp-col">
-          {editable && (
-            <Card as="section" className="agp-card" aria-labelledby="in-add">
-              <CardHead id="in-add" icon="plus" title={t("agentPage.instructions.add")} />
-              <InstructionTips
-                helper={helper}
-                onAdd={(line) => {
-                  const v = draft.instructions;
-                  set("instructions", (v.trim() ? `${v.replace(/\s+$/, "")}\n` : "") + line);
-                  setTimeout(() => {
-                    const ta = area.current;
-                    ta?.focus();
-                    ta?.setSelectionRange?.(ta.value.length, ta.value.length);
-                  });
-                }}
-              />
-            </Card>
-          )}
         </div>
       </div>
     </>

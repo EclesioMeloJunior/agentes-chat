@@ -6,6 +6,8 @@ const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", pa
 
 describe("an agent's row mounts only the cards its message carries", () => {
   const row = src("features/chat/MessageRow.tsx");
+  // Whitespace-blind: the formatter rewraps a gate when the row's nesting changes.
+  const flatRow = row.replace(/\s+/g, " ");
 
   test("each card with queries, the directory or a clock of its own is drawn only on a message that has it", () => {
     for (const gate of [
@@ -21,17 +23,18 @@ describe("an agent's row mounts only the cards its message carries", () => {
       "{isAgent && feedbackOfferOf(meta) ? <FeedbackOfferRow message={m} /> : null}",
       // Cards that return nothing for a message without them are not mounted at all on one: a scroll mounted them
       // under every agent's row.
-      "{isAgent && handedTasksOf(meta).length > 0 ? <HandedTaskChips message={m} /> : null}",
-      "{isAgent && teamChecksOf(meta).length > 0 ? <TeamChecks message={m} /> : null}",
+      "{tasks.length > 0 ? <HandedTaskChips tasks={tasks} /> : null}",
+      "{isAgent && viewRefsOf(meta).length > 0 ? <ViewChips message={m} /> : null}",
+      "{isAgent && teamChecksOf(meta, m.author.id).length > 0 ? <TeamChecks message={m} /> : null}",
       "{isAgent && reachOf(meta).length > 0 ? <ReachLines message={m} /> : null}",
-      "{isAgent && !m.local && m.handedWorks?.length ? <HandedWorkLines message={m} /> : null}",
+      "{!m.local && works?.length ? <HandedWorkLines message={m} works={works} before={before} /> : null}",
       "{isAgent && agentProposalOf(meta) ? <ProposalCard message={m} /> : null}",
       "{isAgent && teamProposalOf(meta) ? <TeamCard message={m} /> : null}",
       "{isAgent && actionCardOf(meta) ? <OfferCard message={m} /> : null}",
       "{isAgent && messageProposalCards(meta).length > 0 ? <InstructionProposals message={m} /> : null}",
-      "{isAgent && teamWeekCardOf(meta) ? <TeamWeek message={m} /> : null}",
+      "{summary ? cardAt(<TeamWeek message={m} />, summaryIndex) : null}",
     ])
-      expect({ gate, drawn: row.includes(gate) }).toEqual({ gate, drawn: true });
+      expect({ gate, drawn: flatRow.includes(gate) }).toEqual({ gate, drawn: true });
     expect(row).toContain(
       'actionKind === "settings_proposal" || actionKind === "workspace_action" || actionKind === "rule_choice";',
     );
@@ -54,15 +57,16 @@ describe("an agent's row mounts only the cards its message carries", () => {
     );
     expect(card("right-hand/SettingsCard.tsx")).toContain('if (card?.kind === "workspace_action")');
     expect(card("chat/FeedbackOffer.tsx")).toContain("feedbackOfferFor(m.meta, meId)");
+    expect(row).toContain('const tasks = isAgent ? chippedTasksOf(meta, new Set(linedTasks?.split(" "))) : [];');
     expect(card("chat/issue-work.tsx")).toMatch(
-      /const tasks = handedTasksOf\(message\.meta\);\s*if \(tasks\.length === 0\)/,
+      /HandedTaskChips\(\{ tasks \}: \{ tasks: readonly HandedTask\[\] \}\) \{\s*if \(tasks\.length === 0\)/,
+    );
+    expect(card("chat/issue-work.tsx")).toMatch(
+      /const views = viewRefsOf\(message\.meta\);\s*if \(views\.length === 0\)/,
     );
     expect(card("chat/TeamChecks.tsx")).toContain('if (m.author.type !== "agent" || list.length === 0) return null;');
-    expect(card("chat/TeamChecks.tsx")).toContain("const list = teamChecksOf(m.meta);");
+    expect(card("chat/TeamChecks.tsx")).toContain("const list = teamChecksOf(m.meta, m.author.id);");
     expect(card("chat/ReachLines.tsx")).toContain("const list = reachOf(m.meta);");
-    expect(card("chat/WorkLine.tsx")).toMatch(
-      /const works = message\.handedWorks \?\? \[\];\s*if \(works\.length === 0\)/,
-    );
     expect(card("agents/ProposalCard.tsx")).toMatch(/const card = agentProposalOf\(m\.meta\);\s*if \(!card \|\| /);
     expect(card("right-hand/TeamCard.tsx")).toMatch(/const card = teamProposalOf\(m\.meta\);\s*if \(!card \|\| /);
     expect(card("ai/OfferCard.tsx")).toMatch(
@@ -95,5 +99,22 @@ describe("an agent's row mounts only the cards its message carries", () => {
     expect(row).toContain(
       "<Reactions message={m} reactions={reactions} meId={meId} end={onRight} onToggle={reacting.toggle} />",
     );
+  });
+});
+
+describe("a reply's buttons to the pages it sent on the outside chat open the same pages in the app", () => {
+  const chips = src("features/chat/issue-work.tsx");
+
+  test("the board, a task by its number and an agent's computer, each under the app's own rule", () => {
+    expect(chips).toContain('router.push("/issues")');
+    expect(chips).toMatch(/router\.push\(`\/issues\/\$\{number\}`\)/);
+    expect(chips).toContain("onPress={() => openComputer(agentId)}");
+    // A screen only for whoever may watch it, as the DM header's computer entry; a task only while they may open it.
+    expect(chips).toMatch(
+      /const computer = useWatchableComputer\(agentId\);\s*if \(!agent \|\| !computer\) return null;/,
+    );
+    expect(chips).toContain("if (!issue.data || issue.data.id !== id) return null;");
+    // A long title wraps whole, never cut (it is what the button opens), a path in it after its slashes.
+    expect(chips).toMatch(/style=\{\[styles\.fit, styles\.bold\]\}>\s*\{breaksAfterSlashes\(title\)\}/);
   });
 });

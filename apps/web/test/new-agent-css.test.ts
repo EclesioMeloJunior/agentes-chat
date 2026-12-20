@@ -32,17 +32,19 @@ test("the new agent's list rows are face lines: no rule centres a face against i
   expect(centred).toEqual([]);
 });
 
-test("the card's list and body fade at an edge only while there is more to scroll that way (ADR 0164)", async () => {
+test("the list, the card's body and a step's fields fade at an edge only while there is more to scroll that way (ADR 0164)", async () => {
   const card = topLevel(await sheet("components/new-agent/new-agent-card.css"));
-  for (const box of [".nac__list", ".nac__body"]) {
+  for (const box of [".nac__list", ".nac__body", ".nac__form"]) {
     const own = declarations(card, box);
     // No fade until the flags say so, and the scrollbar's strip stays clear.
     expect(own).toContainEqual(["--nac-fade-top", "0px"]);
     expect(own).toContainEqual(["--nac-fade-bottom", "0px"]);
     expect(own.find(([p]) => p === "mask-image")?.[1]).toContain("var(--scroll-strip)");
   }
-  expect(declarations(card, ':is(.nac__list, .nac__body)[data-fade-top="true"]')).toEqual([["--nac-fade-top", "20px"]]);
-  expect(declarations(card, ':is(.nac__list, .nac__body)[data-fade-bottom="true"]')).toEqual([
+  expect(declarations(card, ':is(.nac__list, .nac__body, .nac__form)[data-fade-top="true"]')).toEqual([
+    ["--nac-fade-top", "20px"],
+  ]);
+  expect(declarations(card, ':is(.nac__list, .nac__body, .nac__form)[data-fade-bottom="true"]')).toEqual([
     ["--nac-fade-bottom", "28px"],
   ]);
 });
@@ -57,10 +59,10 @@ test("narrow, the dialog takes two steps at one height, the card's cover stacks,
   ]);
   expect(declarations(top, ".ac-dialog.nac:has(> .nac__keys[data-steps])").map(([p]) => p)).toEqual(["height"]);
   expect(declarations(top, '.nac__keys[data-step="card"] .nac__card')).toEqual([["overflow", "visible"]]);
-  // What it wears: as many columns as fit, never a fixed six.
-  expect(declarations(top, ".nac__look .newag__opts--acc")).toEqual([
-    ["grid-template-columns", "repeat(auto-fill, minmax(64px, 1fr))"],
-  ]);
+  // What it wears: as many columns as fit, never a fixed six, none narrower than the longest name (layout.css).
+  expect(declarations(top, ".nac__look .newag__opts--acc").map(([p]) => p)).toEqual(["--newag-tile-min"]);
+  const tiles = declarations(topLevel(await sheet("layout.css")), ".newag__opts--acc");
+  expect(tiles.find(([p]) => p === "grid-template-columns")?.[1]).toContain("auto-fill");
   // A card under 480px: the bubble under the agent, at the card's width.
   const narrow = atRule(card, "@container nac-card (max-width: 480px)");
   expect(declarations(narrow, ".nac__cover")).toContainEqual(["flex-direction", "column"]);

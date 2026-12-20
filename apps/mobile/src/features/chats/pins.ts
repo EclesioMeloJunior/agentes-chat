@@ -4,7 +4,7 @@ import {
   useChannels,
   useDms,
   useSetSidebarView,
-  useSidebarView,
+  useSidebarViewQuery,
 } from "@agenteschat/client";
 import { listsAgent } from "@agenteschat/client/lib/audience";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
@@ -52,7 +52,7 @@ export function usePins(): {
   const dms = useDms(orgId).data;
   const groups = useAgentGroups(orgId).data;
   const channels = useChannels(orgId).data;
-  const view = useSidebarView(orgId);
+  const view = useSidebarViewQuery(orgId).data;
   const setView = useSetSidebarView(orgId);
   const kept = useRef<string[] | null>(null);
   const shown = useMemo(() => {
@@ -102,7 +102,7 @@ export function usePins(): {
       return { ...now, favorites: toggleFavorite(from, key) ?? from };
     });
   }, []);
-  const chosen = view.favorites != null || view.pins != null;
+  const chosen = view?.favorites != null || view?.pins != null;
   return useMemo(
     () => ({
       favorites: shown.favorites,

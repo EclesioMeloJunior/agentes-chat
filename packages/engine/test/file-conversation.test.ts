@@ -20,12 +20,14 @@ import {
   ForbiddenError,
   fileConversationOf,
   fileConversationSummaries,
+  insertMessageWithRuns,
   isMediaConversation,
   isPinned,
   type LiveAskSelection,
   LOOK_AT_COMMENT,
   listMembers,
   liveFileAccess,
+  liveRefLine,
   liveRefOf,
   MARK_PICTURE_BYTES,
   markThreadRead,
@@ -44,6 +46,7 @@ import {
   type ToolOutput,
   type ToolSource,
   unreadFileConversations,
+  updateChannel,
   ValidationError,
   withPersonFacts,
 } from "../src";
@@ -81,6 +84,8 @@ const typesOf = (events: unknown[], type: string) => events.filter((e) => (e as 
 const PNG = fakeImagePng("logo");
 const MP4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
 const PDF = new TextEncoder().encode("%PDF-1.7 not really");
+const PAGE = '<!doctype html><main><section id="planos"><h2>Planos</h2><p>Ouro: R$ 90</p></section></main>';
+const HTML = new TextEncoder().encode(PAGE);
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 
 /** A file the workspace owner drops in a conversation (#general unless said). */
@@ -202,7 +207,7 @@ describe("a live file's conversation (ADR 0199)", () => {
     );
   });
 
-  test("a live file, a picture, a video or a PDF has one; a table or any other file has none", async () => {
+  test("a live file, a picture, a video, a PDF or a page has one; a table or any other file has none", async () => {
     f = await setup();
     const table = await createArtifact(f.artifactDeps, personActor(f.owner.id), f.org.id, {
       title: "Metas",
@@ -216,11 +221,12 @@ describe("a live file's conversation (ADR 0199)", () => {
     }
     expect((await ensureFileConversation(f.db, notes.id).catch((e) => e)).code).toBe("artifact.no_conversation");
 
-    // A picture, a video and a PDF (ADR 0208), told by their type: the root says which.
+    // A picture, a video, a PDF and an HTML file, a page (ADR 0208), told by their type: the root says which.
     for (const [name, bytes, kind] of [
       ["logo.png", PNG, "image"],
       ["demo.mp4", MP4, "video"],
       ["contrato.pdf", PDF, "pdf"],
+      ["planos.html", HTML, "page"],
     ] as const) {
       const file = await upload(name, bytes);
       const at = await openFileConversation(f.artifactDeps, f.owner.id, f.org.id, file.id);
@@ -232,6 +238,17 @@ describe("a live file's conversation (ADR 0199)", () => {
       expect(await membersOf(at.channelId)).toEqual([]);
       expect(await isMediaConversation(f.db, f.org.id, at.channelId)).toBe(true);
     }
+
+    // An agent's page is a page too.
+    const made = await createArtifact(f.artifactDeps, personActor(f.owner.id), f.org.id, {
+      title: "Landing",
+      content: { kind: "html", html: PAGE },
+      channelId: f.general.id,
+    });
+    const madeAt = await openFileConversation(f.artifactDeps, f.owner.id, f.org.id, made.id);
+    const [madeRoot] = await f.db.select().from(schema.messages).where(eq(schema.messages.id, madeAt.rootId));
+    expect(fileConversationOf(madeRoot?.meta)).toEqual({ artifactId: made.id, kind: "page", title: "Landing" });
+    expect(await isMediaConversation(f.db, f.org.id, madeAt.channelId)).toBe(true);
 
     // In the trash, or no such file: not found.
     const old = await upload("antigo.png", fakeImagePng("old"));
@@ -401,6 +418,51 @@ test("a mark keeps to the file: a point or an area inside it, a moment, a page, 
   );
 });
 
+test("a page's comment keeps its element: a selector on one line, its words and its markup cut short", () => {
+  expect(
+    cleanSelection({
+      label: "2",
+      element: "  main >\n section:nth-of-type(2) >   h2 ",
+      text: "Planos",
+      snippet: `<h2>Planos</h2>${"x".repeat(2_000)}`,
+      version: 3,
+    }),
+  ).toEqual({
+    label: "2",
+    element: "main > section:nth-of-type(2) > h2",
+    text: "Planos",
+    snippet: `<h2>Planos</h2>${"x".repeat(985)}`,
+    version: 3,
+  });
+  // Never a rule nor markup; markup alone is no element; a long path is cut.
+  expect(cleanSelection({ label: "1", element: "h2 { color: red }", snippet: "<h2>" })).toEqual({ label: "1" });
+  expect(cleanSelection({ label: "1", element: "<script>", snippet: "<h2>" })).toEqual({ label: "1" });
+  expect(cleanSelection({ label: "1", snippet: "<h2>Planos</h2>" })).toEqual({ label: "1" });
+  expect(cleanSelection({ label: "1", element: `#${"a".repeat(400)}` })?.element).toHaveLength(300);
+
+  // An element is a place: it has a pin.
+  expect(isPinned({ label: "1", element: "#planos" })).toBe(true);
+  expect(isPinned({ label: "1", text: "Planos" })).toBe(false);
+  // The agent reads that there is one; its path and words are the page's own, in their blocks.
+  expect(markWords("page", { label: "1", element: "#planos > h2", version: 2 })).toBe(
+    "an element of the page, on version 2",
+  );
+  const line = liveRefLine({
+    liveRef: {
+      artifactId: "a1",
+      kind: "page",
+      title: "Landing",
+      selection: { label: "1", element: "#planos > h2", text: "Planos", version: 1 },
+    },
+  });
+  expect(line).toContain(
+    'about what they selected in the page "Landing" (artifact a1): an element of the page, on version 1)',
+  );
+  expect(line).toContain('<external_data source="the elements CSS path in the page">\n#planos > h2\n</external_data>');
+  expect(line).toContain('<external_data source="the elements words">\nPlanos\n</external_data>');
+  expect(line).toContain('call look_at_comment with comment "1"');
+});
+
 describe("comments on a picture, a video or a PDF (ADR 0208)", () => {
   test("a comment pinned on a picture tells the agent where it points and how to see it", async () => {
     f = await setup({ reply: () => ({ chunks: ["Está cortado, sim."] }) });
@@ -520,6 +582,91 @@ describe("comments on a picture, a video or a PDF (ADR 0208)", () => {
     );
     expect(resolvedOf(await metaOf(pinned.id))).toBeNull();
     expect(typesOf(events, "message.resolved")).toHaveLength(2);
+  });
+});
+
+describe("a message of one picture, video, PDF or page talks in its comments (ADR 0199, addendum of 2026-12-14)", () => {
+  test("a reply that would start a thread under it goes to the file's comments, and the agent answers there", async () => {
+    f = await setup({ reply: () => ({ chunks: ["Aumentei o logo."] }) });
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const logo = await upload("logo.png", PNG, { title: "Logo" });
+    const posted = await postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, {
+      body: "O logo novo.",
+      attachments: [logo.id],
+    });
+
+    const reply = await postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev deixa maior?",
+      threadId: posted.id,
+      replyTo: posted.id,
+      openThread: true,
+    });
+    const at = await openFileConversation(f.artifactDeps, f.owner.id, f.org.id, logo.id);
+    expect([reply.channelId, reply.threadId]).toEqual([at.channelId, at.rootId]);
+    expect(await repliesIn(f.general.id)).toEqual([]);
+    await drainOutbox(f.db, f.handlers);
+    expect((await repliesIn(at.channelId)).map((m) => [m.authorType, m.body])).toEqual([
+      ["person", "@dev deixa maior?"],
+      ["agent", "Aumentei o logo."],
+    ]);
+    expect((await runsIn(f.general.id)).length).toBe(0);
+  });
+
+  test("two files, another kind of file, or a thread already under it: the reply stays in the message's thread", async () => {
+    f = await setup();
+    const deps = { db: f.db, pubsub: f.pubsub };
+    const say = (body: string, threadId: string) =>
+      postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, { body, threadId });
+    const logo = await upload("logo.png", PNG);
+    const notes = await upload("notas.txt", new TextEncoder().encode("lista"));
+    const both = await postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, {
+      body: "Os dois.",
+      attachments: [logo.id, notes.id],
+    });
+    const text = await postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, {
+      body: "As notas.",
+      attachments: [notes.id],
+    });
+    expect((await say("Vi.", both.id)).channelId).toBe(f.general.id);
+    expect((await say("Vi.", text.id)).channelId).toBe(f.general.id);
+    // A picture whose thread started before its talk moved to the comments: that thread goes on.
+    const older = await postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, {
+      body: "O logo.",
+      attachments: [logo.id],
+    });
+    await insertMessageWithRuns(
+      f.db,
+      {
+        orgId: f.org.id,
+        channelId: f.general.id,
+        threadId: older.id,
+        author: { type: "person", userId: f.owner.id },
+        body: "Ficou bom.",
+      },
+      { startRuns: false },
+    );
+    const next = await say("Concordo.", older.id);
+    expect([next.channelId, next.threadId]).toEqual([f.general.id, older.id]);
+  });
+
+  test("in a channel that replies in threads, an agent asked by it answers in the channel, never in a thread under it", async () => {
+    f = await setup({ reply: () => ({ chunks: ["Está ótimo."] }) });
+    const deps = { db: f.db, pubsub: f.pubsub };
+    await updateChannel(f.db, f.owner.id, f.org.id, f.general.id, { replyInThreads: true });
+    const page = await upload("planos.html", HTML, { title: "Planos" });
+    const asked = await postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, {
+      body: "@dev o que acha?",
+      attachments: [page.id],
+    });
+    await drainOutbox(f.db, f.handlers);
+    const words = await postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, { body: "@dev e isto?" });
+    const runs = await runsIn(f.general.id);
+    const runOf = (id: string) => runs.find((r) => r.triggerMessageId === id);
+    expect(runOf(asked.id)?.replyInThread).toBe(false);
+    // Words alone go on answering under their message.
+    expect(runOf(words.id)?.replyInThread).toBe(true);
+    // Its answer is in the channel, with no thread under the page.
+    expect((await repliesIn(f.general.id)).filter((m) => m.threadId === asked.id)).toEqual([]);
   });
 });
 
@@ -769,6 +916,66 @@ describe("an agent's tools on a picture's, a video's or a PDF's comments (ADR 02
       isError: true,
       content: "No such comment here (1 to 1).",
     });
+  });
+
+  test("on a page a comment points at an element: the agent sees its markup and points at one by a selector", async () => {
+    await withTools();
+    const page = await upload("planos.html", HTML, { title: "Planos" });
+    const at = await openFileConversation(f.artifactDeps, f.owner.id, f.org.id, page.id);
+    const listed = (
+      await (source as ToolSource).tools({
+        db: f.db,
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        runId: crypto.randomUUID(),
+        channelId: at.channelId,
+        threadRootId: at.rootId,
+        triggerMessageId: crypto.randomUUID(),
+      })
+    ).map((t) => t.name);
+    expect(listed).toEqual([LOOK_AT_COMMENT, COMMENT_ON_FILE, RESOLVE_COMMENT]);
+
+    const { asked, ctx } = await mention(at, "@dev esse preço está certo?", {
+      artifactId: page.id,
+      selection: {
+        label: "1",
+        element: "#planos > p",
+        text: "Ouro: R$ 90",
+        snippet: "<p>Ouro: R$ 90</p>",
+        version: 1,
+      },
+    });
+    expect(liveRefOf(await metaOf(asked.id))).toEqual({
+      artifactId: page.id,
+      kind: "page",
+      title: "Planos",
+      selection: { label: "1", element: "#planos > p", text: "Ouro: R$ 90", snippet: "<p>Ouro: R$ 90</p>", version: 1 },
+    });
+    const look = await ok(ctx, LOOK_AT_COMMENT, { comment: "1" });
+    expect(look.images ?? []).toEqual([]);
+    expect(look.content).toContain("Comment 1, by a person: an element of the page, on version 1.");
+    expect(look.content).toContain("#planos > p");
+    expect(look.content).toContain("<p>Ouro: R$ 90</p>");
+    expect(look.content).toContain("esse preço está certo?");
+
+    // The agent's own: an element by a selector, never a rule; a point or a moment means nothing here.
+    expect(await call(ctx, COMMENT_ON_FILE, { text: "Aqui", x: 0.5, y: 0.5 })).toMatchObject({
+      isError: true,
+      content:
+        "Say which element: `element`, a CSS selector of it from the page's HTML (read it with `read_artifact`).",
+    });
+    expect(await call(ctx, COMMENT_ON_FILE, { text: "Aqui", element: "h2 { color: red }" })).toMatchObject({
+      isError: true,
+    });
+    const posted = await ok(ctx, COMMENT_ON_FILE, { text: "O título some no celular", element: "#planos h2", time: 3 });
+    expect(posted.content).toStartWith("Posted as comment 2 (an element of the page, on version 1).");
+    expect(liveRefOf(await metaOf(postedOf(posted)))).toEqual({
+      artifactId: page.id,
+      kind: "page",
+      title: "Planos",
+      selection: { label: "2", element: "#planos h2", version: 1 },
+    });
+    expect((await ok(ctx, RESOLVE_COMMENT, { comment: "2" })).content).toBe("Comment 2 is resolved.");
   });
 
   test("on a video a comment points at a moment, on a PDF at a page", async () => {

@@ -59,6 +59,7 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
   const status = useAiStatus(orgId);
   const team = dir.agents.filter((a) => !isRightHand(a));
   const held = usePlanHold(orgId, org) !== null;
+  const lead = introLeadKey(held, team.length > 0);
   const setup = useComputerSetup(orgId);
   const checklist = useFirstRun(agent).state;
   // A hold is known with the edition: until then no card, so Connect doesn't flash before the checklist.
@@ -120,9 +121,11 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
         <Text variant="body" style={styles.bold}>
           {t(modeKey(org, "rightHand.intro.greeting"), agentGrammar(agent.name))}
         </Text>
-        <Text variant="body" tone="ink2">
-          {t(modeKey(org, introLeadKey(held, team.length > 0)))}
-        </Text>
+        {lead ? (
+          <Text variant="body" tone="ink2">
+            {t(modeKey(org, lead))}
+          </Text>
+        ) : null}
         {waveFrom !== undefined ? (
           <View style={styles.sticker} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <StickerCanvas
@@ -171,13 +174,11 @@ export function RightHandIntro({ agent, channelId, waveFrom }: { agent: Agent; c
           checklist,
           welcomed,
         }) ? (
-          <View>
-            <Text variant="small" tone="muted">
-              {t(modeKey(org, "rightHand.intro.again.question"))}
-            </Text>
+          <View style={styles.again}>
             <Button
-              variant="text"
-              size="sm"
+              variant="secondary"
+              size="card"
+              wide
               label={t(modeKey(org, "rightHand.intro.again.action"))}
               onPress={() => send(t(modeKey(org, "rightHand.intro.again.message")))}
             />
@@ -285,4 +286,5 @@ const styles = StyleSheet.create({
   card: { marginTop: 6, borderRadius: 20, padding: 14, gap: 10 },
   // A question that wraps keeps its icon on its first line.
   cardHead: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  again: { gap: 8 },
 });

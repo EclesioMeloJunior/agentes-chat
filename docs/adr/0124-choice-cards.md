@@ -1,9 +1,11 @@
 # 0124. Choice cards: a decision the person answers with one click
 
 - Status: Accepted. Amended 2026-11-27: how the apps show the reply (a line per question, see "A click answers").
+  Amended 2026-12-06: the card is drawn as an agent's question is, its options numbered (see "A card of choices" and
+  "Keyboard").
 - Date: 2026-11-02
 - Extends: ADR 0113 (live blocks and polls), 0053 (`ask_user`), 0121 (owner decisions on long work, below)
-- Code: `packages/engine/src/blocks.ts` (`ask_choices`, `answerChoices`, `getChoices`, `choiceReplyText`), `artifacts.ts` (kind `choices`, `choicesText`, limits), `context.ts` (`ASK_CHOICES_LINE`, `PLAIN_WORDS_LINE`), `tools/run-policy.ts` (`HERE`), `access.ts`, `events.ts` (`choices.updated`); server `routes/app/artifacts.ts` (`GET …/choices/{id}`, `POST …/choices/{id}/answer`); client `lib/choices.ts`, `useChoices`, `useAnswerChoices`; web `components/blocks/ChoicesCard.tsx`; phone `features/blocks/ChoicesCard.tsx`; migration `0178_choice_cards.sql`
+- Code: `packages/engine/src/blocks.ts` (`ask_choices`, `answerChoices`, `getChoices`, `choiceReplyText`), `artifacts.ts` (kind `choices`, `choicesText`, limits), `context.ts` (`ASK_CHOICES_LINE`, `PLAIN_WORDS_LINE`), `tools/run-policy.ts` (`HERE`), `access.ts`, `events.ts` (`choices.updated`); server `routes/app/artifacts.ts` (`GET …/choices/{id}`, `POST …/choices/{id}/answer`); client `lib/choices.ts`, `useChoices`, `useAnswerChoices`; web `components/blocks/ChoicesCard.tsx` (on `RequestCard`, `RequestChoices`); phone `features/blocks/ChoicesCard.tsx`; migration `0178_choice_cards.sql`
 
 ## Context
 
@@ -13,7 +15,7 @@ The same review found agents naming their tools in replies ("por um pedido que e
 
 ## Decision
 
-**A card of choices, drawn by the apps.** `ask_choices({ title, questions: [{ question, options: [{ label, description? }] }] })`: 1 to 5 questions, 2 to 6 options each (A to F), a short line of description when it helps. One question shows its options as big rows lettered A, B, C. Several questions go one at a time, with step dots, Back and Next. A close button folds the card for the reader into one line that opens it again.
+**A card of choices, drawn by the apps.** `ask_choices({ title, questions: [{ question, options: [{ label, description? }] }] })`: 1 to 5 questions, 2 to 6 options each (1 to 6), a short line of description when it helps. The card is an agent's question as `ask_user` draws it (the request cards' one look, ADR 0277): the agent's sky and face with "Pergunta" on the first line, the question at a message's size, the options as the same rows, numbered 1, 2, 3 (an option's description a quiet line under its words), "Outra resposta" the last row with a pencil, and "Tecle 1–N para responder" under them where there is a keyboard. Several questions go one at a time: "1 de 2" on the first line, then Back, step dots and Next at the footer's end. A close button at the first line's end folds the card for the reader into one line that opens it again. Answered, it reads as a decided question: "Perguntou", the question still there (each question with what was picked, when there are several), and who answered what, and when, where the rows were.
 
 **A click answers.** On the last open question, the pick is sent at once: `POST …/choices/{id}/answer` with the option of each question. The answer reaches the agent as the person's own message, addressed to the agent in a channel as a block's reply is (`replyAsPerson`, shared with `replyToBlock`): "question label", one line per question, the question there even for one: the agent's history shows its own reply text, not the card it sent, so a bare "Sim" would answer nothing it can see. The apps show that message as compact lines, not a bubble: the check on the first line, then a line per question with the question quiet and the answer standing out. The pairs ride in `meta.choiceReply.answers` (`{ question, answer }`), so the apps never split the words themselves; a reply without them, or whose words no longer say them, stays one line (`choiceReplyRows`). The card turns read-only with what was picked and by whom, for everyone (`choices.updated`).
 
@@ -27,7 +29,7 @@ The same review found agents naming their tools in replies ("por um pedido que e
 
 **Plain words.** Every brain reads `PLAIN_WORDS_LINE` in "# How to reply": never name tools or functions to people, say what is being done in plain words; a tool's name only for someone clearly technical who it helps, or when asked about the tools. The language line no longer says tool names stay as they are.
 
-**Keyboard.** On the web the rows are buttons in a group: a letter key picks its option, Up and Down move between rows, Enter or Space picks the focused one, Left and Right move between questions. On the phone each row is a button with its letter and description read out.
+**Keyboard.** On the web the rows are buttons in a group, as on an agent's question: a number key picks its option (1 to 9, `choiceOfKey`), Up and Down move between rows ("Outra resposta" included, which has no number), Enter or Space picks the focused one, Left and Right move between questions. On the phone each row is a button with its number and description read out.
 
 ## Long work (ADR 0121): the owner's decisions
 
@@ -49,3 +51,10 @@ Approved as recommended:
 - **Extend `ask_user`.** It would hold the run up to a day for what is really the end of a reply, and its answer isn't a message in the conversation.
 - **A live block with `<ac-choice>`.** A page in a frame could make the pick itself, and every brain would pay for the kit manual to draw buttons.
 - **The answer in the message's meta instead of a table.** Two people clicking at once both win, and the card would need its message id to answer.
+
+## Addendum 2026-12-19 — a choice already asks the question
+
+The turn controller sees a pending choice on the reply after a successful `ask_choices`. The words around the
+card may sound like a question or a promise to continue. In a conversation the controller lets the card wait for
+the person's reply instead of prompting the agent to ask again or to start the work. A card with `go_on` lets the
+agent act on the recommendation. The marker belongs to the pending reply and stays out of the posted artifact.

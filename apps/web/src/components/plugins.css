@@ -1,0 +1,188 @@
+/*
+ * Plugins in the connectors store (ADR 0280): what an entry is beside its name, the notice on a plugin's page, its
+ * install flow's wait (the agent at work with the service's mark) and key files.
+ */
+
+/* A name with what it is beside it, centred on the name's line; a long name wraps, the tag stays whole. */
+.store-namerow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 100%;
+}
+.store-namerow > :first-child {
+  min-width: 0;
+}
+.store-hero__name.store-namerow,
+.store-role__text > .store-namerow,
+.store-item__text > .store-namerow {
+  display: flex;
+}
+.cflow__title .store-namerow {
+  font: inherit;
+}
+/* Quiet text with its icon, never a pill: the icon on the text's cap middle as the app's inline icons sit. */
+.store-kind {
+  display: inline-block;
+  flex: none;
+  white-space: nowrap;
+  color: var(--ink-muted);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 18px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.store-kind__text {
+  margin-inline-start: var(--space-1);
+}
+
+/* The notice first on a plugin's page: Surfaces' Alert (neutral), its icon in the warn tone, the other way under it. */
+.plugin-notice {
+  padding: var(--space-3) var(--space-4);
+}
+.plugin-notice > span {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.plugin-notice b {
+  color: var(--ink);
+}
+.plugin-notice__text {
+  color: var(--ink2);
+  text-wrap: pretty;
+}
+.plugin-notice__other {
+  align-self: flex-start;
+  margin-top: var(--space-2);
+}
+
+/* The footer's agent: "On" and its picker. */
+.plugin-foot-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The wait: the agent at work where the code will be, the service's mark on its corner, the steps under it. */
+/* Over the code's square, whose white comes with the code. */
+.plugin-wait,
+.phone-code__qr.plugin-wait {
+  --wait-ground: color-mix(in srgb, var(--ink) 5%, var(--surface-raised));
+  display: grid;
+  place-items: center;
+  background: var(--wait-ground);
+}
+.plugin-wait--open {
+  --wait-ground: var(--surface-raised);
+  width: 216px;
+  height: 168px;
+}
+.plugin-wait__face {
+  position: relative;
+  display: inline-grid;
+  width: 88px;
+  height: 88px;
+}
+.plugin-wait__mark {
+  position: absolute;
+  right: -12px;
+  bottom: -12px;
+  display: inline-grid;
+}
+.plugin-wait__mark .connector-icon {
+  width: 34px;
+  height: 34px;
+  box-shadow:
+    0 0 0 3px var(--wait-ground),
+    inset 0 0 0 1px var(--line2);
+}
+.plugin-steps {
+  width: 216px;
+}
+.plugin-meanwhile {
+  align-self: stretch;
+  margin-top: var(--space-1);
+}
+
+/* A form's screen: its lines one under another. */
+.plugin-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.plugin-stack__action {
+  align-self: flex-start;
+}
+.plugin-lock {
+  margin: 0;
+}
+.plugin-line {
+  gap: var(--space-2);
+}
+
+/* A code to type on the service's own page (HeyGen's): the code, Copy under it. */
+.plugin-device {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Before a key file is picked: Choose file at the end of the input's frame, the kit's height. */
+.plugin-choose {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-1) 0 var(--space-3);
+}
+.plugin-file__pick {
+  margin-left: auto;
+}
+
+/* The code to type on the phone: eight characters in two halves. */
+.plugin-pair {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-h1);
+  font-weight: 600;
+  line-height: 36px;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.plugin-pair__dash {
+  color: var(--ink-muted);
+  padding: 0 var(--space-1);
+}
+
+/* What the program said on a failure. */
+.plugin-said {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: var(--text-xs);
+  line-height: 18px;
+  color: var(--ink2);
+}
+
+/* Settings › Connectors: a plugin's state when it needs the person, in the warn tone (text, no pill). */
+.plugin-warn {
+  color: var(--warn);
+}
+/* A narrow row can put the kind below the name when the connection state takes the rest of the line. */
+.store-item__text > .store-namerow {
+  margin-block-start: 0;
+  flex-wrap: wrap;
+  row-gap: var(--space-1);
+}

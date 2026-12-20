@@ -44,7 +44,9 @@ describe("a switch moves as it is tapped", () => {
 
   test("a computer whose tasks start on room: Automatic with what fits, and its owner's Push harder switch", () => {
     const computer = flat("features/devices/ComputerSection.tsx");
-    expect(computer).toContain("status={tasksAutoText(t, d) ?? undefined}");
+    // What runs and what still fits, in one line under the row's name.
+    expect(computer).toContain("status={tasksLine}");
+    expect(computer).toContain('t("mobile.settings.machine.tasksRoom", { running, more: d.taskRoom.more })');
     expect(computer).toContain(
       "const pushing = (push.isPending ? push.variables : undefined) ?? d.taskRoom?.pushHarder ?? false;",
     );
@@ -64,10 +66,11 @@ describe("a list that didn't load says so, with the way to ask again", () => {
     ["features/settings/SkillsScreen.tsx", "skills.refetch()"],
     ["features/vault/VaultScreen.tsx", "vault.refetch()"],
     ["features/vault/VaultItemScreen.tsx", "item.refetch()"],
-    ["features/usage/UsageScreen.tsx", "usage.refetch()"],
+    ["features/usage/UsageScreen.tsx", "overview.refetch()"],
   ])("%s", (file, refetch) => {
     const text = flat(file);
-    expect(text).toContain(`<LoadFailed onRetry={() => void ${refetch}} />`);
+    // Page and inline failures both retry their own query.
+    expect(text).toContain(`<LoadFailed onRetry={() => void ${refetch}}`);
     expect(text).not.toContain('<Note icon="x">{t("common.loadFailed")}</Note>');
   });
 
@@ -126,8 +129,6 @@ describe("who approves for me: one row and the app's picker", () => {
     );
     expect(page).toContain('{ key: NOBODY, label: t("approvalCover.nobody"), leading: { kind: "icon", name: "x" } }');
     expect(page).toContain('leading: { kind: "person" as const, userId: m.userId }');
-    // No longer every member as a row of the page.
-    expect(page).not.toContain("{people.map((m) => ( <GroupedRow");
   });
 });
 

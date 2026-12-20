@@ -1,5 +1,5 @@
 import type { AgentAction, Message } from "@agenteschat/client";
-import { ApiError, useApi } from "@agenteschat/client";
+import { ApiError, useApi, useCardProposalRows } from "@agenteschat/client";
 import {
   actionErrorKey,
   hookToCopy,
@@ -12,9 +12,8 @@ import {
 } from "@agenteschat/client/lib/actions";
 import { managesRoutinesOf } from "@agenteschat/client/lib/audience";
 import { relativeTime, toYmd } from "@agenteschat/client/lib/format";
-import { can } from "@agenteschat/client/lib/permissions";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
-import { shownReceipts } from "@agenteschat/client/lib/shown-receipts";
+import { receiptProposalId } from "@agenteschat/client/lib/shown-receipts";
 import { cx, HOVERLESS, Icon, type IconName, Popover, useMatchMedia } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
@@ -28,22 +27,10 @@ import { copyText } from "@/lib/context-menu";
 import { inPlaceClick } from "@/lib/navigate";
 import { fromApiRule, ruleSentence } from "@/lib/recurrence";
 import { useToast } from "@/lib/toast";
+import { ChangeInChat } from "./ChangeLine";
 import { DetailsLink } from "./details-link";
 import { useOrg } from "./org-context";
 import "./agent-actions.css";
-
-/**
- * What an agent changed with this reply (ADR 0037 round 2), under the message. One change: a quiet row (A). Several:
- * "3 mudanças · há 1 min" and a row each, those of one kind said once ("Criei as tarefas #58, #59 e #60") (B). Every
- * row and every line under it wraps whole, on a card as wide as its words. A row of several changes has a tip (on a
- * touch screen, a tap on its words) that lists each of them whole. The bold target opens the thing itself, where it is
- * fixed or removed. One undone elsewhere stays as history: struck through, "Desfeito por …".
- */
-export function AgentActionReceipts({ message }: { message: Message }) {
-  const list = shownReceipts(message);
-  if (message.author.type !== "agent" || list.length === 0) return null;
-  return <Receipts message={message} list={list} />;
-}
 
 export const RECEIPT_ICONS: Record<AgentAction["kind"], IconName> = {
   "issue.created": "issues",
@@ -64,6 +51,7 @@ export const RECEIPT_ICONS: Record<AgentAction["kind"], IconName> = {
   "thread.closed": "thread",
   "skill.created": "book",
   "skill.updated": "book",
+  "skill.scope_changed": "book",
   "agent.settings_changed": "settings",
   "pr.merged": "repo",
   "workspace.changed": "settings",
@@ -83,7 +71,31 @@ function errorMessage(t: TFunction, error: unknown) {
   return error instanceof ApiError ? t(actionErrorKey(error.code), { defaultValue: generic }) : generic;
 }
 
-function Receipts({ message, list }: { message: Message; list: AgentAction[] }) {
+/**
+ * All the visible changes in a reply share one card (ADR 0037). A single change needs no heading. A change of an
+ * agent's setup the person may read (`agent.settings_changed`, its proposal behind it) is the agent's change bubble
+ * instead, the one way it reads wherever it shows (ADR 0092, amendment of 2026-12-08): made at once or by its review,
+ * from a card or from this receipt. Who may not read that change keeps its row, its sentence alone.
+ */
+export function AgentActionReceipts({ message, list }: { message: Message; list: AgentAction[] }) {
+  const { org } = useOrg();
+  const ids = list.flatMap((a) => receiptProposalId(a) ?? []);
+  const { rows: changes, settled } = useCardProposalRows(org.id, ids);
+  const drawn = new Set(changes.map((p) => p.id));
+  // Neither, until the server answers whose change it is: a row turning into a bubble would move the conversation.
+  const receipts = list.filter((a) => {
+    const id = receiptProposalId(a);
+    return !id || (settled && !drawn.has(id));
+  });
+  return (
+    <>
+      {receipts.length > 0 && <ReceiptsCard message={message} list={receipts} />}
+      {changes.length > 0 && <ChangeInChat rows={changes} />}
+    </>
+  );
+}
+
+function ReceiptsCard({ message, list }: { message: Message; list: AgentAction[] }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
@@ -93,31 +105,30 @@ function Receipts({ message, list }: { message: Message; list: AgentAction[] }) 
       ? t("agentActions.you")
       : (dir.memberById.get(a.undoneByUserId ?? "")?.name ?? t("agentActions.someone"));
   const rows = receiptRows(list, t, me.user.id);
-  const row = (r: ReceiptRow, single: boolean) => {
+  const single = list.length === 1;
+  const row = (r: ReceiptRow) => {
     const a = r.actions[0] as AgentAction;
     return <Receipt key={a.id} row={r} single={single} undoneBy={a.undoneAt ? byName(a) : null} label={label} />;
   };
 
   const agentName = dir.agentById.get(message.author.id ?? "")?.name ?? dir.authorName(message.author);
   const label = t("agentActions.group", { name: agentName });
-  if (list.length === 1) {
-    return (
-      // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
-      <div className="ag-rcs" role="group" aria-label={label}>
-        {rows.map((r) => row(r, true))}
-      </div>
-    );
-  }
   const first = list.reduce((min, a) => (a.createdAt < min ? a.createdAt : min), list[0]?.createdAt ?? "");
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group inside a message, not a fieldset
-    <div className="ag-rcg" role="group" aria-label={label}>
-      <div className="ag-rcg__hd">
-        <span>
-          <b>{t("agentActions.changes", { count: list.length })}</b> · {relativeTime(t, i18n.language, first)}
-        </span>
-      </div>
-      {rows.map((r) => row(r, false))}
+    <div
+      className={cx("ag-rcs ag-rcs--changes ac-msgcard ac-msgcard--bubble", !single && "ag-rcg")}
+      role="group"
+      aria-label={label}
+    >
+      {!single && (
+        <div className="ag-rcg__hd">
+          <span>
+            <b>{t("agentActions.changes", { count: list.length })}</b> · {relativeTime(t, i18n.language, first)}
+          </span>
+        </div>
+      )}
+      {rows.map(row)}
     </div>
   );
 }
@@ -297,7 +308,6 @@ function ReceiptTarget({
 }) {
   const { org } = useOrg();
   const orgId = org.id;
-  const managesAgents = can(org, "manage_agents");
   const inPlace = useInPlace();
   // The right hand's page has no Memória: its memory opens as its own page.
   const rightHand = isRightHand(useDirectory(orgId).agentById.get(a.agentId));
@@ -355,20 +365,14 @@ function ReceiptTarget({
         {cue}
       </Link>
     );
-  // A skill has its own view in Skills, for who manages agents; anyone else finds it in the agent's Memória.
-  if (tg.type === "skill" && managesAgents)
+  if (tg.type === "skill")
     return (
-      <Link
-        to="/org/$orgId/settings/$section"
-        params={{ orgId, section: "skills" }}
-        search={{ skill: tg.id }}
-        className={className}
-      >
+      <Link to="/org/$orgId/skills/$skillId" params={{ orgId, skillId: tg.id }} className={className}>
         {children}
         {cue}
       </Link>
     );
-  if (tg.type === "memory" || tg.type === "skill")
+  if (tg.type === "memory")
     return (
       <Link
         to="/org/$orgId/agents/$agentId/memory"

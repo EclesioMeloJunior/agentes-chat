@@ -15,6 +15,7 @@ import {
   Composer,
   Dialog,
   DialogBody,
+  DialogFooter,
   Icon,
   InlineName,
   Input,
@@ -154,7 +155,7 @@ export function WidgetPanel({
     >
       <DialogBody className="wd__body">
         {widget ? (
-          <PanelBody orgId={orgId} widget={widget} onClose={onClose} />
+          <PanelBody orgId={orgId} widget={widget} />
         ) : gone ? (
           <p className="wd__none">{t("dashboards.errors.widgetNotFound")}</p>
         ) : (
@@ -163,19 +164,38 @@ export function WidgetPanel({
           </div>
         )}
       </DialogBody>
+      {widget?.canEdit && <RemoveWidget orgId={orgId} widget={widget} onClose={onClose} />}
     </Dialog>
   );
 }
 
-function PanelBody({ orgId, widget, onClose }: { orgId: string; widget: WidgetDetail; onClose: () => void }) {
+/** Remove, in the panel's footer: always in view under the scrolling body, never half under its edge. */
+function RemoveWidget({ orgId, widget, onClose }: { orgId: string; widget: WidgetDetail; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [removing, setRemoving] = useState(false);
+  return (
+    <DialogFooter>
+      <Button variant="ghost" size="sm" icon="trash" onClick={() => setRemoving(true)}>
+        {t(widget.dashboard.kind === "home" ? "widgets.menu.removeHome" : "widgets.menu.removeBoard")}
+      </Button>
+      <RemoveWidgetDialog
+        orgId={orgId}
+        widget={removing ? widget : null}
+        boardKind={widget.dashboard.kind}
+        onClose={() => setRemoving(false)}
+        onRemoved={onClose}
+      />
+    </DialogFooter>
+  );
+}
+
+function PanelBody({ orgId, widget }: { orgId: string; widget: WidgetDetail }) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
   const now = useNow(60_000);
   const refresh = useRefreshWidget(orgId);
   useBuildOnceAi(orgId, widget, widget.canEdit);
-  const [removing, setRemoving] = useState(false);
   const say = (e: unknown) => toast.show(errorText(t, e, i18n.language), "error");
-  const removeLabel = t(widget.dashboard.kind === "home" ? "widgets.menu.removeHome" : "widgets.menu.removeBoard");
   const { name, color, status, ...parts } = useWidgetCardParts(widget, {
     now,
     resolving: refresh.isPending,
@@ -189,7 +209,7 @@ function PanelBody({ orgId, widget, onClose }: { orgId: string; widget: WidgetDe
         spec={widget.spec}
         status={status}
         color={color}
-        size={{ w: 2, h: 2 }}
+        size={{ w: 4, h: 4 }}
         locale={i18n.language}
         {...parts}
       />
@@ -207,20 +227,6 @@ function PanelBody({ orgId, widget, onClose }: { orgId: string; widget: WidgetDe
         )}
       </section>
       {widget.canEdit && <AskChange orgId={orgId} widget={widget} name={name} />}
-      {widget.canEdit && (
-        <div className="wd__end">
-          <Button variant="ghost" size="sm" icon="trash" className="wd__remove" onClick={() => setRemoving(true)}>
-            {removeLabel}
-          </Button>
-        </div>
-      )}
-      <RemoveWidgetDialog
-        orgId={orgId}
-        widget={removing ? widget : null}
-        boardKind={widget.dashboard.kind}
-        onClose={() => setRemoving(false)}
-        onRemoved={onClose}
-      />
     </>
   );
 }
@@ -253,7 +259,7 @@ function HowItUpdates({
           title={t(`widgets.schedules.${widget.schedule}`)}
           sub={
             widget.schedule === "manual"
-              ? t("widgets.panel.askAnytime")
+              ? null
               : next
                 ? t("widgets.panel.next", { name, when: next })
                 : t("widgets.panel.noRoutine")

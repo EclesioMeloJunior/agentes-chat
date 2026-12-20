@@ -18,14 +18,16 @@ import {
   autoPlanModel,
   claudeCodeModel,
   modelLimitOf,
+  OWN_SIGN_IN,
   ownLimitsModel,
   PLAN_FORBIDDEN_TEXT,
   PLAN_INACTIVE_TEXT,
   planOf,
   speedFits,
 } from "@agenteschat/providers/plans";
-import { planFull, planState } from "@agenteschat/ui/plan-state";
+import { extraUsageLeft, planFull, planState, planWindows, windowStale } from "@agenteschat/ui/plan-state";
 import type { Agent } from "../agents";
+import { agentsReach, type CutOff } from "../agents-reach";
 import { accountDisplayName, accountNameColumns } from "../ai-accounts/name";
 import { replyRefusal } from "../ai-accounts/reply";
 import { accountServes } from "../ai-accounts/serves";
@@ -33,7 +35,7 @@ import { fetchesCli } from "../cli-fetch";
 import type { CodeSessionContext } from "../code-sessions";
 import type { ModelGateway } from "../gateway";
 import type { MachineStatus } from "../machine-hub";
-import { lentOfflineText, lentOnlyOffline, maintenanceWords, pausedMessage } from "../machines";
+import { lentOfflineText, maintenanceWords, pausedMessage } from "../machines";
 import { missionTurnFor } from "../missions-engine";
 import {
   isRightHand,
@@ -43,6 +45,7 @@ import {
   rightHandStandIn,
   thinkingAgent,
 } from "../right-hand";
+import { inConversationRun } from "../run-scope";
 import { runState } from "../run-state";
 import { runnerUpdateWay } from "../runner-update";
 import type { AgentRun } from "../runs";
@@ -126,7 +129,7 @@ export async function recordRunBrain(db: Executor, runId: string, kind: BrainKin
 const planLimits = new Map<string, { until: number | null; seen: number }>();
 /** No account: the computer's own sign-in. Each account (ADR 0041) has its own plan, so its own limit. */
 const limitKey = (machineId: string, kind: BrainKind, accountId?: string) =>
-  `${machineId}:${kind}:${accountId ?? "own"}`;
+  `${machineId}:${kind}:${accountId ?? OWN_SIGN_IN}`;
 
 /** How long a limit with no known reset holds after it was seen: then a turn asks the plan again. */
 export const UNKNOWN_LIMIT_MS = 30 * 60_000;
@@ -157,6 +160,18 @@ export function clearPlanLimits() {
 }
 
 /**
+ * What of a stored reading may hold a run back before a turn asks the plan. A window read too long ago (`windowStale`)
+ * may have reset early: it never does. Nor does a month while the plan's 5 hours and week were read with room and
+ * nothing was refused: the plan may well take the turn, and a refusal holds then (`notePlanLimit`, `limited`).
+ */
+export function gatingUsage(usage: PlanUsage, now = Date.now()): PlanUsage {
+  const short = planWindows(usage, now).filter((w) => w.kind === "five_hour" || w.kind === "seven_day");
+  const room = usage.limited !== true && short.length > 0 && short.every((w) => !w.stale && w.used < 100);
+  const windows = usage.windows.filter((w) => !windowStale(usage, w, now) && !(room && w.kind === "monthly"));
+  return windows.length === usage.windows.length ? usage : { ...usage, windows };
+}
+
+/**
  * When the binding window of a stored reading resets (ms): the latest reset of its full windows, else (a refusal
  * known only from its words, no window full) the first window reset after the reading, while it is still ahead.
  * Later windows didn't refuse anything: once that first reset passed, a turn asks the plan again. Null: none known.
@@ -166,24 +181,45 @@ export function clearPlanLimits() {
  */
 export function bindingReset(usage: PlanUsage | null | undefined, now = Date.now()): number | null {
   if (!usage) return null;
-  const { until } = planState(usage, now);
+  const read = gatingUsage(usage, now);
+  const { until } = planState(read, now, false);
   if (until) return Date.parse(until);
-  const at = Date.parse(usage.at);
-  const resets = usage.windows.flatMap((w) => (w.resetsAt ? [Date.parse(w.resetsAt)] : []));
+  const at = Date.parse(read.at);
+  const resets = read.windows.flatMap((w) => (w.resetsAt ? [Date.parse(w.resetsAt)] : []));
   if (resets.some((r) => r <= at)) return null;
   const first = Math.min(...resets.filter((r) => r > at));
   return first > now && Number.isFinite(first) ? first : null;
 }
 
 /**
- * Whether a stored reading says the plan is at its limit now (`planState`), and until when (null: unknown).
+ * Whether a turn at the plan's limit may go on into what the plan's owner pays at its maker (`extraUsageLeft`), for an
+ * agent that may spend it (`paysExtraUsage`). Codex on a runner that doesn't read credits yet: with a window full only
+ * a turn tells whether there are some, so one is tried, and its refusal holds (`notePlanLimit`).
+ */
+export const paidUsageOpen = (kind: BrainKind, usage: PlanUsage | null | undefined, now = Date.now()) =>
+  Boolean(usage) &&
+  usage?.limited !== true &&
+  (extraUsageLeft(usage) || (creditsUnknown(kind, usage) && planState(usage as PlanUsage, now).state === "limited"));
+
+/** A ChatGPT plan's reading from a runner that doesn't say its credits, on a sign-in whose owner turned them on. */
+export const creditsUnknown = (kind: BrainKind, usage: PlanUsage | null | undefined) =>
+  kind === "codex" && usage?.creditsOn === true && usage.credits === undefined;
+
+/** A turn on this sign-in was refused for its limit, seen by this process, and that still holds. */
+export function planRefusedHere(machineId: string, kind: BrainKind, accountId?: string, now = Date.now()) {
+  return limitSeen(limitKey(machineId, kind, accountId), now) !== null;
+}
+
+/**
+ * Whether a stored reading says the plan's own windows are at their limit now (`planState` of `gatingUsage`), and until
+ * when (null: unknown).
  * A limit with no known reset holds for `UNKNOWN_LIMIT_MS` after its reading, and never past a window's reset.
  */
 export function storedPlanLimit(
   usage: PlanUsage | null | undefined,
   now = Date.now(),
 ): { until: number | null } | null {
-  if (!usage || planState(usage, now).state !== "limited") return null;
+  if (!usage || planState(gatingUsage(usage, now), now, false).state !== "limited") return null;
   const until = bindingReset(usage, now);
   if (until !== null) return { until };
   const at = Date.parse(usage.at);
@@ -193,12 +229,19 @@ export function storedPlanLimit(
   return Number.isFinite(at) && now - at < UNKNOWN_LIMIT_MS && !resetSince ? { until: null } : null;
 }
 
-/** The plan limit of this sign-in now, from this process's cache or the stored reading. */
-function planLimitNow(key: string, usage: PlanUsage | null | undefined, now: number) {
+function limitSeen(key: string, now: number) {
   const seen = planLimits.get(key);
-  const cached = seen && (seen.until !== null ? seen.until > now : now - seen.seen < UNKNOWN_LIMIT_MS) ? seen : null;
+  return seen && (seen.until !== null ? seen.until > now : now - seen.seen < UNKNOWN_LIMIT_MS) ? seen : null;
+}
+
+/**
+ * The plan limit of this sign-in now, from this process's cache or the stored reading. `goesOn`: past its full windows
+ * into paid usage (`paidUsageOpen`), so only a refusal is a limit.
+ */
+function planLimitNow(key: string, usage: PlanUsage | null | undefined, now: number, goesOn: boolean) {
+  const cached = limitSeen(key, now);
   const stored = storedPlanLimit(usage, now);
-  if (!cached && !stored) return null;
+  if (!cached && (!stored || goesOn)) return null;
   return { until: cached?.until ?? stored?.until ?? null };
 }
 
@@ -212,8 +255,11 @@ export function planLimitOf(
   accountId: string | undefined,
   usage: PlanUsage | null | undefined,
   now = Date.now(),
+  /** The agent may spend what the plan's owner pays (`paysExtraUsage`). */
+  mayPay = false,
 ): { until: number | null } | null {
-  return planLimitNow(limitKey(machineId, kind, accountId), usage, now);
+  const goesOn = mayPay && usage?.limited !== true && extraUsageLeft(usage);
+  return planLimitNow(limitKey(machineId, kind, accountId), usage, now, goesOn);
 }
 
 /** The account's windows a refusal's words may name that come back on a fixed day for each model too (OpenCode Go's week and month). */
@@ -366,10 +412,12 @@ export interface BrainUnavailability {
   /** A `plan_limit` that is one model's (`refusalScope`), not the account's. */
   scope?: ModelScope;
   /**
-   * `lent_offline` (ADR 0237, amendment 2026-11-27 c): the computer whose internet its agents use only, offline. The
-   * run waits for that one, not for its own computer.
+   * `lent_offline`, `lent_stalled` (ADR 0237, amendment 2026-11-27 c): the computer whose internet its agents use
+   * only, offline or passing nothing on. The run waits for that one, not for its own computer.
    */
   lent?: { machineId: string; name: string };
+  /** `lent_*`, `no_internet`: the cut-off as `agentsReach` says it, which the wait, its line and the apps read. */
+  reach?: CutOff;
 }
 
 /**
@@ -390,6 +438,8 @@ export function computerBrainUnavailable(
   usage?: PlanUsage | null,
   /** The model the turn would run (`BrainPlan.model`): on a plan whose models have their own limits, its own counts. */
   model?: string,
+  /** The turn may spend what the plan's owner pays past its windows (`paysExtraUsage`). */
+  mayPay = false,
 ): BrainUnavailability | null {
   if (kind === "model") return null;
   const name = BRAIN_NAMES[kind];
@@ -411,7 +461,8 @@ export function computerBrainUnavailable(
       message: `${name}${status ? ` on ${status.name}` : ""} would think with a plan that isn't the agent's owner's.`,
     };
   }
-  const limited = planLimitNow(limitKey(machineId, kind, account?.id), usage, now);
+  const goesOn = mayPay && paidUsageOpen(kind, usage, now);
+  const limited = planLimitNow(limitKey(machineId, kind, account?.id), usage, now, goesOn);
   if (limited) {
     return {
       code: "plan_limit",
@@ -545,7 +596,13 @@ export const UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
   "plan_unattended",
   "tools_not_locked",
   "lent_offline",
+  "lent_stalled",
+  // Its computer can't reach the internet (`agentsReach` `ours` / `own`): it waits for it, never a provider outage.
+  "no_internet",
 ]);
+
+/** Waits for the internet (`agentsReach`): said as no internet, never as the AI or the computer failing. */
+export const NO_INTERNET_CODES: ReadonlySet<string> = new Set(["lent_offline", "lent_stalled", "no_internet"]);
 
 /**
  * Unavailable codes that mean the computer brain has nothing to think with (no computer, its command-line
@@ -564,14 +621,47 @@ export const NO_AI_CODES: ReadonlySet<string> = new Set([
   "devin_missing",
 ]);
 
-/** `lent_offline` while the computer `orgId`'s agents use only the internet of is offline (`lentOnlyOffline`). */
-async function lentUnavailable(
-  deps: Parameters<typeof lentOnlyOffline>[0],
-  orgId: string,
-): Promise<BrainUnavailability | null> {
-  const lent = await lentOnlyOffline(deps, orgId).catch(() => null);
-  return lent ? { code: "lent_offline", message: lentOfflineText(lent.name), lent } : null;
+/** What an agent reads (the run's step, the line's English body) when its computer has no internet. */
+export function reachText(cut: CutOff): string {
+  if (cut.cause === "lent_offline" || cut.cause === "lent_stalled")
+    return lentOfflineText(cut.computer, cut.cause === "lent_stalled");
+  return cut.cause === "ours"
+    ? "No internet: this computer's connection dropped and is reconnecting by itself."
+    : `No internet: ${cut.computer} has no internet, so its AI can't be reached.`;
 }
+
+/**
+ * Why `machineId`'s agents can't reach the internet (`agentsReach`) as a computer brain's refusal: `lent_offline` /
+ * `lent_stalled` while the computer its agents use only the internet of carries nothing, `no_internet` while our side
+ * is reconnecting the workspace's computer (`ours`) or a turn's CLI failed on a local network error (`failure`).
+ * Null: it reaches the internet.
+ */
+export async function reachUnavailable(
+  deps: Parameters<typeof agentsReach>[0],
+  orgId: string,
+  machineId: string,
+  failure?: Parameters<typeof agentsReach>[3],
+  kind?: string,
+): Promise<BrainUnavailability | null> {
+  const reach = await agentsReach(deps, orgId, machineId, failure, { preflight: !failure, kind }).catch(() => null);
+  if (!reach || reach.ok) return null;
+  const lent = reach.cause === "lent_offline" || reach.cause === "lent_stalled";
+  return {
+    code: lent ? reach.cause : "no_internet",
+    message: reachText(reach),
+    ...(lent ? { lent: { machineId: reach.machineId, name: reach.computer } } : {}),
+    reach,
+  };
+}
+
+/**
+ * Before a turn, only a cut nothing on the computer itself would change holds it: a lent one, or ours. A stall
+ * (`lent_stalled`) and ours hold it only while the borrowing computer is awake: asleep, the turn wakes it and tries (only
+ * its own connections try the lender again), and a waking computer's quiet grace never reads as reconnecting. Its CLI
+ * failing then waits all the same (`reachCutOff` in the executor).
+ */
+const reachNow = (cut: BrainUnavailability | null, status: Pick<MachineStatus, "online" | "standby">) =>
+  cut && cut.code !== "lent_offline" && (!status.online || status.standby) ? null : cut;
 
 /** What the engine runs a turn with. */
 export interface BrainPlan {
@@ -760,6 +850,7 @@ async function sessionFor(
   let notPickedUp: string[] | undefined;
   if (!options.fresh && !run.background) {
     const { agentRuns, agentRunSteps, usageRecords, messages } = schema;
+    const threadId = conversation === run.channelId ? null : conversation;
     const [last] = await db
       .select({
         id: agentRuns.id,
@@ -795,8 +886,7 @@ async function sessionFor(
           eq(agentRuns.orgId, run.orgId),
           eq(agentRuns.agentId, run.agentId),
           eq(agentRuns.channelId, run.channelId),
-          // A flat conversation (a DM) is the channel itself; a thread is its root.
-          ...(conversation === run.channelId ? [] : [eq(agentRuns.threadRootId, conversation)]),
+          inConversationRun(sql`${agentRuns}`, threadId),
           isNotNull(agentRuns.brainSessionId),
           ne(agentRuns.id, run.id),
           // Never a session a run still going on uses (a paused long job picks up there, ADR 0118), nor background
@@ -814,12 +904,13 @@ async function sessionFor(
           sql`not exists (select 1 from ${usageRecords} u5 where u5.org_id = "agent_runs"."org_id"
             and u5.run_id = "agent_runs"."id" and u5.provider = ${kind} and u5.brain_account_id is not null
             and u5.brain_account_id is distinct from ${accountId}::uuid)`,
-          // Never a session background work thought in (a routine's: it was told to answer NO_REPLY, and a
-          // conversation that picked it up answered that). Any run that shared it counts, older rows too.
+          // A session may already contain another conversation (e.g. a turn moved to a hand-off thread) or a
+          // routine told to answer NO_REPLY. Check every run that shared it, even when the latest one fits.
           sql`not exists (select 1 from ${agentRuns} r2
             where r2.org_id = "agent_runs"."org_id" and r2.agent_id = "agent_runs"."agent_id"
               and r2.brain_session_id = "agent_runs"."brain_session_id"
-              and (r2.background or exists (select 1 from ${messages} m
+              and (r2.channel_id <> "agent_runs"."channel_id" or not ${inConversationRun(sql`r2`, threadId)}
+                or r2.background or exists (select 1 from ${messages} m
                 where m.org_id = r2.org_id and m.id = r2.trigger_message_id and m.meta->'routine' is not null)))`,
         ),
       )
@@ -903,12 +994,15 @@ export async function resolveBrain(
   const place = mission?.session ? null : (options.codeSession?.place ?? null);
   const machineId = mission?.session?.machineId ?? place?.machineId ?? agent.machineId ?? null;
   // Read alongside, so no turn waits for it: kept only where that computer borrows a person's internet.
-  const lent =
-    machineId && deps.machines ? lentUnavailable({ db: deps.db, machines: deps.machines }, agent.orgId) : null;
-  const [status, account] = await Promise.all([
-    machineId && deps.machines ? deps.machines.status(machineId).catch(() => null) : null,
-    brainAccountFor(deps.db, agent, kind, machineId),
-  ]);
+  const statusNow = machineId && deps.machines ? deps.machines.status(machineId).catch(() => null) : null;
+  const machines = deps.machines;
+  const reach =
+    machineId && machines
+      ? Promise.resolve(statusNow).then((s) =>
+          reachUnavailable({ db: deps.db, machines }, agent.orgId, machineId, undefined, s?.kind),
+        )
+      : null;
+  const [status, account] = await Promise.all([statusNow, brainAccountFor(deps.db, agent, kind, machineId)]);
   const usage =
     machineId && deps.machines
       ? await storedPlanUsage(deps.db, agent.orgId, machineId, kind, account?.id).catch(() => null)
@@ -935,9 +1029,11 @@ export async function resolveBrain(
           usage,
           // "Automático" runs another model where the one it maps to is held (`autoPlanModel`).
           isAutoModel(runs) ? autoPlanModel(account?.provider, runs, usage) : runs,
+          (await import("../usage-pause")).paysExtraUsage(agent, person),
         )) ??
-    // Its computer's agents use only a person's computer's internet, offline now: its CLI can't reach its AI.
-    (status?.kind === "managed" || status?.kind === "host" ? await lent : null);
+    // Its computer's agents have no internet now (a lent one carries nothing, or ours reconnects): its CLI can't reach
+    // its AI. A cut only its own CLI failing tells (`own`) isn't known before a turn.
+    (status?.kind === "managed" || status?.kind === "host" ? reachNow(await reach, status) : null);
   // The right hand's plan can't think now: another plan or the workspace's key thinks for it (ADR 0137 §7, amended
   // 2026-11-15). Not while its computer is coming back (`computerBackSoon` waits for it, as `agentAiState` says):
   // one in standby, which the run wakes, or one gone less than the outage grace (a server restart, its runner redialing).

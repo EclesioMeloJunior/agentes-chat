@@ -109,10 +109,10 @@ describe("route guards", () => {
     expect(screen().getByRole("heading", { level: 1, name: "Threads" })).toBeTruthy();
     expect(document.querySelector(".ac-pagehead__meta")?.textContent).toBe("Assuntos que saíram dos canais e das DMs.");
     expect(screen().getByText("Cada assunto na sua própria conversa")).toBeTruthy();
-    // All teaches how a thread starts; the other tabs only say they're empty and lead back to All.
-    expect(document.querySelector(".ac-empty__text")?.textContent).toBe(
-      "Responda a uma mensagem para abrir uma thread, e o canal continua limpo.",
-    );
+    // Nothing to search or filter yet: the empty state alone under the tabs.
+    expect(screen().queryByPlaceholderText("Buscar threads")).toBeNull();
+    // All says it in its title alone; the other tabs only say they're empty and lead back to All.
+    expect(document.querySelector(".ac-empty__text")).toBeNull();
     cleanup();
     for (const [tab, title] of [
       ["working", "Nenhum agente trabalhando agora"],
@@ -173,10 +173,10 @@ describe("route guards", () => {
     expect(screen().getByRole("button", { name: /^Conta: / })).toBeTruthy();
   });
 
-  test("under the person's name only their status line: no budget bar (ADR 0084)", async () => {
+  test("my face's tile shows no budget (ADR 0084)", async () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi() });
     await settle();
-    expect(document.querySelector(".sidebar__user .sidebar__usage")).toBeNull();
-    expect(document.querySelector(".sidebar__user")?.textContent).not.toContain("26%");
+    expect(document.querySelector(".sidebar__me-tile .sidebar__usage")).toBeNull();
+    expect(document.querySelector(".sidebar__me-tile")?.textContent).not.toContain("26%");
   });
 });

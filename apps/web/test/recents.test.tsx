@@ -64,6 +64,28 @@ const places: RecentPlace[] = [
   base,
 ];
 
+test("folding recent places leaves See all available, remembers the fold and restores the rows", async () => {
+  const state = seedState();
+  state.recents = places;
+  const mount = async () => {
+    await renderApp(`/org/${ORG_ID}/home`, { api: createFakeApi(state) });
+    await settle(6);
+    return within(screen().getByRole("region", { name: "Continuar de onde parou" }));
+  };
+  const name = "Continuar de onde parou";
+  const card = await mount();
+  const toggle = card.getByRole("button", { name, expanded: true });
+  await act(async () => fireEvent.click(toggle));
+  expect(card.queryByRole("list")).toBeNull();
+  expect(card.getByRole("button", { name: "Ver tudo" })).toBeTruthy();
+  cleanup();
+  const again = await mount();
+  const expand = again.getByRole("button", { name, expanded: false });
+  expect(again.queryByRole("list")).toBeNull();
+  await act(async () => fireEvent.click(expand));
+  expect(again.getAllByRole("listitem")).toHaveLength(3);
+});
+
 test("Início's card and ⌘K list where I was; a place opens where it lives", async () => {
   const state = seedState();
   state.recents = places;
@@ -141,6 +163,19 @@ describe("opening the app on another device", () => {
     await opening({ page: "channel", channelId: GENERAL_ID });
     await settle(6);
     expect(toast()).not.toContain("Você estava em");
+  });
+
+  test("a page reached straight (a link, a connected app's return, a reload) never says where I was", async () => {
+    for (const path of [`/org/${ORG_ID}/c/${GENERAL_ID}`, `/org/${ORG_ID}/settings/connectors?connected=stripe`]) {
+      showWorkspace(null);
+      const state = seedState();
+      state.recents = places;
+      if (state.me?.organizations[0]) state.me.organizations[0].start = { page: "channel", channelId: GENERAL_ID };
+      await renderApp(path, { api: createFakeApi(state) });
+      await settle(6);
+      expect(toast()).not.toContain("Você estava em");
+      cleanup();
+    }
   });
 
   test("opened on Início, no toast: the card there says it", async () => {

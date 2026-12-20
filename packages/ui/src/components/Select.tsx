@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { cx } from "../cx";
 import { movesByKeys, trackInput } from "../device";
 import { EDGE_ROOM } from "../floating";
+import { usePullToFit } from "../hooks/usePullToFit";
 import { Icon } from "../icons/Icon";
 import { useFieldControl } from "./Field";
 
@@ -36,6 +37,8 @@ export interface SelectProps<V extends string = string> {
   "aria-describedby"?: string;
   placeholder?: string;
   size?: "md" | "sm";
+  /** Grow with the chosen label when it needs a second line, as a button with `wrap` does. */
+  wrap?: boolean;
   disabled?: boolean;
   className?: string;
   /** Accessible name of the listbox; defaults to `aria-label`. */
@@ -70,6 +73,9 @@ function renderItems<V extends string>(items: SelectOption<V>[], all: typeof ite
 
 function SelectItem<V extends string>({ option: o }: { option: SelectOption<V> }) {
   const hintId = `hint${useId().replace(/[^\w-]/g, "")}`;
+  // Radix names the option from ItemText alone. Keep the example and help available as its description.
+  const descriptionId = o.description ? `${hintId}-desc` : undefined;
+  const describedBy = [descriptionId, o.hint && hintId].filter(Boolean).join(" ");
   const mark = useRef<HTMLSpanElement>(null);
   // Where the ⓘ is while its note shows: the list scrolls and clips, so the note is drawn over the page, above it.
   const [at, setAt] = useState<DOMRect | null>(null);
@@ -85,9 +91,9 @@ function SelectItem<V extends string>({ option: o }: { option: SelectOption<V> }
       value={toRadix(o.value)}
       disabled={o.disabled}
       className="ac-menu__item"
+      aria-describedby={describedBy || undefined}
       {...(o.hint
         ? {
-            "aria-describedby": hintId,
             onFocus: () => (movesByKeys() ? show() : undefined),
             onBlur: hide,
           }
@@ -100,7 +106,11 @@ function SelectItem<V extends string>({ option: o }: { option: SelectOption<V> }
       )}
       <span className="ac-menu__label">
         <RSelect.ItemText>{o.label}</RSelect.ItemText>
-        {o.description && <span className="ac-menu__desc">{o.description}</span>}
+        {o.description && (
+          <span className="ac-menu__desc" id={descriptionId}>
+            {o.description}
+          </span>
+        )}
       </span>
       {o.hint && (
         <span
@@ -176,6 +186,7 @@ export function Select<V extends string = string>({
   id,
   placeholder,
   size = "md",
+  wrap = false,
   disabled,
   className,
   listLabel,
@@ -186,8 +197,10 @@ export function Select<V extends string = string>({
 }: SelectProps<V>) {
   const wiring = useFieldControl({ id });
   const chosen = options.find((o) => o.value === value);
+  // Its options whole where the window holds them, as `Menu`'s: on the other side, else over the trigger.
+  const fit = usePullToFit("--radix-select-content-available-height", { scroller: "[data-radix-select-viewport]" });
   return (
-    <div className={cx("ac-select", size === "sm" && "ac-select--sm", className)}>
+    <div className={cx("ac-select", size === "sm" && "ac-select--sm", wrap && "ac-select--wrap", className)}>
       <RSelect.Root
         // A value none of the options has (a list still loading, an option gone) is nothing chosen to Radix ("", its
         // placeholder): passed as it is, Radix shows that value with no item to draw it, an empty box.
@@ -219,9 +232,11 @@ export function Select<V extends string = string>({
         </RSelect.Trigger>
         <RSelect.Portal>
           <RSelect.Content
+            ref={fit.ref}
             className="ac-menu ac-menu--select"
             position="popper"
-            sideOffset={4}
+            side={fit.side}
+            sideOffset={4 - fit.pull}
             collisionPadding={EDGE_ROOM}
             align={align}
             aria-label={listLabel ?? rest["aria-label"]}

@@ -1,25 +1,20 @@
 import {
+  allSurfaces,
   confirmLink,
-  decideOnSurfacePage,
-  emailPinLink,
+  linkSurface,
   listLinks,
   mintLinkCode,
-  openSurfacePage,
   removeLink,
   requireSurface,
-  type SurfacePageView,
-  setMySurfacePin,
+  type SurfaceConfig,
   setNudge,
-  setPinFromEmail,
-  sha256,
   surfaceAllowed,
   surfaceOn,
+  surfaceWorkspaces,
+  switchLinkWorkspace,
   undoSurfaceLink,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
-import type { Context } from "hono";
-import { getCookie, setCookie } from "hono/cookie";
-import { sessionUser } from "../../auth";
 import { requestLimitIp } from "../../http/client-ip";
 import { apiError, errorResponse } from "../../http/errors";
 import {
@@ -39,57 +34,10 @@ const tags = ["Account"];
 const CODES_PER_HOUR = { limit: 10, windowMs: 3_600_000 };
 /** As "This wasn't me": room for a few retries, never for guessing a token. */
 const UNDO_PER_IP = { limit: 10, windowMs: 10 * 60_000 };
-/** A page reloads and decides a few times; its PIN has its own lock (three wrong ones). */
-const PAGE_PER_IP = { limit: 30, windowMs: 10 * 60_000 };
-const PIN_EMAILS_PER_IP = { limit: 3, windowMs: 3_600_000 };
-/** Setting the PIN in the app: each one is a slow hash. */
-const PIN_SETS_PER_USER = { limit: 10, windowMs: 10 * 60_000 };
-const Pin = z
+const Digits = z
   .string()
-  .regex(/^\d{6}$/)
-  .openapi({ description: "Six digits." });
-
-const PageToken = z.object({ token: z.string().min(16).max(200) });
-const SurfacePage = z
-  .object({
-    kind: z.enum(["confirm", "screen", "control"]),
-    expiresAt: z.string(),
-    surface: z.string(),
-    orgId: z.uuid().openapi({ description: "The approval's workspace: its settings choose the PIN in the app." }),
-    pin: z.object({
-      set: z.boolean().openapi({ description: "False: approving waits until the PIN is chosen somewhere trusted." }),
-      lockedUntil: z.string().nullable(),
-      canChoose: z.boolean().openapi({
-        description:
-          "None set and this browser is signed in as the person: approving here chooses it. A page link alone never does.",
-      }),
-      resetByEmail: z.boolean().openapi({
-        description: "This server sends email and the address is verified, so a link to choose the PIN can be emailed.",
-      }),
-    }),
-    approval: z
-      .object({
-        id: z.uuid(),
-        tool: z.string(),
-        params: z.record(z.string(), z.unknown()),
-        title: z.string(),
-        detail: z.string(),
-        why: z.string().nullable(),
-        kind: z.string(),
-        titleParams: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
-        status: z.string(),
-        canDecide: z.boolean(),
-        approverLabel: z.string().nullable(),
-      })
-      .nullable(),
-  })
-  .openapi("SurfacePage");
-const pageGone = errorResponse(
-  "Ran out, its link ended, or no longer visible (`surface.page_gone`); opened in another browser (`surface.page_elsewhere`, 403)",
-);
-
-/** The cookie that binds one page link to the browser that opened it first. */
-const pageCookie = (token: string) => `surface_page_${sha256(token).slice(0, 16)}`;
+  .regex(/^\d{2}$/)
+  .openapi({ description: "Two digits." });
 
 const hour = z.number().int().min(0).max(23);
 const Nudge = z
@@ -110,15 +58,41 @@ const SurfaceLink = z
       .nullable()
       .openapi({ description: "What the surface shows of the sender: shown, never trusted." }),
     profileName: z.string().nullable().openapi({ description: "The sender's own name on the surface. Untrusted." }),
+    avatarUrl: z.string().nullable().openapi({
+      description:
+        "The sender's picture on the surface (`https://`), loaded directly with no referrer. Null: none was sent, show initials.",
+    }),
     orgId: z.uuid().nullable(),
     orgName: z.string().nullable(),
     createdAt: z.string(),
     confirmedAt: z.string().nullable(),
     expiresAt: z.string().nullable().openapi({ description: "Pending only: when it stops counting (10 minutes)." }),
-    pinSet: z.boolean().openapi({ description: "A PIN confirms actions asked from the surface (ADR 0226)." }),
+    asked: z.boolean().openapi({
+      description:
+        "Pending only: asked for from the surface by my email address. Confirming takes the two digits its chat shows.",
+    }),
+    shared: z.boolean().openapi({
+      description:
+        "The same sender is linked to another account too, never said which. Pending: confirming adds mine beside it. Active: unlinking ends only mine.",
+    }),
     nudge: Nudge,
   })
   .openapi("SurfaceLink");
+
+const Workspaces = z.array(z.object({ orgId: z.uuid(), name: z.string() }));
+const Surface = z
+  .object({
+    id: z.string().openapi({ description: "The surface's id: what a message's `meta.via.surface` names." }),
+    name: z.string(),
+    reply: z.enum(["chat", "app"]).openapi({
+      description:
+        "Where the assistant's answers to what I send from there are read: `chat` on the surface (with the unread nudge), `app` here alone (a public place, ADR 0322).",
+    }),
+    allowed: z.boolean().openapi({ description: "Whether I may link it: decides whether the apps offer its row." }),
+    links: z.array(SurfaceLink),
+    workspaces: Workspaces,
+  })
+  .openapi("Surface");
 
 const LinkParams = z.object({ id: z.uuid().openapi({ param: { name: "id", in: "path" } }) });
 const off = errorResponse("Outside chat surfaces are off on this server (`surface.off`)");
@@ -138,6 +112,14 @@ export function surfaceRoutes(deps: AppDeps) {
     pubsub: adapters.pubsub,
     publicUrl: adapters.email.delivers === true ? deps.config.PUBLIC_URL : null,
   };
+  /**
+   * The link's surface (the chat surface for a link that isn't theirs) is one the person may not link now
+   * (`SURFACE_ONLY`, a surface's `only`).
+   */
+  const notAllowed = async (user: { id: string; email: string }, linkId: string) => {
+    const surface: SurfaceConfig | null = (await linkSurface(db, user.id, linkId)) ?? surfaceOn();
+    return surface !== null && !surfaceAllowed(user.email, surface);
+  };
 
   app.openapi(
     createRoute({
@@ -145,15 +127,17 @@ export function surfaceRoutes(deps: AppDeps) {
       path: "/me/surface-links",
       tags,
       security,
-      summary: "The outside chat surface this server bridges to, whether I may link it, and my links",
+      summary: "The outside chat surfaces this server bridges to, whether I may link each, and my links",
       description:
-        "`surface` is null and `allowed` false when the bridge is off. `allowed` decides whether the apps offer linking. `links`: active first, then pending ones younger than 10 minutes.",
+        "`surfaces`: one entry per surface (ADR 0322), each with whether I may link it (`allowed`, which decides whether the apps offer its row), my links on it (active first, then pending ones younger than 10 minutes) and, with an active link, the workspaces it can answer in (mine, whose assistant may talk to me), which are the ones `PUT /me/surface-links/{id}/workspace` takes. `surface`, `allowed`, `links` and `workspaces` repeat the entry of the surface whose replies are read there, for apps from before: `surface` is null and `allowed` false when there is none.",
       responses: {
         200: json(
           z.object({
+            surfaces: z.array(Surface),
             surface: z.object({ name: z.string() }).nullable(),
             allowed: z.boolean(),
             links: z.array(SurfaceLink),
+            workspaces: Workspaces,
           }),
         ),
         401: errors[401],
@@ -161,10 +145,31 @@ export function surfaceRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const user = c.get("user");
-      const surface = surfaceOn();
-      if (!surface) return c.json({ surface: null, allowed: false, links: [] }, 200);
+      const entries = [];
+      // Only a linked account chooses where it is answered, so only it pays for the list, once.
+      let workspaces: { orgId: string; name: string }[] | null = null;
+      for (const surface of allSurfaces()) {
+        const links = await listLinks(db, user.id, surface);
+        const linked = links.some((l) => l.status === "active");
+        if (linked) workspaces ??= await surfaceWorkspaces(db, user.id);
+        entries.push({
+          id: surface.id,
+          name: surface.name,
+          reply: surface.reply ?? ("chat" as const),
+          allowed: surfaceAllowed(user.email, surface),
+          links,
+          workspaces: linked ? (workspaces ?? []) : [],
+        });
+      }
+      const chat = entries.find((e) => e.id === surfaceOn()?.id);
       return c.json(
-        { surface: { name: surface.name }, allowed: surfaceAllowed(user.email), links: await listLinks(db, user.id) },
+        {
+          surfaces: entries,
+          surface: chat ? { name: chat.name } : null,
+          allowed: chat?.allowed ?? false,
+          links: chat?.links ?? [],
+          workspaces: chat?.workspaces ?? [],
+        },
         200,
       );
     },
@@ -178,8 +183,11 @@ export function surfaceRoutes(deps: AppDeps) {
       security,
       summary: "A code to type on the outside chat surface, linking it to me in this workspace",
       description:
-        "Works for 10 minutes, once; earlier codes keep working until they expire. `openUrl` opens the surface with the code typed.",
-      request: { params: OrgParams },
+        "Works for 10 minutes, once, on that surface alone; earlier codes keep working until they expire. `openUrl` opens the surface with the code typed. `surface`: one of `GET /me/surface-links`'s `surfaces[].id`; left out, the surface whose replies are read there.",
+      request: {
+        params: OrgParams,
+        body: { ...body(z.object({ surface: z.string().max(32).optional() })), required: false },
+      },
       responses: {
         201: json(z.object({ code: z.string(), openUrl: z.string(), expiresAt: z.string() })),
         401: errors[401],
@@ -192,14 +200,14 @@ export function surfaceRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId } = c.req.valid("param");
       const user = c.get("user");
-      requireSurface();
-      if (!surfaceAllowed(user.email)) {
+      const surface = requireSurface(c.req.valid("json")?.surface);
+      if (!surfaceAllowed(user.email, surface)) {
         return apiError(c, 403, "surface.not_allowed", "Linking isn't open to this account yet");
       }
       if (!(await adapters.rateLimiter.consume(`surface-code:${user.id}`, CODES_PER_HOUR)).allowed) {
         return apiError(c, 429, "rate_limited", "Too many codes. Try again later.");
       }
-      const minted = await mintLinkCode(db, user.id, orgId);
+      const minted = await mintLinkCode(db, user.id, orgId, surface);
       return c.json({ ...minted, expiresAt: minted.expiresAt.toISOString() }, 201);
     },
   );
@@ -212,25 +220,60 @@ export function surfaceRoutes(deps: AppDeps) {
       security,
       summary: "Confirm a pending link: the sender it shows is me",
       description:
-        "Replaces my other link (or moves this sender's link to the pending one's workspace). The surface then says the link is active.",
-      request: { params: LinkParams },
+        "Replaces my other link (or moves this sender's link to the pending one's workspace). The surface then says the link is active. A sender linked to other accounts (`shared`) keeps those links, up to 5 accounts in all, and each of those accounts is told that another one was linked to the same sender. A link that was `asked` for from the surface takes `digits`, the two its chat shows, in one try. They are checked against every request of mine still waiting, each of which they spend: the one whose digits they are is confirmed, even when it is not `{id}`, and the answer is that link. None: every request ends. Several: every request ends too, and the sender asks again.",
+      request: { params: LinkParams, body: body(z.object({ digits: Digits.optional() })) },
       responses: {
         200: json(SurfaceLink),
-        401: errors[401],
+        ...errors,
         404: errorResponse(
-          "Not mine, not pending or older than 10 minutes (`surface.link_gone`), or off (`surface.off`)",
+          "Not mine, not pending, older than 10 minutes, or sent digits it was not asked for (`surface.link_gone`), or off (`surface.off`)",
         ),
-        403: errorResponse("Not among who may link now (`surface.not_allowed`)"),
-        409: errorResponse("`surface.taken`, `surface.no_workspace` or `surface.no_assistant`"),
+        403: errorResponse(
+          "Not among who may link now (`surface.not_allowed`), or wrong digits, which end the request (`surface.digits_wrong`)",
+        ),
+        409: errorResponse(
+          "The sender is linked to 5 other accounts already (`surface.accounts_full`), `surface.no_workspace`, `surface.no_assistant`, an asked link sent without digits (`surface.digits_needed`), or digits that two waiting requests share, which end them all (`surface.digits_shared`)",
+        ),
       },
     }),
     async (c) => {
       const { id } = c.req.valid("param");
       const user = c.get("user");
-      if (surfaceOn() && !surfaceAllowed(user.email)) {
+      if (allSurfaces().length === 0) requireSurface();
+      if (await notAllowed(user, id)) {
         return apiError(c, 403, "surface.not_allowed", "Linking isn't open to this account yet");
       }
-      return c.json(await confirmLink(linkDeps, user.id, id), 200);
+      return c.json(await confirmLink(linkDeps, user.id, id, c.req.valid("json").digits), 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "put",
+      path: "/me/surface-links/{id}/workspace",
+      tags,
+      security,
+      summary: "Choose the workspace my link on the outside chat surface answers in",
+      description:
+        "One of my workspaces whose assistant may talk to me. The link stays as it is: its nudge and its sender. What I write on the surface from now on goes there.",
+      request: { params: LinkParams, body: body(z.object({ orgId: z.uuid() })) },
+      responses: {
+        200: json(SurfaceLink),
+        ...errors,
+        403: errorResponse("Not among who may link now (`surface.not_allowed`)"),
+        404: errorResponse("Not my active link (`surface.link_gone`), or off (`surface.off`)"),
+        409: errorResponse("`surface.no_workspace` or `surface.no_assistant`"),
+      },
+    }),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      const user = c.get("user");
+      if (allSurfaces().length === 0) requireSurface();
+      if (await notAllowed(user, id)) {
+        return apiError(c, 403, "surface.not_allowed", "Linking isn't open to this account yet");
+      }
+      const { view } = await switchLinkWorkspace(linkDeps, { userId: user.id }, id, c.req.valid("json").orgId);
+      return c.json(view, 200);
     },
   );
 
@@ -264,6 +307,7 @@ export function surfaceRoutes(deps: AppDeps) {
       tags,
       security,
       summary: "Cancel a pending link or unlink an active one",
+      description: "Only my own link ends: another account linked to the same sender stays linked.",
       request: { params: LinkParams },
       responses: {
         ...noContent,
@@ -273,37 +317,8 @@ export function surfaceRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { id } = c.req.valid("param");
-      requireSurface();
+      if (allSurfaces().length === 0) requireSurface();
       await removeLink(linkDeps, c.get("user").id, id);
-      return c.body(null, 204);
-    },
-  );
-
-  app.openapi(
-    createRoute({
-      method: "put",
-      path: "/me/surface-links/{id}/pin",
-      tags,
-      security,
-      summary: "Choose my PIN for confirming actions from the outside chat surface",
-      description:
-        "The signed-in session is what lets it be chosen (ADR 0226): a page link from the chat alone never sets one. Replaces any PIN and clears its lock. 10 an account per 10 minutes.",
-      request: { params: LinkParams, body: body(z.object({ pin: Pin })) },
-      responses: {
-        ...noContent,
-        ...errors,
-        404: errorResponse("Not my active link (`surface.link_gone`), or off (`surface.off`)"),
-        429: errorResponse("Too many tries (`rate_limited`)"),
-      },
-    }),
-    async (c) => {
-      const { id } = c.req.valid("param");
-      const user = c.get("user");
-      requireSurface();
-      if (!(await adapters.rateLimiter.consume(`surface-pin-set:${user.id}`, PIN_SETS_PER_USER)).allowed) {
-        return apiError(c, 429, "rate_limited", "Too many tries. Try again later.");
-      }
-      await setMySurfacePin(db, user.id, id, c.req.valid("json").pin);
       return c.body(null, 204);
     },
   );
@@ -329,151 +344,6 @@ export function surfaceRoutes(deps: AppDeps) {
       const limit = await adapters.rateLimiter.consume(`surface-undo:${ip}`, UNDO_PER_IP);
       if (!limit.allowed) return apiError(c, 429, "rate_limited", "Too many requests. Try again later.");
       return c.json(await undoSurfaceLink(linkDeps, c.req.valid("json").token), 200);
-    },
-  );
-
-  const resetByEmail = adapters.email.delivers === true;
-  const shown = ({ pin: { emailVerified, ...pin }, ...view }: SurfacePageView) => ({
-    ...view,
-    pin: { ...pin, resetByEmail: resetByEmail && emailVerified },
-  });
-  /** Who this browser is signed in as in the app: with no PIN yet, only that person's session chooses one. */
-  const signedIn = async (c: Context) => (await sessionUser(deps.auth, c.req.raw.headers))?.id ?? null;
-  const pageLimited = async (c: Context, key: string, limit: { limit: number; windowMs: number }) => {
-    const ip = requestLimitIp(c.req.raw.headers, deps.config.TRUSTED_PROXIES);
-    return !(await adapters.rateLimiter.consume(`${key}:${ip}`, limit)).allowed;
-  };
-
-  app.openapi(
-    createRoute({
-      method: "post",
-      path: "/surface-page/open",
-      tags,
-      summary: "Open a page the outside chat surface linked to",
-      description:
-        "Public (ADR 0226). The page posts its token: a chat app's link preview, which only GETs the page, opens nothing. The first open, within 10 minutes of the link, binds it to this browser with a cookie; then only that browser reopens it, for an hour (an agent's screen 30 minutes, control 15). It ends early when its surface link ends or the person can no longer see what it shows. 30 tries per 10 minutes per IP address.",
-      request: { body: body(PageToken) },
-      responses: {
-        ...errors,
-        200: json(SurfacePage),
-        403: pageGone,
-        404: pageGone,
-        429: errorResponse("Too many tries (`rate_limited`)"),
-      },
-    }),
-    async (c) => {
-      if (await pageLimited(c, "surface-page", PAGE_PER_IP)) {
-        return apiError(c, 429, "rate_limited", "Too many requests. Try again later.");
-      }
-      const { token } = c.req.valid("json");
-      const name = pageCookie(token);
-      const opened = await openSurfacePage({ db }, token, getCookie(c, name) ?? null, await signedIn(c));
-      if (opened.secret) {
-        setCookie(c, name, opened.secret, {
-          path: "/api/app/surface-page",
-          httpOnly: true,
-          secure: deps.config.PUBLIC_URL.startsWith("https://"),
-          sameSite: "Strict",
-          maxAge: Math.ceil((Date.parse(opened.view.expiresAt) - Date.now()) / 1000),
-        });
-      }
-      return c.json(shown(opened.view), 200);
-    },
-  );
-
-  app.openapi(
-    createRoute({
-      method: "post",
-      path: "/surface-page/decide",
-      tags,
-      summary: "Approve (with my PIN) or refuse the action the page shows",
-      description:
-        "Only from the browser that opened the page. Approving takes the six-digit PIN. With none set yet, it becomes the PIN only when this browser is signed in as the person; otherwise 409 `surface.pin_unset`, and the approval waits in the app. Three wrong PINs lock approving for 15 minutes, then an hour, then a day (`surface.pin_locked`, with `until`), and email the person. Who may decide is the app's rule.",
-      request: {
-        body: body(
-          PageToken.extend({
-            decision: z.enum(["approve", "refuse"]),
-            pin: z.string().max(20).optional(),
-          }),
-        ),
-      },
-      responses: {
-        ...errors,
-        200: json(SurfacePage),
-        403: errorResponse(
-          "`surface.pin_wrong` (with `left`), `surface.page_elsewhere`, or not one who decides it (`forbidden`)",
-        ),
-        404: pageGone,
-        409: errorResponse("No PIN set yet (`surface.pin_unset`), or already decided or expired (`conflict`)"),
-        429: errorResponse("`surface.pin_locked` (with `until`) or `rate_limited`"),
-      },
-    }),
-    async (c) => {
-      if (await pageLimited(c, "surface-page", PAGE_PER_IP)) {
-        return apiError(c, 429, "rate_limited", "Too many requests. Try again later.");
-      }
-      const { token, decision, pin } = c.req.valid("json");
-      const view = await decideOnSurfacePage(
-        { db, pubsub: adapters.pubsub },
-        token,
-        getCookie(c, pageCookie(token)) ?? null,
-        { decision, pin },
-        await signedIn(c),
-      );
-      return c.json(shown(view), 200);
-    },
-  );
-
-  app.openapi(
-    createRoute({
-      method: "post",
-      path: "/surface-page/pin-email",
-      tags,
-      summary: "Email me a link to choose my PIN (none set yet, or forgotten)",
-      description:
-        "Only from the browser that opened the page, on a server that sends email (else 404 `not_found`), to a verified address (else 403 `surface.email_unverified`). 3 emails an hour per IP address, and 3 an hour for the person.",
-      request: { body: body(PageToken) },
-      responses: {
-        ...noContent,
-        ...errors,
-        403: errorResponse("`surface.email_unverified`, or opened in another browser (`surface.page_elsewhere`)"),
-        404: pageGone,
-        429: errorResponse("Too many emails (`rate_limited`)"),
-      },
-    }),
-    async (c) => {
-      if (!resetByEmail) return apiError(c, 404, "not_found", "This server sends no email");
-      if (await pageLimited(c, "surface-pin-email", PIN_EMAILS_PER_IP)) {
-        return apiError(c, 429, "rate_limited", "Too many requests. Try again later.");
-      }
-      const { token } = c.req.valid("json");
-      await emailPinLink({ db, publicUrl: deps.config.PUBLIC_URL }, token, getCookie(c, pageCookie(token)) ?? null);
-      return c.body(null, 204);
-    },
-  );
-
-  app.openapi(
-    createRoute({
-      method: "post",
-      path: "/surface-pin",
-      tags,
-      summary: "Choose my PIN, from the emailed link",
-      description:
-        "Public, from the page the PIN email links to (`/email-undo?kind=surface-pin&token=`): the email to the verified address is what lets it be chosen. Once, within an hour; replaces any PIN and clears its lock. A PIN of the wrong shape (`surface.pin_shape`) spends nothing. 10 tries per 10 minutes per IP address.",
-      request: { body: body(PageToken.extend({ pin: z.string().max(20) })) },
-      responses: {
-        ...errors,
-        200: json(z.object({ surface: z.string() })),
-        404: errorResponse("Used or run out (`surface.pin_reset_gone`)"),
-        429: errorResponse("Too many tries (`rate_limited`)"),
-      },
-    }),
-    async (c) => {
-      if (await pageLimited(c, "surface-pin-reset", UNDO_PER_IP)) {
-        return apiError(c, 429, "rate_limited", "Too many requests. Try again later.");
-      }
-      const { token, pin } = c.req.valid("json");
-      return c.json(await setPinFromEmail(db, token, pin), 200);
     },
   );
 

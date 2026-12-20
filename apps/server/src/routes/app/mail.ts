@@ -1,4 +1,5 @@
 import {
+  appMailRedirect,
   completeComposioConnect,
   createImapAccount,
   desktopBackPage,
@@ -122,13 +123,7 @@ export function mailRoutes(deps: AppDeps, log: Logger) {
   const { db, config, adapters } = deps;
   const app = createAppRouter(deps);
   app.use("/organizations/*", requireSession(deps.auth));
-  const mailDeps: MailDeps = {
-    db,
-    keyWrappers: [adapters.keyWrapper, ...adapters.legacyKeyWrappers],
-    mail: adapters.mail,
-    publicUrl: config.PUBLIC_URL,
-    resolveHost: deps.extras?.resolveHost,
-  };
+  const mailDeps = mailDepsOf(deps);
 
   app.openapi(
     createRoute({
@@ -230,9 +225,9 @@ export function mailRoutes(deps: AppDeps, log: Logger) {
             desktop: z.boolean().optional().openapi({
               description: "Started in the desktop app's window: the callback hands the return back to the app.",
             }),
-            back: z.enum(["onboarding", "welcome"]).optional().openapi({
+            back: z.enum(["onboarding", "welcome", "app"]).optional().openapi({
               description:
-                "Started on the onboarding or on a member's welcome page: the callback returns there instead of Settings › Connectors (not from the desktop app's window, whose return stays the app's).",
+                "Started on the onboarding or on a member's welcome page: the callback returns there instead of Settings › Connectors (not from the desktop app's window, whose return stays the app's). `app`: the phone app's first run, which gets the return through its deep link (`agenteschat://first-run/return`).",
             }),
           }),
         ),
@@ -252,12 +247,15 @@ export function mailRoutes(deps: AppDeps, log: Logger) {
       tags,
       summary: "Where Composio sends the person back (browser navigation, no session needed)",
       description:
-        "Reads the connected account, then redirects to the connectors screen with `mail=connected` or `mail=failed`, and `account=<id>`. Started on the onboarding (`from=onboarding`): to `/onboarding` with the same query; on a member's welcome page (`from=welcome`): to `/welcome/<orgId>`. Started in the desktop app (`from=desktop`): to the browser page `/desktop/back` instead, carrying in its fragment the app's link (`agenteschat://desktop/connectors/oauth?org=…&state=mail&code=connected|failed`), which opens the connectors screen in the app's window.",
+        "Reads the connected account, then redirects to the connectors screen with `mail=connected` or `mail=failed`, and `account=<id>`. Started on the onboarding (`from=onboarding`): to `/onboarding` with the same query; on a member's welcome page (`from=welcome`): to `/welcome/<orgId>`; on a connect page of the outside chat (`from=view`): to `/v/connect` with `mail=connected|failed` in its fragment; on the phone app's first run (`from=app`): to its deep link `agenteschat://first-run/return` with `mail` and `account`. Started in the desktop app (`from=desktop`): to the browser page `/desktop/back` instead, carrying in its fragment the app's link (`agenteschat://desktop/connectors/oauth?org=…&state=mail&code=connected|failed`), which opens the connectors screen in the app's window.",
       request: {
-        query: z.object({ account: z.uuid(), from: z.enum(["desktop", "onboarding", "welcome"]).optional() }),
+        query: z.object({
+          account: z.uuid(),
+          from: z.enum(["desktop", "onboarding", "welcome", "view", "app"]).optional(),
+        }),
       },
       responses: {
-        302: { description: "Back to the web app, or to the desktop app" },
+        302: { description: "Back to the web app, or to the desktop or the phone app" },
         429: errorResponse("Too many attempts (`rate_limited`)"),
         ...errors,
       },
@@ -275,6 +273,10 @@ export function mailRoutes(deps: AppDeps, log: Logger) {
       // The person is in the app's window, which is signed in. This browser may not be.
       if (from === "desktop")
         return c.redirect(desktopBackPage(base, desktopMailRedirect(r?.orgId, r?.ok === true)), 302);
+      // A connect page of the outside chat: its tab, which holds the page, says how it went.
+      if (from === "view") return c.redirect(`${base}/v/connect#mail=${r?.ok ? "connected" : "failed"}`, 302);
+      // The phone app's first run: its sign-in session takes the deep link back to the step that started it.
+      if (from === "app") return c.redirect(appMailRedirect(r?.ok === true, accountId), 302);
       const account = `account=${encodeURIComponent(accountId)}`;
       const mail = `mail=${r?.ok ? "connected" : "failed"}&${account}`;
       // Connected on the way in (ADR 0264 addendum): back to the step it was connected from.
@@ -432,4 +434,15 @@ export function mailRoutes(deps: AppDeps, log: Logger) {
   );
 
   return app;
+}
+
+/** What connecting and changing mailboxes needs from the server: its routes' and the MCP tools' (`connect`). */
+export function mailDepsOf(deps: AppDeps): MailDeps {
+  return {
+    db: deps.db,
+    keyWrappers: [deps.adapters.keyWrapper],
+    mail: deps.adapters.mail,
+    publicUrl: deps.config.PUBLIC_URL,
+    resolveHost: deps.extras?.resolveHost,
+  };
 }

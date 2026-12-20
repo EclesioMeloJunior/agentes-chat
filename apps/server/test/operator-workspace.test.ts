@@ -45,6 +45,7 @@ const HIDDEN = ["canary", "fake-", "box@example.com", "db.example.com", "/sse"];
 const SEALED = { secretCiphertext: "fake-ciphertext", wrappedDataKey: "fake-wrapped", kekId: "local:v1" };
 
 let t: TestServer;
+let app: ReturnType<typeof createOperatorApp>;
 /** A GET with this token (null: none); the read-only one unless said. */
 let get: (path: string, token?: string | null) => Promise<Response>;
 /** Every answer read, to be searched for what is hidden. */
@@ -52,11 +53,7 @@ const answers: string[] = [];
 
 beforeAll(async () => {
   t = await createTestServer({ env: { OPERATOR_API_TOKEN: TOKEN } });
-  const app = createOperatorApp(
-    { db: t.db, config: t.config, version: "test", log: createLogger("error") },
-    TOKEN,
-    READ,
-  );
+  app = createOperatorApp({ db: t.db, config: t.config, version: "test", log: createLogger("error") }, TOKEN, READ);
   get = async (path, token = READ) =>
     app.request(`/api/operator/v1${path}`, { headers: token === null ? {} : { authorization: `Bearer ${token}` } });
   const db = t.db;
@@ -1149,4 +1146,103 @@ test("these reads need a token, the read-only one is enough, and none says what 
     const named = [...keysOf(JSON.parse(text))].filter((key) => /token|password|secret|hash|cipher|key/i.test(key));
     expect(named).toEqual([]);
   }
+});
+
+test("an operator marks a webhook routine as the workspace's own, recorded in its audit log", async () => {
+  const id = routine(10);
+  await t.db.insert(schema.routines).values({
+    id,
+    orgId: LIA,
+    agentId: LIA_DEV,
+    name: "Alerts",
+    prompt: "Check the alert.",
+    target: { type: "channel", channelId: LIA_GENERAL },
+    triggerType: "event",
+    event: "webhook.received",
+  });
+  await t.db.insert(schema.routineHooks).values({ routineId: id, orgId: LIA, keyId: "k10", tokenHash: "h10" });
+  const put = (path: string, body: unknown, token: string = TOKEN) =>
+    app.request(`/api/operator/v1${path}`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  expect(await refusal(await put(`/orgs/${LIA}/routines/${id}/trusted`, { trusted: true }, READ))).toEqual([
+    403,
+    "forbidden",
+  ]);
+  expect(await ok(await put(`/orgs/${LIA}/routines/${id}/trusted`, { trusted: true }))).toEqual({
+    routineId: id,
+    trusted: true,
+  });
+  await ok(await put(`/orgs/${LIA}/routines/${id}/trusted`, { trusted: true }));
+  // Another workspace's id, or a routine no webhook starts, is not found.
+  expect(await refusal(await put(`/orgs/${ADA}/routines/${id}/trusted`, { trusted: true }))).toEqual([
+    404,
+    "not_found",
+  ]);
+  expect(await refusal(await put(`/orgs/${LIA}/routines/${routine(9)}/trusted`, { trusted: true }))).toEqual([
+    404,
+    "not_found",
+  ]);
+  const [hook] = await t.db.select().from(schema.routineHooks).where(sql`${schema.routineHooks.routineId} = ${id}`);
+  expect(hook?.trusted).toBe(true);
+  const audit = await t.db
+    .select({ action: schema.auditLog.action, actorType: schema.auditLog.actorType, details: schema.auditLog.details })
+    .from(schema.auditLog)
+    .where(sql`${schema.auditLog.targetId} = ${id}`);
+  expect(audit).toEqual([
+    { action: "operator.routine_trusted_changed", actorType: "system", details: { from: false, to: true } },
+  ]);
+});
+
+test("an operator pauses and resumes a routine as a person would on its page, recorded in its audit log once each", async () => {
+  const id = routine(11);
+  await t.db.insert(schema.routines).values({
+    id,
+    orgId: LIA,
+    agentId: LIA_DEV,
+    name: "Morning digest",
+    prompt: "Sum up the night.",
+    target: { type: "channel", channelId: LIA_GENERAL },
+    triggerType: "schedule",
+    cron: "0 9 * * *",
+    timezone: "UTC",
+    nextRunAt: soon,
+    failuresInRow: 2,
+  });
+  const put = (path: string, body: unknown, token: string = TOKEN) =>
+    app.request(`/api/operator/v1${path}`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const path = `/orgs/${LIA}/routines/${id}/paused`;
+  const stored = async () => {
+    const [row] = await t.db.select().from(schema.routines).where(sql`${schema.routines.id} = ${id}`);
+    return { active: row?.active, next: row?.nextRunAt !== null, failures: row?.failuresInRow };
+  };
+  expect(await refusal(await put(path, { paused: true }, READ))).toEqual([403, "forbidden"]);
+  expect(await ok(await put(path, { paused: true }))).toEqual({ routineId: id, paused: true });
+  expect(await stored()).toEqual({ active: false, next: false, failures: 2 });
+  // Already paused: nothing changes, and nothing more is recorded.
+  await ok(await put(path, { paused: true }));
+  expect(await ok(await put(path, { paused: false }))).toEqual({ routineId: id, paused: false });
+  expect(await stored()).toEqual({ active: true, next: true, failures: 0 });
+  // Another workspace's id, one no routine has, and a deleted routine are not found.
+  expect(await refusal(await put(`/orgs/${ADA}/routines/${id}/paused`, { paused: true }))).toEqual([404, "not_found"]);
+  expect(await refusal(await put(`/orgs/${LIA}/routines/${routine(99)}/paused`, { paused: true }))).toEqual([
+    404,
+    "not_found",
+  ]);
+  await t.db.update(schema.routines).set({ deletedAt: new Date() }).where(sql`${schema.routines.id} = ${id}`);
+  expect(await refusal(await put(path, { paused: true }))).toEqual([404, "not_found"]);
+  const audit = await t.db
+    .select({ action: schema.auditLog.action, actorType: schema.auditLog.actorType, details: schema.auditLog.details })
+    .from(schema.auditLog)
+    .where(sql`${schema.auditLog.targetId} = ${id}`);
+  expect(audit).toEqual([
+    { action: "operator.routine_paused_changed", actorType: "system", details: { from: false, to: true } },
+    { action: "operator.routine_paused_changed", actorType: "system", details: { from: true, to: false } },
+  ]);
 });

@@ -149,3 +149,25 @@ test("approving for good where it isn't offered is a 409, and the request stays 
   ).approvals;
   expect(still?.id).toBe(first?.id);
 });
+
+test("an agent set to always ask after its card was read: approving for good is a 409, nothing kept, once still works", async () => {
+  const { api, ask, owner, agentId } = await workspace();
+  const [first] = await ask("@dev fecha o 1");
+  expect(first).toMatchObject({ status: "pending", approveAlways: { tool: "close_ticket", actions: [] } });
+  // Moved to always ask after it asked: the card reads why, and a card read before still sends "always".
+  const moved = await api(owner, `/agents/${agentId}`, { method: "PATCH", json: { approvalsLevel: "always" } });
+  expect(moved.status).toBe(200);
+  const read = (await (await api(owner, "/approvals?status=pending")).json()) as {
+    approvals: (Approval & { approveAlwaysOff: string | null })[];
+  };
+  expect(read.approvals[0]).toMatchObject({ id: first?.id, approveAlwaysOff: "level" });
+  const res = await api(owner, `/approvals/${first?.id}/approve`, { json: { always: true } });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ error: { code: "approval.always_unavailable" } });
+  expect(((await (await api(owner, `/agents/${agentId}/approval-rules`)).json()) as Rules).rules).toEqual([]);
+  // The decision went back with it: the request still waits, and approving just this one runs it.
+  const once = await api(owner, `/approvals/${first?.id}/approve`, { json: {} });
+  expect(once.status).toBe(200);
+  await t.drain();
+  expect(closed).toEqual([{ id: 1 }]);
+});

@@ -1,6 +1,6 @@
 /**
  * A page's own dialogs (`alert`, `confirm`, `prompt` and the browser's "Leave site?"), answered on the runner's
- * DevTools connection to the agent's Chrome (ADR 0040 §22). While one is open the page runs
+ * DevTools connection to the agent's Chrome (ADR 0040 §25). While one is open the page runs
  * nothing, so every command sent to it waits: measured on agent-browser 0.42 with `--cdp`, an `open` away from a page
  * with a `beforeunload` handler and an `alert` both left the browser unanswering until Chrome was closed, and nothing
  * told the agent why.
@@ -63,7 +63,7 @@ type Send = (
   method: string,
   params: Record<string, unknown>,
   sessionId: string,
-  ack?: (failed: boolean) => void,
+  ack?: (error: string | null) => void,
 ) => void;
 
 const text = (v: unknown) => (typeof v === "string" ? v.slice(0, MESSAGE_CHARS) : "");
@@ -105,9 +105,9 @@ export function pageDialogs(
         "Page.handleJavaScriptDialog",
         { accept, ...(promptText !== undefined ? { promptText } : {}) },
         sessionId,
-        (failed) => {
+        (error) => {
           clearTimeout(timer);
-          resolve(!failed);
+          resolve(error === null);
         },
       );
     });

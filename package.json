@@ -11,7 +11,7 @@
     "start": "bun run --filter '@agenteschat/server' start",
     "build": "bun run --filter '@agenteschat/web' build && bun run --filter '@agenteschat/server' build",
     "test": "bun test",
-    "typecheck": "bun run --filter '*' typecheck",
+    "typecheck": "bun run --filter '*' --sequential --no-exit-on-error typecheck",
     "lint": "biome check .",
     "format": "biome check --write .",
     "check:boundaries": "bun scripts/check-boundaries.ts",
@@ -19,7 +19,14 @@
     "check:migrations": "bun scripts/check-migrations.ts",
     "check:geometry": "bun scripts/geometry/check.ts",
     "check:shifts": "bun scripts/geometry/shifts.ts",
+    "check:inbox": "bun scripts/inbox-e2e.ts",
+    "check:catalog": "bun scripts/catalog/coverage.ts --out catalog-out/coverage.json",
+    "catalog:build": "bun scripts/catalog/emails.ts && bun run --cwd tools/catalog build",
+    "catalog:dev": "bun scripts/catalog/emails.ts && bun run --cwd tools/catalog dev",
+    "catalog:capture": "bun scripts/catalog/capture.ts",
+    "catalog:compare": "bun scripts/catalog/compare.ts",
     "sync:unavailable": "bun scripts/unavailable-page.ts",
+    "sync:start-page": "bun apps/server/scripts/start-page.ts",
     "ci:local": "bash scripts/ci-local.sh",
     "db:generate": "cd packages/db && bunx drizzle-kit generate --name",
     "docs:env": "bun run --filter '@agenteschat/config' docs",
@@ -54,12 +61,17 @@
     "@types/bun": "^1.4.2",
     "typescript": "^7.0.2"
   },
+  "overrides": {
+    "dompurify": "^3.5.1"
+  },
   "patchedDependencies": {
     "react-native-screens@4.30.0": "patches/react-native-screens@4.30.0.patch",
     "@legendapp/list@3.9.2": "patches/@legendapp%2Flist@3.9.2.patch",
     "react-native-pdf-light@3.2.1": "patches/react-native-pdf-light@3.2.1.patch",
+    "expo-notifications@58.1.5": "patches/expo-notifications@58.1.5.patch",
     "expo-router@58.0.23": "patches/expo-router@58.0.23.patch",
-    "expo-widgets@58.0.29": "patches/expo-widgets@58.0.29.patch"
+    "expo-widgets@58.0.29": "patches/expo-widgets@58.0.29.patch",
+    "@lodev09/react-native-true-sheet@4.1.0": "patches/@lodev09%2Freact-native-true-sheet@4.1.0.patch"
   },
   "packageManager": "bun@1.4.4",
   "license": "AGPL-3.0-only"

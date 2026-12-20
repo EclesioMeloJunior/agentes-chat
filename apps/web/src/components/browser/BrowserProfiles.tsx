@@ -1,5 +1,6 @@
 import type { BrowserProfile, Machine } from "@agenteschat/client";
 import { profileUser, useBrowserProfileMutations, useBrowserProfiles } from "@agenteschat/client";
+import { newName } from "@agenteschat/client/lib/format";
 import { profileRefusalLine, profileToolOff, profileUnavailable } from "@agenteschat/client/lib/machines";
 import { can as canDo } from "@agenteschat/client/lib/permissions";
 import {
@@ -123,7 +124,7 @@ function RenameProfileDialog({ profile, onClose }: { profile: BrowserProfile; on
   const actions = useBrowserProfileMutations(org.id);
   const [name, setName] = useState(profile.name);
   const [error, setError] = useState<string | null>(null);
-  const clean = name.trim();
+  const clean = newName(name, profile.name);
   return (
     <Dialog
       open
@@ -275,6 +276,7 @@ function ProfileView({
     setFull,
     watching: "",
     say: (text) => say(text, true),
+    last: null,
     picture,
   };
   // Opened from "Assistir" while an agent has it, else from "Fazer login".

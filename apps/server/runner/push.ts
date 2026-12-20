@@ -3,7 +3,7 @@ import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import type { MachineReplies } from "@agenteschat/adapters/machine-protocol";
 import { RunnerError } from "./errors";
-import { hiddenIn, type Resolved, resolveInWorkspace } from "./paths";
+import { closedToRead, hiddenIn, type Resolved, resolveInWorkspace } from "./paths";
 import { zipFolder } from "./zip";
 
 export const UPLOAD_TIMEOUT_MS = 5 * 60 * 1000;
@@ -111,7 +111,7 @@ export async function pushPath(opts: PushOptions): Promise<MachineReplies["push"
       prefix: folder || "workspace",
       maxBytes,
       workspaceReal: root,
-      ...(target.inHome ? { skip: (abs: string) => hiddenIn(root, abs) } : {}),
+      skip: (abs: string) => closedToRead(path.relative(root, abs)) || (!!target.inHome && hiddenIn(root, abs)),
     });
   } else if (st.isFile()) {
     if (st.size > maxBytes) throw new RunnerError("too_large", `The file has ${st.size} bytes (max ${maxBytes})`);

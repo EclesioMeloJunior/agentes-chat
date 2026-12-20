@@ -1,4 +1,4 @@
-import { ComposioSignatureError } from "@agenteschat/adapters";
+import { ComposioSignatureError, type RateLimiter } from "@agenteschat/adapters";
 import { connectorOAuthApps } from "@agenteschat/config";
 import {
   addGitHubRepoHook,
@@ -14,6 +14,8 @@ import {
   openConnectorMedia,
   receiveRoutineHook,
   setWebhookSecret,
+  sha256,
+  TooManyError,
   ValidationError,
   WEBHOOK_PROVIDERS,
   type WebhookProvider,
@@ -46,11 +48,30 @@ const HOOK_REFUSALS = {
 } as const;
 
 /**
+ * A webhook call before its target is looked up. Senders are shared pools (Telegram, Zapier, Make, GitHub: one address
+ * calls for every workspace), so it counts against its client address and the target it names, never the address
+ * alone. It also takes from the address's bucket for bad calls (unknown target, bad signature), given back by `good()`
+ * once the call proves good, so a client trying targets is still stopped. Null: refused (429).
+ */
+async function admitHook(limiter: RateLimiter, kind: string, ip: string, target: string) {
+  const bad = `${kind}-hook-bad:${ip}`;
+  if (!(await limiter.consume(`${kind}-hook-ip:${ip}:${sha256(target).slice(0, 16)}`, HOOK_LIMIT_PER_IP)).allowed) {
+    return null;
+  }
+  if (!(await limiter.consume(bad, HOOK_LIMIT_PER_IP)).allowed) return null;
+  return { good: () => limiter.release(bad) };
+}
+
+/**
  * Incoming webhooks: `POST /api/webhooks/{provider}/{endpointId}` (public,
  * signature-checked; no session), and the admin endpoint that creates one.
  */
 export function registerWebhookReceiver(api: OpenAPIHono, deps: AppDeps) {
-  const webhookDeps = { db: deps.db, keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers] };
+  const webhookDeps = { db: deps.db, keyWrappers: [deps.adapters.keyWrapper] };
+  const workspaceLimit = { limit: deps.config.WEBHOOK_LIMIT_PER_WORKSPACE, windowMs: 60_000 };
+  const admitWorkspace = async (orgId: string) =>
+    workspaceLimit.limit === 0 ||
+    (await deps.adapters.rateLimiter.consume(`webhook-org:${orgId}`, workspaceLimit)).allowed;
   // Composio (ADR 0038): new mail for routines, expired accounts. One endpoint for the whole server,
   // signed with the subscription's secret (checked by the Composio client). Before the generic route.
   api.post("/webhooks/composio", async (c) => {
@@ -71,14 +92,14 @@ export function registerWebhookReceiver(api: OpenAPIHono, deps: AppDeps) {
   for (const kind of ["deauthorize", "data-deletion"] as const) {
     api.post(`/webhooks/meta/${kind}`, async (c) => {
       const ip = requestLimitIp(c.req.raw.headers, deps.config.TRUSTED_PROXIES);
-      if (!(await deps.adapters.rateLimiter.consume(`meta-hook-ip:${ip}`, HOOK_LIMIT_PER_IP)).allowed) {
-        return c.json({ error: "rate limited" }, 429);
-      }
+      const admitted = await admitHook(deps.adapters.rateLimiter, "meta", ip, kind);
+      if (!admitted) return c.json({ error: "rate limited" }, 429);
       const raw = await readWebhookText(c.req.raw, 64_000);
       if (raw === null) return c.json({ error: "too large" }, 413);
       const signed = new URLSearchParams(raw).get("signed_request") ?? "";
       try {
         const done = await handleMetaCallback({ db: deps.db, oauthApps: connectorOAuthApps(deps.config) }, signed);
+        await admitted.good();
         if (kind === "deauthorize") return c.json({ ok: true });
         return c.json({
           url: `${deps.config.PUBLIC_URL.replace(/\/$/, "")}/privacy`,
@@ -105,7 +126,9 @@ export function registerWebhookReceiver(api: OpenAPIHono, deps: AppDeps) {
   // A workspace's Telegram bot (ADR 0170 §5): its updates, checked by the secret `setWebhook` gave Telegram.
   api.post("/webhooks/telegram/:connectionId", async (c) => {
     const ip = requestLimitIp(c.req.raw.headers, deps.config.TRUSTED_PROXIES);
-    if (!(await deps.adapters.rateLimiter.consume(`telegram-hook-ip:${ip}`, HOOK_LIMIT_PER_IP)).allowed) {
+    const connectionId = c.req.param("connectionId");
+    const admitted = await admitHook(deps.adapters.rateLimiter, "telegram", ip, connectionId);
+    if (!admitted) {
       c.header("retry-after", "60");
       return c.json({ error: "rate limited" }, 429);
     }
@@ -113,15 +136,21 @@ export function registerWebhookReceiver(api: OpenAPIHono, deps: AppDeps) {
     if (raw === null) return c.json({ error: "too large" }, 413);
     try {
       const result = await handleTelegramWebhook(
-        webhookDeps,
-        c.req.param("connectionId"),
+        { ...webhookDeps, admit: admitWorkspace },
+        connectionId,
         c.req.header("x-telegram-bot-api-secret-token") ?? null,
         raw,
       );
+      await admitted.good();
       if (result.fired > 0) deps.wakeWorkers?.();
       return c.json({ ok: true }, 200);
     } catch (error) {
       if (error instanceof NotFoundError) return c.json({ error: "not found" }, 404);
+      await admitted.good();
+      if (error instanceof TooManyError) {
+        c.header("retry-after", "60");
+        return c.json({ error: "rate limited" }, 429);
+      }
       if (error instanceof SyntaxError) return c.json({ error: "invalid body" }, 400);
       throw error;
     }
@@ -147,24 +176,31 @@ export function registerWebhookReceiver(api: OpenAPIHono, deps: AppDeps) {
 /**
  * A routine's own address (ADR 0106): `/api/hooks/{token}`, no session, the token is the credential. It answers the
  * methods its managers chose (POST by default; GET's query string is the call's data). Every call counts against its
- * client's address first, before anything is looked up.
+ * client's address and token first, before anything is looked up (`admitHook`).
  */
 export function registerRoutineHooks(api: OpenAPIHono, deps: AppDeps) {
   const hookDeps = routineHookDeps(deps);
   api.on(["GET", "POST", "PUT", "PATCH", "DELETE"], "/hooks/:token", async (c) => {
     const ip = requestLimitIp(c.req.raw.headers, deps.config.TRUSTED_PROXIES);
-    if (!(await deps.adapters.rateLimiter.consume(`routine-hook-ip:${ip}`, HOOK_LIMIT_PER_IP)).allowed) {
+    const token = c.req.param("token");
+    const admitted = await admitHook(deps.adapters.rateLimiter, "routine", ip, token);
+    if (!admitted) {
       c.header("retry-after", "60");
       return apiError(c, 429, "rate_limited", HOOK_REFUSALS.rate_limited);
     }
     const answer = await receiveRoutineHook(hookDeps, {
-      token: c.req.param("token"),
+      token,
       headers: c.req.raw.headers,
       read: (max) => readWebhookBytes(c.req.raw, max),
       method: c.req.method,
       query: c.req.query(),
       rawQuery: new URL(c.req.url).search.slice(1),
+    }).catch(async (error: unknown) => {
+      // A failure on our side is no bad call: counted, a database blip would refuse every workspace behind the address.
+      await admitted.good();
+      throw error;
     });
+    if (answer.status !== 404 && answer.status !== 401) await admitted.good();
     if (answer.status === 405) {
       c.header("allow", answer.allow.join(", "));
       return apiError(c, 405, "method_not_allowed", `Call this address with ${answer.allow.join(" or ")}`);
@@ -204,7 +240,7 @@ export function webhookAdminRoutes(deps: AppDeps) {
   app.use("/organizations/*", requireSession(deps.auth));
   const webhookDeps = {
     db: deps.db,
-    keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+    keyWrappers: [deps.adapters.keyWrapper],
     github: githubAccess(deps),
   };
   const publicUrl = deps.config.PUBLIC_URL;

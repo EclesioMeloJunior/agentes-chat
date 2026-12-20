@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { CODING_PLANS, learnPlanModels } from "@agenteschat/providers/plans";
 import type { TFunction } from "i18next";
 import type { AgentBrain } from "../src/api/types";
 import {
@@ -27,7 +28,7 @@ import {
   shownEffort,
   viewSpeedFits,
 } from "../src/lib/brain-advanced";
-import { autoContextLine } from "../src/lib/context-limits";
+import { autoContextLine, contextChoices } from "../src/lib/context-limits";
 
 describe("the engine an agent thinks with", () => {
   test("agents.brain maps to its engine; the API and anything unknown is the agent itself", () => {
@@ -86,6 +87,7 @@ describe("what thinks, in one sentence", () => {
   test("an agent's line names the computer only beside another; the maker's mark stays, the API is its model's label", () => {
     expect(brainLine(t, { kind: "claude_code", model: "Sonnet", computer: "MacBook" }, "", { owner: "João" })).toEqual({
       text: "Sonnet pelo plano do Claude",
+      short: "Sonnet",
       kind: "claude_code",
       mark: "claude_code",
     });
@@ -98,14 +100,24 @@ describe("what thinks, in one sentence", () => {
         { kind: "claude_code", model: "DeepSeek V4.1 Flash", provider: "opencode", computer: "MacBook" },
         "",
       ),
-    ).toEqual({ text: "DeepSeek V4.1 Flash pelo OpenCode Go", kind: "claude_code", mark: "opencode" });
-    expect(brainLine(t, { kind: "codex", model: "auto" }, "").text).toBe("Plano do ChatGPT");
+    ).toEqual({
+      text: "DeepSeek V4.1 Flash pelo OpenCode Go",
+      short: "DeepSeek V4.1 Flash",
+      kind: "claude_code",
+      mark: "opencode",
+    });
+    // The plan alone names no model: nothing shorter to say than the line.
+    expect(brainLine(t, { kind: "codex", model: "auto" }, "")).toMatchObject({ text: "Plano do ChatGPT", short: null });
     const two = [{ brain: { computer: "MacBook" } }, { brain: { computer: "Servidor" } }];
-    expect(brainLine(t, { kind: "claude_code", model: "Sonnet", computer: "MacBook" }, "", { agents: two }).text).toBe(
-      "Sonnet pelo plano do Claude no MacBook",
-    );
+    expect(
+      brainLine(t, { kind: "claude_code", model: "Sonnet", computer: "MacBook" }, "", { agents: two }),
+    ).toMatchObject({
+      text: "Sonnet pelo plano do Claude no MacBook",
+      short: "Sonnet",
+    });
     expect(brainLine(t, { kind: "model", model: null }, "Claude Sonnet 5.5")).toEqual({
       text: "Claude Sonnet 5.5",
+      short: null,
       kind: "agent",
       mark: null,
     });
@@ -142,7 +154,6 @@ describe("Velocidade (ADR 0149)", () => {
   });
 
   test("the advanced settings hold no API switch: nothing says it waits for the computer", () => {
-    expect(ADVANCED_DEFAULTS).not.toHaveProperty("fallback");
     expect(advancedParts(t, "pt-BR", { kind: "claude_code", autoModel: false, now: ADVANCED_DEFAULTS })).toEqual([]);
     expect(isAdvancedDefault("claude_code", ADVANCED_DEFAULTS)).toBe(true);
   });
@@ -198,6 +209,27 @@ describe("Velocidade (ADR 0149)", () => {
     expect(advancedParts(t, "pt-BR", { kind: "claude_code", autoModel: false, now: medium })).toEqual([]);
   });
 
+  test("a saved non-preset cap stays visible on this agent alone and can be cleared", () => {
+    const model = { contextWindow: 1_000_000 };
+    expect(contextChoices(model, 120_000)).toEqual([120_000, 200_000, 400_000, 1_000_000]);
+    expect(contextChoices(model, null)).toEqual([200_000, 400_000, 1_000_000]);
+    expect(contextChoices({ contextWindow: 128_000 }, 120_000)).toEqual([120_000]);
+    expect(contextChoices({ contextWindow: 64_000 }, 120_000)).toEqual([]);
+    expect(contextChoices({ id: "large[1m]" })).toEqual([200_000, 400_000, 1_000_000]);
+  });
+
+  test("Go's levels are scoped to the plan, including when the model is chosen by alias", () => {
+    try {
+      learnPlanModels({
+        opencode: [{ id: "flash", label: "Flash", alias: "sonnet", efforts: ["low", "high", "max"] }],
+      });
+      expect(effortLevelsFor("claude_code", "sonnet", [], { provider: "opencode" })).toEqual(["low", "high", "max"]);
+      expect(effortLevelsFor("claude_code", "flash", [])).toEqual(["low", "medium", "high"]);
+    } finally {
+      learnPlanModels({ opencode: CODING_PLANS.opencode.claudeCode.models });
+    }
+  });
+
   test("Esforço's choices: Automático leads on a plan whatever the model; a key's empty value is the model's own", () => {
     const levels = ["low", "medium", "high"] as const;
     expect(effortChoices("claude_code", false, levels)).toEqual(["auto", "low", "medium", "high"]);
@@ -210,6 +242,8 @@ describe("Velocidade (ADR 0149)", () => {
     expect(effortChoiceOf("claude_code", false, levels, null)).toBeNull();
     expect(effortChoiceOf("claude_code", false, levels, "max")).toBe("high");
     expect(effortChoiceOf("model", false, levels, null)).toBe("");
+    expect(effortChoiceOf("model", false, ["low", "high", "max"], "medium")).toBe("high");
+    expect(effortChoiceOf("model", false, ["low", "high", "max"], "xhigh")).toBe("high");
     expect(effortChoiceOf("model", false, levels, "auto")).toBe("");
     expect(effortToSave("")).toBe("auto");
     expect(effortToSave("high")).toBe("high");
@@ -226,6 +260,21 @@ describe("Velocidade (ADR 0149)", () => {
     expect(effortLevelsOf("claude_code", "some-plan-model")).toEqual(["low", "medium", "high"]);
     expect(effortLevelsOf("codex", "gpt-6.2-sol")).toEqual(["low", "medium", "high"]);
     expect(effortLevelsOf("antigravity", "gemini-4-argon-high")).toEqual([]);
+    expect(effortLevelsOf("antigravity", "gemini-pro-orchestrator-neon")).toEqual([]);
+    expect(effortLevelsOf("antigravity", "gemini-4-neon")).toEqual([]);
+    expect(effortLevelsOf("antigravity", "gemini-4-argon")).toEqual(["low", "medium", "high"]);
+    const agy = [
+      {
+        kind: "antigravity" as const,
+        models: [
+          { value: "gemini-4-neon-high", label: "Gemini 4 Neon (High)", modelId: "gemini-4-neon" },
+          { value: "gemini-4-argon-high", label: "Gemini 4 Argon (High)", modelId: "gemini-4-argon" },
+        ],
+        defaultModel: null,
+      },
+    ];
+    expect(effortLevelsFor("antigravity", "gemini-4-argon-high", agy)).toEqual([]);
+    expect(effortLevelsFor("antigravity", "gemini-pro-orchestrator-neon", agy)).toEqual([]);
     expect(effortLevelsOf("cursor", "claude-opus-5-5")).toEqual([]);
     // The pickers before the one AI choice name no model: their fixed lists.
     expect(effortLevelsOf("claude_code")).toEqual(["low", "medium", "high", "max"]);

@@ -293,6 +293,7 @@ export function EndpointForm({
                     key={m.id}
                     label={m.id}
                     checked={m.on}
+                    many
                     onPress={() => setModel(m.id, { on: !m.on })}
                     remove={{
                       label: t("common.removeName", { name: m.id }),

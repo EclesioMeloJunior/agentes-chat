@@ -2,19 +2,12 @@
  * A grid of real previews (or a list), quick filters, groups, a details panel
  * beside it (a sheet on phones), multi-select with a glass bar, drop to upload.
  * In layout.css: `.drive` itself (`.page` overrides it on phones), the previews
- * (`.drive-pv`, also on the agent's page), the kind tag and the selection bar (Threads). */
+ * (`.drive-pv`, also on the agent's page) and the selection bar (Threads). */
 .drive__main {
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 16px;
-}
-
-/* Icon-only items are square inside the track. */
-.drive-view .ac-seg__item {
-  width: calc(var(--seg-h) - 2 * var(--seg-in));
-  padding: 0;
-  justify-content: center;
 }
 
 .drive-summary {
@@ -34,12 +27,7 @@
 }
 .drive-group__stack {
   display: inline-flex;
-}
-.drive-group__stack > * + * {
-  margin-left: -5px;
-}
-.drive-group__stack > * {
-  box-shadow: 0 0 0 2px var(--bg);
+  --stack-ring: var(--bg);
 }
 
 /* A button whose hit area covers its card or row (the checkbox and menu sit above it). */
@@ -65,6 +53,10 @@ html:not([data-pointer]) .drive-hit:focus-visible {
 html:not([data-pointer]) .drive-card:has(.drive-hit:focus-visible),
 html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   box-shadow: var(--focus-ring);
+}
+/* A table's rows fill it, and it clips at its rounded edge: their ring goes inside. */
+html:not([data-pointer]) .drive-table .drive-row:has(.drive-hit:focus-visible) {
+  box-shadow: var(--focus-ring-inset);
 }
 
 /* Grid cards. */
@@ -117,21 +109,21 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   font-size: 12.5px;
   color: var(--muted);
 }
-.drive-card__name,
-.drive-card__where {
+.drive-card__name {
   min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.drive-card__name {
-  flex: none;
-  max-width: 45%;
+/* A private file's lock (its hint says who sees it), above the card's or row's whole-item link. Positioned, or the
+ * z-index is ignored inside the row's inline spans. */
+.drive-who {
+  position: relative;
+  z-index: var(--z-lifted);
 }
-.drive-card__where::before {
-  content: "·";
-  margin-right: 6px;
-  color: var(--faint);
+/* After who made it, the lock's target keeps the kit's smallest gap from the name (its glyph sits 5px inside it). */
+.drive-card__meta > .drive-who {
+  margin-inline-start: calc(var(--space-1) - 6px);
 }
 .drive-card__when {
   margin-left: auto;
@@ -142,10 +134,9 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
 .drive-check {
   position: relative;
   z-index: var(--z-lifted);
-  /* On its own, not beside a label: no nudge onto a text line, so it centres in its row or on the kind tag. */
+  /* On its own, not beside a label: no nudge onto a text line, so it centres in its row. */
   margin: 0;
 }
-/* Its middle on the kind tag's (top 15px, 24px tall): the 18px box 3px lower. */
 .drive-card .drive-check {
   position: absolute;
   top: 18px;
@@ -221,14 +212,16 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   }
 }
 .drive-row:hover {
-  background: color-mix(in srgb, var(--sunken) 55%, transparent);
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 55%, transparent);
 }
 .drive-row--selected {
-  background: color-mix(in srgb, var(--sunken) 85%, transparent);
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 85%, transparent);
 }
+/* On the row's first line, as its checkbox: a taller column beside it (who sees it, wrapped) never moves it down. */
 .drive-row__name {
   display: flex;
   align-items: flex-start;
+  align-self: start;
   gap: var(--space-3);
   min-width: 0;
 }
@@ -261,13 +254,15 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   color: var(--faint);
   white-space: nowrap;
 }
-/* The kind (and, on a phone, who and when) in one box: a flex line clips its loose text without the "…". */
+/* The kind (and, where the columns fold away, who sees it, who made it and when): each fact whole, the line breaking
+   between facts, never cutting one. */
 .drive-row__subtext {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.drive-row__mobile {
+.drive-row__mobile,
+.drive-row__seen {
   display: none;
 }
 .drive-row__who {
@@ -279,11 +274,22 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   color: var(--ink2);
 }
 .drive-row__who span,
-.drive-row__where,
 .drive-row__when {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* Where it is (a private file: its lock): it wraps (a long channel's name breaks where it must) on two lines at most,
+   so the row keeps its neighbours' height; a cut past them ends in "…". */
+.drive-row__where {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.drive-row__where > .drive-row__clamp {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 .drive-row__where,
 .drive-row__when {
@@ -293,12 +299,6 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
 .drive-row__more {
   position: relative;
   z-index: var(--z-lifted);
-}
-
-/* The Private group's note beside its title. */
-.drive-group__hint {
-  font-size: 12px;
-  color: var(--muted);
 }
 
 /* Drop anywhere on the page. */
@@ -440,16 +440,6 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
 }
 
 /* Trash. */
-.drive-note {
-  margin: 0;
-  gap: 10px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  background: var(--raised);
-  box-shadow: var(--e1), var(--top);
-  font-size: 13.5px;
-  color: var(--muted);
-}
 .drive-trash {
   overflow: hidden;
   border-radius: var(--radius-section);
@@ -473,7 +463,7 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   align-items: center;
   justify-content: center;
   border-radius: 10px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   color: var(--muted);
 }
 .drive-trash__title {
@@ -495,7 +485,8 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .drive-group {
+  /* Repainting every preview as the grid fades in can block the next click on a software renderer. */
+  html:not([data-desktop-renderer="cpu"]) .drive-group {
     animation: drive-in 0.3s var(--out) both;
   }
   .drive-dropzone {
@@ -538,6 +529,9 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   .drive-row__where {
     display: none;
   }
+  .drive-row__seen {
+    display: inline;
+  }
 }
 @media (max-width: 720px) {
   .drive-grid {
@@ -551,9 +545,6 @@ html:not([data-pointer]) .drive-row:has(.drive-hit:focus-visible) {
   .drive-card .drive-check {
     top: 14px;
     left: 11px;
-  }
-  .drive-card__where {
-    display: none;
   }
   .drive-table__head {
     display: none;
@@ -689,4 +680,15 @@ html:not([data-pointer]) .drive-folder:has(.drive-hit:focus-visible) {
 .drive-crumbs__here {
   color: var(--ink);
   overflow-wrap: anywhere;
+}
+
+/* A touch screen shows a card's checkbox at rest: it stands in a band of its own over the picture, never on what the
+   picture shows. */
+@media (hover: none) {
+  .drive-card {
+    padding-top: calc(var(--space-6) + 2 * var(--space-2));
+  }
+  .drive-card .drive-check {
+    top: calc(var(--space-2) + 3px);
+  }
 }

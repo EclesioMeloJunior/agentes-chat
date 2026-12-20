@@ -5,8 +5,8 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import type { CommandProfile } from "@agenteschat/adapters/command-policy";
 import type { AgentScope, BrainEffort } from "@agenteschat/adapters/machine-protocol";
-import { isAccountId } from "@agenteschat/adapters/machine-protocol";
-import { ANTIGRAVITY_LEVEL } from "@agenteschat/providers/plans";
+import { freshPromptOf, isAccountId } from "@agenteschat/adapters/machine-protocol";
+import { antigravityTakesEffort } from "@agenteschat/providers/plans";
 import {
   ACCOUNT_MISSING_MESSAGE,
   ACCOUNT_SIGNED_OUT,
@@ -76,6 +76,8 @@ export interface AntigravityBrainTurnRequest {
   model?: string;
   system: string;
   prompt: string;
+  /** `FRESH_PROMPT_PROTOCOL`: the turn as a new session reads it (`freshPromptOf`). */
+  promptFresh?: string;
   mcp: { token: string; url?: string; tools?: string };
   agent?: AgentScope;
   account?: string;
@@ -108,11 +110,14 @@ export function isOurAgyToolCall(name: unknown, info?: Record<string, unknown> |
 }
 
 /**
- * `--effort`: low, medium or high (`xhigh` and `max` as high: not every model has the extra level); a slug that names
- * its level (`…-high`, `…-xhigh`) takes none.
+ * `--effort`: low, medium or high (`xhigh` and `max` as high: not every model has the extra level); a model that takes
+ * none (`antigravityTakesEffort`) gets none, whatever an older server sent.
  */
 const agyEffort = (effort?: BrainEffort, model?: string) =>
-  model && ANTIGRAVITY_LEVEL.test(model) ? undefined : effort === "xhigh" || effort === "max" ? "high" : effort;
+  !antigravityTakesEffort(model) ? undefined : effort === "xhigh" || effort === "max" ? "high" : effort;
+
+/** The CLI refusing `--effort` for a model: "Effort isn't adjustable for …" (1.5.x), "--effort is not supported …". */
+export const AGY_EFFORT_REFUSED = /effort(?: isn't adjustable| is not supported)/i;
 
 /** The `agy` arguments for one turn. */
 export function antigravityTurnArgs(input: {
@@ -257,6 +262,8 @@ export interface AntigravityTurnInput {
   effort?: BrainEffort;
   system: string;
   prompt: string;
+  /** The whole conversation (`freshPromptOf`): what a new session reads instead of `prompt`, when resume was asked. */
+  promptFresh?: string;
   mcp: { token: string };
   /** The account: its folder is the CLI's `HOME`, its chats are its own. */
   account: { id: string; home: string };
@@ -316,14 +323,29 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
   const clean = (text: string) => (opts.redact ? opts.redact(text) : text);
   const hold = opts.redact ? (opts.redactHold ?? 0) : 0;
 
-  // One retry, as a new chat, when the CLI doesn't have the conversation it was to resume.
+  // Every turn is a new process: until its `init` is `cli_init`, from there to the first step `cli_first_byte`. A
+  // retry's process counts from the turn's start, as the person waited for it too.
+  const clock = opts.now ?? Date.now;
+  const startedAt = clock();
+  let initMs: number | undefined;
+  let firstEventMs: number | undefined;
+
+  // One retry, as a new chat, when the CLI doesn't have the conversation it was to resume; one without `--effort` when
+  // the CLI refuses it for a model `antigravityTakesEffort` doesn't know takes none.
+  let effort = input.effort;
+  let toldFresh = false;
   for (let attempt = 0; ; attempt++) {
     const chat = opts.chats.get(chatKey);
+    const fresh = chat ? undefined : input.promptFresh;
+    if (fresh && !toldFresh) {
+      toldFresh = true;
+      opts.emit({ type: "session_fresh" });
+    }
     const args = antigravityTurnArgs({
-      prompt: cursorPrompt(input.system, input.prompt, !chat, promptMaxOn(platform)),
+      prompt: cursorPrompt(input.system, fresh ?? input.prompt, !chat, promptMaxOn(platform)),
       ...(chat ? { chat } : {}),
       ...(input.model ? { model: input.model } : {}),
-      ...(input.effort ? { effort: input.effort } : {}),
+      ...(effort ? { effort } : {}),
       profile: input.profile ?? "work",
       ...(input.chat ? { locked: true } : {}),
     });
@@ -384,6 +406,8 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
       }
       if (ev.event === "init") {
         sawInit = true;
+        initMs = clock() - startedAt;
+        firstEventMs = undefined;
         const id = typeof ev.conversation_id === "string" ? ev.conversation_id : undefined;
         if (isRecord(ev.init) && typeof ev.init.model === "string") model = ev.init.model;
         // A resume the CLI didn't have comes back as a new conversation, without the context.
@@ -400,6 +424,7 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
         return;
       }
       if (ev.event !== "step_update" || !isRecord(ev.step_update)) return;
+      firstEventMs ??= clock() - startedAt;
       const step = ev.step_update;
       if (step.step_type === "agent_response") {
         if (typeof step.text_delta === "string" && step.text_delta) flush(step.text_delta, false);
@@ -469,6 +494,13 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
       opts.chats.delete(chatKey);
       continue;
     }
+    const refused = `${stderr}\n${typeof result?.error === "string" ? result.error : ""}`;
+    if (args.includes("--effort") && !worked && !streamed && AGY_EFFORT_REFUSED.test(refused)) {
+      effort = undefined;
+      if (chat) opts.chats.set(chatKey, chat);
+      else opts.chats.delete(chatKey);
+      continue;
+    }
     flush("", true);
     const r = result ?? {};
     const u = used.steps === 0 && !chat && isRecord(r.usage) ? usageOf(r.usage) : used;
@@ -486,7 +518,16 @@ export async function runAntigravityTurn(input: AntigravityTurnInput, opts: Anti
     if (r.status === "SUCCESS" && exit.code === 0) {
       const text = clean(response.trimEnd());
       if (text && !streamed) opts.emit({ type: "text_delta", text });
-      opts.emit({ type: "done", text, session: { id: input.sessionId } });
+      opts.emit({
+        type: "done",
+        text,
+        session: { id: input.sessionId },
+        timings: {
+          warm: false,
+          ...(initMs === undefined ? {} : { initMs }),
+          ...(firstEventMs === undefined ? {} : { firstEventMs }),
+        },
+      });
       return;
     }
     const agyError = parseAgyError(stderr);
@@ -605,6 +646,7 @@ export async function handleAntigravityBrainTurn(
         ...(req.effort ? { effort: req.effort } : {}),
         system: typeof req.system === "string" ? req.system : "",
         prompt: typeof req.prompt === "string" ? req.prompt : "",
+        promptFresh: freshPromptOf(req),
         mcp: { token: req.mcp.token },
         account: { id: accountId, home: signIn.home },
         profile: codexProfileOf(req),

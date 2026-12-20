@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { eq, schema } from "@agenteschat/db";
 import { deleteAccount } from "@agenteschat/engine";
+import { sessionIdleSeconds } from "../src/auth";
 import { type Browser, browser, createTestServer, joinByInvitation, signUp, type TestServer } from "./harness";
 
 /**
@@ -44,7 +45,12 @@ describe("the owner link (OWNER_CLAIM_SHA256)", () => {
   test("the first account waits for it, by email and by any other sign-up", async () => {
     t = await createTestServer({ env: { OWNER_CLAIM_SHA256: sha256(CLAIM) } });
     expect(await instance()).toMatchObject({ ownerClaim: true, signup: "invite" });
-    expect(await authConfig()).toMatchObject({ ownerClaim: true, firstRun: false, signupOpen: false });
+    expect(await authConfig()).toMatchObject({
+      ownerClaim: true,
+      firstRun: false,
+      signupOpen: false,
+      ownerOnItsComputer: false,
+    });
 
     const res = await browser(t)("/api/auth/sign-up/email", {
       json: { name: "Ana", email: "ana@example.com", password: PASSWORD },
@@ -147,6 +153,10 @@ describe("the desktop app's owner key (OWNER_KEY_SHA256)", () => {
     expect(userId).toBe(me.user.id);
     // Single use.
     expect((await trade(token)).res.status).toBe(401);
+    // Elsewhere, the sign-in names the owner's way back in, and on a self-hosted server disuse never ends a session.
+    expect(await authConfig()).toMatchObject({ ownerOnItsComputer: true });
+    const [session] = await t.db.select().from(schema.sessions).where(eq(schema.sessions.userId, userId));
+    expect((session?.expiresAt.getTime() ?? 0) - Date.now()).toBeGreaterThan(399 * 24 * 60 * 60 * 1000);
 
     // Later (a session that ended): the same owner, no name needed, any extra fields ignored.
     const later = await ownerKey({ key: KEY, name: "Someone", email: "someone@example.com" });
@@ -308,4 +318,12 @@ describe("deleting with no password on the desktop app's own server (ADR 0088 §
     expect((await meOf(owner)).confirmsOnThisMac).toBe(false);
     expect(await answer(await deleteOrg(owner, await workspace(owner)))).toEqual([403, "reauth.password"]);
   });
+});
+
+test("a sign-in lasts 90 days without use on the Cloud, 400 (the most a cookie lasts) on a self-hosted server, or SESSION_IDLE_DAYS", () => {
+  const day = 24 * 60 * 60;
+  expect(sessionIdleSeconds({ PUBLIC_URL: "https://app.agentes.chat" })).toBe(90 * day);
+  expect(sessionIdleSeconds({ PUBLIC_URL: "http://localhost:3000" })).toBe(400 * day);
+  expect(sessionIdleSeconds({ PUBLIC_URL: "https://chat.example.com", SESSION_IDLE_DAYS: 30 })).toBe(30 * day);
+  expect(sessionIdleSeconds({ PUBLIC_URL: "https://app.agentes.chat", SESSION_IDLE_DAYS: 0 })).toBe(400 * day);
 });

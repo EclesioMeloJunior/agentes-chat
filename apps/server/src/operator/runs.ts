@@ -1,6 +1,8 @@
 import { PLAN_WINDOW_KINDS } from "@agenteschat/adapters";
 import { schema } from "@agenteschat/db";
 import {
+  AUTO_EFFORTS,
+  AUTO_SOURCES,
   BILLING_HOLDS,
   NO_AI_CARD_REASONS,
   OPERATOR_ERROR_CLASSES,
@@ -39,10 +41,12 @@ import {
   STAGE_GROUPS,
   STOPPED_BY,
   SYSTEM_STOP_REASONS,
+  TOOL_GROUP_SOURCES,
 } from "@agenteschat/engine";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
 import { apiError, errorResponse } from "../http/errors";
 import { iso, json, OrgParams } from "../routes/app/context";
+import { ModelTier } from "../routes/app/schemas";
 import type { OperatorDeps } from "./app";
 import { Next, paging, word } from "./lookups";
 import { StandingState } from "./standing";
@@ -268,7 +272,7 @@ const Trace = z
           at: Time,
           tool: z.string().nullable().openapi({
             description:
-              "A tool call's and its result's. An error's whose `reason` is `brain_stalled`: the CLI's own tool it hung in.",
+              "A tool call's and its result's. An error's whose `reason` is `brain_stalled`: the CLI's own tool it hung in; `brain_refused`: the tool the CLI refused on its own.",
           }),
           builtIn: z
             .boolean()
@@ -284,7 +288,7 @@ const Trace = z
             .string()
             .nullable()
             .openapi({
-              description: `An error's, or a tool result's own (\`tool.unknown\`, \`tool.invalid_input\`, \`tool.failed\`, \`tool.not_allowed\`…). On an error whose \`reason\` is \`no_ai\`: why the run had nothing to think with, one of ${NO_AI_CARD_REASONS.map((r) => `\`${r}\``).join(", ")}; null on a run from before the server kept it. On an error whose \`reason\` is \`brain_stalled\` (the computer stopped the CLI after it said nothing for too long): where it was, \`model\` (waiting for the model's answer), \`tool\` (in one of its own tools, \`tool\`) or \`compacting\`.`,
+              description: `An error's, or a tool result's own (\`tool.unknown\`, \`tool.invalid_input\`, \`tool.failed\`, \`tool.not_allowed\`…). On an error whose \`reason\` is \`no_ai\`: why the run had nothing to think with, one of ${NO_AI_CARD_REASONS.map((r) => `\`${r}\``).join(", ")}; null on a run from before the server kept it. On an error whose \`reason\` is \`brain_stalled\` (the computer stopped the CLI after it said nothing for too long): where it was, \`model\` (waiting for the model's answer), \`tool\` (in one of its own tools, \`tool\`) or \`compacting\`. On an error whose \`reason\` is \`brain_refused\` (the CLI refused a call of its own before it ran or reached the bridge): who refused it, \`auto_review\` (Codex's automatic approval review) or \`codex\` (Codex itself, as an MCP call it declined).`,
             }),
           errorClass: z
             .enum(OPERATOR_ERROR_CLASSES)
@@ -299,7 +303,7 @@ const Trace = z
             .string()
             .nullable()
             .openapi({
-              description: `An error's: \`transient\`, \`provider_outage\`, \`brain_unavailable\`, \`brain_stalled\`, \`usage_wait\`, \`no_ai\`, \`canceled\`, \`gave_up\`, \`recovered\`, \`interrupted\`… A \`context\` step's that handed the run's unread messages on to another run (\`redispatchedMessageIds\`): why, one of ${RELEASE_REASONS.map((r) => `\`${r}\``).join(", ")}. A \`context\` step with \`steerTriage\`: how the triage said the agent takes a message sent while it works (\`stop\`, \`interrupt\`, \`add\`, \`answer\`, \`queue\`, \`elsewhere\`). One with \`talkerDecision\`: what the fast reply decided about that message (\`reply\`, \`pass\`, \`error\`, or why it was skipped).`,
+              description: `An error's: \`transient\`, \`provider_outage\`, \`brain_unavailable\`, \`brain_stalled\`, \`brain_refused\`, \`usage_wait\`, \`no_ai\`, \`canceled\`, \`gave_up\`, \`recovered\`, \`interrupted\`… A \`context\` step's that handed the run's unread messages on to another run (\`redispatchedMessageIds\`): why, one of ${RELEASE_REASONS.map((r) => `\`${r}\``).join(", ")}. A \`context\` step with \`steerTriage\`: how the triage said the agent takes a message sent while it works (\`stop\`, \`interrupt\`, \`add\`, \`answer\`, \`queue\`, \`elsewhere\`). One with \`talkerDecision\`: what the fast reply decided about that message (\`reply\`, \`pass\`, \`error\`, or why it was skipped).`,
             }),
           toRunId: z.uuid().nullable().openapi({
             description:
@@ -335,6 +339,24 @@ const Trace = z
           records: z.array(z.string()).openapi({
             description:
               "A `context` step's: the names of what it noted (`autoModel`, `brainFallback`, `passed`, `steeredMessageIds`…), never the notes.",
+          }),
+          autoModel: z
+            .object({
+              source: z.enum(AUTO_SOURCES).openapi({
+                description:
+                  "`judge`: the judge chose; `conversation`: kept from the agent's earlier run in the conversation; `timeout`, `error`, `none` (no judge), `kept` (resumed without one): medium tier, medium effort.",
+              }),
+              tier: ModelTier.nullable(),
+              effort: z
+                .enum(AUTO_EFFORTS)
+                .nullable()
+                .openapi({ description: "Null when the brain takes no effort setting." }),
+            })
+            .nullable()
+            .openapi({ description: "A `context` step with `autoModel`: the model tier and effort Automático chose." }),
+          toolGroupsSource: z.enum(TOOL_GROUP_SOURCES).nullable().openapi({
+            description:
+              "A `context` step with `toolGroups`: `judge`, or why the run loaded its tools without the judge's answer (`timeout`, `error`, `none`).",
           }),
         }),
       )
@@ -635,6 +657,10 @@ const routingFacts = {
   reasonCodes: z.array(z.string()).openapi({
     description:
       "The router's own marks on the pick (`follow-up`, `default`, `alone`, `talking to`, `for people`, `held back`…), never a model's words about the message. When nobody was picked: `under need gate` (the message's need for an agent scored under the gate) and `default cap` (the pick it would have had by default was past the hour's limit).",
+  }),
+  dropped: z.array(z.object({ agentId: z.uuid(), why: z.enum(["out_of_office"]) })).openapi({
+    description:
+      "Agents left out of `candidates` before any step read the message, and why: `out_of_office`, its plan or budget read as used up. Empty from a core before this was kept.",
   }),
   error: z
     .string()

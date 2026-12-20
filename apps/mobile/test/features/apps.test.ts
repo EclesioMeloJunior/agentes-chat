@@ -12,12 +12,13 @@ import {
   tokenFacts,
 } from "@agenteschat/client/lib/apps";
 import { openTarget } from "@agenteschat/client/lib/notifications";
-import { appVia } from "@agenteschat/client/lib/via";
+import { appVia, askedBy } from "@agenteschat/client/lib/via";
 import { markOf } from "@agenteschat/ui/brand/marks";
+import { buildRows } from "../../src/features/chat/logic";
 import { notificationHref } from "../../src/features/links/logic";
 import { visibleSections } from "../../src/features/settings/logic";
 import { pushedByDefault } from "../main-stack";
-import { notification, translator } from "./fixtures";
+import { message, notification, translator } from "./fixtures";
 
 const NOW = new Date("2026-11-01T12:00:00Z");
 const app = (over: Partial<ConnectedApp> = {}): ConnectedApp => ({
@@ -76,6 +77,47 @@ describe("Apps de IA on the phone (ADR 0119)", () => {
     });
     expect(appVia({ via: { kind: "app", name: "" } })).toBeNull();
     expect(appVia(null)).toBeNull();
+  });
+
+  test("a connected app gets one label per turn and never claims the person's next typed message", () => {
+    const author = { type: "person", id: "u1" } as const;
+    const rows = buildRows(
+      ["Claude", "Claude", "Cursor", null, null].map((name, i) =>
+        message({ id: String(i), author, meta: name ? { via: { kind: "app", name } } : {} }),
+      ),
+    );
+    expect(rows.flatMap((row) => (row.kind === "message" && !row.grouped ? [row.message.id] : []))).toEqual([
+      "0",
+      "2",
+      "3",
+    ]);
+  });
+
+  test("an agent's message sent for someone: who asked, beside its name, in both languages", async () => {
+    expect(askedBy({ agentDm: { fromChannelId: "c", byUserId: "u-1" } })).toBe("u-1");
+    expect(askedBy({ postedFrom: { fromChannelId: "c" } })).toBeNull();
+    const pt = await translator("pt-BR");
+    const en = await translator("en");
+    expect(pt("chat.notice.askedBy", { person: "Bia" })).toBe("em nome de Bia");
+    expect(en("chat.notice.askedByYou")).toBe("on your behalf");
+    expect(en("chat.notice.askedByTip", { person: "Bia", agent: "Lodi" })).toBe("Lodi sent this on behalf of Bia");
+  });
+
+  test("a message sent for someone keeps its header right after the agent's own reply, and so do its next own words", () => {
+    const lodi = { type: "agent" as const, id: "lodi" };
+    const sent = { agentDm: { fromChannelId: "c0", byUserId: "u-other" } };
+    const rows = buildRows([
+      message({ id: "own", author: lodi, createdAt: "2026-10-17T12:00:00.000Z" }),
+      message({ id: "sent", author: lodi, createdAt: "2026-10-17T12:01:00.000Z", meta: sent }),
+      message({ id: "own2", author: lodi, createdAt: "2026-10-17T12:02:00.000Z" }),
+      message({ id: "own3", author: lodi, createdAt: "2026-10-17T12:03:00.000Z" }),
+    ]).flatMap((r) => (r.kind === "message" ? [[r.message.id, r.grouped]] : []));
+    expect(rows).toEqual([
+      ["own", false],
+      ["sent", false],
+      ["own2", false],
+      ["own3", true],
+    ]);
   });
 
   test("the screen is in the stack, pushed", () => {

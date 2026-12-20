@@ -4,8 +4,11 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
+  type AlwaysOffAtAsk,
+  type ApprovalsLevel,
   acceptCustomSuggestion,
   actionLevel,
+  alwaysOffAt,
   COMMAND_RULE_TOOL,
   COMPOSIO_EXECUTOR,
   ConflictError,
@@ -23,10 +26,13 @@ import {
   type InvokeResult,
   insertMessage,
   listApprovalRules,
+  listApprovals,
   type McpConnect,
   mcpSessionOver,
   type RoutineBrief,
+  type RunAuthority,
   refreshCustomServer,
+  rememberKinds,
   removeApprovalRule,
   revokeConnection,
   saveCustomTools,
@@ -34,6 +40,7 @@ import {
   setAgentScopes,
   sqlArgOf,
   type ToolContext,
+  type ToolDefinition,
   type ToolSource,
   updateAgent,
 } from "../src";
@@ -1002,5 +1009,105 @@ describe("Aprovar sempre for a command on the agent's computer", () => {
     });
     await removeApprovalRule(f.db, f.owner.id, f.org.id, f.agent.id, listed?.id ?? "");
     asked(await invoke(gateway, ctx, "run_code", bash("gh issue create --title z", WHY)));
+  });
+});
+
+// ── Why "Aprovar sempre" is off: the card shows it faint with its reason, never hides it (ADR 0273, 2026-12-16) ──
+
+describe("why Aprovar sempre is off", () => {
+  const SERVER = "00000000-0000-4000-8000-0000000000c1";
+  const tool = (extra: Partial<ToolDefinition> = {}): ToolDefinition => ({
+    name: "close_ticket",
+    description: "Close a ticket",
+    scope: `custom:${SERVER}:write`,
+    connectionId: SERVER,
+    inputSchema: { type: "object", properties: {} },
+    execute: async () => ({ content: "ok" }),
+    ...extra,
+  });
+  const person: RunAuthority = { kind: "person", personId: "00000000-0000-4000-8000-0000000000a1" };
+  const app: RunAuthority = { kind: "unattended", personId: null, reason: "app", appId: "app-1" };
+  const mail = tool({ name: "mail_send", scope: "mail:send" });
+  const asking = tool({ name: "request_approval", scope: "", connectionId: null });
+  // A push to a branch, kept by the branch it names.
+  const push = tool({
+    name: "request_branch_push",
+    scope: "github:git.write",
+    rememberTarget: (input) => (typeof input.branch === "string" ? `acme/app#${input.branch}` : null),
+  });
+
+  test("the gateway says why it keeps nothing, and keeps a kind exactly when it says nothing", async () => {
+    const branch = { repo: "acme/app", branch: "fix-login" };
+    const cases: [string, ToolDefinition, object, RunAuthority | null, ApprovalsLevel, AlwaysOffAtAsk | null][] = [
+      ["a person's run", tool(), {}, person, "risky", null],
+      ["the agent always asks", tool(), {}, person, "always", "level"],
+      ["always asks, a mailbox too", mail, {}, person, "always", "level"],
+      ["a mailbox's action", mail, {}, person, "risky", "mail"],
+      ["an integration app fed the run", tool(), {}, app, "risky", "outside"],
+      ["a mailbox's action an app fed", mail, {}, app, "risky", "mail"],
+      ["nobody behind it", tool(), {}, null, "risky", "once"],
+      ["an agent that never asks", tool(), {}, person, "never", "once"],
+      ["asked on purpose", asking, {}, person, "risky", "asked"],
+      ["asked on purpose, never asks", asking, {}, person, "never", "asked"],
+      ["a push kept by its branch", push, branch, person, "risky", null],
+      ["a push with no branch to keep", push, { repo: "acme/app" }, person, "risky", "once"],
+      ["a push asked by an agent that never asks", push, branch, person, "never", "asked"],
+    ];
+    const seen = await Promise.all(
+      cases.map(async ([what, t, input, authority, level]) => {
+        const off = alwaysOffAt(t, input as Record<string, unknown>, authority, level);
+        const kept = await rememberKinds(t, input as Record<string, unknown>, authority, level);
+        return [what, off, kept.length > 0];
+      }),
+    );
+    expect(seen).toEqual(cases.map(([what, , , , , off]) => [what, off, off === null]));
+  });
+
+  test("kept when it asks, and read for each person who decides it", async () => {
+    f = await setup();
+    const { gateway } = await world(f);
+    const ana = await addMember(f.db, f.org.id, "member", "ana");
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    await updateAgent(f.db, f.owner.id, f.org.id, f.agent.id, { ownerUserId: ana.id });
+    const ctx = await runOf(f);
+    const close = async () => asked(await invoke(gateway, ctx, "composio_close_ticket", { id: 1, why: WHY }));
+    const offFor = async (userId: string, id: string) =>
+      (await listApprovals(f.db, userId, f.org.id, { status: "pending" })).find((a) => a.id === id)?.approveAlwaysOff;
+
+    // Offered: nothing to say to its owner or an admin.
+    const offered = await close();
+    expect(offered.approveAlwaysOff).toBeNull();
+    expect([await offFor(ana.id, offered.id), await offFor(f.owner.id, offered.id)]).toEqual([null, null]);
+
+    // The agent was set to always ask since: a rule would cover nothing.
+    await f.db.update(schema.agents).set({ approvalsLevel: "always" }).where(eq(schema.agents.id, f.agent.id));
+    expect(await offFor(ana.id, offered.id)).toBe("level");
+    // Asked while it always asks: kept on the request, and still said once it asks only the risky again.
+    const always = await close();
+    expect([always.approveAlways, always.approveAlwaysOff]).toEqual([null, "level"]);
+    await f.db.update(schema.agents).set({ approvalsLevel: "risky" }).where(eq(schema.agents.id, f.agent.id));
+    expect(await offFor(ana.id, always.id)).toBe("level");
+    await expect(decide(f, ana.id, always.id, { decision: "approve", always: true })).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+
+    // Handed to Bia while Ana's card was open (a handover moves waiting cards: this is the moment between): Ana
+    // decides it once, an admin may still keep it.
+    await f.db.update(schema.agents).set({ ownerUserId: bia.id }).where(eq(schema.agents.id, f.agent.id));
+    expect([await offFor(ana.id, offered.id), await offFor(f.owner.id, offered.id)]).toEqual(["owner", null]);
+    await f.db.update(schema.agents).set({ ownerUserId: ana.id }).where(eq(schema.agents.id, f.agent.id));
+
+    // A card that names who decides it: an admin decides it once, only who it names keeps it.
+    await f.db
+      .update(schema.approvals)
+      .set({ approvers: { userIds: [bia.id], label: "Bia", requestedBy: null, requesterDecides: false } })
+      .where(eq(schema.approvals.id, offered.id));
+    expect([await offFor(f.owner.id, offered.id), await offFor(bia.id, offered.id)]).toEqual(["named", null]);
+    await expect(decide(f, f.owner.id, offered.id, { decision: "approve", always: true })).rejects.toBeInstanceOf(
+      ConflictError,
+    );
+    expect(await rules(f)).toEqual([]);
+    expect((await decide(f, bia.id, offered.id, { decision: "approve", always: true })).status).toBe("approved");
+    expect(await rules(f)).toHaveLength(1);
   });
 });

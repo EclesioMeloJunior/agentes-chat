@@ -1,4 +1,4 @@
-import { and, type Database, eq, inArray, isNull, rowsOf, schema, sql } from "@agenteschat/db";
+import { and, type Database, eq, inArray, isNull, rowsOf, schema, sql, untimedTransaction } from "@agenteschat/db";
 import { caches, rulesPresenceKey } from "../cache";
 import { isAgentOnlyDm } from "../dms";
 import { ownTypedSql } from "../message-origin";
@@ -65,9 +65,12 @@ export async function backfillMemoryTrust(db: Database): Promise<TrustBackfill> 
   const byId = new Map(said.map((m) => [m.id, m]));
   const refused = new Set(
     rowsOf<{ id: string }>(
-      await db.execute(sql`select distinct r.trigger_message_id as id from agent_run_steps s
+      // Untimed: every run step there is, scanned once.
+      await untimedTransaction(db, (tx) =>
+        tx.execute(sql`select distinct r.trigger_message_id as id from agent_run_steps s
         join agent_runs r on r.id = s.run_id and r.org_id = s.org_id
         where s.kind = 'tool_result' and s.data->>'name' = 'remember' and s.data->>'content' like ${RULE_REFUSED}`),
+      ),
     ).map((r) => String(r.id)),
   );
   const changed: Record<string, number> = {};

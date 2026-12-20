@@ -128,7 +128,7 @@ test("feedback: a picture is added, sent as a link good for a month, and opens o
   await t.drain();
   expect(t.email.sent).toHaveLength(1);
   const mail = t.email.sent[0];
-  expect(mail?.text).toContain("About agent message: Ada\n\n> Deploy done.");
+  expect(mail?.text).toContain("About agent message from Ada\n\n> Deploy done.");
   expect(mail?.text).toContain("Route: /org/$orgId/home");
   expect(mail?.inline).toMatchObject([{ filename: "shot.png", contentType: "image/png" }]);
   const link = /https?:\/\/\S+\/api\/feedback-files\/[\w-]+/.exec(mail?.text ?? "")?.[0] ?? "";

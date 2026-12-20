@@ -6,6 +6,7 @@ import { Button } from "./Button";
 import { CountChip } from "./Chip";
 import { CloseButton } from "./CloseButton";
 import { DialogShell } from "./Dialog";
+import { Menu } from "./Menu";
 import { ScrollArea } from "./ScrollArea";
 
 export interface DetailsDialogPageLink {
@@ -30,6 +31,12 @@ export interface DetailsDialogProps {
   icon?: ReactNode;
   /** Under the title: where, who, when. */
   subtitle?: ReactNode;
+  /**
+   * The title opens the item's menu, as a channel's name opens the channel's (a file's viewer): the title and a ▾ are
+   * the menu's button, with a plate only on hover and while the menu is open. `label` names the menu; `items` are its
+   * entries (`MenuItem`s).
+   */
+  titleMenu?: { label: string; items: ReactNode };
   /**
    * Header buttons before "abrir em página própria" ("Baixar", "Editar"): beside the title while it fits on one line
    * there, else on a row of their own under it.
@@ -89,6 +96,7 @@ export function DetailsDialog({
   eyebrow,
   icon,
   subtitle,
+  titleMenu,
   actions,
   more,
   page,
@@ -120,9 +128,27 @@ export function DetailsDialog({
     if (doubleClicking()) page?.onOpen?.();
   };
   const inline = !eyebrow && !titleHidden;
+  const heading = titleMenu ? (
+    <Menu
+      label={titleMenu.label}
+      trigger={
+        // A long title wraps whole (never cut), the ▾ after its last word; the whole title on hover.
+        <button type="button" className="ac-details__name">
+          <span className="ac-details__name-words" title={typeof title === "string" ? title : undefined}>
+            {title}
+          </span>
+          <Icon name="chevronDown" size={16} inline className="ac-details__name-more" />
+        </button>
+      }
+    >
+      {titleMenu.items}
+    </Menu>
+  ) : (
+    title
+  );
   const titles = (
     <div className="ac-details__titles">
-      <RDialog.Title className="ac-details__title">{title}</RDialog.Title>
+      <RDialog.Title className="ac-details__title">{heading}</RDialog.Title>
       {subtitle && <div className="ac-details__subtitle">{subtitle}</div>}
     </div>
   );

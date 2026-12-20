@@ -270,7 +270,7 @@ export async function importVaultCsv(
       ownerUserId,
       title: add.title,
       website: add.website,
-      match: "exact",
+      match: "site",
       username: add.username,
       ...sealed,
       ...access,

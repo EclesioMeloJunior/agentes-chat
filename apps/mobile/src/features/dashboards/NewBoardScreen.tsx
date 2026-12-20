@@ -1,4 +1,4 @@
-import { useCreateDashboard, useMembers } from "@agenteschat/client";
+import { useCreateDashboard } from "@agenteschat/client";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GroupedHeader, useToast } from "@/ui";
@@ -26,7 +26,6 @@ export function NewBoardScreen() {
   const orgId = useOrgId();
   const toast = useToast();
   const failed = useFailed();
-  const members = useMembers(orgId);
   const create = useCreateDashboard(orgId);
   const [title, setTitle] = useState("");
   const [draft, setDraft] = useState<AudienceDraft>(() => audienceDraftOf(null));
@@ -73,7 +72,7 @@ export function NewBoardScreen() {
         returnKeyType="done"
         onSubmitEditing={submit}
       />
-      <AudienceFields draft={draft} onChange={setDraft} members={members.data?.length ?? 0} />
+      <AudienceFields draft={draft} onChange={setDraft} />
     </SettingsPage>
   );
 }

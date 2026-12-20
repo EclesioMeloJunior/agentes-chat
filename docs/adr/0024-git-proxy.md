@@ -1,6 +1,6 @@
 # 0024. Git in the agents' computers through our proxy (the token never enters the machine)
 
-- Status: Accepted. Superseded in part by ADR 0077 (2026-10-28): the cloud computer's credential (`sandboxes.id`, `git_token_gen`, issued on every start), its setup inside that computer and **Network**; connected computers (the addendum) are every agent's computer, and the proxy is mounted on every server
+- Status: Accepted. Amended by ADR 0077 (2026-10-28): the cloud computer's credential, setup and network are gone; connected computers (the addendum) are every agent's computer, and the proxy is mounted on every server
 - Date: 2026-10-15
 
 ## Decision
@@ -9,18 +9,7 @@ Agents use real `git clone/commit/push` against private repositories from their 
 
 **Endpoint.** `/api/git/{orgId}/{connectionId}/{owner}/{repo}.git/{info/refs | git-upload-pack | git-receive-pack}`. It uses no session cookie and no CSRF: the computer signs in with HTTP Basic, and the password is our credential.
 
-**Per-computer credential.**
-- `agtgit1.<claims>.<hmac>`: an HMAC (key derived from `AGENTES_SECRET`, purpose `git-proxy`) over org, agent, computer (`sandboxes.id`), a revocation generation (`sandboxes.git_token_gen`) and an expiry (6 h).
-- It is issued on every start of the computer and refreshed after 3 h of use (`sandboxes.git_token_issued_at`).
-- Bumping the generation (`revokeComputerGitCredentials`) or deleting the computer kills every token at once.
-- It is not a GitHub secret: it only works against our proxy, for that agent's policy.
-
-**In the computer.** Set up as its user (no environment variables):
-- `~/.config/agentes/git-token` (mode 600) and a three-line credential helper that prints it, configured only for our origin;
-- `url.<proxy>.insteadOf https://github.com/` (and `git@github.com:`), so `git clone https://github.com/owner/repo` just works;
-- commit author "Theo (agentes) <theo@agents.agentes.chat>", `push.autoSetupRemote`.
-
-**Network.** Our host is always reachable from the computer. With the org's network `blocked` or `allowlist`, the provider gets an allowlist that includes our host. The computer row still shows the org's own mode.
+**Credential and setup.** A connected computer's, in the addendum below.
 
 **Policy (checked in the proxy on every request):**
 - The agent needs `github:git.read` (fetch/clone) or `github:git.write` (push, which implies read) on that GitHub connection. These are grants of the connection, deniable like any other.

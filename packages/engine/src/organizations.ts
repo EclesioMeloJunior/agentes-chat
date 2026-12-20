@@ -17,6 +17,7 @@ import {
   rowsOf,
   schema,
   sql,
+  untimedTransaction,
 } from "@agenteschat/db";
 import { type AppLocale, appLocale, isAppLocale, LOCALE_CODES } from "@agenteschat/i18n/locale";
 import { enqueueAccountContact } from "./account-contacts";
@@ -59,7 +60,7 @@ import { addressDomain } from "./mail/text";
 import { recordOperatorEvent } from "./operator-events";
 import { enqueue } from "./outbox";
 import { memberKeysSql, memberRankSql, type Permission, resolvePermissions } from "./permissions";
-import { firstIn, productEvent } from "./product-events";
+import { enqueueAnalyticsDelete, firstIn, productEvent } from "./product-events";
 import { ensureRightHand, followOwner } from "./right-hand";
 import { queueWelcome } from "./right-hand-welcome";
 import { addMemberRolesInTx, createDefaultRoles, givableRoleIds, rolesStillThere, stillGivableRoleIds } from "./roles";
@@ -990,16 +991,24 @@ export async function setMyWorkArea(db: Database, userId: string, area: string) 
 }
 
 /**
- * Whether this server sends product analytics about the person (`ANALYTICS_API_URL`, ADR 0274): turned off or on again
- * by the person, in the onboarding or under Settings › Your account. About the person, on every device.
+ * Whether this server sends product analytics about the person (`ANALYTICS_API_URL`, ADR 0274): the person's choice, in
+ * the onboarding or under Settings › Your account. About the person, on every device, wherever they are.
  */
 export async function setMyProductAnalytics(db: Database, userId: string, on: boolean) {
   await db.update(users).set({ productAnalytics: on }).where(eq(users.id, userId));
 }
 
+/** Keeps whether the place the person opened the apps from asks first: what counts until they choose. */
+export async function setAnalyticsAsk(db: Database, userId: string, asks: boolean) {
+  await db
+    .update(users)
+    .set({ productAnalyticsAsk: asks })
+    .where(and(eq(users.id, userId), ne(users.productAnalyticsAsk, asks)));
+}
+
 /**
- * The person's name and photo as saved, their language and whether it follows each device's, their area and whether
- * their browsers send product analytics.
+ * The person's name and photo as saved, their language and whether it follows each device's, their area and what
+ * they chose about product analytics (null: nothing yet).
  */
 export async function myAccount(db: Database, userId: string) {
   const [row] = await db
@@ -1010,6 +1019,7 @@ export async function myAccount(db: Database, userId: string) {
       localeAuto: users.localeAuto,
       workArea: users.workArea,
       productAnalytics: users.productAnalytics,
+      productAnalyticsAsk: users.productAnalyticsAsk,
       deletionDueAt: users.deletionDueAt,
       deletionRequestedAt: users.deletionRequestedAt,
       emailUndelivered: users.emailUndelivered,
@@ -1024,7 +1034,8 @@ export async function myAccount(db: Database, userId: string) {
     locale: row?.locale ?? null,
     localeAuto: row?.localeAuto ?? true,
     workArea: row?.workArea ?? null,
-    productAnalytics: row?.productAnalytics ?? true,
+    productAnalytics: row?.productAnalytics ?? null,
+    productAnalyticsAsk: row?.productAnalyticsAsk ?? true,
     emailUndelivered: row?.emailUndelivered ?? null,
   };
 }
@@ -1626,7 +1637,7 @@ export async function queueOrgFilesPurge(tx: Executor, orgId: string) {
  * and removed, never inherited (ADR 0059 §1). The rest follows the foreign keys: sessions, sign-in methods,
  * memberships, channel memberships, notifications and phones are deleted; messages and records they authored stay
  * without an author. With `emails` they are told (`account_deleted`). Their photos leave platform storage
- * (`user.files.purge`). The caller checks that it's them.
+ * (`user.files.purge`), and product analytics' collector is told to delete them. The caller checks that it's them.
  */
 export async function deleteAccount(
   db: Database,
@@ -1646,7 +1657,8 @@ export async function deleteAccount(
   const { dropPersonalConnections, forgetConnectionCaches } = await import("./connectors/connections");
   const { removeSeat } = await import("./right-hand-seats");
   const { wakeAgentsBrainWaits } = await import("./usage-pause");
-  const done = await db.transaction(async (tx) => {
+  // Untimed: the user row's delete sets null or deletes every row that names them, their messages included.
+  const done = await untimedTransaction(db, async (tx) => {
     // First, as creating a workspace does: one made in another tab meanwhile is in the plan below and closes with them.
     await lockWorkspacesOf(tx, userId);
     if (options.whenDue) {
@@ -1737,6 +1749,7 @@ export async function deleteAccount(
       : [];
     if (options.emails) await queueAccountDeletedEmail(tx, userId, closed, options.emails);
     await enqueueAccountContact(tx, userId);
+    await enqueueAnalyticsDelete(tx, userId);
     await tx.delete(users).where(eq(users.id, userId));
     for (const org of plan.leaves) await followOwner(tx, org.id);
     // The owner's own TypeSafe account would go on getting, and paying for, every workspace's Jev calls; and their
@@ -2154,7 +2167,6 @@ export async function inviteLink(
       .values({
         id,
         orgId,
-        role: "member",
         tokenHash: sha256(token),
         createdByUserId: actorId,
         expiresAt: new Date(now.getTime() + INVITE_LINK_TTL_DAYS * 86_400_000),
@@ -2323,7 +2335,7 @@ export async function previewInvitation(db: Database, token: string, now = new D
     return {
       orgName: link.orgName,
       email: "",
-      role: link.link.role,
+      role: "member" as const,
       kind: "link" as const,
       invitedBy: creator?.name ?? null,
       mode: await workspaceMode(db, link.link.orgId),

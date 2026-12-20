@@ -1,120 +1,83 @@
-import { useSetChatPrefs } from "@agenteschat/client";
+import { type AgentStyle, useSetAgentStyle, useSetChatPrefs } from "@agenteschat/client";
 import {
-  agentListOf,
-  CHAT_AGENT_LISTS,
-  CHAT_LIST_STYLES,
   CHAT_STYLES,
   CHAT_TEXT_SIZES,
-  type ChatAgentList,
-  type ChatListStyle,
   type ChatOpenAt,
   type ChatStyle,
   type ChatTextSize,
   type ChatTone,
   chatLookOf,
   DEFAULT_TEXT_SIZE,
+  dockRequestsOf,
   facesShown,
-  listStyleOf,
   openAtOf,
   textSizeOf,
 } from "@agenteschat/client/lib/chat-look";
-import { defaultWallpaperOf, hasWallpaper, resolveWallpaper, wallpaperHueOf } from "@agenteschat/client/lib/wallpaper";
-import { isPersonal, modeKey } from "@agenteschat/client/lib/workspace-mode";
+import {
+  defaultWallpaperOf,
+  hasWallpaper,
+  resolveWallpaper,
+  type Wallpaper,
+  wallpaperHueOf,
+} from "@agenteschat/client/lib/wallpaper";
+import { modeKey } from "@agenteschat/client/lib/workspace-mode";
 import {
   agentGradient,
   Button,
   Card,
   CardHeader,
   MessageLookContext,
-  Radio,
-  RadioGroup,
   Segmented,
+  Select,
   SettingRow,
   SettingRows,
   Switch,
+  useDarkTheme,
 } from "@agenteschat/ui";
-
-import { type ReactNode, useState } from "react";
+import { wallpaperStrength } from "@agenteschat/ui/sky/wallpaper";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ListSample, SAMPLE_AGENT, type SampleLine, SampleMini, SampleRows } from "@/components/ChatSamples";
-import { WallpaperThumb } from "@/components/ChatWallpaper";
+import { SAMPLE_AGENT, type SampleLine, SampleMini, SampleRows } from "@/components/ChatSamples";
+import { ChatWallpaper, WallpaperThumb } from "@/components/ChatWallpaper";
 import { useOrg } from "@/components/org-context";
 import { useWallpaperName, WallpaperDialog } from "@/components/WallpaperDialog";
 import { useToast } from "@/lib/toast";
-
-/** One choice: its picture over its radio and name, as the cards of a radio group. */
-function Choice({
-  id,
-  value,
-  checked,
-  title,
-  children,
-}: {
-  id: string;
-  value: string;
-  checked: boolean;
-  title: string;
-  children: ReactNode;
-}) {
-  return (
-    <label htmlFor={id} className="ac-option chat-look__card" data-state={checked ? "checked" : "unchecked"}>
-      {children}
-      <span className="chat-look__foot">
-        <Radio value={value} id={id} />
-        <span className="ac-option__title">{title}</span>
-      </span>
-    </label>
-  );
-}
+import { wallpaperVars } from "@/lib/wallpaper-paint";
 
 /**
- * Sua conta › Conversa: how conversations look to me, on every device. Channels and DMs each have their own style (a
- * DM has two speakers, so bubbles say who spoke), Bolhas its Clara or Forte, the size of the words in all of them, and
- * where a conversation opens.
+ * Aparência › Conversa (ADR 0159 addendum of 2026-12-13): how conversations look to me, on every device. Channels and
+ * DMs side by side as they look now, drawn by the conversation's own code over the background, then one control for
+ * each choice: each kind's style (a DM has two speakers, so bubbles say who spoke) and in Bolhas its tone,
+ * the size of the words, the background, whole messages, where a conversation opens and how agents talk to me. The
+ * phone's twin is Você › Aparência › Conversa.
  */
 export function ChatLookSettings() {
   const { t } = useTranslation();
   const { org } = useOrg();
   const set = useSetChatPrefs(org.id);
+  const agentStyle = useSetAgentStyle(org.id);
   const toast = useToast();
-  const [kind, setKind] = useState<"channels" | "dms">("channels");
   const [choosingWallpaper, setChoosingWallpaper] = useState(false);
   const wallpaperName = useWallpaperName();
-  const dm = kind === "dms";
   const prefs = org.chatPrefs;
-  // What shows checked is what the conversations use: in a personal workspace, bubbles for channels too (ADR 0159).
-  const { style, tone } = chatLookOf(prefs, dm, isPersonal(org));
+  const channels = chatLookOf(prefs, false);
+  const dms = chatLookOf(prefs, true);
   const textSize = textSizeOf(prefs);
-  const openAt = openAtOf(prefs);
-  const listStyle = listStyleOf(prefs);
-  const agentList = agentListOf(prefs);
-  const save = (patch: Parameters<typeof set.mutate>[0]) =>
-    set.mutate(patch, { onError: () => toast.show(t("settings.account.activityFailed")) });
-  const mine = agentGradient(dm ? SAMPLE_AGENT.color : "sky")[1];
-  // A personal workspace calls its channels group conversations (ADR 0159).
-  const toneLabel = dm ? "settings.account.chat.toneDms" : modeKey(org, "settings.account.chat.toneChannels");
-  const lookOf = (s: ChatStyle) => ({ style: s, tone, mine, names: !dm, faces: facesShown(s, dm) });
-  const talk: SampleLine[] = [
-    { who: "me", text: t("settings.account.chat.sample.ask"), time: "14:30" },
-    { who: "agent", text: t("settings.account.chat.sample.answer"), time: "14:31" },
-    { who: "me", text: t("settings.account.chat.sample.go"), time: "14:32" },
-  ];
-  const before: SampleLine[] = [
-    { who: "me", text: t("settings.account.chat.sample.send"), time: "09:12" },
-    { who: "agent", text: t("settings.account.chat.sample.sent"), time: "09:14" },
-  ];
-  const fresh: SampleLine[] = [
-    { who: "agent", text: t("settings.account.chat.sample.new1"), time: "11:02", run: "start" },
-    { who: "agent", text: t("settings.account.chat.sample.new2"), time: "11:40", run: "mid" },
-    { who: "agent", text: t("settings.account.chat.sample.new3"), time: "13:05", run: "mid" },
-    { who: "agent", text: t("settings.account.chat.sample.new4"), time: "13:06", run: "end" },
-  ];
+  const wallpaper = defaultWallpaperOf(prefs);
+  const failed = () => toast.show(t("settings.account.activityFailed"));
+  const save = (patch: Parameters<typeof set.mutate>[0]) => set.mutate(patch, { onError: failed });
   const names: Record<ChatStyle, string> = {
     comfortable: t("settings.account.chat.comfortable"),
     left: t("settings.account.chat.left"),
     bubbles: t("settings.account.chat.bubbles"),
     compact: t("settings.account.chat.compact"),
   };
+  const styles = CHAT_STYLES.map((s) => ({ value: s, label: names[s] }));
+  const tones = [
+    { value: "ink", label: t("settings.account.chat.toneInk") },
+    { value: "light", label: t("settings.account.chat.toneLight") },
+    { value: "strong", label: t("settings.account.chat.toneStrong") },
+  ];
   const sizes: Record<ChatTextSize, string> = {
     xs: t("settings.account.chat.textXs"),
     sm: t("settings.account.chat.textSm"),
@@ -122,76 +85,126 @@ export function ChatLookSettings() {
     lg: t("settings.account.chat.textLg"),
     xl: t("settings.account.chat.textXl"),
   };
+  // A personal workspace calls its channels group conversations (ADR 0159).
+  const toneChannels = modeKey(org, "settings.account.chat.toneChannels");
+  const styleChannels = modeKey(org, "settings.account.chat.styleChannels");
   return (
-    <Card aria-labelledby="account-chat">
-      <CardHeader id="account-chat" title={t("settings.account.chat.title")} />
+    <Card aria-labelledby="look-chat">
+      <CardHeader
+        id="look-chat"
+        title={t("settings.account.chat.title")}
+        subtitle={t("settings.account.chat.densityHelp")}
+      />
+      <div className="chat-look__previews">
+        <LookPreview
+          label={t(modeKey(org, "settings.account.chat.channels"))}
+          dm={false}
+          style={channels.style}
+          tone={channels.tone}
+          size={textSize}
+          wallpaper={wallpaper}
+        />
+        <LookPreview
+          label={t("settings.account.chat.dms")}
+          dm
+          style={dms.style}
+          tone={dms.tone}
+          size={textSize}
+          wallpaper={wallpaper}
+        />
+      </div>
       <SettingRows>
-        <SettingRow title={t("settings.account.chat.fullMessages")} sub={t("settings.account.chat.fullMessagesHelp")}>
-          <Switch checked={prefs?.fullMessages === true} onCheckedChange={(on) => save({ fullMessages: on })} />
-        </SettingRow>
-        <SettingRow
-          title={t("settings.account.chat.density")}
-          hint={t("settings.account.chat.densityHelp")}
-          under={
-            <RadioGroup
-              className="chat-look__cards chat-look__cards--styles"
-              aria-label={t("settings.account.chat.density")}
-              value={style}
-              onValueChange={(v: ChatStyle) => save(dm ? { dmStyle: v } : { channelStyle: v })}
-            >
-              {CHAT_STYLES.map((s) => (
-                <Choice key={s} id={`chat-look-${s}`} value={s} checked={s === style} title={names[s]}>
-                  <MessageLookContext.Provider value={lookOf(s)}>
-                    <SampleMini look={s} size={DEFAULT_TEXT_SIZE} faces={facesShown(s, dm)}>
-                      <SampleRows lines={talk} />
-                    </SampleMini>
-                  </MessageLookContext.Provider>
-                </Choice>
-              ))}
-            </RadioGroup>
-          }
-        >
-          <Segmented
+        <SettingRow id="look-style-channels" title={t(styleChannels)}>
+          <Select
             size="sm"
-            label={t("settings.account.chat.where")}
-            value={kind}
-            onValueChange={(v) => setKind(v as "channels" | "dms")}
-            options={[
-              { value: "channels", label: t(modeKey(org, "settings.account.chat.channels")) },
-              { value: "dms", label: t("settings.account.chat.dms") },
-            ]}
+            align="end"
+            aria-label={t(styleChannels)}
+            value={channels.style}
+            options={styles}
+            onValueChange={(v: ChatStyle) => save({ channelStyle: v })}
           />
         </SettingRow>
-        {style === "bubbles" && (
+        {channels.style === "bubbles" && (
           <SettingRow
-            title={t(toneLabel)}
-            hint={t(dm ? "settings.account.chat.toneDmsHelp" : "settings.account.chat.toneChannelsHelp")}
+            nested
+            id="look-tone-channels"
+            title={t(toneChannels)}
+            hint={t("settings.account.chat.toneChannelsHelp")}
           >
             <Segmented
               size="sm"
-              label={t(toneLabel)}
-              value={tone}
-              onValueChange={(v) => save(dm ? { dmTone: v as ChatTone } : { channelTone: v as ChatTone })}
-              options={[
-                { value: "light", label: t("settings.account.chat.toneLight") },
-                { value: "strong", label: t("settings.account.chat.toneStrong") },
-              ]}
+              label={t(toneChannels)}
+              value={channels.tone}
+              onValueChange={(v) => save({ channelTone: v as ChatTone })}
+              options={tones}
             />
           </SettingRow>
         )}
+        <SettingRow id="look-style-dms" title={t("settings.account.chat.styleDms")}>
+          <Select
+            size="sm"
+            align="end"
+            aria-label={t("settings.account.chat.styleDms")}
+            value={dms.style}
+            options={styles}
+            onValueChange={(v: ChatStyle) => save({ dmStyle: v })}
+          />
+        </SettingRow>
+        {dms.style === "bubbles" && (
+          <SettingRow
+            nested
+            id="look-tone-dms"
+            title={t("settings.account.chat.toneDms")}
+            hint={t("settings.account.chat.toneDmsHelp")}
+          >
+            <Segmented
+              size="sm"
+              label={t("settings.account.chat.toneDms")}
+              value={dms.tone}
+              onValueChange={(v) => save({ dmTone: v as ChatTone })}
+              options={tones}
+            />
+          </SettingRow>
+        )}
+        <SettingRow
+          id="look-text-size"
+          title={t("settings.account.chat.textSize")}
+          hint={t("settings.account.chat.textSizeHelp")}
+          under={
+            <Segmented
+              size="sm"
+              block
+              label={t("settings.account.chat.textSize")}
+              value={textSize}
+              onValueChange={(v) => save({ textSize: v })}
+              options={CHAT_TEXT_SIZES.map((s) => ({
+                value: s,
+                // An A in the step's own size; the default also says its name, the others to screen readers only.
+                label: (
+                  <>
+                    <span className="chat-look__a" data-text-size={s} aria-hidden="true">
+                      A
+                    </span>
+                    {s === DEFAULT_TEXT_SIZE ? sizes[s] : <span className="ac-visually-hidden">{sizes[s]}</span>}
+                  </>
+                ),
+                title: sizes[s],
+              }))}
+            />
+          }
+        />
         {/* Background: the one behind every conversation, mine alone, chosen in a dialog. */}
         <SettingRow
+          id="look-wallpaper"
           title={t("settings.account.chat.wallpaper.title")}
           hint={t("settings.account.chat.wallpaper.rowHelp")}
           value={
             <>
               {/* "auto" in the samples' agent's color; none shows no thumbnail (a blank one reads as a checkbox). */}
-              {hasWallpaper(defaultWallpaperOf(prefs)) && (
-                <WallpaperThumb
-                  wallpaper={resolveWallpaper(defaultWallpaperOf(prefs), wallpaperHueOf(SAMPLE_AGENT.color))}
-                />
+              {hasWallpaper(wallpaper) && (
+                <WallpaperThumb wallpaper={resolveWallpaper(wallpaper, wallpaperHueOf(SAMPLE_AGENT.color))} />
               )}
-              <span className="wallpaper-row__name">{wallpaperName(defaultWallpaperOf(prefs), null)}</span>
+              <span className="wallpaper-row__name">{wallpaperName(wallpaper, null)}</span>
             </>
           }
         >
@@ -201,149 +214,95 @@ export function ChatLookSettings() {
         </SettingRow>
         <WallpaperDialog open={choosingWallpaper} onOpenChange={setChoosingWallpaper} />
         <SettingRow
-          title={t("settings.account.chat.textSize")}
-          hint={t("settings.account.chat.textSizeHelp")}
-          under={
-            <>
-              <Segmented
-                size="sm"
-                block
-                label={t("settings.account.chat.textSize")}
-                value={textSize}
-                onValueChange={(v) => save({ textSize: v })}
-                options={CHAT_TEXT_SIZES.map((s) => ({
-                  value: s,
-                  // An A in the step's own size; the default also says its name, the others to screen readers only.
-                  label: (
-                    <>
-                      <span className="chat-look__a" data-text-size={s} aria-hidden="true">
-                        A
-                      </span>
-                      {s === DEFAULT_TEXT_SIZE ? sizes[s] : <span className="ac-visually-hidden">{sizes[s]}</span>}
-                    </>
-                  ),
-                  title: sizes[s],
-                }))}
-              />
-              <MessageLookContext.Provider value={lookOf(style)}>
-                <SampleMini
-                  className="chat-look__mini--real"
-                  look={style}
-                  size={textSize}
-                  faces={facesShown(style, dm)}
-                >
-                  <SampleRows lines={talk.slice(0, 2)} />
-                </SampleMini>
-              </MessageLookContext.Provider>
-            </>
-          }
-        />
+          id="look-full"
+          title={t("settings.account.chat.fullMessages")}
+          hint={t("settings.account.chat.fullMessagesHelp")}
+        >
+          <Switch checked={prefs?.fullMessages === true} onCheckedChange={(on) => save({ fullMessages: on })} />
+        </SettingRow>
         <SettingRow
-          title={t("settings.account.chat.openAt")}
-          under={
-            <RadioGroup
-              className="chat-look__cards"
-              aria-label={t("settings.account.chat.openAt")}
-              value={openAt}
-              onValueChange={(v: ChatOpenAt) => save({ openAt: v })}
-            >
-              <MessageLookContext.Provider value={lookOf(style)}>
-                <Choice
-                  id="chat-look-read"
-                  value="read"
-                  checked={openAt === "read"}
-                  title={t("settings.account.chat.openRead")}
-                >
-                  <SampleMini
-                    className="chat-look__mini--read"
-                    look={style}
-                    size={DEFAULT_TEXT_SIZE}
-                    faces={facesShown(style, dm)}
-                  >
-                    <SampleRows lines={before.slice(1)} />
-                    <div className="channel__unread">{t("channel.unreadDivider")}</div>
-                    <SampleRows lines={fresh} />
-                  </SampleMini>
-                  <span className="chat-look__pill" aria-hidden="true">
-                    {t("settings.account.chat.sample.newCount")}
-                  </span>
-                </Choice>
-                <Choice
-                  id="chat-look-latest"
-                  value="latest"
-                  checked={openAt === "latest"}
-                  title={t("settings.account.chat.openLatest")}
-                >
-                  <SampleMini
-                    className="chat-look__mini--end"
-                    look={style}
-                    size={DEFAULT_TEXT_SIZE}
-                    faces={facesShown(style, dm)}
-                  >
-                    <SampleRows lines={fresh} />
-                  </SampleMini>
-                  <span className="chat-look__composer" aria-hidden="true">
-                    {t("channel.composerDm", { name: SAMPLE_AGENT.name })}
-                  </span>
-                </Choice>
-              </MessageLookContext.Provider>
-            </RadioGroup>
-          }
-        />
-        {/* The sidebar's list of people and agents: the last message under each name, or one compact line. */}
-        <SettingRow
-          title={t("settings.account.chat.list")}
-          hint={t("settings.account.chat.listHelp")}
-          under={
-            <RadioGroup
-              className="chat-look__cards"
-              aria-label={t("settings.account.chat.list")}
-              value={listStyle}
-              onValueChange={(v: ChatListStyle) => save({ listStyle: v })}
-            >
-              {CHAT_LIST_STYLES.map((v) => (
-                <Choice
-                  key={v}
-                  id={`chat-list-${v}`}
-                  value={v}
-                  checked={v === listStyle}
-                  title={t(`settings.account.chat.list_${v}`)}
-                >
-                  <ListSample list={v} />
-                </Choice>
-              ))}
-            </RadioGroup>
-          }
-        />
-        {/* Where the sidebar lists agents. A personal workspace's agents are its list (ADR 0159): nothing to choose. Its
-            pictures use the compact rows, so both parts fit: they show where agents go, not how a row looks. */}
-        {!isPersonal(org) && (
-          <SettingRow
-            title={t("settings.account.chat.agents")}
-            hint={t("settings.account.chat.agentsHelp")}
-            under={
-              <RadioGroup
-                className="chat-look__cards"
-                aria-label={t("settings.account.chat.agents")}
-                value={agentList}
-                onValueChange={(v: ChatAgentList) => save({ agentList: v })}
-              >
-                {CHAT_AGENT_LISTS.map((v) => (
-                  <Choice
-                    key={v}
-                    id={`chat-agents-${v}`}
-                    value={v}
-                    checked={v === agentList}
-                    title={t(`settings.account.chat.agents_${v}`)}
-                  >
-                    <ListSample list="compact" apart={v === "sections"} />
-                  </Choice>
-                ))}
-              </RadioGroup>
-            }
+          id="look-dock"
+          title={t("settings.account.chat.dockRequests")}
+          hint={t("settings.account.chat.dockRequestsHelp")}
+        >
+          <Switch checked={dockRequestsOf(prefs)} onCheckedChange={(on) => save({ dockRequests: on })} />
+        </SettingRow>
+        <SettingRow id="look-open-at" title={t("settings.account.chat.openAt")}>
+          <Select
+            size="sm"
+            align="end"
+            aria-label={t("settings.account.chat.openAt")}
+            value={openAtOf(prefs)}
+            options={[
+              { value: "read", label: t("settings.account.chat.openRead") },
+              { value: "latest", label: t("settings.account.chat.openLatest") },
+            ]}
+            onValueChange={(v: ChatOpenAt) => save({ openAt: v })}
           />
-        )}
+        </SettingRow>
+        {/* Yours in this workspace, for every agent (ADR 0147). */}
+        <SettingRow
+          id="look-agent-style"
+          title={t("settings.account.agentStyle")}
+          hint={t("settings.account.agentStyleHelp")}
+        >
+          <Segmented
+            size="sm"
+            label={t("settings.account.agentStyle")}
+            value={org.agentStyle ?? "simple"}
+            onValueChange={(v) => agentStyle.mutate(v as AgentStyle, { onError: failed })}
+            options={[
+              { value: "simple", label: t("settings.account.agentStyleSimple") },
+              { value: "technical", label: t("settings.account.agentStyleTechnical") },
+            ]}
+          />
+        </SettingRow>
       </SettingRows>
     </Card>
+  );
+}
+
+/**
+ * One kind of conversation as it looks now: a few of its rows, drawn by its own code at the chosen size, over the
+ * background ("auto" is the samples' agent's sky in a DM, the workspace's in a channel). A picture: out of focus and
+ * reading, its caption says which kind it is.
+ */
+function LookPreview({
+  label,
+  dm,
+  style,
+  tone,
+  size,
+  wallpaper,
+}: {
+  label: string;
+  dm: boolean;
+  style: ChatStyle;
+  tone: ChatTone;
+  size: ChatTextSize;
+  wallpaper: Wallpaper;
+}) {
+  const { t } = useTranslation();
+  const dark = useDarkTheme();
+  const shown = resolveWallpaper(wallpaper, dm ? wallpaperHueOf(SAMPLE_AGENT.color) : null);
+  const faces = facesShown(style, dm);
+  const look = { style, tone, mine: agentGradient(dm ? SAMPLE_AGENT.color : "sky")[1], names: !dm, faces };
+  const talk: SampleLine[] = [
+    { who: "me", text: t("settings.account.chat.sample.ask") },
+    { who: "agent", text: t("settings.account.chat.sample.answer") },
+    { who: "me", text: t("settings.account.chat.sample.go") },
+  ];
+  return (
+    <figure className="chat-look__preview">
+      <figcaption className="chat-look__caption">{label}</figcaption>
+      <span className="chat-look__stage" style={wallpaperVars(dark)}>
+        {hasWallpaper(shown) && <ChatWallpaper wallpaper={shown} strength={wallpaperStrength(style === "bubbles")} />}
+        <MessageLookContext.Provider value={look}>
+          <SampleMini look={style} size={size} faces={faces} wallpaper={hasWallpaper(shown) ? shown.kind : undefined}>
+            <SampleRows lines={talk} />
+          </SampleMini>
+        </MessageLookContext.Provider>
+      </span>
+    </figure>
   );
 }

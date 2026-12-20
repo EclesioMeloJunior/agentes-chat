@@ -228,6 +228,11 @@ test("worst case: three returns (the cap), two agents, a long name, 80-character
   expect(list().querySelectorAll(".pins-pop__item").length).toBe(3);
   expect(list().querySelector(".pins-pop__time")?.textContent).toBe(`amanhã ${formatTime("pt-BR", tomorrow)}`);
   expect(list().querySelector(".thread-pop__sub")?.textContent).toBe(about);
+  // The time ends the name's line, or starts the next one when the long name takes the line (`.ac-tailrow`): never a
+  // column of its own beside the name, which a narrow popover leaves a word a line.
+  for (const item of list().querySelectorAll(".pins-pop__item")) {
+    expect(item.querySelector(".thread-pop__name.ac-tailrow > .pins-pop__time.ac-tail")).not.toBeNull();
+  }
 });
 
 test("in English, 12-hour time; her words stay in the language she wrote them in", async () => {

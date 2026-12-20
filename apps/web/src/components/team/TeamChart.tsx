@@ -14,7 +14,7 @@ import {
   sectorSupervisor,
 } from "@agenteschat/client/lib/team-views";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
-import { CountChip, RoleMark, Segmented } from "@agenteschat/ui";
+import { CountChip, InfoHint, RoleMark, Segmented } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
 import { type DragEvent, Fragment, type HTMLAttributes, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -24,7 +24,7 @@ import { useOrg } from "@/components/org-context";
 import { OrgMark } from "@/components/ProfilePhoto";
 import { colorOf } from "@/components/Sky";
 import { useSetReportsTo } from "./ReportsTo";
-import { NoSectors, SectorMark, sectorStyle, useTeamLookups } from "./shared";
+import { NoSectors, PersonRole, SectorMark, sectorStyle, useTeamLookups } from "./shared";
 
 /** Firefox starts a drag only with some data set; a line's drags carry these types. */
 const LINE_AGENT = "application/x-agentes-line-agent";
@@ -55,9 +55,10 @@ export function TeamChart({ team, groups }: { team: Team; groups: AgentGroup[] }
             { value: "sector", label: t("team.chart.bySector") },
           ]}
         />
-        <span className="muted">
+        {/* How the chart is laid out, behind its ⓘ: the chart under it shows it. */}
+        <InfoHint name={t("common.about", { label: t("team.view.chart") })}>
           {by === "person" ? t("team.chart.subPerson") : t("team.chart.subSector", { name: lodi?.name ?? "" })}
-        </span>
+        </InfoHint>
       </div>
       {by === "person" ? <ByPerson team={team} groups={groups} /> : <BySector team={team} groups={groups} />}
     </section>
@@ -260,7 +261,6 @@ function ByPerson({ team, groups }: { team: Team; groups: AgentGroup[] }) {
       <div className="team-tree__row">
         {columns.map((c) => {
           const m = c.personId ? look.dir.memberById.get(c.personId) : undefined;
-          const role = roles.find((r) => m?.roleIds?.includes(r.id));
           const owner = c.roleId ? roles.find((r) => r.id === c.roleId) : undefined;
           const key = c.roleId ? `role:${c.roleId}` : (c.personId ?? "none");
           return (
@@ -283,16 +283,7 @@ function ByPerson({ team, groups }: { team: Team; groups: AgentGroup[] }) {
                     <PersonAvatar id={c.personId} name={m.name} size="sm" presence />
                     <span className="team-node__text">
                       <b className="ac-captop">{m.name}</b>
-                      <span className="muted team-sector">
-                        {role ? (
-                          <>
-                            <RoleMark color={role.color} icon={role.icon} size={14} />
-                            {role.name}
-                          </>
-                        ) : (
-                          t(`roles.${m.role}`)
-                        )}
-                      </span>
+                      <PersonRole member={m} />
                     </span>
                   </>
                 ) : (

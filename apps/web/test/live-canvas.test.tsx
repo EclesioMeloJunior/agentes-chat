@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -14,6 +14,7 @@ import {
 import type { FakeLiveServer } from "@agenteschat/client/live/testing";
 import { addShape, canvasPreview, initLiveDoc, readShapes, type ShapeView } from "@agenteschat/live";
 import type { Peer, PeerUser } from "@agenteschat/live/awareness";
+import { PHONE_QUERY } from "@agenteschat/ui";
 import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import * as Y from "yjs";
 import { Canvas, CanvasMini } from "@/components/live/canvas";
@@ -239,7 +240,8 @@ describe("the canvas editor", () => {
     });
     await drag(plane, screenOf({ x: 250, y: 230 }), screenOf({ x: 350, y: 330 }), { on: corner });
     expect(only(readShapes(room().doc), "note")).toMatchObject({ x: 50, y: 30, w: 300, h: 300 });
-    expect(only(await onServer(), "note")).toMatchObject({ x: 50, y: 30, w: 300, h: 300 });
+    // The resize reaches the server on the room's next send, a timer away: wait for it, not for a fixed time.
+    await waitFor(async () => expect(only(await onServer(), "note")).toMatchObject({ x: 50, y: 30, w: 300, h: 300 }));
 
     await key(plane, "Delete");
     expect(readShapes(room().doc)).toHaveLength(0);
@@ -339,6 +341,26 @@ describe("the canvas editor", () => {
     await key(plane, "g");
     await settle();
     expect(screen().queryByRole("group", { name: "Gerar imagem" })).toBeNull();
+  });
+
+  test("a blank canvas on a phone offers to send a picture, which its dock keeps past the edge; wide, only words", async () => {
+    const real = window.matchMedia.bind(window);
+    const phone = spyOn(window, "matchMedia").mockImplementation((query: string) =>
+      query === PHONE_QUERY
+        ? ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} } as unknown as MediaQueryList)
+        : real(query),
+    );
+    try {
+      await open();
+      const empty = document.querySelector(".cnv__empty") as HTMLElement;
+      expect(within(empty).getByRole("button", { name: "Enviar imagem" })).toBeTruthy();
+    } finally {
+      phone.mockRestore();
+      cleanup();
+      closeAllLiveRooms();
+    }
+    await open();
+    expect(within(document.querySelector(".cnv__empty") as HTMLElement).queryByRole("button")).toBeNull();
   });
 
   test("a message's line about some shapes chooses them (ADR 0199)", async () => {

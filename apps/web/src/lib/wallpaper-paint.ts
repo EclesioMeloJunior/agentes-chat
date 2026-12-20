@@ -152,6 +152,17 @@ function pill(ctx: Ctx, x: number, y: number, w: number, h: number) {
   ctx.fill();
 }
 
+const crowdPaths = new Map<string, Path2D>();
+const crowdPathOf = (d: string) => {
+  let p = crowdPaths.get(d);
+  if (!p) {
+    if (crowdPaths.size >= 512) crowdPaths.clear();
+    p = new Path2D(d);
+    crowdPaths.set(d, p);
+  }
+  return p;
+};
+
 /** Many agents, faint, on the page. */
 function paintCrowd(ctx: Ctx, w: number, h: number, dark: boolean, small: boolean) {
   const spec = small ? CROWD_TILE : CROWD;
@@ -161,7 +172,7 @@ function paintCrowd(ctx: Ctx, w: number, h: number, dark: boolean, small: boolea
     const tones = crowdTones(agent.color, dark);
     const shape = crowdShape(agent.x, agent.y, agent.size, agent.eyes);
     ctx.fillStyle = tones.body;
-    ctx.fill(new Path2D(shape.body));
+    ctx.fill(crowdPathOf(shape.body));
     ctx.fillStyle = tones.eye;
     for (const eye of shape.eyes) pill(ctx, eye.x, eye.y, eye.w, eye.h);
   }
@@ -173,6 +184,24 @@ function paintFlat(canvas: HTMLCanvasElement, ctx: Ctx, color: string) {
   canvas.height = 1;
   ctx.fillStyle = color;
   ctx.fillRect(0, 0, 1, 1);
+}
+
+/** Rendered wallpapers kept in memory so switching between conversations blits in <1ms instead of recomputing pixels. */
+const WALLPAPER_CACHE_MAX = 12;
+const wallpaperCache = new Map<string, HTMLCanvasElement>();
+
+function cacheKey(width: number, height: number, wallpaper: Wallpaper, o: PaintOptions): string | null {
+  if (wallpaper.kind !== "sky" && wallpaper.kind !== "drawings" && wallpaper.kind !== "agents") return null;
+  const color = "color" in wallpaper ? wallpaper.color : "";
+  const small = Boolean(o.small);
+  const ratio = small ? 2 : Math.min(2, Math.max(1, o.ratio ?? 1));
+  return `${wallpaper.kind}:${color}:${o.bands?.join(",") ?? ""}:${o.dark ? 1 : 0}:${small ? 1 : 0}:${width}x${height}@${ratio}`;
+}
+
+/** Whether a rendered bitmap for these exact dimensions and wallpaper is already cached. */
+export function hasCachedWallpaper(width: number, height: number, wallpaper: Wallpaper, o: PaintOptions): boolean {
+  const key = cacheKey(width, height, wallpaper, o);
+  return key !== null && wallpaperCache.has(key);
 }
 
 /**
@@ -190,6 +219,20 @@ export function paintWallpaper(
   if (!ctx || width <= 0 || height <= 0) return;
   const small = Boolean(o.small);
   const page = WALLPAPER_PAGE[o.dark ? "dark" : "light"];
+  const key = cacheKey(width, height, wallpaper, o);
+  if (key && typeof ctx.drawImage === "function") {
+    const hit = wallpaperCache.get(key);
+    if (hit) {
+      // Refresh LRU position.
+      wallpaperCache.delete(key);
+      wallpaperCache.set(key, hit);
+      if (canvas.width !== hit.width) canvas.width = hit.width;
+      if (canvas.height !== hit.height) canvas.height = hit.height;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(hit, 0, 0);
+      return;
+    }
+  }
   try {
     switch (wallpaper.kind) {
       case "sky": {
@@ -199,7 +242,7 @@ export function paintWallpaper(
         canvas.width = w;
         canvas.height = h;
         paintSky(ctx, w, h, wallpaper.color === "auto" ? (o.bands ?? ["sky"]) : [wallpaper.color], o.dark, small);
-        return;
+        break;
       }
       case "drawings":
       case "agents": {
@@ -216,13 +259,28 @@ export function paintWallpaper(
           const colors = wallpaper.color === "auto" ? (o.bands ?? ["sky"]) : [wallpaper.color];
           paintDrawings(ctx, width, height, colors, o.dark, small);
         }
-        return;
+        break;
       }
       case "color":
         paintFlat(canvas, ctx, wallpaperFill(wallpaper.color, o.dark));
         return;
       default:
         paintFlat(canvas, ctx, page);
+        return;
+    }
+    if (key && typeof document !== "undefined" && typeof ctx.drawImage === "function") {
+      const copy = document.createElement("canvas");
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      const copyCtx = copy.getContext("2d");
+      if (copyCtx && typeof copyCtx.drawImage === "function") {
+        copyCtx.drawImage(canvas, 0, 0);
+        if (wallpaperCache.size >= WALLPAPER_CACHE_MAX) {
+          const oldest = wallpaperCache.keys().next().value;
+          if (oldest !== undefined) wallpaperCache.delete(oldest);
+        }
+        wallpaperCache.set(key, copy);
+      }
     }
   } catch {
     // A canvas that can't draw this keeps the page under it.

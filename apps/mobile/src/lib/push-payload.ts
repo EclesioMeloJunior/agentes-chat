@@ -29,6 +29,8 @@ const FIELDS = [
   // A device's notifications: the phone it is about, and the join or access request.
   "phoneId",
   "requestId",
+  // A call that rings or was missed (ADR 0297): the ring opens its screen.
+  "callId",
 ] as const;
 
 export function readPushData(data: unknown): PushData {

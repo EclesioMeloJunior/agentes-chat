@@ -2,9 +2,10 @@ import type { OrgSummary } from "@agenteschat/client";
 import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { IconName } from "@/ui";
+import { SUPPORT_CHAT_ROUTE } from "../me/support-chat";
 import { fold } from "../search/logic";
 import {
-  GROUP_LABEL,
+  groupLabel,
   PERSONAL_ICON,
   personalSections,
   SECTION_SHORT,
@@ -51,6 +52,11 @@ export interface SettingsReach {
   appIcon?: boolean;
   /** The server has an About page. */
   about?: boolean;
+  /** The server has a support chat (Contact us) and takes feedback (Send feedback): Você's Help sheets. */
+  contact?: boolean;
+  feedback?: boolean;
+  /** Some outside surface the server bridges lets this account link it: Você's Linked accounts. */
+  links?: boolean;
 }
 
 const ME = "mobile.me.title";
@@ -59,6 +65,7 @@ const ACCOUNT = "mobile.me.account.title";
 const SETTINGS = "settings.title";
 const ADVANCED = "settings.advanced";
 const WORDS = "mobile.settingsSearch.words";
+const HELP = "mobile.me.help";
 
 /** The person's own settings, in Você's order, with the rows Você shows only here and now. */
 function mine(reach: SettingsReach): SettingEntry[] {
@@ -111,6 +118,14 @@ function mine(reach: SettingsReach): SettingEntry[] {
       href: "/me/notifications",
       words: `${WORDS}.notifications`,
     },
+    reach.links === true && {
+      id: "links",
+      scope: "me",
+      icon: "link",
+      label: "settings.section.links",
+      path: pref,
+      href: "/me/linked-accounts",
+    },
     // A personal workspace lists its approvals under Settings › Advanced (ADR 0159 §3).
     {
       id: "approvals",
@@ -121,8 +136,7 @@ function mine(reach: SettingsReach): SettingEntry[] {
       href: "/me/approvals",
       words: `${WORDS}.approvals`,
     },
-    // A server from before each choice sends none of it, and Você leaves its row out then.
-    org?.start !== undefined && {
+    !!org && {
       id: "start",
       scope: "me",
       icon: "home",
@@ -140,7 +154,7 @@ function mine(reach: SettingsReach): SettingEntry[] {
       href: "/me/home-layout",
       words: `${WORDS}.homeLayout`,
     },
-    org?.showActivity !== undefined && {
+    !!org && {
       id: "activity",
       scope: "me",
       icon: "eye",
@@ -149,7 +163,7 @@ function mine(reach: SettingsReach): SettingEntry[] {
       href: "/me/activity",
       words: `${WORDS}.activity`,
     },
-    org?.chatPrefs !== undefined && {
+    !!org && {
       id: "chatLook",
       scope: "me",
       icon: "text",
@@ -158,7 +172,7 @@ function mine(reach: SettingsReach): SettingEntry[] {
       href: "/me/chat-look",
       words: `${WORDS}.chatLook`,
     },
-    org?.chatPrefs !== undefined && {
+    !!org && {
       id: "wallpaper",
       scope: "me",
       icon: "image",
@@ -167,7 +181,7 @@ function mine(reach: SettingsReach): SettingEntry[] {
       href: "/me/chat-wallpaper",
       words: `${WORDS}.wallpaper`,
     },
-    org?.agentStyle !== undefined && {
+    !!org && {
       id: "agentStyle",
       scope: "me",
       icon: "agent",
@@ -221,6 +235,24 @@ function mine(reach: SettingsReach): SettingEntry[] {
       href: "/me/about",
       words: `${WORDS}.about`,
     },
+    reach.contact === true && {
+      id: "contact",
+      scope: "me",
+      icon: "comment",
+      label: "supportChat.open",
+      path: [ME, HELP],
+      href: SUPPORT_CHAT_ROUTE,
+      words: `${WORDS}.contact`,
+    },
+    reach.feedback === true && {
+      id: "feedback",
+      scope: "me",
+      icon: "message",
+      label: "feedback.open",
+      path: [ME, HELP],
+      href: "/feedback",
+      words: `${WORDS}.feedback`,
+    },
   ];
   return rows.filter((r): r is SettingEntry => r !== false);
 }
@@ -247,7 +279,10 @@ function workspace(reach: SettingsReach): SettingEntry[] {
         const { main, advanced } = personalSections(org, reach.others);
         return [...main.map((s) => entry(s, [SETTINGS])), ...advanced.map((s) => entry(s, [SETTINGS, ADVANCED]))];
       })()
-    : visibleSections(org).map((s) => entry(s, [SETTINGS, GROUP_LABEL[s.group]]));
+    : visibleSections(org).map((s) => {
+        const group = groupLabel(s.group);
+        return entry(s, group ? [SETTINGS, group] : [SETTINGS]);
+      });
   const usage = sections.find((s) => s.id === "usage");
   // Under IA e uso, which a team's group already names ("Configurações › IA e uso", not twice).
   const underUsage = usage && (usage.path.at(-1) === usage.label ? usage.path : [...usage.path, usage.label]);
@@ -275,10 +310,42 @@ export interface FoundSetting {
   where: string[];
 }
 
+interface PreparedSetting {
+  hit: FoundSetting;
+  name: string;
+  parts: string[];
+  words: string;
+  where: string;
+}
+
+/** One index per language and set of reachable settings. Rows often share the same path. */
+export function prepareSettings(entries: readonly SettingEntry[], t: (key: string) => string): PreparedSetting[] {
+  const labels = new Map<string, string>();
+  const translate = (key: string) => {
+    let label = labels.get(key);
+    if (label === undefined) {
+      label = t(key);
+      labels.set(key, label);
+    }
+    return label;
+  };
+  return entries.map((entry) => {
+    const hit = { entry, name: translate(entry.label), where: entry.path.map(translate) };
+    const name = fold(hit.name);
+    return {
+      hit,
+      name,
+      parts: name.split(/[\s/-]+/),
+      words: entry.words ? fold(translate(entry.words)) : "",
+      where: fold(hit.where.join(" ")),
+    };
+  });
+}
+
 /** How well a setting answers: its name first (from its start, a word's start, inside), then its words, then where. */
-function rank(term: string, name: string, words: string, where: string): number | null {
+function rank(term: string, { name, parts, words, where }: PreparedSetting): number | null {
   if (name.startsWith(term)) return 0;
-  if (name.split(/[\s/-]+/).some((w) => w.startsWith(term))) return 1;
+  if (parts.some((w) => w.startsWith(term))) return 1;
   if (name.includes(term)) return 2;
   if (words.includes(term)) return 3;
   if (where.includes(term)) return 4;
@@ -287,23 +354,20 @@ function rank(term: string, name: string, words: string, where: string): number 
 
 /**
  * The settings `q` finds, best first (each of its words must be in the name, the other words or the path, accents and
- * case aside), in the index's order within the same rank. `t` gives each key's words in the person's language.
+ * case aside), in the index's order within the same rank.
  */
-export function findSettings(q: string, entries: readonly SettingEntry[], t: (key: string) => string): FoundSetting[] {
+export function findSettings(q: string, entries: readonly PreparedSetting[]): FoundSetting[] {
   const terms = fold(q).split(/\s+/).filter(Boolean);
   if (terms.length === 0) return [];
   const found: { at: number; score: number; hit: FoundSetting }[] = [];
   entries.forEach((entry, at) => {
-    const name = t(entry.label);
-    const where = entry.path.map((key) => t(key));
-    const folded = { name: fold(name), words: entry.words ? fold(t(entry.words)) : "", where: fold(where.join(" ")) };
     let score = 0;
     for (const term of terms) {
-      const r = rank(term, folded.name, folded.words, folded.where);
+      const r = rank(term, entry);
       if (r === null) return;
       score = Math.max(score, r);
     }
-    found.push({ at, score, hit: { entry, name, where } });
+    found.push({ at, score, hit: entry.hit });
   });
   return found.sort((a, b) => a.score - b.score || a.at - b.at).map((f) => f.hit);
 }

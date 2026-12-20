@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { Message } from "../src/index";
+import type { TFunction } from "i18next";
+import type { Message, Routine } from "../src/index";
+import { daysBetween, nextLabel, upcomingAt } from "../src/lib/format";
 import {
+  canChangeHookTrust,
   connectionReader,
+  hookAccessKey,
   hookCurl,
   isRefusedHookCall,
   isRoutineCall,
@@ -9,9 +13,12 @@ import {
   platformZoneName,
   routineHookUrl,
   routineReplyOf,
+  routineTriggerOptions,
+  routineZoneNote,
   timezoneName,
   triggerChoices,
   zoneDisplayName,
+  zoneOf,
 } from "../src/lib/routines";
 import { buildTimeline } from "../src/lib/timeline";
 
@@ -26,6 +33,18 @@ const msg = (id: string, minute: number, meta?: Record<string, unknown>): Messag
   agentRunId: null,
   createdAt: new Date(Date.UTC(2026, 9, 14, 10, minute)).toISOString(),
   ...(meta ? { meta } : {}),
+});
+
+test("both routine forms explain each available trigger and only offer its connected mail sources", () => {
+  const t = ((key: string) => key) as TFunction;
+  const options = (mail: boolean, connector: boolean) => routineTriggerOptions(t, mail, connector).map((o) => o.value);
+  expect(options(false, false)).toEqual(["schedule", "event", "webhook"]);
+  expect(options(true, false)).toEqual(["schedule", "event", "email", "webhook"]);
+  expect(options(false, true)).toEqual(["schedule", "event", "connector", "webhook"]);
+  expect(options(true, true)).toEqual(["schedule", "event", "email", "connector", "webhook"]);
+  for (const option of routineTriggerOptions(t, true, true)) {
+    expect(option.description).toBe(`routines.form.example.${option.value}`);
+  }
 });
 
 describe("routine messages", () => {
@@ -68,6 +87,14 @@ describe("time zones", () => {
     expect(timezoneName("Not/A_Zone", "en")).toBe("Not/A_Zone");
   });
 
+  test("a routine's words name its zone when it isn't the device's, where its next runs are drawn", () => {
+    // The profile and the routine in São Paulo, the device in UTC: "at 09:00" beside "Next: 12:00 PM" says whose 09:00.
+    expect(routineZoneNote("America/Sao_Paulo", "en", "UTC")).toBe(" (Brasília\u00a0time)");
+    expect(routineZoneNote("America/Sao_Paulo", "pt-BR", "America/Sao_Paulo")).toBe("");
+    // An event has no zone.
+    expect(routineZoneNote("", "en", "UTC")).toBe("");
+  });
+
   test("an English reader never gets the Portuguese name", () => {
     expect(timezoneName("Asia/Singapore", "pt-BR")).toBe("Singapura");
     expect(timezoneName("Asia/Singapore", "en")).toBe("Singapore");
@@ -77,28 +104,99 @@ describe("time zones", () => {
 
   test("the platform's name is never a city's bare offset, which an engine without zone names gives", () => {
     expect(platformZoneName("Asia/Kathmandu", "en")).toBe("Nepal Time");
-    const real = Intl.DateTimeFormat.prototype.formatToParts;
-    Intl.DateTimeFormat.prototype.formatToParts = () => [{ type: "timeZoneName", value: "GMT-03:00" }];
+    const proto = Intl.DateTimeFormat.prototype;
+    const real = Object.getOwnPropertyDescriptor(proto, "format");
+    Object.defineProperty(proto, "format", {
+      configurable: true,
+      get(this: Intl.DateTimeFormat) {
+        const named = this.resolvedOptions().timeZoneName;
+        return () => (named ? "10/12/2026, GMT-03:00" : "10/12/2026");
+      },
+    });
     try {
       expect(platformZoneName("America/Sao_Paulo", "pt-BR")).toBeUndefined();
       // A zone that is only an offset keeps it: its id's sign reads the other way round.
       expect(platformZoneName("Etc/GMT+3", "pt-BR")).toBe("GMT-03:00");
     } finally {
+      if (real) Object.defineProperty(proto, "format", real);
+    }
+  });
+
+  test("a zone's name of several words stays whole where the engine cuts its parts at each space", () => {
+    const whole = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", timeZoneName: "longGeneric" })
+      .formatToParts(new Date())
+      .find((p) => p.type === "timeZoneName")?.value;
+    expect(whole).toContain(" ");
+    const real = Intl.DateTimeFormat.prototype.formatToParts;
+    // As Hermes does on iOS: each word a part of its own, the words after the first typed by the pattern's next letters.
+    Intl.DateTimeFormat.prototype.formatToParts = function (this: Intl.DateTimeFormat, at?: Date | number) {
+      return real.call(this, at).flatMap((p) => {
+        if (p.type !== "timeZoneName") return [p];
+        return p.value
+          .split(" ")
+          .flatMap((word, i) => [
+            ...(i ? [{ type: "literal" as const, value: " " }] : []),
+            { type: i ? ("day" as const) : p.type, value: word },
+          ]);
+      });
+    };
+    try {
+      expect(platformZoneName("America/Sao_Paulo", "pt-BR")).toBe(whole);
+    } finally {
       Intl.DateTimeFormat.prototype.formatToParts = real;
     }
+  });
+
+  test("a routine's next runs read in the routine's zone, whatever the device's, so they match its schedule", () => {
+    const routine = (type: "schedule" | "once" | "event", timezone?: string) =>
+      ({ trigger: type === "event" ? { type, event: "issue_opened" } : { type, timezone } }) as unknown as Routine;
+    expect(zoneOf(routine("schedule", "America/Sao_Paulo"))).toBe("America/Sao_Paulo");
+    expect(zoneOf(routine("once"))).toBe("UTC");
+    expect(zoneOf(routine("event"))).toBe("");
+    const monday9 = "2026-10-19T12:00:00.000Z";
+    expect(nextLabel("en-US", monday9, "America/Sao_Paulo")).toMatch(/^Mon, Oct 19\b.*\b9:00\sAM$/);
+    expect(nextLabel("en-US", monday9, "Asia/Tokyo")).toMatch(/^Mon, Oct 19\b.*\b9:00\sPM$/);
+  });
+
+  test("today and tomorrow are the routine zone's days, not the device's", () => {
+    const t = ((key: string, o: { time: string }) => `${key} ${o.time}`) as unknown as TFunction;
+    const run = "2026-10-19T12:00:00.000Z";
+    // Sunday 23:00 in São Paulo, already Monday 11:00 in Tokyo.
+    const now = new Date("2026-10-19T02:00:00.000Z");
+    expect(upcomingAt(t, "en-US", run, now, "America/Sao_Paulo")).toMatch(/^format\.tomorrowAt 9:00\sAM$/);
+    expect(upcomingAt(t, "en-US", run, now, "Asia/Tokyo")).toMatch(/^format\.todayAt 9:00\sPM$/);
+    expect(upcomingAt(t, "en-US", "2026-10-30T12:00:00.000Z", now, "Asia/Tokyo")).toBe("Oct 30");
+    expect(daysBetween(run, now, "America/Sao_Paulo")).toBe(-1);
   });
 });
 
 describe("a webhook routine's address", () => {
   const url = "https://app.agentes.test/api/hooks/abc";
   test("only a webhook routine's, as the server gave it (null for who doesn't manage it)", () => {
-    expect(routineHookUrl({ trigger: { type: "webhook", url, signed: false, methods: ["POST"], groupBy: null } })).toBe(
-      url,
-    );
     expect(
-      routineHookUrl({ trigger: { type: "webhook", url: null, signed: true, methods: ["POST"], groupBy: null } }),
+      routineHookUrl({
+        trigger: { type: "webhook", url, signed: false, methods: ["POST"], groupBy: null, trusted: false },
+      }),
+    ).toBe(url);
+    expect(
+      routineHookUrl({
+        trigger: { type: "webhook", url: null, signed: true, methods: ["POST"], groupBy: null, trusted: false },
+      }),
     ).toBeNull();
     expect(routineHookUrl({ trigger: { type: "event", event: "issue.created" } })).toBeNull();
+  });
+  test("its page says a trusted address's runs reach the creator's things, any other's nobody's", () => {
+    const hook = { type: "webhook" as const, url, signed: false, methods: ["POST" as const], groupBy: null };
+    expect(hookAccessKey({ trigger: { ...hook, trusted: true } })).toBe("routines.webhook.trusted");
+    expect(hookAccessKey({ trigger: { ...hook, trusted: false } })).toBe("routines.webhook.nobody");
+  });
+  test("only its creator turns trust on; whoever manages it turns it off", () => {
+    const hook = { type: "webhook" as const, url, signed: false, methods: ["POST" as const], groupBy: null };
+    const off = { trigger: { ...hook, trusted: false }, createdByUserId: "u-creator" };
+    expect(canChangeHookTrust(off, "u-creator")).toBe(true);
+    expect(canChangeHookTrust(off, "u-admin")).toBe(false);
+    expect(canChangeHookTrust({ ...off, createdByUserId: null }, null)).toBe(false);
+    expect(canChangeHookTrust({ ...off, trigger: { ...hook, trusted: true } }, "u-admin")).toBe(true);
   });
 
   test("the example call: plain, or signed the way a sending service signs its body", () => {

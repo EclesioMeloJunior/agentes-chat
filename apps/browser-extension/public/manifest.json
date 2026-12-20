@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "agentes.chat",
+  "version": "0.2.0",
+  "default_locale": "en",
+  "description": "__MSG_description__",
+  "icons": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png", "128": "icon-128.png" },
+  "action": {
+    "default_icon": { "16": "icon-16.png", "32": "icon-32.png", "48": "icon-48.png" },
+    "default_title": "__MSG_open__"
+  },
+  "commands": { "_execute_action": { "suggested_key": { "default": "Ctrl+Shift+Y", "mac": "Command+Shift+Y" } } },
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "side_panel": { "default_path": "panel.html" },
+  "permissions": ["activeTab", "scripting", "storage", "alarms", "sidePanel", "tabGroups"],
+  "host_permissions": ["<all_urls>"],
+  "incognito": "not_allowed",
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; object-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; frame-ancestors 'none'"
+  }
+}

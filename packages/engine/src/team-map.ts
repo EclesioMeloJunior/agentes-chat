@@ -1,6 +1,6 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, schema } from "@agenteschat/db";
-import { proposeSettings, queueSettle, type SettingsProposalCard } from "./context/proposals";
+import { decideProposal, proposeSettings, queueSettle, type SettingsProposalCard } from "./context/proposals";
 import { openPersonAgentDm } from "./dms";
 import { NotFoundError, ValidationError } from "./errors";
 import { publishMessageCreated } from "./events";
@@ -15,8 +15,8 @@ const { channelMembers, channels } = schema;
 
 /**
  * The team map's drag (ADR 0148): an agent dropped on another channel becomes the right hand's settings card in the
- * person's DM with it, a join row and, when it came from a channel, a leave row, decided like any other card (ADR
- * 0137 §4). It joins answering as it did where it was. Nothing changes until someone who may applies it.
+ * person's DM with it, a join row and, when it came from a channel, a leave row, applied at once, as the
+ * person who dropped it, when they may. It joins answering as it did where it was.
  */
 export async function proposeChannelMove(
   deps: { db: Database; pubsub?: PubSub },
@@ -98,13 +98,14 @@ export async function proposeChannelMove(
     meta: { ...bodyCode(SETTINGS_PROPOSAL_CARD, { names: who }), actionCard: card },
   });
   if (deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
-  // The person moved it on the map: the review applies it in a moment (ADR 0219), as a change they can't make
-  // themselves when that is so.
+  // What they may move is moved, as them; the rest goes to the review or to someone who can.
+  for (const p of proposals)
+    if (p.canDecide) await decideProposal(db, userId, orgId, p.id, "accept", { ...deps, quiet: true });
   await queueSettle(
     db,
     orgId,
-    proposals.map((p) => p.id),
-    proposals.some((p) => !p.canDecide) ? "asked_other" : "asked",
+    proposals.filter((p) => !p.canDecide).map((p) => p.id),
+    "asked_other",
   );
   return { channelId: dm.id, messageId: message.id, rightHandId };
 }

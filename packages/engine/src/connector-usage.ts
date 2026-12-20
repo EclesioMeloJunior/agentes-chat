@@ -136,6 +136,9 @@ const nameOf = (name: string, max: number) => (name.length <= max && NAME.test(n
  */
 const namedForEveryone = ({ key, via }: { key: string; via: ConnectorVia }) =>
   via !== "mcp" || Object.hasOwn(CONNECTOR_CATALOG, key) || mcpPreset(key) !== null;
+/** A connector's key as it may leave the server (product analytics, ADR 0274): a custom server's, its host, as `custom`. */
+export const sharedConnectorKey = (connector: { key: string; via: ConnectorVia }) =>
+  namedForEveryone(connector) ? connector.key : "custom";
 const today = sql`(now() at time zone 'utc')::date`;
 
 /** One call of a connector's tool, or an approval of one, added to today's row. Never fails what it counts. */

@@ -74,7 +74,7 @@ export interface ConnectAiRequest {
   onBack?: () => void;
   /**
    * "Add account" (Settings › AI accounts, "Add another" after a sign-in): one more account, whatever the agents think
-   * with (`AddAccountDialog`). With `start`, on that maker's sign-in.
+   * with (`AddAccountDialog`). With `start`, on that maker's sign-in, or on the API key (with `provider` picked).
    */
   account?: boolean;
 }

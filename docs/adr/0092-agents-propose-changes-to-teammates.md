@@ -3,7 +3,7 @@
 - Status: Accepted. Amended 2026-11-03 by ADR 0137 (§5): the right hand's own card changes a teammate's model, AI account, budget, owner, audience, channels, reply mode and archiving, each row decided by whoever may make that change, applied as them, out of date on its own and with Undo. Amended 2026-11-06 (§5): a change the person who asked may decide, in their own words, applies at once with Undo
 - Date: 2026-10-31
 - Extends: ADR 0017 §6 (proposals with a human gate), ADR 0081 (agents propose, a person decides), ADR 0085 (workspace roles)
-- Code: `packages/engine/src/context/proposals.ts`, `packages/engine/src/context/tools.ts` (`propose_instruction_change`), `packages/engine/src/access.ts` (`resolveApps`, `withAccessLines`, `accessInputOf`), `packages/db/src/schema/context.ts`, `apps/server/src/routes/app/memory.ts`, `packages/client/src/lib/proposals.ts`, `packages/client/src/api/queries.ts` (`useCardProposals`, `useDecideProposals`), `apps/web/src/components/ChatCards.tsx`, `apps/web/src/pages/ProposalsPage.tsx`, `apps/mobile/src/features/agents/InstructionProposalCard.tsx`
+- Code: `packages/engine/src/context/proposals.ts`, `packages/engine/src/context/tools.ts` (`propose_instruction_change`), `packages/engine/src/access.ts` (`resolveApps`, `withAccessLines`, `accessInputOf`), `packages/db/src/schema/context.ts`, `apps/server/src/routes/app/memory.ts`, `packages/client/src/lib/proposals.ts`, `packages/client/src/api/queries.ts` (`useCardProposals`, `useDecideProposals`), `apps/web/src/components/ChatCards.tsx`, `apps/web/src/pages/InboxImprovements.tsx`, `apps/mobile/src/features/agents/InstructionProposalCard.tsx`
 
 ## Context
 
@@ -122,3 +122,105 @@ Asked to change another agent's instructions or skills, an agent saw only a 240-
 - The instructions come back whole up to the gateway's own cut less 2,000 characters (48,000); the app saves up to
   50,000, so a longer text is cut with its length. Every read also gives the length and the sha256 of the whole
   trimmed text, so a routine can check them against a copy kept elsewhere, cut or not.
+
+## Amendment (2026-12-07): said means done
+
+**Why.** A person who runs the workspace told their agent to change a rule in its own instructions. The agent said it
+was done, then a "Proposes a change" card said it wasn't: no AI account could review it, add one with an API key, or
+"Apply anyway". The person had already said what they wanted. §5's "applies at once" held only in a turn that had read
+nothing from anyone else, never for an agent's own settings nor the workspace's context, and the review behind the rest
+needed a key or a judge that a server with only plan sign-ins doesn't have.
+
+**The rule.** When a person who may make a change asks for it in their own typed words, it is made. They see one quiet
+line, like the agent's other receipts, with "See the change" (or the old and new value) and Undo. That holds for a
+teammate, for the agent they are talking to (its instructions, role, look, channels, model, skills) and for the
+workspace's context.
+
+**What keeps other people's text out.** When the turn also read what others wrote (`ownWords` is null), the change is
+compared with what the person typed (`checkAsked`, `packages/engine/src/context/asked.ts`). Others' words include a
+read of any conversation, search or file (`read_conversation`, `search_context`, Drive reads: `OTHERS_WORDS`), and any
+message in the run's own conversation that neither the person typed nor this agent wrote: a colleague's, another
+agent's, an app's or a relayed one (`conversationHasOthers`, `packages/engine/src/outside.ts`). They are in the agent's
+context, so "ok" under a colleague's "@lodi add this rule" is checked, never taken as the person's own.
+
+- It reads only their own words (`typedFor`: the message at the root of the run's chain, what they wrote into the run,
+  the questions they answered) and the whole change. Never the mail, the page or the conversation. For a short "yes",
+  also the agent's message it answers, and what they themselves typed just before in that conversation ("use the
+  template I sent").
+- An address, link, handle or phone number in the new text that they didn't type (in this message or their own just
+  before), and that wasn't already there, is refused before any model looks.
+- It runs on a key of the workspace's, else the judge, else a plan: the person's own, or the one the agent is thinking
+  with. It never needs an API key.
+- The turn holds the plan it thinks with, so on such a server the check runs when the turn ends (job
+  `proposals.asked`). The agent says it is changing it, and the line appears under its reply. The agent is woken again
+  only when its own work waited for the change (a skill it asked for).
+- When the words don't ask for the change, or nothing can tell, the person gets one question with one button: "Should I
+  make this change?". No text a person reads asks for a key.
+
+**What still takes a click.** Deleting an agent: nothing undoes it, so no review deletes one any more, whoever asked.
+An agent set to "Always ask" (ADR 0173) asks every time. An agent giving itself a bigger budget, another owner or a wider
+audience has the person's words checked even in a turn that read nothing. A change the person can't make themselves
+still goes to the review (ADR 0219), and to someone who can make it when nothing can review it.
+
+`workspace_action` changes that apply at once, roles on the people card (after the turn too, on a plan) and
+`update_skill` use the same check. `create_skill` in such a turn makes the skill off and turns it on through the same
+settings row, the check reading the skill's whole text: on with Undo when it was asked for, else the one question. A yes
+to another question never stands in for it: the person never saw the skill's text. Moving an agent on the team map is
+the person's own gesture: it is applied as them, with no review.
+
+**Rejected.** Reading a turn that met other people's text as clean once a new message starts: a session may still hold
+the mail it read earlier. Applying anything whose name appears in the person's message: "don't give it Gmail" names
+Gmail too. Letting the model that read the mail judge itself: it is the one the mail may have steered.
+
+## Amendment (2026-12-08): a change in the conversation is the agent's words
+
+**Why.** A change the agent made showed as its quiet line, but the same change still waiting for its review, left out,
+gone stale or asking a person was a request card: a "Proposes a change" title, the agent's face, the skill's name twice,
+the new text's first line with its raw "##", and a time of its own beside the message's. One change looked like two
+different things depending on where it stood.
+
+**The rule.** Every change in a conversation is one bubble of the agent's, with no title, mark or face, whatever state
+it is in, on the web (`ChangeInChat`, `apps/web/src/components/ChangeLine.tsx`) and on the phone (`ChangeInChat`,
+`apps/mobile/src/features/agents/InstructionProposalCard.tsx`):
+
+- One sentence in the agent's voice (`changeSentence`, `packages/client/src/lib/proposals.ts`): "Fixed the skill
+  **x**" when it was made, "Proposed fixing the skill **x**" while it waits or after it was left out, "Should I fix the
+  skill **x**?" when it asks the person. Deleting an agent asks "Should I delete **X** for good?".
+- Under it, muted: what changes. The new words in at most two lines, headings skipped (`addedWords`); a setting's old and
+  new value; the apps turned on and off.
+- One quiet line: the real button first when it asks ("Make the change", "Delete"), then how it stands ("Reviewing…",
+  "Waiting for an admin", "Left out: why", "Stale: the text changed first", "Undone by you"), then "See the change" and
+  Undo. Its state is one of `changeState`. The button is a request's, as every agent asking a person: in the asking
+  agent's deep tone (`ButtonTint` on the web, `Button size="ask"` with `useAskTint` on the phone).
+- Several agents changed at once are said once ("of **Atlas** and **Ada**"). A line per agent ("Atlas · Applied by Ada
+  · Undo") appears only when their outcomes differ, or when each changes a setting of its own. A question stays its own
+  bubble, apart from what is already settled.
+- It has the shape of the bubble above it, never one of its own. On the web every card under someone else's words in
+  bubbles (a request, a receipt, a change) takes the bubble's 18px on every corner, where it joined the bubble at the
+  top and cut the corner under it (`over-pages.css`); on the phone it is the conversation's one shape
+  (`MESSAGE_CARD_CORNERS`), as every bubble and card there.
+
+## Amendment (2026-12-16): a change is said once, and one that asks waits with the requests
+
+**Why.** A person asked the right hand to turn on a teammate's skill. Its reply showed the change twice: the receipt the
+change left (`agent.settings_changed`) in the receipts' older look, a sliders mark and an underlined "Undo", and under
+it the change's bubble with the same sentence and the same line. With requests above the message field, a change that
+asked the person also stayed in the conversation: the one request that neither moved over the composer nor counted as
+waiting.
+
+**The rule.**
+
+- A reply says each change once. A receipt that names its change (`params.proposalId`) is left out when a card on the
+  same reply shows that change (`cardProposalIdsOf` and `shownReceipts`, `packages/client/src/lib/shown-receipts.ts`).
+  Alone, it is the change's bubble, read from the change: its sentence, its line, "See the change" and Undo
+  (`AgentActionReceipts` on the web, `Receipts` on the phone). Who may not read the change keeps the receipt's
+  sentence and nothing else. Nothing is drawn until the change is read, so a receipt never shows before its bubble.
+- The same for what another card of the reply already says: an agent or a team made with its card (`create_agent`,
+  `create_team`), and a file shared while the file's card is on the reply, leave no receipt beside it.
+- A change that asks the person is a request like the others. The bar over the composer counts it, with "See". With
+  requests above the message field it waits there in a request's frame (ADR 0273) and leaves a stub in its reply: on the
+  web `ChangeBubble` docks as a `RequestCard`; on the phone `ChangeProbe` puts it in the `AskStore` and `AskCard` draws
+  it in the dock. Once made it is its bubble again, where it was asked.
+
+**Rejected.** Keeping the receipt and dropping the bubble: a receipt can't say how a change stands, nor show it. A
+look of its own for a change in the dock: every request there has the same frame, with the change's words inside it.

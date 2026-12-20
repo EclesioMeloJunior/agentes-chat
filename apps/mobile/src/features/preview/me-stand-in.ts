@@ -1,4 +1,12 @@
-import { type Agent, type ApiClient, keys, type Me, type Member, type OrgSummary } from "@agenteschat/client";
+import {
+  type Agent,
+  type ApiClient,
+  type AuthConfig,
+  keys,
+  type Me,
+  type Member,
+  type OrgSummary,
+} from "@agenteschat/client";
 import { QueryClient } from "@tanstack/react-query";
 import { PREVIEW_ORG_ID } from "@/providers/org";
 
@@ -81,6 +89,23 @@ export function meStandInCache(): QueryClient {
   cache.setQueryData(keys.members(PREVIEW_ORG_ID), [MEMBER]);
   cache.setQueryData(keys.agents(PREVIEW_ORG_ID), AGENTS);
   cache.setQueryData(keys.formerAgents(PREVIEW_ORG_ID), []);
+  return cache;
+}
+
+/** `meStandInCache` on a server that collects product analytics where the law asks first, the person not asked yet. */
+export function usageAskedCache(): QueryClient {
+  const cache = meStandInCache();
+  cache.setQueryData<Me>(keys.me, {
+    ...ME_ROW,
+    user: { ...ME_ROW.user, productAnalytics: false, productAnalyticsAsk: true },
+  });
+  cache.setQueryData<AuthConfig>(keys.authConfig, {
+    socialProviders: { google: false, github: false },
+    signupOpen: true,
+    firstRun: false,
+    privacyUrl: "https://example.com/privacy",
+    analytics: { cookiePrefix: "pa_", cookieDomain: null, asks: true },
+  });
   return cache;
 }
 

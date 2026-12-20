@@ -70,6 +70,9 @@ export const serverProcesses = pgTable("server_processes", {
   rssBytes: bigint({ mode: "number" }).notNull(),
   heapUsedBytes: bigint({ mode: "number" }).notNull(),
   heapTotalBytes: bigint({ mode: "number" }).notNull(),
+  /** Memory outside the JS heap (`memoryUsage().external`), and of it buffers' (`arrayBuffers`); null: a row from before. */
+  externalBytes: bigint({ mode: "number" }),
+  arrayBuffersBytes: bigint({ mode: "number" }),
   /** The event loop's delay over its last minute (`event-loop-lag.ts`); null before its first minute ended. */
   eventLoopP99Ms: real(),
   eventLoopMaxMs: real(),
@@ -83,6 +86,11 @@ export const serverProcesses = pgTable("server_processes", {
   routes: jsonb().$type<{ route: string; count: number; p95Ms: number; maxMs: number; totalMs: number }[]>(),
   /** What the apps that reported to this process over its last minute measured (`client-vitals.ts`); null: none did. */
   clientVitals: jsonb().$type<ClientVitalsSummary>(),
+  /**
+   * Computers' hellos it turned away busy over its last minute (`MACHINE_HELLOS_AT_ONCE`): reconnects held back on
+   * purpose, which retry in seconds, not computers down. Null: a row from before.
+   */
+  machineHellosBusy: integer(),
 });
 
 /**

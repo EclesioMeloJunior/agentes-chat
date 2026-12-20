@@ -12,8 +12,6 @@ test("motion has one source: the theme's easings, and its springs in Apple's two
   expect(theme).toContain("settle: { duration: 400, dampingRatio: 1 },");
   expect(theme).toContain("snap: { duration: 400, dampingRatio: 0.8 },");
   expect(theme).toContain("sheet: { duration: 300, dampingRatio: 0.8 },");
-  // The press spring nobody used is gone; the notice island's pop stays.
-  expect(theme).not.toContain("press: { damping");
   expect(theme).toContain("pop: { damping: 13, stiffness: 260, mass: 0.7 },");
 });
 

@@ -8,7 +8,7 @@ import { translator } from "./fixtures";
 
 /**
  * A change the agents' review weighed, as a row of the week's card and of a card of several changes says it (ADR 0219):
- * how it ended, the review's why in at most three lines, then its action ("Apply anyway", Undo) under the words, at
+ * how it ended, the review's why in at most three lines, then its action ("Make the change", Undo) under the words, at
  * their start. Beside them, the action took half the row and wrapped a long why every two or three words.
  */
 

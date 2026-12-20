@@ -4,7 +4,17 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, StyleSheet, View } from "react-native";
 import Animated, { LayoutAnimationConfig } from "react-native-reanimated";
-import { Disclosure, EmptyState, haptics, RefreshControl, RowPressable, SkeletonList, Text } from "@/ui";
+import {
+  Disclosure,
+  EmptyState,
+  haptics,
+  Icon,
+  type IconName,
+  RefreshControl,
+  RowPressable,
+  SkeletonList,
+  Text,
+} from "@/ui";
 import { router } from "@/ui/navigation";
 import { AgentFace, OpensAgent } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
@@ -85,7 +95,7 @@ function AgentTasks({ agentId, from }: { agentId: string; from: Place | null }) 
       {query.isLoading ? (
         <SkeletonList rows={4} />
       ) : query.isError && !data ? (
-        <LoadFailed onRetry={() => void query.refetch()} />
+        <LoadFailed onRetry={() => void query.refetch()} size="page" />
       ) : (
         // Loaded, the list fades in over the skeleton; the rows it starts with don't each fade again.
         <Animated.View {...fade}>
@@ -108,7 +118,11 @@ function AgentTasks({ agentId, from }: { agentId: string; from: Place | null }) 
               faces={false}
             />
             <View style={styles.actions}>
-              <ActionRow label={t("taskManager.actions.openManager")} onPress={() => router.push("/task-manager")} />
+              <ActionRow
+                icon="list"
+                label={t("taskManager.actions.openManager")}
+                onPress={() => router.push("/task-manager")}
+              />
               {stoppable.length > 1 ? (
                 <ActionRow
                   label={t("mobile.taskManager.stopAll", { count: stoppable.length })}
@@ -127,13 +141,18 @@ function AgentTasks({ agentId, from }: { agentId: string; from: Place | null }) 
 
 const NO_COMPUTERS: never[] = [];
 
-/** One of the list's last rows: a way out to the whole manager (chevron), or "Parar as N tarefas" in red (no icon). */
+/**
+ * One of the list's last rows: a way out to the whole manager (its icon, and a chevron on iOS: words alone read as a
+ * label on Android, which marks no chevron), or "Parar as N tarefas" in red (no icon).
+ */
 function ActionRow({
+  icon,
   label,
   danger = false,
   divider = false,
   onPress,
 }: {
+  icon?: IconName;
   label: string;
   danger?: boolean;
   divider?: boolean;
@@ -143,6 +162,7 @@ function ActionRow({
   return (
     <RowPressable hold={!danger} onPress={onPress} accessibilityRole="button" style={styles.action}>
       {divider ? <View style={[styles.divider, { backgroundColor: c.separator }]} /> : null}
+      {icon ? <Icon name={icon} size={24} color={c.muted} /> : null}
       <Text variant="body" style={[styles.grow, danger ? { color: c.danger } : null]} numberOfLines={1}>
         {label}
       </Text>

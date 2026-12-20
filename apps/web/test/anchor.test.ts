@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { anchorShift, listMover, SCROLL_QUIET_MS, topInList } from "@/chat/anchor";
+import { anchorShift, listMover, markDrawn, SCROLL_QUIET_MS, topInList } from "@/chat/anchor";
 
 describe("the list holds its place without scroll anchoring", () => {
   test("a row above the top edge that grows from its placeholder moves the list by as much", () => {
@@ -179,5 +179,60 @@ describe("a shift waits for a touch scroll to go quiet (iOS stops momentum on a 
   test("one mover per list", () => {
     const { el, move } = setup();
     expect(listMover(el)).toBe(move);
+  });
+});
+
+describe("only rows the browser has drawn keep the place", () => {
+  const browser = globalThis as { ContentVisibilityAutoStateChangeEvent?: unknown };
+  const fakeList = () => {
+    const on = new Map<string, (e: Event) => void>();
+    const list = {
+      dataset: {} as DOMStringMap,
+      addEventListener: (type: string, run: (e: Event) => void) => on.set(type, run),
+      removeEventListener: (type: string) => on.delete(type),
+    };
+    return { list, on, el: list as unknown as HTMLElement };
+  };
+
+  test("a row is marked once drawn, never while skipped, and the list anchors on those alone", () => {
+    browser.ContentVisibilityAutoStateChangeEvent = class {};
+    try {
+      const { list, on, el } = fakeList();
+      const stop = markDrawn(el);
+      expect(list.dataset.anchorDrawn).toBe("");
+      let writes = 0;
+      let sized: string | undefined;
+      const row = {
+        dataset: {
+          get sized() {
+            return sized;
+          },
+          set sized(value: string | undefined) {
+            writes++;
+            sized = value;
+          },
+        },
+      };
+      const change = (skipped: boolean) =>
+        on.get("contentvisibilityautostatechange")?.({ skipped, target: row } as unknown as Event);
+      change(true);
+      expect(row.dataset.sized).toBeUndefined();
+      change(false);
+      expect(row.dataset.sized).toBe("");
+      change(true);
+      change(false);
+      expect(writes).toBe(1);
+      stop?.();
+      expect(on.size).toBe(0);
+    } finally {
+      delete browser.ContentVisibilityAutoStateChangeEvent;
+    }
+  });
+
+  test("a browser that never says which rows it drew anchors on any row", () => {
+    const { list, on, el } = fakeList();
+    expect(markDrawn(el)).toBeUndefined();
+    expect(list.dataset.anchorDrawn).toBeUndefined();
+    expect(on.size).toBe(0);
   });
 });

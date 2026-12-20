@@ -1,4 +1,5 @@
 import type { ImageCallOptions, ImageRequest, ImageResult } from "./images";
+import type { VideoCallOptions, VideoCheck, VideoJob, VideoRequest } from "./videos";
 
 /**
  * Provider-neutral model interface. Only the Model Gateway
@@ -169,6 +170,11 @@ export interface ModelRequest {
    */
   cacheTtl?: "1h";
   /**
+   * `false`: no prompt-cache breakpoint at all, for a one-shot call whose prefix is seldom sent again (a summary): a
+   * cache write costs more than plain input and almost nothing reads it.
+   */
+  promptCache?: false;
+  /**
    * What changes from run to run, read after the history (token-trim B8): `text` follows the text of message `at` (the
    * trigger's), whose own text then carries a cache point when history comes before it; the system blocks marked
    * `after` are left out of the system. Absent: the system as it is.
@@ -271,6 +277,13 @@ export interface ModelProvider {
    * own id. Optional: a provider without one makes none.
    */
   generateImage?(request: ImageRequest, options: ImageCallOptions): Promise<ImageResult>;
+  /**
+   * A clip handed to the provider (ADR 0293), where it has a video API: the request's `model` is the provider's own
+   * id. Answers once the provider took it, with the job to ask about; a request it refuses throws.
+   */
+  startVideo?(request: VideoRequest, options: VideoCallOptions): Promise<VideoJob>;
+  /** Where a clip's job stands (`startVideo`): still working, failed, or done with the video's bytes. */
+  checkVideo?(jobId: string, options: VideoCallOptions & { signal?: AbortSignal }): Promise<VideoCheck>;
   /**
    * The most output tokens `model` takes, as the provider's model list says (a workspace endpoint's `GET /models`);
    * null when it says nothing. Optional: the gateway then learns the limit from a refusal (`outputCapRefusal`).

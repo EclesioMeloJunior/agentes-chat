@@ -139,3 +139,10 @@ lands in the channel. Long work still gets a thread under the agent's first line
 closes itself when its run ends with nothing waiting (ADR 0261, addendum of 2026-12-02). The defaults by who a channel
 starts with (addendum of 2026-11-25) are gone with it: every channel starts off, and the switch or `update_channel`
 turns it on.
+
+## Addendum (2026-12-14): never under a message of one picture, video, PDF or page
+
+Such a message talks in the file's comments (ADR 0199, addendum of 2026-12-14), so a run it asks is never placed in a
+thread under it: `repliesInThreadSql` reads the message's `meta` and copies `reply_in_thread = false` when its one file
+is a picture, a video, a PDF or a page (`isMediaFileSql`). The agent answers in the channel. A person's first reply in
+that thread goes to the file's comments, where the run it starts answers. Everything else here is unchanged.

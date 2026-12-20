@@ -12,9 +12,10 @@ const rowsUnder = (screen: string, header: string) => {
 };
 
 describe("Você stays a short list", () => {
-  test("Preferences holds about seven rows: how the app looks and sounds is one Aparência page", () => {
+  test("Preferences holds about eight rows: how the app looks and sounds is one Aparência page", () => {
     const me = src("me/MeScreen.tsx");
-    expect(rowsUnder(me, "mobile.me.preferences")).toBeLessThanOrEqual(8);
+    // Nine at most: Linked accounts shows only to an account that may link an outside app.
+    expect(rowsUnder(me, "mobile.me.preferences")).toBeLessThanOrEqual(9);
     expect(me).toContain('onPress={() => open("/me/appearance")}');
     for (const moved of ["/me/chat-look", "/me/agent-style", "/me/home-layout", "/me/app-icon"])
       expect([moved, me.includes(`open("${moved}")`)]).toEqual([moved, false]);

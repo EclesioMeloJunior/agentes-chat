@@ -59,11 +59,6 @@ export function chosenKey(orgId: string): string | null {
   return chatSplit.shownKey(orgId);
 }
 
-/** Conversas' split's choice as it changes (its key, `chosenKey`). */
-export function useChosenKey(orgId: string): string | null {
-  return chatSplit.useShownKey(orgId);
-}
-
 /** How the list opens a conversation while a split shows: beside it, in its pane, rather than pushed. */
 export interface ChatOpener {
   orgId: string;

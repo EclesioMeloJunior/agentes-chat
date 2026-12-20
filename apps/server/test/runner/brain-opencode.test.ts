@@ -521,6 +521,32 @@ for (const version of VERSIONS) {
   );
 
   test.skipIf(!posix)(
+    `OpenCode ${version}: a resume of a session it lost: the new one reads the whole conversation (promptFresh)`,
+    async () => {
+      process.env.FAKE_OPENCODE_VERSION = version;
+      const root = tempDir("brain-opencode-");
+      dirs.push(root);
+      const { ctx, home, ws } = turnContext(root);
+      const log = path.join(root, "opencode.log");
+      process.env.FAKE_OPENCODE_LOG = log;
+      const key = opencodeSessionKey(SESSION, undefined, path.join(ws, `dev-${AGENT.id.slice(0, 8)}`));
+      mkdirSync(path.join(home, "brain"), { recursive: true });
+      writeFileSync(opencodeSessionsFile(home), JSON.stringify({ [key]: "ses_gone" }));
+      const whole = "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?";
+      const req = turn({ session: { id: SESSION, resume: true }, prompt: "and now?", promptFresh: whole });
+      const first = await runTurn(ctx, req);
+      expect(first.final).toMatchObject({ type: "done" });
+      expect(prompts(log)).toEqual([`You are Dev, the team's developer.\n\n${whole}`]);
+      expect(first.events[0]).toEqual({ type: "session_fresh" });
+      // Resumed next time: only what is new.
+      const next = await runTurn(ctx, { ...req, runId: RUN.replace(/1$/, "2") } as MachineRequest);
+      expect(prompts(log).at(-1)).toBe("and now?");
+      expect(next.events.some((e) => e.type === "session_fresh")).toBe(false);
+    },
+    20_000,
+  );
+
+  test.skipIf(!posix)(
     `OpenCode ${version}: an account's turn runs in its folder with its sealed key; a printed key is redacted; refused, limited`,
     async () => {
       process.env.FAKE_OPENCODE_VERSION = version;

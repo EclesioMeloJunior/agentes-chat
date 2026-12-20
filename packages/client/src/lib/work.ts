@@ -1,3 +1,4 @@
+import { codingToolBaseName } from "@agenteschat/providers/coding";
 import type { TFunction } from "i18next";
 import type { ConnectorDef, Message, OrgSummary, Run, RunStep } from "../api/types";
 import type { LiveCode, LiveOutput, LivePhase, LiveRun, LiveStep, LiveWork } from "../realtime/streams";
@@ -114,6 +115,7 @@ export interface LeftOutServer {
 
 const LEFT_OUT = {
   app: "app",
+  webhook: "webhook",
   not_lent: "notLent",
   computer: "computer",
   vault_off: "vaultOff",
@@ -144,7 +146,7 @@ export function leftOutLine(t: TFunction, l: LeftOutServer): string {
   const reason = LEFT_OUT[l.reason];
   const name = l.every ? t("chat.work.leftOut.every") : l.name;
   const why = t(`chat.work.leftOut.why.${reason}`, { keys: l.keys.join(", ") });
-  return reason === "app"
+  return reason === "app" || reason === "webhook"
     ? t("chat.work.leftOut.line", { name, why })
     : t("chat.work.leftOut.lineFix", { name, why, fix: t(`chat.work.leftOut.fix.${reason}`) });
 }
@@ -444,26 +446,6 @@ export const sameActivity = (a: Activity & { tool: string }, b: Activity & { too
   (a.service ?? "") === (b.service ?? "") &&
   (a.kind !== "usingTool" || a.tool === b.tool);
 
-/** How many tool calls the work stands for (folded lines count each call). */
-export const workCalls = (w: Work) => w.steps.reduce((n, s) => n + s.count, 0);
-
-/**
- * The live work with repeats folded: a call followed by the same kind of call (no code or output to
- * show) is dropped, so five browser steps and the one running read as "Usando o navegador…".
- */
-export function foldLiveWork(work: LiveWork[]): LiveWork[] {
-  // A computer brain's own call in a code session is its own line (ADR 0215).
-  const plain = (w: LiveWork | undefined) =>
-    w?.kind === "call" && !w.code && w.output.length === 0 && !w.autoApproved && !w.cli
-      ? { ...toolActivity(w.tool, w.connector, w.detail, w), tool: w.tool }
-      : null;
-  return work.filter((w, i) => {
-    const a = plain(w);
-    const b = plain(work[i + 1]);
-    return !(a && b && sameActivity(a, b));
-  });
-}
-
 /** "12 s", "3 min", "21 h 55 min": past a minute, as people say it (`workDuration`). */
 export function formatDuration(t: TFunction, ms: number) {
   const s = Math.max(1, Math.round(ms / 1000));
@@ -541,8 +523,8 @@ export function replyStopOf(canceled: unknown): ReplyStop {
 }
 
 /**
- * A message of a stopped run (`meta.canceled`, `true` or an object) ends with the server's English "_Stopped by
- * Walter._": that line leaves the text, and the apps word the stop in the person's language from the meta.
+ * A message of a stopped run (`meta.canceled`, `true` or an object) ends with the server's line ("_Stopped by
+ * Walter._", in the language of whom the agent works for): that line leaves the text, and the apps word the stop in the person's language from the meta.
  */
 export function splitCanceled(
   body: string,
@@ -663,7 +645,8 @@ export function toolHint(tool: string, activity: Activity, detail?: string | nul
   // Never what the phrase already says ("Abriu a skill relatorio", "Rodou: Rerun the tests").
   if (detail?.trim()) return detail.trim() === activity.app ? null : detail.trim();
   if (activity.kind !== "consulting") return null;
-  const name = tool.trim().replace(/^mcp__[^_]+(?:_[^_]+)*?__/, "");
+  // Recognize the coding route before the hint turns underscores into spaces.
+  const name = codingToolBaseName(tool.trim()).replace(/^mcp__[^_]+(?:_[^_]+)*?__/, "");
   // A connector may share its service name with a mailbox (Gmail): only `mail_` tools are a mailbox's.
   if (
     activity.service === "mail" ||
@@ -1004,7 +987,7 @@ export function barApp(run: Pick<LiveRun, "status" | "work">, now = Date.now()):
   const last = toolItemsLive(work)
     .flatMap((i) => (i.kind === "call" ? [i.line] : []))
     .at(-1);
-  if (!last || last.kind !== "consulting" || last.state === "fail" || last.state === "stop") return null;
+  if (last?.kind !== "consulting" || last.state === "fail" || last.state === "stop") return null;
   if (last.state === "run") return last;
   const call = calls.at(-1);
   const ended = call?.since === undefined ? undefined : call.since + (call.ms ?? 0);

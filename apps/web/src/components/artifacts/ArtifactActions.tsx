@@ -187,7 +187,7 @@ export function useArtifactDownload() {
 /**
  * A file's actions, for its "…" (viewer header, Drive rows) and its right click (Drive cards and rows): open and
  * download when given, Compartilhar, its link (through the share dialog while only its conversation sees it), its
- * conversation, versions, move to the trash. The caller renders `dialog`.
+ * conversation, versions, move to the trash. The caller renders `dialog`, which `share` opens too.
  */
 export function useArtifactEntries() {
   const { t } = useTranslation();
@@ -211,7 +211,7 @@ export function useArtifactEntries() {
   };
   const build = (
     artifact: Artifact,
-    { onOpen, onVersions, onDelete, download, onRename, onMove }: ArtifactMenuOptions,
+    { onOpen, onVersions, onDelete, download, share: shareEntry = true, onRename, onMove }: ArtifactMenuOptions,
   ): MenuEntry[] => [
     ...(onOpen
       ? ([
@@ -229,7 +229,7 @@ export function useArtifactEntries() {
           },
         ] satisfies MenuEntry[])
       : []),
-    ...(artifact.inDrive !== false
+    ...(shareEntry && artifact.inDrive !== false
       ? ([
           { kind: "item", id: "share", label: t("share.button"), icon: "personAdd", run: () => share.open(artifact) },
         ] satisfies MenuEntry[])
@@ -237,7 +237,7 @@ export function useArtifactEntries() {
     {
       kind: "item",
       id: "copy-link",
-      label: t("artifacts.copyLink"),
+      label: t("publicLink.workspace"),
       icon: "link",
       run: () => share.copyLink(artifact),
     },
@@ -260,7 +260,7 @@ export function useArtifactEntries() {
         ] satisfies MenuEntry[])
       : []),
   ];
-  return Object.assign(build, { dialog: share.dialog });
+  return Object.assign(build, { dialog: share.dialog, share: share.open });
 }
 
 export interface ArtifactMenuOptions {
@@ -270,6 +270,8 @@ export interface ArtifactMenuOptions {
   onDelete: () => void;
   /** "Baixar" the original (Drive's right click; the details and the viewer have their own button). */
   download?: boolean;
+  /** False where a Share button sits beside the menu (the viewer's header). */
+  share?: boolean;
   /** The Drive's own: "Renomear" and "Mover para" (who adds to the Drive). */
   onRename?: () => void;
   onMove?: () => void;

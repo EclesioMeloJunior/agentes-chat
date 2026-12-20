@@ -21,6 +21,15 @@ export function unreadTotal(
   return total;
 }
 
+/**
+ * The conversation's newest message is someone else's, so "Marcar como não lida" has something to mark. `mine` when the
+ * server said it (a DM's line), else by its author.
+ */
+export const othersWroteLast = (
+  last: { authorType: string; authorId?: string | null; mine?: boolean } | null | undefined,
+  meId: string,
+) => !!last && !(last.mine ?? (last.authorType === "person" && last.authorId === meId));
+
 const COUNTED = /^\(\d+\+?\) /;
 
 /** The most unread messages a channel's row counts (`MAX_CHANNEL_UNREAD` in packages/engine/src/channels.ts). */

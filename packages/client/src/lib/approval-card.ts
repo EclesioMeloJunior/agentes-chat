@@ -1,6 +1,6 @@
 import type { Approval } from "../api/types";
-import { aheadPhase, approveAlwaysOffered } from "./approval-kind";
-import { approvalOriginShort, approvalWhy } from "./approval-origin";
+import { aheadPhase, approvalEndedAt, approveAlwaysOffered } from "./approval-kind";
+import { approvalWords } from "./approval-origin";
 
 /** The longest reason a person gives with a decision. Mirror: `APPROVAL_REASON_MAX` in packages/engine approvals.ts. */
 export const APPROVAL_REASON_MAX = 1000;
@@ -140,22 +140,43 @@ export function approvalLine(
   return out;
 }
 
+/**
+ * A card's decided requests in runs that read as one line ("6 × Dismiss alert"): next to each other, with the same title
+ * (`titleOf`, as the card says it), outcome, decider, who they covered and the app they decided through, ended in the
+ * same minute. One that says more than how it ended (a refusal's reason, approved ahead, replaced, not run, waiting in
+ * line: `alone`) stands on its own.
+ */
+export function decidedRuns(
+  items: readonly Approval[],
+  titleOf: (a: Approval) => string,
+  alone: (a: Approval) => boolean = () => false,
+): Approval[][] {
+  const runs: Approval[][] = [];
+  let last: string | null = null;
+  for (const a of items) {
+    const ended = approvalEndedAt(a);
+    const single = !ended || a.reason || a.runAt || a.supersededById || a.result?.notRunAfter || alone(a);
+    const key = single
+      ? null
+      : JSON.stringify([
+          titleOf(a),
+          a.status,
+          a.decidedByUserId,
+          a.decidedForUserId,
+          a.decidedViaApp,
+          ended?.slice(0, 16),
+        ]);
+    const run = runs.at(-1);
+    if (key && key === last && run) run.push(a);
+    else runs.push([a]);
+    last = key;
+  }
+  return runs;
+}
+
 /** `approvalLine` of every card in a list, by request id. */
 export function approvalLines(list: readonly Approval[], now = Date.now()): Map<string, LinePlace> {
   return new Map(approvalCards(list).flatMap((card) => [...approvalLine(card, list, now)]));
-}
-
-/**
- * What a request on a shared card says for itself: its why and where it came from, where they differ from the
- * card's lead request (one that joined from another turn or run keeps its own explanation).
- */
-export function itemOwnWords(a: Approval, lead: Approval) {
-  const why = approvalWhy(a);
-  const origin = approvalOriginShort(a);
-  return {
-    why: why && why !== approvalWhy(lead) ? why : null,
-    origin: origin && JSON.stringify(origin) !== JSON.stringify(approvalOriginShort(lead)) ? origin : null,
-  };
 }
 
 /** "Aprovar sempre" on a shared card: once per kind, on the first request where it is offered. */
@@ -168,42 +189,9 @@ export function approveAlwaysOn(items: readonly Approval[]): Set<string> {
   return new Set(kinds.values());
 }
 
-// The same "Aprovar sempre" kind too: a SQL write (none offered) never folds among reads, its SQL hidden.
+// The same "Aprovar sempre" kind too: a SQL write (none offered) is never approved with reads.
 const kindOf = (a: Approval) => JSON.stringify([a.agentId, a.tool, a.title, a.connectorAccount, a.approveAlways]);
 const sameKind = (a: Approval, b: Approval) => kindOf(a) === kindOf(b);
-
-/**
- * A key for each run of `approvalRuns` that stays the same while its requests are decided one by one (its first id
- * doesn't), so an unfolded run stays open: its kind, and which run of that kind on the card (a lone request is its id;
- * one decided out of a run doesn't shift the count).
- */
-export function runKeys(runs: readonly Approval[][]): string[] {
-  const seen = new Map<string, number>();
-  return runs.map((run) => {
-    const [first] = run;
-    if (!first || run.length < 2) return first?.id ?? "";
-    const kind = kindOf(first);
-    const n = seen.get(kind) ?? 0;
-    seen.set(kind, n + 1);
-    return `${kind}#${n}`;
-  });
-}
-
-/**
- * A card's items as they are drawn: several waiting requests of one kind in a row (same agent, tool, action and
- * "Aprovar sempre" kind) come together as one run ("3 pedidos de Ada para Executar sql"), anything else stands alone. A run this person may decide
- * only one of stands apart again: "Aprovar todos" would cover just that one.
- */
-export function approvalRuns(items: readonly Approval[]): Approval[][] {
-  const runs: Approval[][] = [];
-  for (const a of items) {
-    const run = runs.at(-1);
-    const head = run?.[0];
-    if (run && head && a.status === "pending" && head.status === "pending" && sameKind(head, a)) run.push(a);
-    else runs.push([a]);
-  }
-  return runs.flatMap((run) => (run.length > 1 && approveAllScope(run).ids.length === 1 ? run.map((a) => [a]) : [run]));
-}
 
 /**
  * The other requests "Aprovar sempre" on `a` approves with it: those on its card that this person may decide and that
@@ -213,6 +201,18 @@ export function approvalRuns(items: readonly Approval[]): Approval[][] {
 export function approveAlwaysAlso(card: readonly Approval[], a: Approval): string[] {
   if (!a.approveAlways) return [];
   return card.filter((x) => x.id !== a.id && x.status === "pending" && x.canDecide && sameKind(x, a)).map((x) => x.id);
+}
+
+/**
+ * "Aprovar sempre" on the ⋯ at the foot of a card of several (ADR 0273, addendum of 2026-12-16): each kind offered,
+ * on its first request with the others of that kind it approves too (`approveAlwaysOn`, `approveAlwaysAlso`). None
+ * offered: the first request this person may decide, whose reason the faint "Aprovar sempre" says (`faint`).
+ */
+export function approveAlwaysKinds(items: readonly Approval[], now = Date.now()) {
+  const on = approveAlwaysOn(items);
+  const kinds = items.filter((a) => on.has(a.id)).map((a) => ({ approval: a, also: approveAlwaysAlso(items, a) }));
+  const decides = (a: Approval) => asOfNow(a, now).status === "pending" && a.canDecide;
+  return { kinds, faint: kinds.length > 0 ? null : (items.find(decides) ?? null) };
 }
 
 /**
@@ -246,6 +246,8 @@ export interface DigestRow {
   id: string;
   title: string;
   agentId: string;
+  /** Keep different reasons separate even when two actions have the same title. */
+  why: string | null;
   /** How many requests it stands for ("Criar página × 10"). */
   count: number;
   /** What its requests hold, each once, while they are few enough to say whole. Else nothing. */
@@ -253,7 +255,7 @@ export interface DigestRow {
 }
 
 /**
- * A routine group's rows: the requests of one agent that read the same (`titleOf`) are one row with how many. The
+ * A routine group's rows: one agent's requests with the same title and reason are one row with how many. The
  * first rows show and the rest wait behind one "Ver os outros" (`hidden`: the requests it holds back), unless that
  * would hide a single row. `folds`: there are rows to hold back, so shown whole (`all`) it can close again.
  */
@@ -266,8 +268,17 @@ export function digestRows(
   const byKey = new Map<string, DigestRow & { details: Set<string> }>();
   for (const a of routine) {
     const title = titleOf(a);
-    const key = `${a.agentId}\n${title}`;
-    const row = byKey.get(key) ?? { id: a.id, title, agentId: a.agentId, count: 0, detail: "", details: new Set() };
+    const why = approvalWords(a);
+    const key = JSON.stringify([a.agentId, title, why]);
+    const row = byKey.get(key) ?? {
+      id: a.id,
+      title,
+      why,
+      agentId: a.agentId,
+      count: 0,
+      detail: "",
+      details: new Set(),
+    };
     row.count += 1;
     const detail = detailOf(a);
     if (detail) row.details.add(detail);

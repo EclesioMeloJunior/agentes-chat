@@ -116,8 +116,6 @@ export function watchErrors() {
   window.addEventListener("unhandledrejection", (event) => keep(event.reason));
 }
 
-export const recentErrors = () => [...errors];
-
 /** The browser and the app, as far as the page knows them. */
 export function deviceFacts(): [string, string][] {
   const desktop = desktopPlatform();

@@ -43,7 +43,7 @@ describe("provider marks", () => {
   test("Gemini draws its own image on the neutral tile, at a path mark's size, dimmed only by opacity", async () => {
     const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
     const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
-    for (const size of ["xs", "chip", "sm", "tile"] as const) {
+    for (const size of ["xs", "chip", "sm", "md", "tile"] as const) {
       const el = logo(render(<ProviderLogo id="gemini" size={size} />).container);
       expect(el.dataset.mark).toBe("gemini");
       const img = el.querySelector("img") as HTMLImageElement;

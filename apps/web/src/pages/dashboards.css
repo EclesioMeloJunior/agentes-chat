@@ -85,29 +85,12 @@ html:not([data-pointer]) .db-card:focus-visible {
   color: var(--ink);
   min-width: 0;
 }
-.db-card__title .ac-icon {
-  flex: none;
-  color: var(--muted);
-}
 /* The board on Início: a chip under its title. */
 .db-card__home {
   align-self: flex-start;
 }
 .db-card__name {
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.db-card__meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-.db-card__meta > span:last-child {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -132,40 +115,9 @@ html:not([data-pointer]) .db-card:focus-visible {
 .db-crumb:hover {
   color: var(--ink);
 }
-.db-meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 13px;
-  color: var(--muted);
-}
-.db-dot {
-  color: var(--faint);
-}
-.db-vis {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px 3px 8px;
-  border-radius: 999px;
-  background: var(--plate);
-  font-weight: 600;
-  color: var(--ink2);
-}
-.db-vis__role {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-.db-vis__role + .db-vis__role {
-  margin-left: 4px;
-}
-.db-by {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+/* Who sees the board, an icon after its title: its hint holds that and the board's facts, a line each. */
+.db-meta__line {
+  display: block;
 }
 
 /* An agent's request to publish the board (ADR 0135 §11): a line in its tone above the grid. */
@@ -236,10 +188,10 @@ html:not([data-pointer]) .db-card:focus-visible {
   cursor: pointer;
 }
 .db-opt:hover {
-  background: color-mix(in srgb, var(--sunken) 45%, transparent);
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 45%, transparent);
 }
 .db-opt[data-state="checked"] {
-  background: color-mix(in srgb, var(--sunken) 70%, transparent);
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 70%, transparent);
 }
 .db-opt[data-disabled] {
   cursor: default;
@@ -264,7 +216,7 @@ html:not([data-pointer]) .db-card:focus-visible {
   flex-wrap: wrap;
   gap: 6px;
   padding: 4px 14px 14px;
-  background: color-mix(in srgb, var(--sunken) 70%, transparent);
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 70%, transparent);
 }
 .db-opts > .db-roles {
   border-top: 0;
@@ -415,7 +367,8 @@ html:not([data-pointer]) .nw-quiet:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
-/* The card itself: the board's widget, raised on the stage; S keeps a column's width, M and L the stage's. */
+/* The card itself: the board's widget, raised on the stage; a quarter-board one keeps about its width, wider ones the
+   stage's; 4 rows tall draws its chart taller. */
 .nwc.wg {
   width: 100%;
   min-height: 0;
@@ -426,17 +379,17 @@ html:not([data-pointer]) .nw-quiet:focus-visible {
 .nwc.wg:hover {
   box-shadow: var(--e2);
 }
-.nwc[data-size="s"] {
+.nwc[data-w="2"] {
   width: min(300px, 100%);
 }
 .nwc .wg__head {
   padding-top: 12px;
   padding-right: 12px;
 }
-.nwc[data-size="l"] .wg__body {
+.nwc[data-h="4"] .wg__body {
   min-height: 220px;
 }
-.nwc[data-size="l"] :is(.wk-bars, .wk-build__dither) {
+.nwc[data-h="4"] :is(.wk-bars, .wk-build__dither) {
   height: 200px;
 }
 .nwc .wg__body {
@@ -495,7 +448,7 @@ html:not([data-pointer]) .nw-quiet:focus-visible {
   flex: none;
   margin-left: auto;
 }
-.nwc[data-size="s"] .nwc-building {
+.nwc[data-w="2"] .nwc-building {
   display: none;
 }
 /* The title, written on the card: quiet text until the pointer or the keys reach it. Its box stands a step further
@@ -539,30 +492,15 @@ html:not([data-pointer]) .nw-quiet:focus-visible {
   flex: none;
   color: var(--ok);
 }
-.nwc[data-size="s"] .nwc-bell > span {
+.nwc[data-w="2"] .nwc-bell > span {
   display: none;
 }
 .nwc .wg__head .ac-seg {
   flex: none;
 }
-/* The ask changed since the test: what Create would make isn't what shows. */
+/* A `Notice`: the ask changed since the test, so what Create would make isn't what shows. */
 .nwc__stale {
-  align-items: center;
-  margin: 8px 12px 0;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--warn-soft);
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ink);
-}
-/* Its icon on the first line of the words (`.ac-iconline`), an `.ac-actline`: Testar de novo goes under them when they
-   don't fit beside it, from the words' edge (past the icon). */
-.nwc__stale .ac-iconline > .ac-icon {
-  color: var(--warn);
-}
-.nwc__stale > .ac-btn {
-  margin-inline-start: calc(16px + var(--icon-gap));
+  margin: var(--space-2) var(--space-3) 0;
 }
 /* The ask, written in the card's body. */
 .nwc-ask {
@@ -646,6 +584,7 @@ html:not([data-pointer]) .nwc-asked:focus-visible {
   max-width: 100%;
 }
 .nwc-pk .ac-select__trigger {
+  --field-relief: none;
   gap: 4px;
   width: auto;
   height: 26px;
@@ -738,7 +677,7 @@ html:not([data-pointer]) button.nwc-who:focus-visible {
   margin-left: auto;
   white-space: nowrap;
 }
-.nwc[data-size="s"] .nwc-when {
+.nwc[data-w="2"] .nwc-when {
   display: none;
 }
 /* The bell: the alert, on or off; its popover says when. */
@@ -943,11 +882,23 @@ html:not([data-pointer]) :is(.nw-sug, .nw-pick, .nw-alert__sugs button):focus-vi
 .nw-pick + .nw-pick {
   border-top: 1px solid var(--line);
 }
+/* The list clips at its rounded edge, where its rows' sides are: a row's ring goes inside, in its corners at its ends. */
+.nw-pick:first-child {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+.nw-pick:last-child {
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+html:not([data-pointer]) .nw-picks > .nw-pick:focus-visible {
+  box-shadow: var(--focus-ring-inset);
+}
 .nw-pick:hover {
-  background: color-mix(in srgb, var(--sunken) 45%, transparent);
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 45%, transparent);
 }
 .nw-pick[aria-checked="true"] {
-  background: color-mix(in srgb, var(--sunken) 80%, transparent);
+  background: color-mix(in srgb, var(--tray, var(--sunken)) 80%, transparent);
 }
 .nw-pick__glyph {
   width: 44px;

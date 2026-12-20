@@ -7,6 +7,7 @@ import type { Message, RunStep } from "@agenteschat/client";
 import { applyChannelEvent, emptyStreams, reconcileRuns, type StreamsState } from "@agenteschat/client";
 import { splitCanceled, stopsMovedOn, workFromSteps } from "@agenteschat/client/lib/work";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
+import { stoppedReplies } from "../stories/chat/stopped";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState, withRightHand } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
 
@@ -159,6 +160,38 @@ describe("in the channel", () => {
     await settle(3);
     expect(state.calls.find((c) => c.method === "agents.continueRun")?.args).toEqual([ORG_ID, "r-stopped"]);
     expect(within(msg).queryByRole("button", { name: "Continuar" })).toBeNull();
+  });
+
+  test("a stopped reply with no words: its line is the first part under the name, as the kit's rule places it", async () => {
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(stoppedReplies(seedState())) });
+    await settle(5);
+    const lines = [...document.querySelectorAll<HTMLElement>(".ac-msg__body > .run-canceled")];
+    const [atlas, ada, again, alone] = lines;
+    expect(lines.length).toBe(4);
+    // components.css lifts a non-button event line that follows the name (or a grouped row's hidden name).
+    for (const line of [ada, again, alone]) {
+      expect(line?.classList.contains("ac-eventpill")).toBe(true);
+      expect(line?.querySelector(".ac-btn")).toBeNull();
+    }
+    // Continue is the pill's own action, not a kit button: the line with it is lifted too.
+    expect(again?.querySelector(".ac-eventpill__action")?.textContent).toBe("Continuar");
+    // Past the work that says itself on the name's line while it is closed, as the words are.
+    const above = ada?.previousElementSibling;
+    expect(above?.matches(".ac-tools--away:not([data-open])")).toBe(true);
+    expect(above?.previousElementSibling?.matches(".ac-msg__head")).toBe(true);
+    expect(again?.previousElementSibling?.matches(".ac-visually-hidden:first-child")).toBe(true);
+    // It starts where the name does: in the face's lane, the rows the kit's rule reads as such...
+    for (const line of [ada, again]) expect(line?.closest(".ac-msg")?.hasAttribute("data-bubble-face")).toBe(true);
+    // ...and alone in its turn, past the face on the name's line.
+    expect(alone?.closest(".ac-msg")?.hasAttribute("data-bubble-face")).toBe(false);
+    // Past its closed work too, as Ada's.
+    const work = alone?.previousElementSibling;
+    expect(work?.matches(".ac-tools--away:not([data-open])")).toBe(true);
+    const head = work?.previousElementSibling;
+    expect(head?.matches(".ac-msg__bubble-head")).toBe(true);
+    expect([...(head?.children ?? [])].some((el) => el.matches(".ac-msg__avatar"))).toBe(true);
+    // After words, the line keeps the gap between parts.
+    expect(atlas?.previousElementSibling?.matches(".ac-msg__text")).toBe(true);
   });
 
   /** Ada's message in the channel, `minutes` ago. */

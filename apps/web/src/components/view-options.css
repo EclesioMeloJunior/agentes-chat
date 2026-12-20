@@ -103,14 +103,6 @@ html:not([data-pointer]) .view-layout:focus-visible {
   font-size: 13px;
   color: var(--ink-muted);
 }
-.view-options__foot > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.view-options__foot .ac-icon {
-  color: var(--ok);
-}
 .view-options__reset {
   flex: none;
   padding: 0;

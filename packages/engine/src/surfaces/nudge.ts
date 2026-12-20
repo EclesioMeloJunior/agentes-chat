@@ -27,6 +27,12 @@ const { surfaceLinks, surfaceDeliveries, notifications, pushDevices, organizatio
 
 /** At most one nudge a day per person. */
 export const NUDGE_GAP_MS = 24 * 3_600_000;
+/**
+ * How long after a person's last message from the surface the right hand may still write to them there by itself
+ * (`surfaceConversation`). The service enforces its chat app's own window, which may be shorter: past it, it reports
+ * the message unsent and the person hears of it in the app.
+ */
+export const SURFACE_WINDOW_MS = 24 * 3_600_000;
 /** Only to people who wrote through the surface this recently. */
 export const NUDGE_RECENT_MS = 30 * 24 * 3_600_000;
 

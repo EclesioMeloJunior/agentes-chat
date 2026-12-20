@@ -138,12 +138,16 @@ export function DeviceNoticeActions({ n, inline = false }: { n: AppNotification;
   const busy =
     deny.isPending || stop.isPending || decide.isPending || update.isPending || refuse.isPending || show.isPending;
   const request = d.requestId ? devices.data?.requests.find((r) => r.id === d.requestId) : undefined;
-  const answer = (decision: "once" | "always" | "no") =>
-    d.requestId &&
+  // Asked in a code session (ADR 0215 §18): its "once" lets the agent use the phone while that session is open.
+  const inSession = d.kind === "device.access_request" && Boolean(d.codeSessionId);
+  const answer = (decision: "once" | "always" | "no") => {
+    if (!d.requestId) return;
+    const said = decision === "once" && inSession ? "onceSession" : decision;
     decide.mutate(
       { id: d.requestId, decision },
-      { onSuccess: () => toast.show(t(`devices.notice.decided.${decision}`, { deviceName: d.device })), onError: fail },
+      { onSuccess: () => toast.show(t(`devices.notice.decided.${said}`, { deviceName: d.device })), onError: fail },
     );
+  };
   // Clicks here are the row's own: they never open it.
   const keep = (e: React.MouseEvent) => e.stopPropagation();
   if (d.kind === "device.join_request" && d.requestId && request)
@@ -271,17 +275,21 @@ export function DeviceNoticeActions({ n, inline = false }: { n: AppNotification;
     );
   if (d.kind === "device.access_request" && d.requestId)
     return (
-      <Wrap inline={inline} onClick={keep}>
-        <Button size="sm" variant="primary" icon="check" disabled={busy} onClick={() => answer("once")}>
-          {t("devices.notice.once")}
-        </Button>
-        <Button size="sm" icon="check" disabled={busy} onClick={() => answer("always")}>
-          {t("devices.notice.always")}
-        </Button>
-        <Button size="sm" disabled={busy} onClick={() => answer("no")}>
-          {t("devices.notice.no")}
-        </Button>
-      </Wrap>
+      <>
+        {/* Everyone in the session watches the phone: said above the decision, never in a card's foot. */}
+        {inSession && !inline && <p className="ib-read__say">{t("devices.notice.sessionLine")}</p>}
+        <Wrap inline={inline} onClick={keep}>
+          <Button size="sm" variant="primary" icon="check" disabled={busy} onClick={() => answer("once")}>
+            {t(inSession ? "devices.notice.onceSession" : "devices.notice.once")}
+          </Button>
+          <Button size="sm" icon="check" disabled={busy} onClick={() => answer("always")}>
+            {t("devices.notice.always")}
+          </Button>
+          <Button size="sm" disabled={busy} onClick={() => answer("no")}>
+            {t("devices.notice.no")}
+          </Button>
+        </Wrap>
+      </>
     );
   return null;
 }

@@ -31,20 +31,20 @@ describe("Aprovações on an agent's page", () => {
     // An agent from a server that doesn't say asks for what is risky.
     expect(row.textContent).toBe("AprovaçõesSó o arriscado");
     await click(row);
-    const dialog = screen().getByRole("dialog", { name: "Aprovações" });
-    expect(dialog.textContent).toContain("Quando Ada pergunta a uma pessoa antes de agir.");
+    const dialog = screen().getByRole("dialog", { name: /^Aprovações/ });
+    expect(dialog.textContent).not.toContain("pergunta a uma pessoa antes de agir");
     const options = within(dialog).getAllByRole("radio");
     expect(options.map((o) => o.textContent)).toEqual([
       "Sempre perguntarPergunta antes de mudar qualquer coisa, aqui, no computador ou em um app.",
-      "Só o arriscadoPergunta antes de apagar, enviar ou pagar.",
-      "Nunca perguntarNão pergunta nada, nem em merge, deploy, pagamentos e rotinas.",
+      "Só o arriscadoPergunta antes de enviar, pagar ou apagar de vez.",
+      "Nunca perguntarNão pergunta nada, nem em merge, deploy e pagamentos. Exceção: numa execução iniciada pelo webhook de uma rotina ou por um app integrado, não roda comandos no computador nem muda apps conectados além das ações da rotina, a menos que o webhook venha de um sistema nosso.",
     ]);
     expect(options.map((o) => o.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
     // Nothing to confirm with: no footer, only the choices and the way out.
     expect(within(dialog).queryByRole("button", { name: /Salvar|Confirmar|Cancelar/ })).toBeNull();
     await click(options[2] as HTMLElement);
     expect(updates(state)).toEqual([{ approvalsLevel: "never" }]);
-    expect(screen().queryByRole("dialog", { name: "Aprovações" })).toBeNull();
+    expect(screen().queryByRole("dialog", { name: /^Aprovações/ })).toBeNull();
     expect(within(section()).getByRole("button", { name: /Aprovações/ }).textContent).toBe("AprovaçõesNunca perguntar");
     // Saved on its own: the page's save bar has nothing to hold.
     expect(screen().queryByRole("region", { name: "Alterações não salvas" })).toBeNull();
@@ -58,7 +58,7 @@ describe("Aprovações on an agent's page", () => {
     const row = within(section()).getByRole("button", { name: /Aprovações/ });
     expect(row.textContent).toBe("AprovaçõesSempre perguntar");
     await click(row);
-    const dialog = screen().getByRole("dialog", { name: "Aprovações" });
+    const dialog = screen().getByRole("dialog", { name: /^Aprovações/ });
     expect(
       within(dialog)
         .getByRole("radio", { name: /Sempre perguntar/ })
@@ -82,9 +82,9 @@ describe("Aprovações on an agent's page", () => {
     };
     await go(state, api);
     await click(within(section()).getByRole("button", { name: /Aprovações/ }));
-    const dialog = screen().getByRole("dialog", { name: "Aprovações" });
+    const dialog = screen().getByRole("dialog", { name: /^Aprovações/ });
     await click(within(dialog).getByRole("radio", { name: /Nunca perguntar/ }));
-    expect(screen().queryByRole("dialog", { name: "Aprovações" })).toBeNull();
+    expect(screen().queryByRole("dialog", { name: /^Aprovações/ })).toBeNull();
     // Every failed write says so once, from the app's own handler: the card adds no second toast.
     expect(screen().getAllByText("Algo deu errado. Tente de novo.")).toHaveLength(1);
     expect(within(section()).getByRole("button", { name: /Aprovações/ }).textContent).toBe("AprovaçõesSó o arriscado");
@@ -99,6 +99,7 @@ describe("Aprovações on an agent's page", () => {
     await click(within(section()).getByRole("button", { name: /Aprovações/ }));
     await showIn(services, "de");
     const dialog = screen().getByRole("dialog");
+    // The title names the agent the choice changes.
     expect(dialog.textContent).toContain(name);
     const options = within(dialog).getAllByRole("radio");
     expect(options.map((o) => o.getAttribute("aria-checked"))).toEqual(["false", "false", "true"]);

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ControlBrowser, ControlJob, ControlStatus } from "@agenteschat/adapters/runner-control";
+import { resources } from "@agenteschat/i18n";
+import i18next from "i18next";
 import {
   BROWSER_BUSY_MS,
   DONE_MIN_MS,
@@ -9,7 +11,7 @@ import {
   notchStateOf,
   oldestStart,
 } from "../src/control/notch";
-import { elapsedClock } from "../src/ui/time";
+import { elapsedClock, wingDuration } from "../src/ui/time";
 
 const status = (over: Partial<ControlStatus> = {}): ControlStatus => ({
   paired: true,
@@ -120,6 +122,17 @@ describe("clock", () => {
     expect(elapsedClock(134_000)).toBe("2:14");
     expect(elapsedClock(3_909_000)).toBe("1:05:09");
     expect(elapsedClock(-5)).toBe("0:00");
+  });
+  test("wingDuration: a duration, never a clock time, and short enough for the wing", async () => {
+    const i18n = i18next.createInstance();
+    await i18n.init({ lng: "en", resources, interpolation: { escapeValue: false } });
+    const en = i18n.getFixedT("en");
+    const de = i18n.getFixedT("de");
+    expect(wingDuration(en, 40_000)).toBe("40 s");
+    expect(wingDuration(en, 12 * 60_000)).toBe("12 min");
+    expect(wingDuration(en, 75 * 60_000)).toBe("1 h");
+    expect(wingDuration(en, 12 * 3_600_000 + 55 * 60_000)).toBe("12 h");
+    expect(wingDuration(de, 75 * 60_000)).toBe("1 Std.");
   });
   test("oldestStart", () => {
     const work: NotchWork[] = [

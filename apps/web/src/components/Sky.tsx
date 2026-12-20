@@ -1,13 +1,19 @@
-import type { Agent, Message } from "@agenteschat/client";
+import type { Message } from "@agenteschat/client";
 import { useOverview } from "@agenteschat/client";
-import { joinNames, whenAt } from "@agenteschat/client/lib/format";
+import { namesText, whenAt } from "@agenteschat/client/lib/format";
 import {
   type AgentColor,
+  AvatarStack,
   agentGradient,
   agentTones,
+  Button,
+  bayerAt,
+  bootSky,
+  CloseButton,
   cloudAt,
   cx,
   formingField,
+  gradientOf,
   HEADER_AREA,
   headerField,
   Icon,
@@ -18,7 +24,10 @@ import {
   pixelBurst,
   pixelOf,
   SKY_TONES,
+  type SkyArea,
+  type SkyHour,
   type SkyOptions,
+  skiesHeld,
   skyHourOf,
   softTones,
   spriteTone,
@@ -26,7 +35,8 @@ import {
   workspaceInk,
   workspaceTones,
 } from "@agenteschat/ui";
-import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
@@ -34,7 +44,7 @@ import { useCloseAfterUse } from "@/hooks/useCloseAfterUse";
 import { useDirectory } from "@/hooks/useDirectory";
 import { usePrefersReducedMotion } from "@/hooks/usePrefersReducedMotion";
 import { lookOf } from "@/lib/look";
-import { agentActivitySince, dayPart, isNewDay, lastVisit, markVisit } from "@/lib/welcome";
+import { agentActivitySince, claimGreeting, dayPart } from "@/lib/welcome";
 
 /*
  * The pixel sky inside the app. The sky is the
@@ -51,126 +61,205 @@ export const colorOf = (agent: { appearance?: unknown } | undefined | null): Age
 
 /* ---------- Channel: the greeting of a new day ---------- */
 
-/** One greeting per workspace per page load: the first channel opened claims it. */
-const greetings = new Map<string, { last: number | null; show: boolean; channelId?: string; closed?: boolean }>();
-function claimGreeting(orgId: string, channelId: string) {
-  let g = greetings.get(orgId);
-  if (!g) {
-    const last = lastVisit(orgId);
-    g = { last, show: isNewDay(last) };
-    greetings.set(orgId, g);
-    markVisit(orgId);
-  }
-  if (g.show && !g.channelId) g.channelId = channelId;
-  return g;
+/** The agents the greeting shows by face and by name; the rest are a count. */
+const GREETING_FACES = 2;
+
+/** Where the greeting's clouds drift and its stars come out: where its sky is deep, clear of the title and the ×. */
+const GREETING_AREA: SkyArea = { x0: 0.6, x1: 0.92, y0: 0.08, y1: 0.5, fade: 0.06 };
+
+const smooth = (a: number, b: number, x: number) => {
+  const s = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return s * s * (3 - 2 * s);
+};
+
+/**
+ * The greeting's sky, at the hour it greets: the day's blue with pixel clouds drifting by, the evening's indigo with a
+ * few stars. Deep in the top right corner where they pass, light behind the title, fading into the card at its foot,
+ * so the words read on it in both themes (`softTones`: the card's own surface rising into the color). No pixel agents:
+ * the faces below are the agents.
+ */
+function greetingSky(hour: SkyHour): SkyOptions {
+  const color: AgentColor = hour === "day" ? "sky" : "indigo";
+  const ink = { bright: 0, dim: 0 };
+  return {
+    pixel: 4,
+    surface: "--raised",
+    palette: (bg) => {
+      const tones = softTones(color, bg);
+      const deep = tones[tones.length - 1] ?? bg;
+      // White clouds, or stars, with a body halfway into the deep sky they cross.
+      ink.bright = pixelOf(hour === "day" ? "#ffffff" : "#fff6d6");
+      ink.dim = pixelOf(mix(deep, "#ffffff", 0.55));
+      return tones;
+    },
+    sprites: 0,
+    light: 0,
+    // Bare card behind the words on the left; from the middle on the sky, deepest at the top right, thinning out toward
+    // the head's foot so the facts under it stand on the bare card.
+    base: (u, v, tt) => smooth(0.38, 0.86, u) * (1 - smooth(0.3, 1, v)) * (1 + 0.05 * S(u * 6 + v * 3 + tt * 0.5)),
+    after: ({ buf, w, h, t, still }) => {
+      const draw = hour === "day" ? cloudAt : starAt;
+      const now = still ? 0 : t;
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+          const k = draw(x, y, w, h, now, GREETING_AREA);
+          if (k) buf[y * w + x] = k === 2 ? ink.bright : ink.dim;
+        }
+    },
+  };
 }
 
 /**
- * The sky band at the top of a channel on the first visit of the day: a greeting and what its agents did since. It
- * closes by itself a while after the person starts using the page, never under the pointer, gliding shut.
+ * The day's greeting, on the first channel opened on a new day: a card standing on the composer (the page's
+ * `.channel__floor`), over the conversation and never in its flow, so nothing in it moves when the card comes or goes.
+ * Under a sky at the hour it greets, what the agents left here since the last visit and the requests waiting for me,
+ * each with its way there: "Ler" to the first of those messages, "Ver" to the inbox's requests. It rises from behind
+ * the composer's top edge and closes by itself a while after the person starts using the page (`useCloseAfterUse`),
+ * never under the pointer, sinking back the way it came.
  */
 export function ChannelWelcome({
   channelId,
   messages,
-  agents,
+  onRead,
 }: {
   channelId: string;
   messages: Message[] | undefined;
-  agents: Agent[];
+  /** Goes to a message of this conversation (`jumpTo`). */
+  onRead?: (messageId: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
   const overview = useOverview(org.id);
+  const navigate = useNavigate();
+  const titleId = useId();
+  const factId = useId();
   const [greeting] = useState(() => claimGreeting(org.id, channelId));
   const [closed, setClosed] = useState(greeting.closed ?? false);
   const reduced = usePrefersReducedMotion();
   const box = useRef<HTMLElement>(null);
-  const text = useRef<HTMLDivElement>(null);
-  const faces = useRef<HTMLDivElement>(null);
-  const shut = useRef<HTMLButtonElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
+  const part = dayPart(new Date().getHours());
+  const sky = useMemo(() => greetingSky(part === "evening" ? "dusk" : "day"), [part]);
   const shows =
     greeting.show && greeting.channelId === channelId && !closed && messages !== undefined && greeting.last !== null;
-  // Glides shut: its height and the room above it fold to nothing as it fades, the conversation takes the room (the
-  // list keeps what is read in place), then it leaves. With reduced motion it only fades.
+  // Sinks back behind the composer: its dock folds down to the composer's edge, which cuts the card off, and what
+  // floats over it comes down with it. With reduced motion it only fades.
   const close = () => {
     if (greeting.closed) return;
     greeting.closed = true;
-    const el = box.current;
-    if (!el || typeof el.animate !== "function") return setClosed(true);
+    const card = box.current;
+    const floor = dock.current;
+    if (!card || !floor || typeof floor.animate !== "function") return setClosed(true);
     const gone = () => setClosed(true);
-    const fold = [
-      { height: `${el.offsetHeight}px`, minHeight: "0px", marginTop: getComputedStyle(el).marginTop, opacity: 1 },
-      { height: "0px", minHeight: "0px", marginTop: "0px", opacity: 0 },
-    ];
-    el.animate(reduced ? [{ opacity: 1 }, { opacity: 0 }] : fold, {
-      duration: reduced ? 160 : 240,
-      easing: "ease-out",
-      fill: "forwards",
-    }).finished.then(gone, gone);
+    // First its shadow leaves the composer (the cut closes on the composer's edge), then the card goes behind it.
+    const leaving = reduced
+      ? card.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: "ease-out", fill: "forwards" })
+      : floor.animate(
+          [
+            {
+              clipPath: "inset(-64px)",
+              height: `${floor.offsetHeight}px`,
+              paddingBottom: getComputedStyle(floor).paddingBottom,
+            },
+            { clipPath: "inset(-64px -64px 0)", offset: 0.2 },
+            { clipPath: "inset(-64px -64px 0)", height: "0px", paddingBottom: "0px" },
+          ],
+          { duration: 280, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" },
+        );
+    leaving.finished.then(gone, gone);
   };
   useCloseAfterUse(box, close, shows);
   if (!shows || greeting.last === null || !messages) return null;
   const since = greeting.last;
   const activity = agentActivitySince(messages, since);
-  const names = joinNames(
-    activity.agentIds.slice(0, 3).map((id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent")),
+  // The first two by name and face, the rest a count ("Atlas, Ada e mais 2", two faces and "+2").
+  const names = namesText(
     t,
+    activity.agentIds.slice(0, GREETING_FACES).map((id) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent")),
+    GREETING_FACES,
+    activity.agentIds.length,
   );
   const waiting = overview.data?.approvalsWaitingForMe ?? 0;
   const firstName = me.user.name.split(/\s+/)[0] ?? me.user.name;
-  const crew = (activity.agentIds.length ? activity.agentIds : agents.map((a) => a.id)).slice(0, 3);
+  const crew = activity.agentIds.slice(0, GREETING_FACES);
+  const more = activity.agentIds.length - crew.length;
+  const firstId = activity.firstId;
+  const read =
+    firstId && onRead
+      ? () => {
+          close();
+          onRead(firstId);
+        }
+      : undefined;
+  const seeWaiting = () => {
+    close();
+    void navigate({ to: "/org/$orgId/notifications", params: { orgId: org.id }, search: { filter: "waiting" } });
+  };
   return (
-    <section className="sky-welcome" aria-label={t("sky.welcome.label")} ref={box}>
-      <PixelSky
-        options={{
-          pixel: 4,
-          palette: SKY_TONES,
-          sprites: { area: 1100, max: 30 },
-          calm: () => [text.current],
-          clear: () => [faces.current, shut.current],
-          base: (u, v) => 0.9 - 0.38 * u - 0.5 * v,
-          blobs: (tt) => [
-            [0.2 + 0.05 * S(tt * 0.21), 0.25 + 0.05 * C(tt * 0.17), 0.12, 0.14],
-            [0.62 + 0.08 * S(tt * 0.13), 0.4 + 0.08 * C(tt * 0.19), 0.08, 0.14],
-            [0.85 + 0.05 * C(tt * 0.15), 0.95, 0.14, -0.3],
-            [0.45 + 0.1 * C(tt * 0.11), 1, 0.1, -0.16],
-          ],
-        }}
-      />
-      <div className="sky-welcome__text" ref={text}>
-        <span className="sky-welcome__when">
-          {t("sky.welcome.lastVisit", { when: whenAt(t, i18n.language, new Date(since).toISOString()) })}
-        </span>
-        <h2 className="sky-welcome__title">
-          {t(`sky.welcome.${dayPart(new Date().getHours())}`, { name: firstName })}
-        </h2>
-        <p className="sky-welcome__lead">
-          {activity.count === 0
-            ? t("sky.welcome.quiet")
-            : activity.agentIds.length === 1
-              ? t("sky.welcome.activityOne", { names, count: activity.count })
-              : t("sky.welcome.activityMany", { names, count: activity.count })}{" "}
-          {waiting > 0 && t("sky.welcome.approvals", { count: waiting })}
-        </p>
-      </div>
-      {crew.length > 0 && (
-        <div className="sky-welcome__crew" aria-hidden="true" ref={faces}>
-          {crew.map((id) => (
-            <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="lg" />
-          ))}
+    <div className="sky-welcome-dock" ref={dock}>
+      <section className="sky-welcome" aria-labelledby={titleId} ref={box}>
+        <div className="sky-welcome__head">
+          <span className="sky-welcome__sky" aria-hidden="true">
+            <PixelSky options={sky} />
+          </span>
+          <div className="sky-welcome__titles">
+            <h2 id={titleId} className="sky-welcome__title">
+              {t(`sky.welcome.${part}`, { name: firstName })}
+            </h2>
+            <p className="sky-welcome__when">
+              {t("sky.welcome.lastVisit", { when: whenAt(t, i18n.language, new Date(since).toISOString()) })}
+            </p>
+          </div>
+          <CloseButton label={t("sky.welcome.dismiss")} glass className="sky-welcome__close" onClick={close} />
         </div>
-      )}
-      <button
-        type="button"
-        className="sky-welcome__close"
-        aria-label={t("sky.welcome.dismiss")}
-        onClick={close}
-        ref={shut}
-      >
-        <Icon name="close" size={16} />
-      </button>
-    </section>
+        <ul className="sky-welcome__facts">
+          {/* The faces or the glyph lead each fact, outside its words and their way there: "Ler" that wraps goes
+              under the words, from their edge. */}
+          <li className="sky-welcome__fact ac-iconline">
+            {crew.length > 0 ? (
+              <AvatarStack aria-hidden="true">
+                {crew.map((id) => (
+                  <AgentAvatar key={id} agentId={id} name={dir.agentById.get(id)?.name ?? ""} size="sm" />
+                ))}
+                {more > 0 && <span className="ac-avatar-stack__more">+{more}</span>}
+              </AvatarStack>
+            ) : (
+              <span className="sky-welcome__glyph" aria-hidden="true">
+                <Icon name="message" size={16} />
+              </span>
+            )}
+            <span className="sky-welcome__line ac-actline">
+              <span id={`${factId}-read`}>
+                {activity.count === 0
+                  ? t("sky.welcome.quiet")
+                  : activity.agentIds.length === 1
+                    ? t("sky.welcome.activityOne", { names, count: activity.count })
+                    : t("sky.welcome.activityMany", { names, count: activity.count })}
+              </span>
+              {read && (
+                <Button variant="link" onClick={read} aria-describedby={`${factId}-read`}>
+                  {t("sky.welcome.read")}
+                </Button>
+              )}
+            </span>
+          </li>
+          {waiting > 0 && (
+            <li className="sky-welcome__fact ac-iconline">
+              <span className="sky-welcome__glyph" aria-hidden="true">
+                <Icon name="approve" size={16} />
+              </span>
+              <span className="sky-welcome__line ac-actline">
+                <span id={`${factId}-see`}>{t("sky.welcome.approvals", { count: waiting })}</span>
+                <Button variant="link" onClick={seeWaiting} aria-describedby={`${factId}-see`}>
+                  {t("sky.welcome.see")}
+                </Button>
+              </span>
+            </li>
+          )}
+        </ul>
+      </section>
+    </div>
   );
 }
 
@@ -216,14 +305,33 @@ export function facePool(
   clear: Clear | undefined,
   at = 0.1,
 ): () => [number, number] {
+  let cached: [number, number] | null = null;
+  let cachedAt = -1;
   return () => {
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (cached && now - cachedAt < 400) return cached;
     const face = clear?.()[0];
     const box = host.current?.getBoundingClientRect();
     if (!face || !box?.width || !box.height) return [at, 0.83];
     const f = face.getBoundingClientRect();
-    return [(f.left + f.width / 2 - box.left) / box.width, (f.top + f.height / 4 - box.top) / box.height];
+    cached = [(f.left + f.width / 2 - box.left) / box.width, (f.top + f.height / 4 - box.top) / box.height];
+    cachedAt = now;
+    return cached;
   };
 }
+
+/**
+ * What a face standing in its own color's light stands on, for the ink beside its body (`Avatar`'s `ground`): that
+ * light end of its color, in either theme, dark only on a deep custom color.
+ */
+export const agentLightGround = (color: AgentColor) => (isDarkSurface(gradientOf(color)[0]) ? "dark" : "light");
+
+/**
+ * What the face inside a cover (`agentCoverOptions`) stands on: the pool of light behind it, near white in the light
+ * theme and its color's light end in the dark one (`agentLightGround`). On a deep custom color that end is as dark as
+ * the dark page (undefined: the page's own).
+ */
+export const agentCoverGround = (color: AgentColor) => (agentLightGround(color) === "light" ? "light" : undefined);
 
 /**
  * The agent page's cover sky (AgentCover), as options: only the light tones of its color, fading into the page at the
@@ -235,10 +343,21 @@ export function facePool(
  * last tone is that color and it ends with no seam. On a dark surface it is the window's surface rising into its
  * color, as the app's other skies are there (`softTones`): the color near the top and as a glow behind the face, the
  * rest melting into the dark below. The light theme's sky is the same as before.
+ *
+ * `stage`: a sky taller than wide with the agent in its middle ("Criar agente", ADR 0164): level from side to side,
+ * its color at the top fading to the surface at the bottom, and a pool of light the agent's size around its face, not
+ * one that washes most of a tall sky out.
  */
 export function agentCoverOptions(
   color: AgentColor,
-  o: { busy?: boolean; clear?: Clear; pool: () => [number, number]; night?: () => number; surface?: string },
+  o: {
+    busy?: boolean;
+    clear?: Clear;
+    pool: () => [number, number];
+    night?: () => number;
+    surface?: string;
+    stage?: boolean;
+  },
 ): SkyOptions {
   const busy = o.busy ?? false;
   // Read with the tones on each frame (the theme can change), before the field is drawn.
@@ -268,12 +387,16 @@ export function agentCoverOptions(
     // Light: lighter toward the bottom and the right, where the page's text starts. Dark: the color at the top, the
     // surface at the bottom (the pool lifts the face's glow back toward the color).
     base: (u, v, tt) =>
-      dark
-        ? 0.86 - 0.16 * u - 0.82 * v + 0.05 * S(u * 4 + tt * 0.5)
-        : 0.28 + 0.3 * u + 0.62 * v * v + 0.05 * S(u * 4 + tt * 0.5),
+      o.stage
+        ? dark
+          ? 0.92 - 0.9 * v + 0.05 * S(u * 4 + tt * 0.5)
+          : 0.1 + 0.82 * v ** 1.4 + 0.05 * S(u * 4 + tt * 0.5)
+        : dark
+          ? 0.86 - 0.16 * u - 0.82 * v + 0.05 * S(u * 4 + tt * 0.5)
+          : 0.28 + 0.3 * u + 0.62 * v * v + 0.05 * S(u * 4 + tt * 0.5),
     blobs: () => {
       const [x, y] = o.pool();
-      return [[x, y, 0.3, dark ? 0.55 : 0.75]];
+      return [[x, y, o.stage ? 0.05 : 0.3, dark ? 0.55 : o.stage ? 0.6 : 0.75]];
     },
   };
 }
@@ -310,7 +433,7 @@ export function ProfileSky({ color, person, busy = false }: { color: AgentColor;
  * Behind an agent's computer while its screen opens: its sky, calm, filling the stage. `clear`: the words on it.
  * In light, its day sky. In dark, the window's surface rising into its color, as the app's other skies do there.
  */
-export function ComputerSky({ color, clear }: { color: AgentColor; clear?: Clear }) {
+export function ComputerSky({ color, clear, still = false }: { color: AgentColor; clear?: Clear; still?: boolean }) {
   return (
     <span className="cmp-sky" aria-hidden="true">
       <PixelSky
@@ -319,7 +442,9 @@ export function ComputerSky({ color, clear }: { color: AgentColor; clear?: Clear
           surface: "--raised",
           palette: (bg) => (isDarkSurface(bg) ? softTones(color, bg) : agentTones(color)),
           body: spriteTone(color),
-          sprites: { area: 1400, max: 12 },
+          // `still`: no agents passing, and draw once without a 30fps loop (a DM column's cover).
+          still,
+          sprites: still ? 0 : { area: 1400, max: 12 },
           clear,
           light: 0,
           base: (u, v, tt) => 0.78 - 0.18 * u - 0.4 * v + 0.06 * S(u * 5 + tt * 0.5),
@@ -417,14 +542,18 @@ export function ImageSky({ color }: { color: AgentColor }) {
   );
 }
 
-/** The top of a card where an agent waits on a person (question, approval): a light drift in its color. */
-export function CardSky({ color }: { color: AgentColor }) {
+/**
+ * The top of a card where an agent waits on a person (question, approval): a light drift in its color. `seeThrough`:
+ * where the field is empty the card's own fill shows (a request card on the bubbles' fill), not the raised face.
+ */
+export function CardSky({ color, seeThrough = false }: { color: AgentColor; seeThrough?: boolean }) {
   return (
     <span className="ac-approval__sky" aria-hidden="true">
       <PixelSky
         options={{
           pixel: 3,
           surface: "--raised",
+          seeThrough,
           palette: (bg) => softTones(color, bg),
           light: 0,
           base: (u, v, tt) => {
@@ -442,25 +571,19 @@ export function BootSplash() {
   const { t } = useTranslation();
   const [start] = useState(() => (typeof performance === "undefined" ? 0 : performance.now()));
   const mark = useRef<HTMLDivElement>(null);
+  const words = useRef<HTMLSpanElement>(null);
   return (
     <div className="sky-boot" role="status" aria-live="polite">
       <PixelSky
-        options={{
-          pixel: 4,
-          palette: SKY_TONES,
-          sprites: { area: 700, max: 40 },
-          rise: 2.2,
-          light: 0.12,
+        options={() => ({
+          ...bootSky(performance.now() - start),
           clear: () => [mark.current],
-          base: (u, v, tt) => {
-            const fill = Math.min(1, (performance.now() - start) / 1800);
-            return -0.3 + 1.15 * fill * (0.35 + 0.65 * v) + 0.05 * S(u * 6 + tt);
-          },
-        }}
+          under: () => words.current,
+        })}
       />
       <div className="sky-boot__in" ref={mark}>
         <Logo size={40} />
-        <span>{t("sky.boot")}</span>
+        <span ref={words}>{t("sky.boot")}</span>
       </div>
     </div>
   );
@@ -498,28 +621,31 @@ export function SidebarHorizon({ working, total }: { working: number; total: num
   const level = useRef({ now: target, target });
   level.current.target = target;
   if (reduced) level.current.now = target;
-  const opts: SkyOptions = {
-    pixel: 4,
-    surface: "--side",
-    palette: (bg) => softTones("sky", bg),
-    near: 0,
-    ceil: 0.3,
-    light: 0.06,
-    sprites: 0,
-    base: (u, v, tt) => {
-      const s = Math.max(0, (v - 0.1) / 0.9);
-      const e = s * s * (3 - 2 * s);
-      return level.current.now * e * 0.7 + 0.04 * S(u * 5 + tt * 0.6) * e;
-    },
-    blobs: (tt) => {
-      const l = level.current;
-      l.now += (l.target - l.now) * 0.04;
-      return [
-        [0.3 + 0.2 * S(tt * 0.2), 0.95, 0.05, 0.1 * l.now],
-        [0.75 + 0.15 * C(tt * 0.17), 0.9, 0.04, 0.1 * l.now],
-      ];
-    },
-  };
+  const opts = useMemo<SkyOptions>(
+    () => ({
+      pixel: 4,
+      surface: "--side",
+      palette: (bg) => softTones("sky", bg),
+      near: 0,
+      ceil: 0.3,
+      light: 0.06,
+      sprites: 0,
+      base: (u, v, tt) => {
+        const s = Math.max(0, (v - 0.1) / 0.9);
+        const e = s * s * (3 - 2 * s);
+        return level.current.now * e * 0.7 + 0.04 * S(u * 5 + tt * 0.6) * e;
+      },
+      blobs: (tt) => {
+        const l = level.current;
+        l.now += (l.target - l.now) * 0.04;
+        return [
+          [0.3 + 0.2 * S(tt * 0.2), 0.95, 0.05, 0.1 * l.now],
+          [0.75 + 0.15 * C(tt * 0.17), 0.9, 0.04, 0.1 * l.now],
+        ];
+      },
+    }),
+    [],
+  );
   return (
     <span className="sidebar__horizon" aria-hidden="true">
       <PixelSky options={opts} />
@@ -555,36 +681,40 @@ export function WorkspaceSky({ part, rail = false }: { part: "bar" | "side"; rai
       workspaceSkyLayout[part] = 0;
     };
   }, [part]);
-  const opts: SkyOptions = {
-    pixel: WORKSPACE_SKY_PX,
-    // The icon rail is its own glass; the title bar keeps the sidebar's paper.
-    surface: rail && part === "side" ? "--glass-solid" : "--side",
-    palette: (bg) => {
-      const colors = workspaceInk(hour, bg, true);
-      ink.current = { bright: pixelOf(colors.bright), dim: pixelOf(colors.dim) };
-      return workspaceTones(hour, bg);
-    },
-    sprites: 0,
-    light: 0,
-    base: (u, v, tt) => {
-      const { bar, side } = workspaceSkyLayout;
-      const total = bar + side || 1;
-      return headerField(u, (part === "bar" ? v * bar : bar + v * side) / total, tt);
-    },
-    after: ({ buf, w, h }) => {
-      const { bar, side } = workspaceSkyLayout;
-      const offset = part === "bar" ? 0 : Math.round(bar / WORKSPACE_SKY_PX);
-      const rows = Math.round((bar + side) / WORKSPACE_SKY_PX) || h;
-      // The clock, not this sky's own time: the other part draws the same clouds and stars.
-      const now = performance.now() / 1000;
-      const draw = hour === "day" ? cloudAt : starAt;
-      for (let y = 0; y < h; y++)
-        for (let x = 0; x < w; x++) {
-          const k = draw(x, y + offset, w, rows, now, HEADER_AREA);
-          if (k) buf[y * w + x] = k === 2 ? ink.current.bright : ink.current.dim;
-        }
-    },
-  };
+  const opts = useMemo<SkyOptions>(
+    () => ({
+      pixel: WORKSPACE_SKY_PX,
+      // The icon rail is its own glass; the title bar keeps the sidebar's paper.
+      surface: rail && part === "side" ? "--glass-solid" : "--side",
+      palette: (bg) => {
+        const colors = workspaceInk(hour, bg, true);
+        ink.current = { bright: pixelOf(colors.bright), dim: pixelOf(colors.dim) };
+        return workspaceTones(hour, bg);
+      },
+      sprites: 0,
+      light: 0,
+      base: (u, v, tt) => {
+        const { bar, side } = workspaceSkyLayout;
+        const total = bar + side || 1;
+        return headerField(u, (part === "bar" ? v * bar : bar + v * side) / total, tt);
+      },
+      after: ({ buf, w, h, still }) => {
+        const { bar, side } = workspaceSkyLayout;
+        const offset = part === "bar" ? 0 : Math.round(bar / WORKSPACE_SKY_PX);
+        const rows = Math.round((bar + side) / WORKSPACE_SKY_PX) || h;
+        // The clock, not this sky's own time: the other part draws the same clouds and stars. Still, one fixed moment, so
+        // a redraw (a resize, a theme) shows the same sky.
+        const now = still ? 0 : performance.now() / 1000;
+        const draw = hour === "day" ? cloudAt : starAt;
+        for (let y = 0; y < h; y++)
+          for (let x = 0; x < w; x++) {
+            const k = draw(x, y + offset, w, rows, now, HEADER_AREA);
+            if (k) buf[y * w + x] = k === 2 ? ink.current.bright : ink.current.dim;
+          }
+      },
+    }),
+    [hour, part, rail],
+  );
   return (
     <span
       ref={box}
@@ -596,28 +726,142 @@ export function WorkspaceSky({ part, rail = false }: { part: "bar" | "side"; rai
   );
 }
 
-/** Under the workspace's full-screen menu (MenuOverlay): a calm horizon in soft tones, no sprites. */
-export function MenuHorizon() {
-  const opts: SkyOptions = {
-    pixel: 4,
-    surface: "--bg",
-    palette: (bg) => softTones("sky", bg),
-    body: spriteTone("sky"),
-    near: 0,
-    ceil: 0.3,
-    light: 0.04,
-    sprites: 0,
-    base: (u, v, tt) => {
-      const s = Math.max(0, (v - 0.1) / 0.9);
-      const e = s * s * (3 - 2 * s);
-      return 0.32 * e + 0.04 * S(u * 5 + tt * 0.6) * e;
-    },
-    blobs: (tt) => [
-      [0.3 + 0.2 * S(tt * 0.2), 0.95, 0.05, 0.04],
-      [0.75 + 0.15 * C(tt * 0.17), 0.9, 0.04, 0.04],
-    ],
-  };
-  return <PixelSky options={opts} />;
+/** Where a menu's clouds drift and its stars come out: its top right, where its sky is deep, on the head's row. */
+const MENU_SKY_AREA: SkyArea = { x0: 0.55, x1: 0.94, y0: 0.08, y1: 0.4, fade: 0.08 };
+/** The room a menu's sky leaves around what its head shows (a mark, a face, each line of words), in CSS pixels. */
+const MENU_SKY_ROOM = { side: 12, edge: 4 };
+/** How deep a menu's sky gets in its corner: a light wash on a light menu, deeper on a dark one. */
+const MENU_SKY_DEPTH = { light: 0.54, dark: 0.6 };
+
+/**
+ * The place's sky behind the head of a sidebar menu (Menu `head`, ADR 0154): the workspace menu, which opens over the
+ * header, and a personal workspace's account menu, over your row. The header's sky at its hour (the Cloud's day with its clouds, a server
+ * of one's own at dusk with its stars), on the menu's glass. Deepest in the head's far corner, thinning out toward the
+ * options so they stand on the bare menu, and bare behind what the head shows (a mark or a face by its box, each line of
+ * words by itself, measured once laid out and when the menu's width changes), its clouds and stars too: past a short
+ * name it fills the row, beside a long one it keeps to the room the second line leaves. It dawns as the menu opens, from
+ * that corner in, pixel by pixel through the sky's own dither, and sets as it closes: how far is `--menu-dawn` (0..1),
+ * which the menu's CSS animates, so it keeps the page's pace and is whole at once with reduced motion; a sky held still
+ * (`skiesHeld`) is drawn whole. The head is the menu's first row, the sky's corner its top right.
+ */
+export function MenuSky() {
+  const box = useRef<HTMLSpanElement>(null);
+  const hour = skyHourOf(window.location.host);
+  const ink = useRef({ bright: 0, dim: 0 });
+  // What the head shows beside the sky, as boxes in shares of the sky's box ([left, top, right, bottom], with their
+  // room), how far the sky has dawned and how deep it gets on this menu's surface.
+  const state = useRef({ beside: [] as [number, number, number, number][], dawn: 1, depth: 0, v: -1, end: 0 });
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const measure = () => {
+      const sky = el.getBoundingClientRect();
+      if (!sky.width || !sky.height) return;
+      const beside: [number, number, number, number][] = [];
+      const add = (r: { left: number; top: number; right: number; bottom: number }) =>
+        beside.push([
+          (r.left - MENU_SKY_ROOM.side - sky.left) / sky.width,
+          (r.top - MENU_SKY_ROOM.edge - sky.top) / sky.height,
+          (r.right + MENU_SKY_ROOM.side - sky.left) / sky.width,
+          (r.bottom + MENU_SKY_ROOM.edge - sky.top) / sky.height,
+        ]);
+      const range = document.createRange();
+      for (const part of el.parentElement?.children ?? []) {
+        if (part === el) continue;
+        let lines = 0;
+        // The menu arrow and the place's glyph also need clear sky around them.
+        for (const glyph of part.querySelectorAll("svg")) add(glyph.getBoundingClientRect());
+        // A face is its box, whatever letter it shows.
+        const walk = part.matches(".ac-avatar") ? null : document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+        for (let node = walk?.nextNode(); node; node = walk?.nextNode()) {
+          if (!node.textContent?.trim()) continue;
+          range.selectNodeContents(node);
+          // A line cut short by an ellipsis ends where its box does.
+          const cut = node.parentElement?.getBoundingClientRect().right ?? Number.POSITIVE_INFINITY;
+          for (const line of range.getClientRects()) {
+            add({ left: line.left, top: line.top, right: Math.min(line.right, cut), bottom: line.bottom });
+            lines++;
+          }
+        }
+        if (!lines) add(part.getBoundingClientRect());
+      }
+      state.current.beside = beside;
+      state.current.v = -1;
+    };
+    measure();
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    watch?.observe(el);
+    if (el.parentElement) watch?.observe(el.parentElement);
+    return () => watch?.disconnect();
+  }, []);
+  const opts = useMemo<SkyOptions>(() => {
+    // How far right what the head shows reaches at the height v: the sky starts past it. Beside a box it is the box's
+    // edge, fading back over a few pixels above and below it, so the sky's edge slants from one line to the next.
+    const endAt = (v: number) => {
+      const s = state.current;
+      if (v === s.v) return s.end;
+      let end = 0.28;
+      for (const [, top, right, bottom] of s.beside) {
+        const off = v < top ? top - v : v > bottom ? v - bottom : 0;
+        end = Math.max(end, right * (1 - smooth(0, 0.14, off)));
+      }
+      s.v = v;
+      s.end = end;
+      return end;
+    };
+    // How much of the sky has come at (u, v): from its corner in, as the dawn goes from 0 to 1.
+    const shown = (u: number, v: number) => smooth(0, 0.3, state.current.dawn * 1.3 - (0.65 * v + 0.35 * (1 - u)));
+    return {
+      pixel: WORKSPACE_SKY_PX,
+      // A menu's face (`.ac-menu` is solid glass), so the sky ends on it with no seam.
+      surface: "--glass-solid",
+      palette: (bg) => {
+        state.current.depth = isDarkSurface(bg) ? MENU_SKY_DEPTH.dark : MENU_SKY_DEPTH.light;
+        const colors = workspaceInk(hour, bg);
+        ink.current = { bright: pixelOf(colors.bright), dim: pixelOf(colors.dim) };
+        return workspaceTones(hour, bg);
+      },
+      sprites: 0,
+      light: 0,
+      // Read once a frame, before the field.
+      blobs: () => {
+        const el = box.current;
+        const dawn = el && !skiesHeld() ? Number.parseFloat(getComputedStyle(el).getPropertyValue("--menu-dawn")) : 1;
+        state.current.dawn = Number.isFinite(dawn) ? dawn : 1;
+        return [];
+      },
+      base: (u, v, tt) => {
+        const end = endAt(v);
+        return (
+          smooth(end, end + 0.45, u) *
+          (1 - smooth(0.1, 0.75, v)) *
+          (state.current.depth + 0.05 * S(u * 6 + v * 3 + tt * 0.5)) *
+          shown(u, v)
+        );
+      },
+      after: ({ buf, w, h, t, still }) => {
+        const draw = hour === "day" ? cloudAt : starAt;
+        const now = still ? 0 : t;
+        for (let y = 0; y < h; y++) {
+          const v = y / h;
+          // Clear of the head's words by a little more than the field is, so a cloud never touches them, and coming and
+          // going there cell by cell in the sky's own dither, as at the edges of its area.
+          const end = endAt(v) + 0.04;
+          for (let x = 0; x < w; x++) {
+            const u = x / w;
+            if (u < end || (u - end) / 0.06 <= bayerAt(x, y)) continue;
+            const k = draw(x, y, w, h, now, MENU_SKY_AREA);
+            if (k && shown(u, v) > 0.5) buf[y * w + x] = k === 2 ? ink.current.bright : ink.current.dim;
+          }
+        }
+      },
+    };
+  }, [hour]);
+  return (
+    <span ref={box} className="menu-sky" aria-hidden="true">
+      <PixelSky options={opts} />
+    </span>
+  );
 }
 
 /* ---------- Onboarding ---------- */

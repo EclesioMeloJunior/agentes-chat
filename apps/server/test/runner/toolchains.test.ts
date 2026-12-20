@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { RunnerToolchains } from "@agenteschat/adapters/machine-protocol";
 import { appleToolchains, cachedToolchains, probeToolchains } from "../../runner/toolchains";
@@ -55,6 +55,20 @@ test("what this computer builds with: each tool's version, the Android SDK's fol
   expect(await probeToolchains({ env: bare.env, platform: "linux", home: bare.root, dirs: [] })).toEqual({
     git: "2.50.1",
   });
+});
+
+test("Orca discovery checks the platform CLI without launching it or mistaking a screen reader for the IDE", async () => {
+  const c = computer([]);
+  const marker = path.join(c.root, "invoked");
+  const install = (name: string) =>
+    writeFileSync(path.join(c.env.PATH, name), `#!/bin/sh\necho invoked > "${marker}"\n`, { mode: 0o755 });
+  const look = (platform: NodeJS.Platform) => probeToolchains({ env: c.env, platform, home: c.root, dirs: [] });
+  install("orca");
+  expect(await look("linux")).toEqual({});
+  expect(await look("darwin")).toEqual({ orca: "present" });
+  install("orca-ide");
+  expect(await look("linux")).toEqual({ "orca-ide": "present" });
+  expect(existsSync(marker)).toBe(false);
 });
 
 test("Xcode installed but blocked: the Command Line Tools still selected, or its license not agreed to", async () => {

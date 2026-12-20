@@ -195,3 +195,32 @@ one included, now has a notebook, kept by the server (`packages/engine/src/noteb
 - In the app it is a "Caderno" section at the top of the agent's Memória tab, no tab of its own: the shared page for who
   edits the agent, the viewer's own page for them alone, each edited in place (a sheet on the phone). Deleting the
   agent, resetting the workspace or deleting the person's account removes its pages.
+
+## Addendum (2026-12-13): link, don't copy
+
+What lives in an issue, a doc, a ticket or a Drive file changes there; a copy of its text in memory goes stale and
+crowds the memory budget. A memory can now keep where the full, current version lives instead.
+
+- `context_items.link` (nullable): a URL, or the id the tool that reads it takes. Existing memories are untouched.
+- `remember`, `update_memory` and the learning job take an optional `link`; their guidance says to keep the one fact
+  worth knowing plus the link, never a copy of the text. `update_memory` without a link keeps the old one; the same
+  fact saved again with a link (merged) adopts it.
+- A model reads the link after the item's text, `… (source: <link>)`, in the run's memory, `search_context` and
+  `expand`. It opens the link with the tool that reads it when it needs the details: nothing is fetched up front, so
+  no turn pays for a read it doesn't need.
+- No credential is stored in a link. `remember` refuses one (as in the text); the learning job keeps the fact and drops
+  the link. In a run that read outside content, `remember` drops a link to an address no person in the conversation
+  wrote and saves the fact (the refusal of ADR 0117 stays for the title and text). The learning job stores links as
+  they are: what it learned from outside content is already low trust and labeled untrusted.
+- Cost: the two `link` fields add about 290 characters to the tool list (in the cached prefix); the guidance sits in
+  `remember`'s field description, not its main text.
+- `update_memory` with `link: ""` removes the link. A person's edit in the app, "Tornar do time" and the nightly
+  merges keep it.
+
+## Addendum (2026-12-16): one request over two messages
+
+People often write the request and then mention the agent in a second message ("from now on, answer X", then
+"@agent"). The run answers the mention alone, so after outside content `remember` refused the rule as text the person
+never wrote. `triggerPerson` (`requester.ts`) now reads the person's message as their own typed lines right before it,
+joined: same channel and thread, at most 2 minutes back, nobody else's message between, and none of those lines
+started a run of its own (that one was its own request). Every check that reads the person's words gets the same text.

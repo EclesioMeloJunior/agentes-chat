@@ -110,3 +110,30 @@ it.)"; a bridged one the same after its surface's name.
 - An unattended run a person wrote into mid-run (`steeredBy`) is theirs from then on, `relayed` when what they wrote
   wasn't typed (`Transcript.steeredRelayed`, from `ownTyped` in `lastPersonAmong`): the same bounds as a run rooted in
   such a message.
+
+## Amendment (2026-12-07)
+
+"The person's own words" also decide a change in a turn that read other people's text: the change is compared with
+them (ADR 0092, amendment of 2026-12-07). What counts as their own words is unchanged.
+
+## Amendment (2026-12-13): a connection that may manage speaks in the person's words
+
+A message sent through an AI app or a personal token (`mcp`) whose connection holds `manage` (ADR 0119 addendum of
+2026-11-02 §1) is the person's own words, as if typed in the app. Such a connection already makes every standing change
+itself, with the person's permissions (routines, instructions, approvals and the rest, ADR 0119 addendum of
+2026-12-08): refusing the same change when it asks an agent for it added friction and no protection.
+
+- `appWordsMeta` (`message-origin.ts`), called by `send_message` and `send_to_agent`, stores `meta.ownWords: true` for
+  a `manage` connection and `meta.readOutside` as before for one without it. `ownTyped` and `ownTypedSql` accept `mcp`
+  with that mark, as `surface` with it; rows sent before stay relayed.
+- `meta.via` stays, so the agent and the people still read "(sent by X through Y, an app connected to agentes.chat;
+  the reply is read there)". Only the relayed sentence goes.
+- Still relayed, for a real reason: a `write` connection or token (its scope is sending tasks, and a script that posts
+  others' text under the holder's name, such as a support bot, is §Context's case); an integration app's messages, a
+  forwarded or unlinked outside chat's, and webhook calls (outsiders' text). Still app-only: ADR 0119 addendum of
+  2026-12-08 §8 (sign-in, password, email, deleting an account or workspace, AI apps and tokens, paying, sealed
+  secrets). The run keeps the person's permissions: no more, no less.
+- Known limit, accepted: what a `manage` connection posts counts as its holder's words whoever wrote the text, so a
+  script that relays others' text (a support bot) must connect with `write`. The server cannot tell such a script from
+  the person's own assistant, over OAuth or a personal token (a token is also how an AI app without OAuth connects),
+  so `manage` is never preselected (consent caps it at `write`, new tokens start at `write`).

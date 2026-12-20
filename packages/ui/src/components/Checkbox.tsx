@@ -144,6 +144,32 @@ export function RadioCard({
   );
 }
 
+/**
+ * A radio that is a picture with its name under it (an agent's camera room): the kit's option card, stacked, with
+ * the check in its corner when chosen. Goes in a `RadioGroup`, many to a grid.
+ */
+export function RadioPicture({
+  value,
+  id,
+  picture,
+  title,
+  disabled,
+}: {
+  value: string;
+  id?: string;
+  /** Fills a 16:9 frame. */
+  picture: ReactNode;
+  title: ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <RRadioGroup.Item value={value} id={id} disabled={disabled} className="ac-option ac-option--picture">
+      <span className="ac-option__picture">{picture}</span>
+      <span className="ac-option__title">{title}</span>
+    </RRadioGroup.Item>
+  );
+}
+
 /** Our on/off switch (Radix Switch: `role="switch"`, Space toggles). Pair it with a `<label htmlFor>`. */
 export function Switch({
   checked,

@@ -10,6 +10,7 @@ import {
   tasksOf,
   taskWaitWords,
   taskWhere,
+  waitLeadOf,
   waitsFor,
   waitsOnPerson,
 } from "@agenteschat/client/lib/task-manager";
@@ -78,6 +79,22 @@ export function taskStateWords(
 }
 
 /**
+ * A task's screen: the row to what holds it when no person does (`waitLeadOf`), its plan or budget's usage, its
+ * computer while away. A computer's line has its own row (`linePlace`).
+ */
+export function heldRow(
+  t: TFunction,
+  task: Parameters<typeof waitLeadOf>[0] & Pick<ManagedTask, "agentId" | "line">,
+  state: RowState,
+): { icon: "chart" | "laptop"; label: string; href: AppHref } | null {
+  const lead = state === "stopping" ? null : waitLeadOf(task);
+  if (lead?.to === "usage") return { icon: "chart", label: t("taskManager.capacity.usage"), href: "/usage" };
+  if (lead?.to === "computer" && !linePlace(task))
+    return { icon: "laptop", label: t("queue.openComputer"), href: `/computer/${task.agentId}` };
+  return null;
+}
+
+/**
  * An agent's row: "1 trabalhando · 1 espera você"; with nothing of that, `held`, what holds its tasks ("Pausada: plano
  * a 95% da semana"), or "Na fila" while they only wait their turn.
  */
@@ -97,8 +114,6 @@ export interface AgentTaskView {
   rows: { task: ManagedTask; here: boolean }[];
   /** How many work now. */
   working: number;
-  /** How many wait on a person. */
-  waiting: number;
   /** How many wait on the reader (`taskSection` "you"): what a count in amber says. */
   you: number;
   /** "Parar todas": every task one may stop that isn't stopping yet. */
@@ -117,7 +132,6 @@ export function agentTasksOf(
   return {
     rows: mine.map((task) => ({ task, here: here !== null && isHere(task, here) })),
     working: mine.filter((task) => taskState(task) === "working").length,
-    waiting: mine.filter((task) => waitsOnPerson(task)).length,
     you: mine.filter((task) => taskSection(task) === "you").length,
     stoppable: mine.filter((task) => task.canStop && !stopping.has(task.runId)).map((task) => task.runId),
   };
@@ -151,13 +165,14 @@ export function taskHref(
 
 /**
  * What an agent's DM header shows of its tasks: how many there are, and how many wait on you when some also work; its
- * mark is the list's glyph while some work (its face wears its aura), else the waiting mark (or queued). `room` is its
- * width in the bar's buttons (44 points each), which the conversation's title gives up.
+ * mark is the list's glyph while some work (its face wears its aura), else the waiting mark when one waits on you, else
+ * the clock (in line, held, or waiting on someone else). `room` is its width in the bar's buttons (44 points each),
+ * which the conversation's title gives up.
  */
-export function tasksBadge(view: Pick<AgentTaskView, "rows" | "working" | "waiting">) {
-  const both = view.working > 0 && view.waiting > 0;
-  const mark: RowState = view.working > 0 ? "working" : view.waiting > 0 ? "ok" : "queued";
-  return { count: view.rows.length, mark, waiting: both ? view.waiting : null, room: both ? 1.9 : 1.3 };
+export function tasksBadge(view: Pick<AgentTaskView, "rows" | "working" | "you">) {
+  const both = view.working > 0 && view.you > 0;
+  const mark: RowState = view.working > 0 ? "working" : view.you > 0 ? "ok" : "queued";
+  return { count: view.rows.length, mark, waiting: both ? view.you : null, room: both ? 1.9 : 1.3 };
 }
 
 // ── Sections by state (the task manager and an agent's tasks) ───────────────────────────────────────────────────────

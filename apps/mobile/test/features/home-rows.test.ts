@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildConversations, type ConversationRow } from "../../src/features/chats/logic";
-import { type RowContext, reuseByKey, rowFacts, samePlain } from "../../src/features/chats/rowFacts";
+import { createRowReader, type RowContext, reuseByKey, rowFacts, samePlain } from "../../src/features/chats/rowFacts";
+import { swipeOffsets } from "../../src/ui/swipe";
 import { agent, at, thread, translator } from "./fixtures";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src/features", path), "utf8");
@@ -66,6 +67,44 @@ const agentDm = (): ConversationRow => ({
 });
 
 describe("a conversation's row says it from plain values, worked out once per screen", () => {
+  test("a screen formats a stable row once and refreshes it on a new clock or directory", async () => {
+    const reader = createRowReader();
+    let calls = 0;
+    const ctx = await context({
+      short: () => {
+        calls++;
+        return "10:15";
+      },
+    });
+    const read = reader(ctx);
+    const row = channel();
+    const first = read(row);
+    expect(read(row)).toBe(first);
+    expect(calls).toBe(1);
+    const tick = reader({ ...ctx, now: ctx.now + 60_000 });
+    expect(tick(row)).toBe(first);
+    expect(calls).toBe(2);
+    const later = reader({ ...ctx, short: () => "Yesterday", workingIn: () => [ada.id] });
+    expect(later(row)).toMatchObject({ time: "Yesterday", working: [ada.id] });
+    expect(read(row).time).toBe("10:15");
+  });
+
+  test("an agent starting work or a new message with the same conversation key never uses an old preview", async () => {
+    const read = createRowReader()(await context());
+    const dm = agentDm();
+    const original = read(dm);
+    const hold = { kind: "computer", computer: "Mac" } as const;
+    const waiting = read(dm, hold);
+    expect(waiting).not.toBe(original);
+    expect(read(dm, hold)).toBe(waiting);
+    expect(read(dm)).toEqual(original);
+    const old = channel();
+    const next = channel({ unreadCount: 7 });
+    expect(old.key).toBe(next.key);
+    expect(read(old).badge).toBe(2);
+    expect(read(next).badge).toBe(7);
+  });
+
   test("a channel: who said its last line and what, its time and its count", async () => {
     const ctx = await context();
     const facts = rowFacts(channel(), undefined, ctx);
@@ -93,6 +132,37 @@ describe("a conversation's row says it from plain values, worked out once per sc
     expect(facts.label).toBe(ctx.t("mobile.homeNow.doingLabel", { what: "Corrigir o link" }));
   });
 
+  test("an agent in a call says its call over its work, as the web's sidebar", async () => {
+    const ctx = await context({ inCall: (id) => (id === ada.id ? "In a call in #standup" : null) });
+    const facts = rowFacts(
+      agentDm(),
+      { kind: "working", work: { kind: "run", what: "Corrigir o link" } as never },
+      ctx,
+    );
+    expect(facts.line).toEqual({ kind: "call", text: "In a call in #standup" });
+    expect(facts.label).toBe("In a call in #standup");
+    expect(src("chats/ConversationRowView.tsx")).toContain('l.kind === "call"');
+  });
+
+  test("a channel with a call going on says so on its row, with how many are in it", async () => {
+    const ctx = await context({ callIn: (id) => (id === "c-vendas" ? 3 : 0) });
+    const facts = rowFacts(channel(), undefined, ctx);
+    expect(facts.line).toEqual({ kind: "call", text: "3 in the call" });
+    expect(rowFacts(channel(), undefined, await context()).line.kind).toBe("last");
+  });
+
+  test("the call strip over the field is a card of the field's width, round, never a flat white slab", () => {
+    const strip = src("calls/entry.tsx");
+    expect(strip).toContain("borderRadius: STRIP_RADIUS");
+    expect(strip).toContain("<ComposerBackdrop radius={STRIP_RADIUS} />");
+    expect(strip).not.toContain("borderTopWidth");
+  });
+
+  test("a recording toast that names someone leads with their face", () => {
+    expect(src("calls/RecordingMark.tsx")).toContain("face: <Face who={{ type: by.kind, id: by.id }}");
+    expect(readFileSync(join(import.meta.dir, "../../src/ui/Toast.tsx"), "utf8")).toContain("item.face ? (");
+  });
+
   test("a channel's agents at work wear their aura in its face, each its own", async () => {
     const working = await context({ workingIn: (id) => (id === "c-vendas" ? [ada.id] : []) });
     expect(rowFacts(channel(), undefined, working).working).toEqual([ada.id]);
@@ -111,6 +181,57 @@ describe("a conversation's row says it from plain values, worked out once per sc
     const facts = rowFacts(agentDm(), { kind: "waiting", wait: "approval", title: "PR #128" }, ctx);
     expect(facts.line).toMatchObject({ kind: "state", mark: null, amber: true, rest: " · PR #128" });
     expect(facts.face).toBe("idle");
+  });
+
+  test("a DM keeps its last message when the agent scheduled a return in a channel or a thread", async () => {
+    const dm = { ...agentDm(), last: { author: { type: "agent", id: ada.id } as const, text: "Report sent." } };
+    const at = new Date(NOW + 30 * 60_000).toISOString();
+    const preview = async (channelId: string, threadId: string | null) => {
+      const ctx = await context({
+        presence: {
+          person: () => null,
+          agent: () => ({
+            presence: "online",
+            status: undefined,
+            line: null,
+            noAi: false,
+            work: {
+              state: "later",
+              at,
+              since: at,
+              ask: null,
+              runId: "run",
+              channelId,
+              threadId,
+              channelKind: channelId === dm.channelId ? "dm" : "channel",
+              channelName: null,
+              messageId: null,
+              forAgentId: null,
+              routine: false,
+              count: 0,
+            },
+          }),
+        },
+      });
+      return rowFacts(dm, undefined, ctx);
+    };
+    expect(await preview("c-vendas", null)).toMatchObject({ label: "Report sent.", face: "idle" });
+    expect(await preview(dm.channelId, "t")).toMatchObject({ label: "Report sent.", face: "idle" });
+    expect((await preview(dm.channelId, null)).line).toMatchObject({ kind: "state", status: "neutral" });
+  });
+
+  test("a queued or closed thread shows no agent working", async () => {
+    const ctx = await context();
+    const rows = buildConversations({
+      channels: [],
+      dms: [],
+      threads: [
+        thread({ id: "in-line", title: "New prices", working: true, worker: ada.id, wait: "queued" }),
+        thread({ id: "done", title: "Old prices", working: true, worker: ada.id, state: "closed" }),
+      ],
+    });
+    expect(rows).toHaveLength(2);
+    for (const row of rows) expect(rowFacts(row, undefined, ctx)).toMatchObject({ face: "idle", working: [] });
   });
 
   test("a thread at work: its longest worker's face and how long, the place over its name", async () => {
@@ -186,7 +307,7 @@ describe("a screen of rows", () => {
     const all = src("chats/ConversationListScreen.tsx");
     for (const screen of [home, all]) {
       expect(screen).toContain("<HomeRow");
-      expect(screen).toContain("facts={factsOf(r, agentStates.get(r.key))}");
+      expect(screen).toContain("facts={factsOf(r, agentStateOf(r))}");
       expect(screen).toContain("onMute={muteRow}");
       expect(screen).toContain("useConversationRows()");
     }
@@ -197,7 +318,6 @@ describe("a screen of rows", () => {
     expect(all).toContain("holdActions={rowActionsOf}");
     // Ver todos: the home's large title, rows of its shape while it loads (never "Loading…"), the sheet its menu needs.
     expect(all).toContain('<PushedHeader title={t("mobile.chats.recent")} solid={false} largeTitle />');
-    expect(all).toContain("<SkeletonList rows={6} />");
     expect(all).not.toContain("mobile.common.loading");
     expect(all).toContain("<SheetHostProvider>");
     const row = src("chats/HomeRow.tsx");
@@ -251,17 +371,30 @@ describe("a screen of rows", () => {
     const strip = src("chats/PinnedStrip.tsx");
     for (const file of [row, strip]) expect(file).not.toContain("PixelOrbit");
     // A thread's worker in its last reply's place; a channel's agents at work, each in its group's face.
-    expect(row).toContain('<AgentFace agentId={worker} size={AVATAR} mode="run" live={live} />');
     expect(row).toContain("working={facts.working}");
     // The rows' one list of who works now tells which channel each works in.
     expect(src("chats/useRows.ts")).toContain("workingIn: (id) => atWork.get(id) ?? NOBODY,");
   });
 
   test("a scroll that drifts sideways stays a scroll: a row slides only once the drag is clearly sideways", () => {
-    const swipe = readFileSync(join(import.meta.dir, "../../src/ui/SwipeRow.tsx"), "utf8");
-    expect(swipe).toContain("const SIDEWAYS = 24;");
-    expect(swipe).toContain("dragOffsetFromLeft={SIDEWAYS}");
-    expect(swipe).toContain("dragOffsetFromRight={-SIDEWAYS}");
+    const both = { dragOffsetFromLeft: 24, dragOffsetFromRight: -24 };
+    expect(swipeOffsets(true, true, 0)).toEqual(both);
+    // The opposite direction must still close the open pane on iOS.
+    expect(swipeOffsets(false, true, -1)).toEqual(both);
+    expect(swipeOffsets(true, false, 1)).toEqual(both);
+  });
+
+  test("a closed row on either system leaves a drag toward an empty side to the screen, including a fast swipe to You", () => {
+    const row = swipeOffsets(false, true, 0);
+    expect(row.dragOffsetFromLeft).toBeGreaterThan(4096);
+    expect(row.dragOffsetFromRight).toBe(-24);
+    const reverse = swipeOffsets(true, false, 0);
+    expect(reverse.dragOffsetFromLeft).toBe(24);
+    expect(reverse.dragOffsetFromRight).toBeLessThan(-4096);
+    expect(swipeOffsets(false, false, 0)).toEqual({
+      dragOffsetFromLeft: row.dragOffsetFromLeft,
+      dragOffsetFromRight: reverse.dragOffsetFromRight,
+    });
   });
 
   test("the home never sways: lists glide to a new place in a set time, rows fade in where they stand, no hop", () => {
@@ -319,5 +452,5 @@ test("a row's, a pinned face's and a sector's long press is felt as it takes, be
   // A part of Conversas held: on iOS the system's menu over the lifted header, as a message's; elsewhere our sheet.
   expect(section).toContain("const system = hold && !menu && HAS_SYSTEM_MENU ? hold : null;");
   expect(section).toContain("onPress: () => void showActionSheet(title, hold.actions)");
-  expect(section).toMatch(/\{system \? \([\s\S]*?<SystemMenu[\s\S]*?\{head\}\s*<\/SystemMenu>/);
+  expect(section).toMatch(/\bsystem \? \([\s\S]*?<SystemMenu\b[\s\S]*?\{head\}\s*<\/SystemMenu>/);
 });

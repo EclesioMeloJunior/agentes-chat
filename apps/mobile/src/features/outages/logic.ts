@@ -1,4 +1,4 @@
-import type { ComputerMaintenance, PlanDropped } from "@agenteschat/client";
+import type { MachineOutages as ClientOutages, ComputerMaintenance, PlanDropped } from "@agenteschat/client";
 import {
   maintenanceLine,
   maintenanceNamed,
@@ -55,6 +55,8 @@ export type MachineOutageTarget = OutageTargetLike;
 export interface MachineOutages {
   outages: MachineOutage[];
   targets: MachineOutageTarget[];
+  /** Computers online whose agents have no internet (`noInternetAgents`): never outages, no notice for them. */
+  noInternet?: ClientOutages["noInternet"];
 }
 /** `POST …/machines/{machineId}/move-agents`. */
 export interface MoveAgentsResult {
@@ -91,7 +93,8 @@ export function namesText(t: TFunction, names: readonly string[]): string {
 }
 
 /**
- * The notice: "O MacBook Air desconectou" and "Ada e Theo esperam por ele · 3 tarefas". On the Cloud the
+ * The notice: "O MacBook Air desconectou" and "Ada e Theo esperam por ele" (how many tasks wait is the sheet's to
+ * say, per agent). On the Cloud the
  * workspace's computer isn't answering, and it is being looked after: nothing to do there.
  */
 export function noticeText(t: TFunction, o: OutageLike, cloud = false) {
@@ -102,13 +105,7 @@ export function noticeText(t: TFunction, o: OutageLike, cloud = false) {
       ? t("mobile.outage.whoOne", { name: names[0] })
       : t("mobile.outage.whoMany", { names: namesText(t, names) });
   const away = maintenanceOf(o);
-  const sub = [
-    cloud && !away ? t("mobile.outage.cloudSub") : null,
-    who,
-    n.tasks > 0 ? t("mobile.outage.tasks", { count: n.tasks }) : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const sub = [cloud && !away ? t("mobile.outage.cloudSub") : null, who].filter(Boolean).join(" · ");
   return {
     title: away
       ? maintenanceLine(t, away)
@@ -134,16 +131,6 @@ export function dismissedOutages(raw: string | null): string[] {
 export function waitingText(t: TFunction, a: Pick<OutageAgentLike, "waiting">): string {
   const p = agentWaitingPhrase(a);
   return p ? t(`mobile.outage.waiting.${p.kind}`, { count: p.count }) : t("mobile.outage.waiting.none");
-}
-
-/** The sheet's line under its title: who passes to work where. */
-export function sheetDesc(t: TFunction, o: OutageLike, agentIds: ReadonlySet<string>) {
-  const names = o.agents.filter((a) => agentIds.has(a.agentId)).map((a) => a.name);
-  const shown = names.length > 0 ? names : o.agents.map((a) => a.name);
-  return t(shown.length === 1 ? "mobile.outage.sheet.descOne" : "mobile.outage.sheet.descMany", {
-    computer: o.name,
-    names: namesText(t, shown),
-  });
 }
 
 /** The icon of a target or a computer, by its platform. */

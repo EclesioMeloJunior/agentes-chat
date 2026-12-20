@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { agentActivitySince, dayPart, isNewDay, lastVisit, markVisit } from "@/lib/welcome";
 
-const msg = (type: "agent" | "person", id: string | null, createdAt: string) => ({ author: { type, id }, createdAt });
+const msg = (type: "agent" | "person", id: string | null, createdAt: string) => ({
+  id: `${id}@${createdAt}`,
+  author: { type, id },
+  createdAt,
+});
 
 describe("channel greeting", () => {
   beforeEach(() => {
@@ -29,21 +33,22 @@ describe("channel greeting", () => {
     expect(dayPart(2)).toBe("evening");
   });
 
-  test("counts agent messages after the last visit, most active first", () => {
+  test("counts agent messages after the last visit, most active first, and finds the earliest", () => {
     const since = Date.parse("2026-10-14T18:40:00Z");
     const result = agentActivitySince(
       [
         msg("agent", "lia", "2026-10-14T18:00:00Z"),
-        msg("agent", "teo", "2026-10-14T19:00:00Z"),
         msg("agent", "lia", "2026-10-15T07:00:00Z"),
+        msg("agent", "teo", "2026-10-14T19:00:00Z"),
         msg("agent", "lia", "2026-10-15T07:10:00Z"),
         msg("person", "marina", "2026-10-15T07:20:00Z"),
         msg("agent", null, "2026-10-15T07:30:00Z"),
       ],
       since,
     );
-    expect(result).toEqual({ agentIds: ["lia", "teo"], count: 3 });
-    expect(agentActivitySince([], since)).toEqual({ agentIds: [], count: 0 });
+    // Teo's came first, though the page lists it after one of Lia's.
+    expect(result).toEqual({ agentIds: ["lia", "teo"], count: 3, firstId: "teo@2026-10-14T19:00:00Z" });
+    expect(agentActivitySince([], since)).toEqual({ agentIds: [], count: 0, firstId: null });
   });
 
   test("visits are kept per workspace", () => {

@@ -46,6 +46,6 @@ test("the channel's members: agents out of office, paused or with no AI and peop
   expect(sheet).toContain("faint={off(w)}");
   // An off agent's line by the web column's rule (its work, its own line while it lasts, why it is off), in place of how
   // it answers here.
-  expect(sheet).toContain("agentMemberLine(workText(w.id), own && agentStatusShort(");
+  expect(sheet).toContain("agentMemberLine(workText(agentId), own && agentStatusShort(");
   expect(sheet).toContain("liveLine(a.noAi ? null : a.status?.status, now)");
 });

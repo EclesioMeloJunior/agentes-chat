@@ -98,7 +98,8 @@ export interface CalRowProps {
 }
 
 /**
- * One line of a day: the time in its column, the kind's mark, the title in 17 regular on one line; past rows faint
+ * One line of a day: the time in its column, the kind's mark, the title in 17 regular on up to two lines (a long
+ * task's title cut on one lost its meaning); past rows faint
  * (the mark at half). The system's list row: it lights a beat after the finger lands and opens what it stands for.
  */
 export const CalRow = memo(function CalRow({
@@ -136,7 +137,7 @@ export const CalRow = memo(function CalRow({
         <Mark mark={mark} />
       </View>
       <View style={styles.text}>
-        <Text variant="body" numberOfLines={1} style={{ color: past ? c.faint : c.ink }}>
+        <Text variant="body" numberOfLines={2} style={{ color: past ? c.faint : c.ink }}>
           {title}
         </Text>
         {sub ? (

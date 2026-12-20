@@ -667,6 +667,7 @@ describe("lanes", () => {
     const dm = await prompt(true);
     expect(dm).toContain("'Resumo do dia'");
     expect(dm).toContain("set_team_week");
+    expect(dm).toContain("Never disown it, call it a mistake or say you didn't send it.");
     expect(dm).not.toContain("# Fake");
     expect(await prompt(false)).toContain("set_team_week");
     // A lane's block is in the prompt of its DM with the person, and nowhere else.

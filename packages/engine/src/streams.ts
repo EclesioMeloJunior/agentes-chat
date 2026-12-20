@@ -3,6 +3,7 @@ import {
   type AgentScope,
   type DesktopMode,
   type MachineRequest,
+  OWN_TERMINAL_GROUP,
   type PhoneTarget,
   parseStreamControl,
   parseStreamHello,
@@ -11,6 +12,10 @@ import {
   type StreamControl,
   type StreamHello,
   type StreamRequest,
+  TERMINAL_FULL_CODES,
+  TERMINALS_MACHINE_FULL,
+  TERMINALS_OWN_FULL,
+  TERMINALS_SESSION_FULL,
 } from "@agenteschat/adapters";
 import type { Database } from "@agenteschat/db";
 import { type MachineHub, MachineRequestError } from "./machine-hub";
@@ -43,6 +48,11 @@ export interface StreamInput {
   text?: boolean;
   /** The right hand's shared seat (ADR 0175) is asked for, not the person's own; it means nothing for another agent. */
   shared?: boolean;
+  /**
+   * A phone watched in a code session (ADR 0215 §18, the socket's `session=`): the session's consent may let its
+   * people watch, read again at every recheck. Kept on this server: never in the `StreamRequest` a computer gets.
+   */
+  codeSessionId?: string;
 }
 
 /**
@@ -62,6 +72,11 @@ export type StreamTarget =
       takesCwd?: boolean;
       /** A terminal: the computer keeps its shell for whoever comes back to it (`TERMINAL_KEEP_PROTOCOL`). */
       keeps?: boolean;
+      /**
+       * A terminal: the computer counts terminals by group, a code session's or the agent's own folder's
+       * (`TERMINAL_GROUP_PROTOCOL`, ADR 0215 §4), so the request carries its group and the caps here count by it.
+       */
+      groups?: boolean;
       /** A desktop: the computer says when an open starts it (`DESKTOP_STARTING_PROTOCOL`). */
       saysStarting?: boolean;
     }
@@ -239,25 +254,41 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
   }
 
   /**
-   * Whether the caps leave no room: viewers per desktop; terminals per agent and per computer. A browser card's
-   * view (`preview`) leaves one viewer's room free, so a person opening the screen itself always finds one.
+   * Why the caps leave no room, as the viewer's close reason, or null: viewers per desktop and per phone; terminals per
+   * agent and per computer. Where the computer counts terminals by group (`groups`, ADR 0215 §4), a terminal counts
+   * among its own group's (`terminalsPerSession` in a code session's, `terminalsPerAgent` in the agent's own folder's)
+   * and says which cap it met, as the computer would. A browser card's view (`preview`) leaves one viewer's room free,
+   * so a person opening the screen itself always finds one.
    */
-  function full(s: OpenStream, machineId: string) {
-    let agent = 0;
+  function fullReason(s: OpenStream, target: { machineId: string; groups?: boolean }): string | null {
+    const asked = s.request;
+    // Its group, where the computer counts by one: only the same group's terminals of its screen count against it.
+    const group = asked.kind === "terminal" && target.groups === true ? (asked.group ?? null) : null;
+    let screen = 0;
     let machine = 0;
-    const phoneId = s.request.kind === "phone" ? s.request.phoneId : null;
     for (const o of streams.values()) {
-      if (o === s || o.machineId === null || o.request.kind !== s.request.kind) continue;
-      if (phoneId !== null) {
-        if (o.request.kind === "phone" && o.request.phoneId === phoneId) agent++;
+      if (o === s || o.machineId === null || o.request.kind !== asked.kind) continue;
+      if (asked.kind === "phone") {
+        if (o.request.kind === "phone" && o.request.phoneId === asked.phoneId) screen++;
         continue;
       }
-      if (screenOf(o) === screenOf(s)) agent++;
-      if (o.machineId === machineId) machine++;
+      if (o.machineId === target.machineId) machine++;
+      if (screenOf(o) !== screenOf(s)) continue;
+      if (group === null || (o.request.kind === "terminal" && o.request.group === group)) screen++;
     }
-    if (s.request.kind === "desktop") return agent >= limits.viewersPerDesktop - (s.preview ? 1 : 0);
-    if (s.request.kind === "phone") return agent >= limits.viewersPerDesktop;
-    return agent >= limits.terminalsPerAgent || machine >= limits.terminalsPerMachine;
+    if (asked.kind !== "terminal") {
+      const room = limits.viewersPerDesktop - (asked.kind === "desktop" && s.preview ? 1 : 0);
+      return screen >= room ? "too_many_streams" : null;
+    }
+    if (group === null) {
+      return screen >= limits.terminalsPerAgent || machine >= limits.terminalsPerMachine ? "too_many_streams" : null;
+    }
+    // The group's cap first, then the computer's, as the computer checks them.
+    const own = group === OWN_TERMINAL_GROUP;
+    if (screen >= (own ? limits.terminalsPerAgent : limits.terminalsPerSession)) {
+      return own ? TERMINALS_OWN_FULL : TERMINALS_SESSION_FULL;
+    }
+    return machine >= limits.terminalsPerMachine ? TERMINALS_MACHINE_FULL : null;
   }
 
   /** The agent's oldest browser card view sent to its computer, which gives its room to a full viewer. */
@@ -278,7 +309,10 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
     if (error instanceof AgentHeldError || error instanceof OrgPausedError) return [STREAM_CLOSE.refused, "held"];
     if (error instanceof MachineRequestError) {
       if (error.code === "timeout") return [STREAM_CLOSE.late, "timeout"];
-      if (error.code === "too_many_streams") return [STREAM_CLOSE.tooMany, error.code];
+      // A cap the computer met; for a terminal counted by group, which one (ADR 0215 §4), for the apps to say.
+      if (error.code === "too_many_streams" || (TERMINAL_FULL_CODES as readonly string[]).includes(error.code)) {
+        return [STREAM_CLOSE.tooMany, error.code];
+      }
       return [STREAM_CLOSE.refused, error.code === "paused" ? "machine_paused" : error.code];
     }
     return [STREAM_CLOSE.refused, "internal"];
@@ -298,14 +332,15 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
     if (target.agent) s.scope = target.agent;
     // A person opening the screen itself takes a browser card's room (ADR 0058 §7): the card shows frames again.
     let yielded = false;
-    if (s.request.kind === "desktop" && !s.preview && full(s, target.machineId)) {
+    if (s.request.kind === "desktop" && !s.preview && fullReason(s, target)) {
       const preview = oldestPreview(s);
       if (preview) {
         close(preview, STREAM_CLOSE.tooMany, "preview_yield");
         yielded = true;
       }
     }
-    if (full(s, target.machineId)) return close(s, STREAM_CLOSE.tooMany, "too_many_streams");
+    const full = fullReason(s, target);
+    if (full) return close(s, STREAM_CLOSE.tooMany, full);
     s.machineId = target.machineId;
     // A card's view only watches: it never turns into control (no control audit, no screening).
     s.switches = s.request.kind === "desktop" && s.switches && target.switches === true && !s.preview;
@@ -322,7 +357,8 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
     // opens it in the agent's folder, and the person hears so once it is ready.
     const asked = s.request;
     s.cwdIgnored = asked.kind === "terminal" && asked.cwd !== undefined && target.takesCwd !== true;
-    // A name for the shell goes only to a computer that keeps shells: an older one opens a new shell each time.
+    // A name for the shell goes only to a computer that keeps shells: an older one opens a new shell each time. Its
+    // group only to one that counts terminals by group (ADR 0215 §4): an older one counts the agent's all together.
     const sent: StreamRequest =
       asked.kind === "terminal"
         ? {
@@ -331,6 +367,7 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
             rows: asked.rows,
             ...(asked.cwd !== undefined && !s.cwdIgnored ? { cwd: asked.cwd } : {}),
             ...(asked.keep !== undefined && target.keeps === true ? { keep: asked.keep } : {}),
+            ...(asked.group !== undefined && target.groups === true ? { group: asked.group } : {}),
           }
         : asked;
     const request = {
@@ -511,6 +548,7 @@ export function createStreamBroker(deps: StreamBrokerDeps) {
         switches: input.switches === true && input.preview !== true,
         ...(input.preview ? { preview: true } : {}),
         ...(input.shared ? { shared: true } : {}),
+        ...(input.codeSessionId ? { codeSessionId: input.codeSessionId } : {}),
         wanted: null,
         switching: false,
         discarding: null,

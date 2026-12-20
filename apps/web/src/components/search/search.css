@@ -14,15 +14,13 @@
   position: relative;
   border-radius: var(--control-r-md);
   background: var(--field-bg);
-  box-shadow: inset 0 0 0 1px var(--field-line);
+  box-shadow: var(--field-inset);
   color: var(--ink);
   cursor: text;
 }
 .search-box__field:focus-within {
   background: var(--raised);
-  box-shadow:
-    inset 0 0 0 1px var(--field-line),
-    var(--field-ring);
+  box-shadow: var(--field-inset), var(--field-ring);
 }
 .search-box__icon {
   position: absolute;
@@ -132,21 +130,11 @@
 .search-menu .ac-menu__heading {
   padding: 8px 10px 4px;
 }
+/* The menu is as wide as the field: a long filter name wraps under its first line, never past the menu's edge. */
 .search-menu__filter {
   align-items: center;
   gap: 12px;
-}
-.search-menu__icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  color: var(--muted);
-}
-.search-menu__at {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1;
+  white-space: normal;
 }
 .search-menu__filter .ac-menu__label {
   display: flex;
@@ -167,9 +155,6 @@
 }
 .search-menu__recent {
   gap: 12px;
-}
-.search-menu__recent > .ac-icon {
-  color: var(--faint);
 }
 .search-menu__chips {
   display: flex;
@@ -243,7 +228,7 @@ html:not([data-pointer]) .search-box__x:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 18px;
-  padding: 14px 18px 24px;
+  padding: 14px var(--space-6) 24px;
 }
 .search-panel__group {
   display: flex;
@@ -277,11 +262,8 @@ html:not([data-pointer]) .search-box__x:focus-visible {
   font-weight: 500;
   color: var(--faint);
 }
-/* "Ir para" has its own column: however long the words, they stop before it. */
+/* "Ir para" ends the name's line (the message's `aside`), so the words under it take the card's whole width. */
 .search-result {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
   border-radius: var(--radius-lg);
   background: var(--raised);
   box-shadow: var(--e1);
@@ -290,30 +272,23 @@ html:not([data-pointer]) .search-box__x:focus-visible {
 .search-result .ac-msg {
   --msg-inline: 12px;
 }
-.search-result__jump.ac-btn {
-  margin: 4px 8px 4px 0;
+.search-result .ac-msg__head > .ac-msg__aside {
+  margin-inline-start: auto;
+}
+.search-result__jump {
   opacity: 0;
 }
 .search-result:is(:hover, :focus-within) {
   box-shadow: var(--e2);
 }
-.search-result:is(:hover, :focus-within) .search-result__jump {
+.search-result:hover .search-result__jump,
+.search-result:focus-within .search-result__jump {
   opacity: 1;
 }
 /* Touch has no hover: "Ir para" always shows. */
 @media (hover: none) {
-  .search-result__jump.ac-btn {
+  .search-result__jump {
     opacity: 1;
-  }
-}
-/* On a phone "Ir para" goes under the message, from its words' edge (past the face), never a column beside them. */
-@media (max-width: 640px) {
-  .search-result {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .search-result__jump.ac-btn {
-    justify-self: start;
-    margin: 0 12px 8px calc(12px + 36px + var(--space-3));
   }
 }
 .search-hit__mark {

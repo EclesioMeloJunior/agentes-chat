@@ -1,13 +1,12 @@
-import type { ReactionCount } from "@agenteschat/client";
 import { useCorrectMessage } from "@agenteschat/client";
 import { formatInt } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { Button, Dialog, DialogBody, DialogFooter, Field, Locked, Textarea } from "@agenteschat/ui";
+import { Button, Dialog, DialogBody, DialogFooter, Field, Locked, MessageBarTime, Textarea } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/lib/toast";
 import { useOrg } from "./org-context";
-import { DOWN, ReactButton, reactionOf, reactionState, UP, useMessageReactions } from "./Reactions";
+import { DOWN, type MessageReactionState, ReactButton, reactionState, UP } from "./Reactions";
 
 /**
  * 👍/👎 and "Corrigir resposta" on an agent reply. Both feed the agent's
@@ -18,28 +17,23 @@ import { DOWN, ReactButton, reactionOf, reactionState, UP, useMessageReactions }
 export function MessageFeedback({
   messageId,
   agentName,
-  active,
-  initial,
+  reactions,
   quick,
   more,
 }: {
   messageId: string;
   agentName: string;
-  /** The row was hovered or focused: load the reactions. */
-  active: boolean;
-  /** Reactions from the message list. */
-  initial?: ReactionCount[];
+  reactions: MessageReactionState;
   /** Before the feedback buttons (e.g. "Responder"). */
   quick?: ReactNode;
   /** The "…" menu (Salvar na wiki, Copiar link, Responder em thread). */
   more?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const { me } = useOrg();
-  const reactions = useMessageReactions(messageId, initial, { feedback: true, load: active });
-  const [correcting, setCorrecting] = useState(false);
-  const up = reactionState(reactions.list, UP, me.user.id);
-  const down = reactionState(reactions.list, DOWN, me.user.id);
+  // Mount the dialog on first use and keep it through its exit animation and focus restoration.
+  const [correcting, setCorrecting] = useState<boolean | null>(null);
+  const up = reactionState(reactions.list, UP, reactions.userId);
+  const down = reactionState(reactions.list, DOWN, reactions.userId);
 
   return (
     <>
@@ -47,9 +41,10 @@ export function MessageFeedback({
         className="ac-msg__actions"
         role="toolbar"
         aria-label={t("channel.actions", { name: agentName })}
-        data-open={correcting}
+        data-open={correcting ?? false}
       >
-        <ReactButton onPick={(emoji) => reactions.toggle(reactionOf(emoji))} />
+        <MessageBarTime />
+        <ReactButton reactions={reactions} />
         {quick}
         <Button
           variant="ghost"
@@ -83,7 +78,9 @@ export function MessageFeedback({
         />
         {more}
       </div>
-      <CorrectionDialog open={correcting} onOpenChange={setCorrecting} messageId={messageId} agentName={agentName} />
+      {correcting !== null && (
+        <CorrectionDialog open={correcting} onOpenChange={setCorrecting} messageId={messageId} agentName={agentName} />
+      )}
     </>
   );
 }

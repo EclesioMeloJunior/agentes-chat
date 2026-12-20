@@ -6,7 +6,9 @@ import { createContext, useContext } from "react";
  * header and in the profile card, its memory from a receipt or a memory card (`tab`), at the memory or skill they
  * name (`item`). Null outside a conversation: callers link to the agent's page instead.
  */
-export const AgentPanelContext = createContext<((agentId: string, tab?: AgentTab, item?: string) => void) | null>(null);
+export type AgentPanelOpener = (agentId: string, tab?: AgentTab, item?: string) => void;
+
+export const AgentPanelContext = createContext<AgentPanelOpener | null>(null);
 
 export const useOpenAgentPanel = () => useContext(AgentPanelContext);
 

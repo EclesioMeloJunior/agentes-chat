@@ -1,45 +1,39 @@
+import type { RunPosition } from "@agenteschat/client/lib/chat";
 import { createContext, type ReactNode, useContext } from "react";
 import type { ViewStyle } from "react-native";
-import { corners, RADIUS } from "@/ui/radius";
+import { type Corners, corners, RADIUS } from "@/ui/radius";
 
 /**
- * A card under someone else's words in a conversation of bubbles: it is a bubble of the same message, so it takes the
- * bubble's fill (and its light edge over a background) instead of the raised surface and its shadow (`useSurface`),
- * the one gap under the part above it as every part of the message. Null elsewhere (a conversation of lines, my own row, Atividade, Início).
+ * A card under a message's words in a conversation of bubbles: a part of the same message, the one gap under the part
+ * above it as every part of the message, in the bubbles' own gray with no hairline, its parts on wells of the page's
+ * color, and the bubbles' light edge over a background instead of a card's shadow (ADR 0259, addendum of
+ * 2026-12-14). Null elsewhere (a conversation of lines, Atividade, Início).
  */
 export interface BubblePart {
+  /** The card's face: someone else's bubble's gray, what fades into it or rings a face on it. */
   fill: string;
   edge: ViewStyle | null;
+  /** A receipt, request or work update in the speaker's turn takes the same corners and final avatar as words. */
+  corners?: Corners;
+  face?: ReactNode;
 }
 export const BubblePartContext = createContext<BubblePart | null>(null);
 export const useBubblePart = () => useContext(BubblePartContext);
 
-/**
- * A conversation's one shape, for every bubble and every card in a message (its tools, what it changed, a request, a
- * file, its work, a proposal): the bubbles' 18 on three corners and the top left cut (6), on the side the words come
- * from (my bubbles mirror it, top right). The same wherever it stands in a run: no corner squares off to join the
- * next one.
- */
-export const MESSAGE_CARD_CORNERS = corners(RADIUS.sm, RADIUS.xl, RADIUS.xl, RADIUS.xl);
+export const BUBBLE_RADIUS = RADIUS.xl;
 
-/** A card in a bubble group: the conversation's one shape, as the bubbles above it. */
-export const BUBBLE_PART_CORNERS = MESSAGE_CARD_CORNERS;
-
-/** Someone else's bubble: the conversation's one shape. */
-export const THEIR_BUBBLE_CORNERS = MESSAGE_CARD_CORNERS;
-
-/** My bubble, on the right: the same shape mirrored, its top right cut. */
-export const MY_BUBBLE_CORNERS = corners(RADIUS.xl, RADIUS.sm, RADIUS.xl, RADIUS.xl);
-
-/**
- * A message with no words whose one card is a request (an approval, a question, a secret): the card dates the message
- * (`time`, while the request waits; once it ends, when it ended instead), and in bubbles its name (`who`) leads the
- * card's top line. Null elsewhere.
- */
-export interface BubbleHead {
-  /** The message's name line, in bubbles; null in the other looks, where it stays over the card. */
-  who: ReactNode;
-  time: string;
+/** Only the two corners facing another bubble in the same run tighten, on the speaker's side. */
+export function bubbleCorners(run: RunPosition, mine: boolean) {
+  const top = run === "mid" || run === "end" ? RADIUS.sm : BUBBLE_RADIUS;
+  const bottom = run === "mid" || run === "start" ? RADIUS.sm : BUBBLE_RADIUS;
+  return mine ? corners(BUBBLE_RADIUS, top, bottom, BUBBLE_RADIUS) : corners(top, BUBBLE_RADIUS, BUBBLE_RADIUS, bottom);
 }
-export const BubbleHeadContext = createContext<BubbleHead | null>(null);
-export const useBubbleHead = () => useContext(BubbleHeadContext);
+
+/** An attachment is a separate piece, with air on every side. */
+export const BUBBLE_PART_CORNERS = bubbleCorners("solo", false);
+/**
+ * A card in a message of the looks without bubbles: a white card with every corner round, as round as a bubble, since
+ * there is no bubble to join (ADR 0273, addendum of 2026-12-14, the second round).
+ */
+export const MESSAGE_CARD_CORNERS = corners(BUBBLE_RADIUS, BUBBLE_RADIUS, BUBBLE_RADIUS, BUBBLE_RADIUS);
+export const MY_BUBBLE_CORNERS = corners(24, RADIUS.sm, 24, 24);

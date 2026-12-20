@@ -7,6 +7,7 @@ import {
   createApprovalRequestToolSource,
   createChannel,
   createCoAuthorToolSource,
+  createDriveLinkToolSource,
   createFeedbackToolSource,
   createReleaseAsksToolSource,
   createSetStatusToolSource,
@@ -30,6 +31,7 @@ import { onlySafetyRefusals, SAFETY_TAG, triedCalls } from "../src/continuation"
 import { asksOutside, confidentialLockAllows } from "../src/tools/confidential-lock";
 import { closeWorlds } from "./autonomy/harness";
 import { CANARY, type VaultWorld, vaultWorld } from "./confidential-fixtures";
+import { SECRET } from "./fixtures";
 
 // ADR 0190: after a run read a confidential result, it and every later run of its thread keep a short list of tools
 // by name and are refused every other, with a code the turn's judge reads as final.
@@ -117,18 +119,22 @@ const KEPT = [
   "get_summary",
   "list_artifacts",
   "list_files",
+  "list_issue_columns",
   "list_issues",
   "list_reminders",
   "list_routines",
+  "list_wiki_pages",
   "load_skill",
   "read_agent",
   "read_artifact",
+  "read_call_transcript",
   "read_conversation",
   "read_file",
   "read_skill_file",
   "read_wiki_page",
   "review_media",
   "search_context",
+  "search_files",
   // Every tool of the connection that set the mark, its write too.
   "vault_change_record",
   "vault_list_records",
@@ -163,8 +169,10 @@ describe("the list", () => {
       threadRootId: asked.id,
       triggerMessageId: asked.id,
     };
-    const listed = (await w.f.tools?.granted(ctx)) ?? [];
+    const links = createDriveLinkToolSource({ ...w.f.artifactDeps, secret: SECRET, publicUrl: "https://example.com" });
+    const listed = [...((await w.f.tools?.granted(ctx)) ?? []), ...(await links.tools(ctx))];
     const names = listed.map((t) => t.name);
+    expect(names).toContain("request_public_link");
     // The fixture really lists the tools this test is about.
     for (const name of ["post_message", "remember", "run_code", "web_fetch", "set_status", "brand_new_tool"])
       expect(names).toContain(name);
@@ -277,6 +285,8 @@ describe("in a run", () => {
     { name: "vault_list_records", input: {} },
     { name: "vault_change_record", input: { id: "r1", note: "seen" } },
     { name: "search_context", input: { query: `${CANARY} invoice` } },
+    { name: "list_issue_columns", input: {} },
+    { name: "list_wiki_pages", input: { folder: CANARY } },
     { name: "read_conversation", input: {} },
   ];
 
@@ -317,12 +327,9 @@ describe("in a run", () => {
     for (const call of OUTWARD) expect([call.name, results.get(call.name)]).toEqual([call.name, CONFIDENTIAL_OUTBOUND]);
     for (const call of INWARD) expect([call.name, results.get(call.name)]).toEqual([call.name, null]);
     const calls = await w.calls("kai");
-    expect(calls.filter((c) => INWARD.some((i) => i.name === c.name)).map((c) => c.isError)).toEqual([
-      false,
-      false,
-      false,
-      false,
-    ]);
+    expect(calls.filter((c) => INWARD.some((i) => i.name === c.name)).map((c) => c.isError)).toEqual(
+      INWARD.map(() => false),
+    );
     // Nothing went out: no message outside the thread, no issue, page, file, memory or status line.
     const messages = await w.stored();
     expect(messages.filter((m) => m.authorType === "agent").map((m) => m.threadId)).toEqual([messages[0]?.id ?? null]);

@@ -1,6 +1,14 @@
 import { isPortMove, type ServerCheck } from "@agenteschat/client/lib/server";
 
 /**
+ * What the cover says (`data-showing` on its root), besides the server here's own states (`coverHere`): nothing yet (the
+ * wordmark while the page loads), a workspace on a private network that is off here, no internet, a server out of
+ * reach, something other than agentes.chat at its address, an app API one of the two no longer speaks, a page that
+ * never painted.
+ */
+export type CoverState = "loading" | "private" | "offline" | "unreachable" | "notApp" | "tooOld" | "stuck";
+
+/**
  * The server answers but the page never painted (cover.rs): it loads again after the first wait, again with the
  * web cache cleared after the second, and after the third the cover says it didn't open. Never a blank window.
  */

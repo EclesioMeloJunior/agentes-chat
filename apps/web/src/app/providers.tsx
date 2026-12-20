@@ -7,6 +7,7 @@ import { I18nextProvider, useTranslation } from "react-i18next";
 import { ApiProvider } from "@/api/context";
 import type { AuthClient } from "@/auth/client";
 import { AuthProvider } from "@/auth/context";
+import { CallMediaContext, type ConnectCallMedia, connectRoomMedia } from "@/calls/media";
 import { ThemeProvider } from "@/lib/theme";
 import { ToastProvider, type ToastStore } from "@/lib/toast";
 import { SocketFactoryContext } from "@/realtime/context";
@@ -19,9 +20,14 @@ export interface AppServices {
   toasts: ToastStore;
   /** WebSocket factory; defaults to the browser's (tests pass a fake). */
   createSocket?: SocketFactory;
+  /** Calls' media; defaults to the media server's room (tests and stories pass a stand-in). */
+  connectCall?: ConnectCallMedia;
 }
 
-/** The kit's own frames (a dialog's close, a ⋯, "Discard changes?") in the person's language, following a change. */
+/**
+ * The kit's own frames (a dialog's close, a ⋯, "Discard changes?", a resize handle's hint) in the person's language,
+ * following a change.
+ */
 function KitText({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const words = useMemo(
@@ -32,6 +38,7 @@ function KitText({ children }: { children: ReactNode }) {
       discard: t("common.discard"),
       keepEditing: t("common.keepEditing"),
       about: (label: string) => t("common.about", { label }),
+      resizeHint: t("common.resizeHint"),
     }),
     [t],
   );
@@ -48,13 +55,15 @@ export function AppProviders({ services, children }: { services: AppServices; ch
             <ApiProvider client={services.api}>
               <AuthProvider client={services.auth}>
                 <ToastProvider store={services.toasts} closeLabel={services.i18n.t("common.close")}>
-                  {services.createSocket ? (
-                    <SocketFactoryContext.Provider value={services.createSocket}>
-                      {children}
-                    </SocketFactoryContext.Provider>
-                  ) : (
-                    children
-                  )}
+                  <CallMediaContext.Provider value={services.connectCall ?? connectRoomMedia}>
+                    {services.createSocket ? (
+                      <SocketFactoryContext.Provider value={services.createSocket}>
+                        {children}
+                      </SocketFactoryContext.Provider>
+                    ) : (
+                      children
+                    )}
+                  </CallMediaContext.Provider>
                 </ToastProvider>
               </AuthProvider>
             </ApiProvider>

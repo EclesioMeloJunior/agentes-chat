@@ -10,11 +10,7 @@
 /* ── Shared ─────────────────────────────────────────────────────────────── */
 .mi-card {
   position: relative;
-  max-width: var(--msg-card-w);
   padding: 16px;
-  border-radius: 20px;
-  background: var(--raised);
-  box-shadow: var(--e1), var(--top);
   animation: mi-pop 0.3s var(--spring) both;
 }
 /* Its own room outside a message: in one, the conversation's rhythm sets it (`.ac-msg .ac-msg__body > *`). */
@@ -75,6 +71,7 @@
 .mi-hint code,
 .mi-mono {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 10.5px;
   color: var(--ink2);
 }
@@ -86,7 +83,7 @@
   padding: 0 10px 0 8px;
   border: 0;
   border-radius: 999px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
@@ -112,7 +109,7 @@ button.mi-pill {
   border-radius: var(--control-r-md);
 }
 button.mi-pill:hover {
-  background: color-mix(in srgb, var(--ink) 10%, var(--sunken));
+  background: color-mix(in srgb, var(--ink) 10%, var(--tray, var(--sunken)));
 }
 /* The people in a mission's header: their faces are cut out of the pill's ground, hovered or not; the page's ring drew
    gray circles on the near-black pill in dark. */
@@ -121,6 +118,13 @@ button.mi-pill:hover {
 }
 button.mh__people:hover {
   --stack-ring: color-mix(in srgb, var(--ink) 10%, var(--sunken));
+}
+/* Dark's pill is the tray over the header's pane: the ring is that, opaque, so it still cuts the faces out. */
+[data-theme="dark"] .mh__people {
+  --stack-ring: color-mix(in srgb, var(--ink) 10%, var(--pane));
+}
+[data-theme="dark"] button.mh__people:hover {
+  --stack-ring: color-mix(in srgb, var(--ink) 19%, var(--pane));
 }
 html:not([data-pointer]) button.mi-pill:focus-visible {
   outline: none;
@@ -286,6 +290,7 @@ button.mi-pill--need:hover {
   padding: 8px 10px;
   border-radius: 12px;
   background: var(--sunken);
+  box-shadow: var(--sunken-edge, none);
   color: var(--ink);
   font-weight: 500;
 }
@@ -302,8 +307,9 @@ button.mi-pill--need:hover {
 code.mi-ref {
   padding: 1px 6px;
   border-radius: 6px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 12px;
   color: var(--ink2);
 }
@@ -565,6 +571,8 @@ a.mi-ref:hover code {
 .mh[data-compact] .mh__mini {
   display: flex;
 }
+/* A phone keeps the header to the title's row, one meta line and the strip: the branch, how long and the faces (the
+   menu's Share opens the same people) step aside, so Files and ⋯ fit beside the title. */
 @media (max-width: 760px) {
   .mh.channel__header {
     padding: 8px 12px;
@@ -572,10 +580,14 @@ a.mi-ref:hover code {
   .mh__mini,
   .mh[data-compact] .mh__mini,
   .mh__exec,
-  .mh__files-label {
+  .mh__files-label,
+  .mh__branch,
+  .mh__since,
+  .mh__people {
     display: none;
   }
-  .mh__strip {
+  .mh__strip,
+  .mh__note {
     grid-column: 1 / -1;
   }
 }
@@ -646,7 +658,7 @@ a.mi-ref:hover code {
   align-items: center;
   justify-content: center;
   border-radius: 7px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   color: var(--ink2);
 }
 .mi-session__icon[data-state="done"] {
@@ -731,6 +743,7 @@ a.mi-ref:hover code {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 10px;
   color: var(--faint);
 }
@@ -758,7 +771,7 @@ a.mi-ref:hover code {
   padding: 0 8px;
   border: 0;
   border-radius: 999px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
@@ -767,7 +780,7 @@ a.mi-ref:hover code {
   text-decoration: none;
 }
 a.mi-pr:hover {
-  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  background: var(--tray-hover, color-mix(in srgb, var(--ink) 10%, transparent));
 }
 .mi-session__more {
   display: flex;
@@ -778,6 +791,7 @@ a.mi-pr:hover {
   padding: 10px 12px;
   border-radius: 12px;
   background: var(--sunken);
+  box-shadow: var(--sunken-edge, none);
   animation: mi-fade 0.25s var(--out) both;
 }
 .mi-session__more h4 {
@@ -808,6 +822,7 @@ a.mi-pr:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 10.5px;
   color: var(--ink2);
 }
@@ -822,6 +837,7 @@ a.mi-pr:hover {
   border-radius: 10px;
   background: var(--raised);
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 10.5px;
   line-height: 1.8;
   white-space: pre-wrap;
@@ -864,6 +880,7 @@ a.mi-pr:hover {
   padding: 12px 14px;
   border-radius: 14px;
   background: var(--sunken);
+  box-shadow: var(--sunken-edge, none);
   font-size: 13.5px;
   color: var(--ink2);
 }
@@ -907,6 +924,7 @@ a.mi-pr:hover {
 .mi-evt--auto code,
 .mi-evt__list code {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 12px;
   color: var(--ink2);
   overflow-wrap: anywhere;
@@ -924,6 +942,7 @@ a.mi-pr:hover {
 }
 .mi-evt code {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 10.5px;
   color: var(--ink2);
 }
@@ -997,6 +1016,7 @@ a.mi-pr:hover {
 /* File names in mono, at the weight of any other segmented control (mono at 600 reads heavier). */
 .mi-files__tabs .ac-seg__item {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 12px;
   font-weight: 500;
 }
@@ -1179,6 +1199,7 @@ a.mi-pr:hover {
   padding: 10px 12px;
   border-radius: 14px;
   background: var(--sunken);
+  box-shadow: var(--sunken-edge, none);
   font-size: 13px;
   color: var(--ink2);
 }
@@ -1420,6 +1441,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   padding: 10px 12px;
   border-radius: 14px;
   background: var(--sunken);
+  box-shadow: var(--sunken-edge, none);
   list-style: none;
   font-size: 13px;
   color: var(--ink2);
@@ -1465,6 +1487,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 13px;
   line-height: 1.5;
   color: var(--ink);
@@ -1522,6 +1545,7 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   border-radius: 10px;
   background: var(--sunken);
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 12.5px;
   line-height: 18px;
   white-space: pre-wrap;
@@ -1614,10 +1638,6 @@ html:not([data-pointer]) .mi-quiet:focus-visible {
   color: var(--muted);
   text-decoration: line-through;
   text-decoration-color: var(--line2);
-}
-.mi-delivery__by {
-  display: inline-flex;
-  gap: 2px;
 }
 .mi-delivery__wiki {
   display: inline-flex;

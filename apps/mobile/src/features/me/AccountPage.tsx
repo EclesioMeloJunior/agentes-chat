@@ -19,7 +19,7 @@ import { CODE_LENGTH, typedCode } from "@agenteschat/client/lib/join-requests";
 import { browserTimezone, zoneDisplayName } from "@agenteschat/client/lib/routines";
 import { SIGN_IN_NAMES, signInStatus } from "@agenteschat/client/lib/sign-ins";
 import { isEmail } from "@agenteschat/client/lib/text";
-import { filterZones, type ZoneOption, zoneOptions } from "@agenteschat/ui/timezones";
+import { filterZones, type ZoneOption, zoneId, zoneOptions } from "@agenteschat/ui/timezones";
 import { type SheetDetent, TrueSheet } from "@lodev09/react-native-true-sheet";
 import { useQueryClient } from "@tanstack/react-query";
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -200,9 +200,7 @@ export function AccountPage() {
           />
         </GroupedField>
         <GroupedField label={t("mobile.me.account.email")} onPress={() => router.push("/me/email")}>
-          <Text variant="callout" numberOfLines={1}>
-            {me.data?.user.email ?? ""}
-          </Text>
+          <Text variant="callout">{me.data?.user.email ?? ""}</Text>
         </GroupedField>
       </GroupedList>
       <GroupedHeader>{t("mobile.me.account.inWorkspace", { org: org.org?.name ?? "" })}</GroupedHeader>
@@ -234,9 +232,7 @@ export function AccountPage() {
           }}
           onPress={() => router.push("/me/zone")}
         >
-          <Text variant="callout" numberOfLines={1}>
-            {zoneLabel}
-          </Text>
+          <Text variant="callout">{zoneLabel}</Text>
         </GroupedField>
       </GroupedList>
       {shownProblem || error ? (
@@ -257,15 +253,14 @@ export function AccountPage() {
       </GroupedList>
       <View style={styles.gapBig} />
       <GroupedList>
+        {/* Plain red words at the page's foot, as every destructive row of the settings; its page says what goes. */}
         <GroupedRow
-          icon="x"
           label={t("mobile.me.deleteAccount")}
           danger
-          chevron
+          centered
           onPress={() => router.push("/account-delete")}
         />
       </GroupedList>
-      <GroupedFooter>{t("deleteAccount.card.text")}</GroupedFooter>
     </Page>
   );
 }
@@ -408,8 +403,9 @@ export function EmailPage() {
       {...(done
         ? {}
         : {
+            // The title says what the page changes: its word moves the change on (a code first, then the change).
             action: {
-              label: t("shell.email.change"),
+              label: t("common.continue"),
               disabled: sending || !ready,
               onPress: () => void ask(sent !== null),
             },
@@ -694,7 +690,7 @@ function ZoneSheetRows({
         ) : (
           <ZoneRow
             option={item}
-            checked={item.zone === value}
+            checked={item.zone === zoneId(value ?? "")}
             first={edge(index - 1)}
             last={edge(index + 1)}
             onPick={pick}
@@ -773,7 +769,7 @@ function ZonePicker({
           ) : (
             <ZoneRow
               option={item}
-              checked={item.zone === value}
+              checked={item.zone === zoneId(value ?? "")}
               first={edge(index - 1)}
               last={edge(index + 1)}
               onPick={onPick}
@@ -817,7 +813,8 @@ const ZoneRow = memo(function ZoneRow({
         {first ? null : <View style={[styles.zoneDivider, { backgroundColor: c.line2 }]} />}
         <GroupedRow
           label={option.name}
-          value={option.offsetLabel}
+          // UTC's offset is its name: said once.
+          {...(option.offsetLabel === option.name ? {} : { value: option.offsetLabel })}
           checked={checked}
           onPress={() => onPick(option.zone)}
         />

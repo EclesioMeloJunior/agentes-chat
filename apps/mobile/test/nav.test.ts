@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { androidTabLabels } from "../src/features/tabs/logic";
 import {
   AGAIN_MS,
+  androidStackProps,
   androidTabBadge,
   contrastRatio,
   needsHeaderBlur,
@@ -64,12 +66,30 @@ describe("native navigation helpers", () => {
   test("Android's navigation bar: Android's bar tone, Medium labels from the system's medium face, the app's ripple", () => {
     const bar = readFileSync(join(import.meta.dir, "../src/features/tabs/SystemTabBar.tsx"), "utf8");
     // A weight of 500 draws the regular face in Material's bar there; the medium family draws Medium (Label Medium).
-    expect(bar).toContain('default: { color: colors.muted, fontSize: 12, fontFamily: "sans-serif-medium" },');
-    expect(bar).toContain("selected: { color: colors.ink, fontSize: 12 },");
+    const colors = appColors("light", "android");
+    expect(androidTabLabels(colors, 72, 1)).toEqual({
+      default: { color: colors.muted, fontSize: 12, fontFamily: "sans-serif-medium" },
+      selected: { color: colors.ink, fontSize: 12 },
+    });
     expect(bar).not.toContain('fontWeight: "500"');
     expect(bar).toContain("surface: colors.chrome,");
     expect(bar).toContain("ripple: colors.ripple,");
     expect(bar).toContain("rippleColor={look.ripple}");
+  });
+
+  test("Android tab labels follow the user's size without running into the next tab", () => {
+    const colors = appColors("dark", "android");
+    for (const [width, scale, size] of [
+      [64, 0.9, 10.8],
+      [64, 2, 12],
+      [72, 1.1, 13.2],
+      [72, 2, 13.5],
+      [100, 2, 15.6],
+    ] as const) {
+      const labels = androidTabLabels(colors, width, scale);
+      expect(labels.default.fontSize * scale).toBeCloseTo(size);
+      expect(labels.selected.fontSize).toBe(labels.default.fontSize);
+    }
   });
 });
 
@@ -216,5 +236,43 @@ describe("a quick double tap opens a screen once", () => {
     );
     expect(direct).toEqual([]);
     expect(readFileSync(own, "utf8")).toContain("export const router: typeof expoRouter = new Proxy(expoRouter");
+  });
+});
+
+describe("Android pushes from the native tabs", () => {
+  const tabs = { name: "(tabs)", key: "root" };
+  const chat = { name: "chat/[channelId]", key: "chat" };
+  const next = { name: "chat/[channelId]", key: "next" };
+  const held = { stackPresentation: "transparentModal" };
+
+  test("opening a cold link keeps the native toolbar above the page, even as it changes tone", () => {
+    expect(androidStackProps(false, [tabs], chat)).toEqual({});
+    expect(androidStackProps(false, [tabs, chat], chat)).toEqual({});
+    expect(androidStackProps(false, [tabs, chat], chat, "gray")).toEqual({ headerConfig: { backgroundColor: "gray" } });
+  });
+
+  test("the tab stays in view even when the first frame sees the previous state", () => {
+    expect(androidStackProps(true, [tabs], chat)).toEqual(held);
+    expect(androidStackProps(true, [tabs, chat], chat)).toEqual(held);
+    expect(androidStackProps(true, [tabs, chat, next], chat)).toEqual(held);
+    expect(androidStackProps(true, [tabs, chat, next], next)).toEqual({});
+    expect(androidStackProps(true, [tabs, chat], next)).toEqual({});
+  });
+
+  test("painting the header preserves the native presentation and clears only the tint at the top", () => {
+    const page = { name: "me/index", key: "me" };
+    const headerConfig = { backgroundColor: "gray" };
+    expect(androidStackProps(true, [tabs, page], page, "gray")).toEqual({ ...held, headerConfig });
+    expect(androidStackProps(true, [tabs, page], page)).toEqual(held);
+    expect(androidStackProps(true, [page, chat], chat, "gray")).toEqual({ headerConfig });
+  });
+
+  test("the root, restored pages, viewer and other navigators don't keep a backdrop", () => {
+    expect(androidStackProps(true, undefined, chat)).toEqual({});
+    expect(androidStackProps(true, [tabs], { name: chat.name })).toEqual({});
+    expect(androidStackProps(true, [tabs], tabs)).toEqual({});
+    expect(androidStackProps(true, [chat, next], next)).toEqual({});
+    expect(androidStackProps(true, [tabs], { ...chat, params: { still: "1" } })).toEqual({});
+    expect(androidStackProps(true, [tabs], { name: "images", key: "viewer" })).toEqual({});
   });
 });

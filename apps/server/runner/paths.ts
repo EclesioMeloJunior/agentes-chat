@@ -1,8 +1,8 @@
-import { lstatSync, mkdirSync } from "node:fs";
-import { lstat, mkdir, readdir, readlink, realpath, rename } from "node:fs/promises";
+import { constants, lstatSync, mkdirSync } from "node:fs";
+import { lstat, mkdir, open, readdir, readlink, realpath, rename } from "node:fs/promises";
 import path from "node:path";
 import { isSecretRead } from "@agenteschat/adapters/command-policy";
-import type { AgentScope } from "@agenteschat/adapters/machine-protocol";
+import { ACCOUNT_KINDS, type AgentScope } from "@agenteschat/adapters/machine-protocol";
 import { expandHome } from "./config";
 import { errnoCode, RunnerError } from "./errors";
 import { mergeFolders } from "./merge-folders";
@@ -232,13 +232,40 @@ export async function resolveInRoots(rootsReal: string[], input: string): Promis
   return resolveWithin(rootsReal, abs, shown, notAllowed, true);
 }
 
+/** Whether a relative path (native separators) is a hidden file or folder, or anything below one. */
+export const hiddenPart = (rel: string) => rel.split(path.sep).some((part) => part.startsWith("."));
+
 /**
  * Whether `abs`, inside `home`, stays closed there: a hidden file or folder or something below one, where keys and
  * sign-ins live, or a name Claude Code's own reads are denied (`id_ed25519`, `credentials.json`, `*.pem`).
  */
 export function hiddenIn(home: string, abs: string) {
   const rel = path.relative(home, abs);
-  return isSecretRead(rel) || rel.split(path.sep).some((part) => part.startsWith("."));
+  return closedToRead(rel) || hiddenPart(rel);
+}
+
+const CLOSED_FOLDERS = new RegExp(`(^|/)(\\.git|accounts/(${ACCOUNT_KINDS.join("|")})/[^/]+)(/|$)`, "i");
+
+/**
+ * Closed to the file tools that read (read, list, search) in every folder, as asked or reached: a name `isSecretRead`
+ * refuses, a repository's `.git` (a remote's URL in its config can carry a token), and a sign-in's whole account folder
+ * (`accounts/<kind>/<id>`: its settings beside its key). `rel` is relative to the folder, either separator.
+ */
+export function closedToRead(rel: string) {
+  const p = rel.split(path.sep).join("/");
+  return isSecretRead(p) || CLOSED_FOLDERS.test(p);
+}
+
+/**
+ * Opens `real` (a real path, as checked) to read, right before reading: refused when it no longer is its own real path
+ * (a part of it swapped for a link since the check) or is a link itself (`O_NOFOLLOW`, where the system has it).
+ * `O_NONBLOCK` so a FIFO opens at once instead of waiting for a writer; the caller's `isFile` check then refuses it.
+ */
+export async function openReal(real: string) {
+  if ((await realpath(real)) !== real) {
+    throw new RunnerError("outside_workspace", `${real} changed into a link while it was being read`);
+  }
+  return open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
 }
 
 /**

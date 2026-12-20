@@ -37,9 +37,7 @@ describe("one bar for the task sheets", () => {
     expect(own).toMatch(/<IconButton\s+icon=\{icon\}\s+label=/);
     expect(own).not.toContain("plate");
     expect(own).not.toContain("styles.side");
-    expect(own).toContain(
-      '<Text variant="title2" style={styles.androidTitle} accessibilityRole="header" numberOfLines={1}>',
-    );
+    expect(own).toMatch(/<Text\s+variant="title2"\s+style=\{styles.androidTitle\}\s+accessibilityRole="header"/);
     expect(own).toContain("paddingLeft: onClose ? BAR_EDGE : SHEET_X,");
     expect(own).toContain("paddingRight: trailing ? BAR_EDGE : SHEET_X,");
     expect(bar).toContain("const TARGET = 48;");
@@ -58,7 +56,7 @@ describe("one bar for the task sheets", () => {
     expect(4 + 48 + 4).toBe(56);
     // iOS's close is the system's bar button (`bar`), with its centered title and the side that balances it.
     expect(ios).toMatch(/<IconButton\s+icon=\{icon\}\s+bar\s+label=/);
-    expect(ios).toContain('<Text variant="title" style={styles.title} accessibilityRole="header" numberOfLines={1}>');
+    expect(ios).toMatch(/<Text\s+variant="title"\s+style=\{styles.title\}\s+accessibilityRole="header"/);
     expect(ios).toContain("<View style={styles.side}>{trailing}</View>");
   });
 

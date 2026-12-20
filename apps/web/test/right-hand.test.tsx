@@ -18,6 +18,7 @@ import {
   ORG_ID,
   seedDm,
   seedState,
+  withChatPrefs,
   withRightHand,
 } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
@@ -75,11 +76,11 @@ describe("the right hand's row in the sidebar", () => {
     expect(body?.firstElementChild).toBe(pinRow());
   });
 
-  test("its title says how it is, as the other agents' rows do, since a count may cover its face's badge", async () => {
+  test("its tip says how it is when a count covers its face's badge, and nothing the row shows", async () => {
     const state = withRightHand(seedState());
     seedDm(state, { type: "agent", id: LODI_ID }, { ago: 2, unread: 3 });
     await go(state);
-    expect(pinRow()?.getAttribute("title")).toBe("Lodi · seu braço direito · Disponível");
+    expect(pinRow()?.getAttribute("title")).toBe("Disponível");
   });
 
   test("with no other agent, it offers no first agent to a member who can't create one", async () => {
@@ -136,16 +137,18 @@ describe("the right hand elsewhere", () => {
     const header = document.querySelector(".channel__header") as HTMLElement;
     // As the language writes it; the line's first letter goes up in CSS (no case change on translated text).
     const topic = header.querySelector(".channel__topic[data-right-hand]");
-    expect(topic?.textContent).toBe("seu braço direito · age com as suas permissões");
-    // Nothing about models: each person's DM with it thinks with their own AI, in the side panel's Como pensa.
-    expect(header.querySelector(".channel__brain")).toBeNull();
-    expect(header.textContent).not.toContain("Automático");
+    expect(topic?.textContent).toBe("seu braço direito");
+    // Even with no AI yet, the header opens the viewer's own choice.
+    const picker = within(header).getByRole("button", { name: "Mudar o modelo de Lodi" });
+    expect(picker.textContent).toBe("Sua IA");
     expect(header.textContent).not.toContain("Computador");
     expect(screen().getByRole("combobox", { name: "Mensagem para Lodi" })).toBeTruthy();
+    await click(picker);
+    expect(screen().getByRole("dialog", { name: "Quem pensa pelo Lodi para você" })).toBeTruthy();
   });
 
   test("its greeting's paragraphs sit in a typed message's Markdown wrapper, so its first line is where any message's is", async () => {
-    await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
+    await go(withChatPrefs(withRightHand(seedState()), { dmStyle: "comfortable" }), `dm/agent/${LODI_ID}`);
     const greeting = [...document.querySelectorAll(".ac-msg__text b")].find((b) =>
       b.textContent?.startsWith("Oi, eu sou o Lodi"),
     );
@@ -155,7 +158,7 @@ describe("the right hand elsewhere", () => {
   });
 
   test("its greeting's name opens the profile card, as any message's; in its DM no face, the sides say who spoke", async () => {
-    await go(withRightHand(seedState()), `dm/agent/${LODI_ID}`);
+    await go(withChatPrefs(withRightHand(seedState()), { dmStyle: "comfortable" }), `dm/agent/${LODI_ID}`);
     const greeting = [...document.querySelectorAll(".ac-msg")].find((m) =>
       m.textContent?.includes("Oi, eu sou o Lodi"),
     );
@@ -165,7 +168,29 @@ describe("the right hand elsewhere", () => {
     const name = greeting?.querySelector(".profile-trigger--name") as HTMLElement;
     expect(name.getAttribute("aria-label")).toBe("Perfil de Lodi");
     await click(name);
-    expect(document.querySelector(".profile-card")?.textContent).toContain("Lodi");
+    const card = document.querySelector(".profile-card")?.textContent ?? "";
+    expect(card).toContain("Lodi");
+    // One Lodi, each person's own conversation with it: one short line each.
+    for (const line of [
+      "Age como você, sem ir além",
+      "Sua conversa e memória ficam com você",
+      "Pensa com a sua IA ou a do workspace",
+      "Nos canais, age por quem pediu",
+    ])
+      expect(card).toContain(line);
+    expect(card).not.toContain("quando chamado");
+  });
+
+  test("its page says it is each person's own and how it works, before its settings", async () => {
+    await go(withRightHand(seedState()), `agents/${LODI_ID}`);
+    expect(document.querySelector(".page")?.textContent).toContain("O assistente de cada pessoa.");
+    const how = screen().getByRole("region", { name: "Como funciona" });
+    expect(how.textContent).toContain("Age como você, sem ir além");
+    // Said once on the page: the AI picker and the whole workspace's group below say the rest.
+    expect(how.textContent).not.toContain("Pensa com a sua IA");
+    expect(how.textContent).not.toContain("valem para todos");
+    // The exception behind its ⓘ, never in the way.
+    expect(how.querySelector(".ac-hintline")).not.toBeNull();
   });
 
   test("with a team and no card left, its greeting still ends with the way to build the team", async () => {
@@ -175,6 +200,35 @@ describe("the right hand elsewhere", () => {
     await click(screen().getByRole("button", { name: "Montar o time" }));
     expect(state.messages.some((m) => m.body === "Me ajuda a montar o time.")).toBe(true);
   });
+
+  test("a long DM shows its greeting above its first message, once older pages reach it: none lands under it", async () => {
+    const state = withRightHand(seedState());
+    const channelId = seedDm(state, { type: "agent", id: LODI_ID }, { ago: 200, body: "a primeira" });
+    for (let i = 0; i < 130; i++)
+      state.messages.push({
+        id: `line-${i}`,
+        channelId,
+        threadId: null,
+        author: { type: "person", id: state.me?.user.id ?? "" },
+        body: `linha ${i}`,
+        mentionedAgentIds: [],
+        agentRunId: null,
+        createdAt: new Date(Date.now() - (130 - i) * 60_000).toISOString(),
+      });
+    await go(state, `dm/agent/${LODI_ID}`);
+    const list = screen().getByRole("region", { name: "Mensagens" });
+    expect(list.textContent).toContain("linha 129");
+    expect(list.textContent).not.toContain("Oi, eu sou o Lodi");
+    await act(async () => {
+      fireEvent.wheel(list);
+      fireEvent.scroll(list, { target: { scrollTop: 0 } });
+    });
+    await settle(6);
+    const greeting = [...list.querySelectorAll(".ac-msg")].find((m) => m.textContent?.includes("Oi, eu sou o Lodi"));
+    const first = list.querySelector(`[data-message-id="m-${channelId}"]`);
+    expect(first?.textContent).toContain("a primeira");
+    expect(greeting?.compareDocumentPosition(first as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  }, 15_000);
 
   test("someone it greeted when they joined: its stored question with the areas to tap, and no other ask above it", async () => {
     const state = withRightHand(seedState());
@@ -229,7 +283,7 @@ describe("the right hand elsewhere", () => {
     expect(screen().queryByRole("button", { name: "Montar o time" })).toBeNull();
     await act(async () => arrive());
     await settle(8);
-    expect(text()).toContain("Oi, eu sou o Lodi");
+    expect(document.querySelector(".channel__messages > .dm-intro")?.textContent).toContain("Oi, eu sou o Lodi");
     expect(text()).toContain("Você acabou de entrar na Acme.");
     expect(text()).not.toContain("Como prefere que eu fale com você?");
   });

@@ -36,6 +36,8 @@ export function PerformanceSection({ orgId, agentId, enabled }: { orgId: string;
               key={m}
               icon={ICONS[m]}
               label={t(`agentPage.performance.${m}`)}
+              // A figure at the row's end (Android too): the tile beside two lines, never three.
+              figure
               value={now == null ? t("agentPage.performance.none") : qualityValue(t, locale, m, now)}
               {...(data.flag?.measure === m ? { valueTone: "danger" as const } : {})}
               sub={[

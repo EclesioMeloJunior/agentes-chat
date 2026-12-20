@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { MachineRequestError } from "@agenteschat/engine";
 import type { ModuleContext } from "@agenteschat/modules";
 import { createApp } from "../src/app";
+import { PING_WAIT_MS } from "../src/pool-watch";
 import { workerHealth } from "../src/routes/health";
 import { createTestServer } from "./harness";
 
@@ -30,6 +31,21 @@ test("health reports database state", async () => {
   expect((await down.request("/api/health")).status).toBe(503);
 });
 
+test("health answers 503 within seconds while the database's pool has no connection to give", async () => {
+  const app = createApp({
+    edition: "selfhost",
+    version: "1",
+    modules: [],
+    // Queued behind a pool whose connections never come back.
+    pingDatabase: () => new Promise<void>(() => {}),
+  });
+  const started = performance.now();
+  const res = await app.request("/api/health");
+  expect(res.status).toBe(503);
+  expect(await res.json()).toMatchObject({ status: "degraded", database: "unreachable" });
+  expect(performance.now() - started).toBeLessThan(PING_WAIT_MS + 1_000);
+});
+
 test("health answers 503 once the server is shutting down, so a proxy stops sending requests first", async () => {
   let draining = false;
   const app = createApp({
@@ -44,6 +60,31 @@ test("health answers 503 once the server is shutting down, so a proxy stops send
   const res = await app.request("/api/health");
   expect(res.status).toBe(503);
   expect(await res.json()).toMatchObject({ status: "draining", database: "ok" });
+});
+
+test("liveness answers 200 without the database, draining included; readiness says whether to send requests", async () => {
+  let draining = false;
+  const deps = {
+    edition: "selfhost" as const,
+    version: "1",
+    modules: [],
+    pingDatabase: () => Promise.reject(new Error("x")),
+    draining: () => draining,
+  };
+  const app = createApp(deps);
+  const worker = workerHealth(deps);
+  for (const live of [
+    () => app.request("/api/health/live"),
+    () => worker(new Request("http://localhost:3000/api/health/live")),
+  ]) {
+    draining = false;
+    const res = await live();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ status: "ok" });
+    draining = true;
+    expect((await live()).status).toBe(200);
+  }
+  expect((await app.request("/api/health")).status).toBe(503);
 });
 
 test("a worker process answers its health check alone, as the app does, so its container turns healthy", async () => {
@@ -135,12 +176,9 @@ test("the OpenAPI document lists the app API", async () => {
   await t.close();
 });
 
-test("the API explorer is served off production only; the OpenAPI document stays", async () => {
-  const dev = await createTestServer();
-  expect((await dev.app.request("/api/reference")).status).toBe(200);
-  await dev.close();
-  const prod = await createTestServer({ env: { NODE_ENV: "production" } });
-  expect((await prod.app.request("/api/reference")).status).toBe(404);
-  expect((await prod.app.request("/api/openapi.json")).status).toBe(200);
-  await prod.close();
+test("the OpenAPI document is served; no interactive explorer page", async () => {
+  const t = await createTestServer();
+  expect((await t.app.request("/api/openapi.json")).status).toBe(200);
+  expect((await t.app.request("/api/reference")).status).toBe(404);
+  await t.close();
 });

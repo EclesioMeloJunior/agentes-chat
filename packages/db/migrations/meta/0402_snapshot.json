@@ -1,5 +1,5 @@
 {
-  "id": "956f8cc9-e819-48aa-9266-9a10a72beaa8",
+  "id": "5794075d-da52-4417-b020-b46ba2f5ff66",
   "prevId": "6a589f69-3a4d-4207-aac2-e13a2414ae53",
   "version": "7",
   "dialect": "postgresql",
@@ -22500,6 +22500,23 @@
           "method": "btree",
           "with": {}
         },
+        "outbox_open_dedupe2_idx": {
+          "name": "outbox_open_dedupe2_idx",
+          "columns": [
+            {
+              "expression": "dedupe_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "text_pattern_ops"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"outbox\".\"status\" in ('pending', 'processing')",
+          "concurrently": true,
+          "method": "btree",
+          "with": {}
+        },
         "outbox_email_created_idx": {
           "name": "outbox_email_created_idx",
           "columns": [
@@ -30351,126 +30368,6 @@
         }
       },
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.whatsapp_accounts": {
-      "name": "whatsapp_accounts",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label_key": {
-          "name": "label_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "whatsapp_accounts_org_id_label_key_index": {
-          "name": "whatsapp_accounts_org_id_label_key_index",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "label_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "whatsapp_accounts_org_id_created_at_index": {
-          "name": "whatsapp_accounts_org_id_created_at_index",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "whatsapp_accounts_org_id_organizations_id_fk": {
-          "name": "whatsapp_accounts_org_id_organizations_id_fk",
-          "tableFrom": "whatsapp_accounts",
-          "tableTo": "organizations",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "whatsapp_accounts_created_by_users_id_fk": {
-          "name": "whatsapp_accounts_created_by_users_id_fk",
-          "tableFrom": "whatsapp_accounts",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

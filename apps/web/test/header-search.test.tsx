@@ -158,6 +158,14 @@ describe("the header search (Discord's)", () => {
     expect(within(menu).queryByRole("option", { name: /Antes de uma data/ })).toBeNull();
     await act(async () => fireEvent.click(within(menu).getByRole("option", { name: /Mais filtros/ })));
     expect(screen().getByRole("option", { name: /Antes de uma data/ })).toBeTruthy();
+    // Each filter leads with its own mark, the kit's icon itself (which the kit sets on the first line's capitals),
+    // never a stand-in glyph.
+    const leads = [...document.querySelectorAll(".search-menu__filter > .ac-menu__leading")];
+    expect(leads.length).toBe(9);
+    for (const lead of leads) {
+      expect(lead.firstElementChild?.matches("svg.ac-icon")).toBe(true);
+      expect(lead.textContent).toBe("");
+    }
 
     await typeIn("de:");
     const headings = [...document.querySelectorAll(".search-menu .ac-menu__heading")].map((h) => h.textContent);
@@ -183,7 +191,7 @@ describe("the header search (Discord's)", () => {
     await act(async () => fireEvent.click(within(group).getByRole("button", { name: "Ir para a mensagem de Ada" })));
     await settle(4);
     expect(results()).toBeNull();
-    expect(row("m-2").classList.contains("ac-msg--focus")).toBe(true);
+    expect(row("m-2").hasAttribute("data-message-focus")).toBe(true);
     expect((document.querySelector(".channel__col") as HTMLElement).inert).toBe(false);
     // The words stay in the field: Enter brings the results back.
     expect(box().value).toBe("achei");
@@ -225,7 +233,7 @@ describe("the header search (Discord's)", () => {
     await act(async () => fireEvent.click(jump));
     expect((jump as HTMLButtonElement).disabled).toBe(true);
     release();
-    await waitFor(() => expect(row("h-3")?.classList.contains("ac-msg--focus")).toBe(true), { timeout: 10_000 });
+    await waitFor(() => expect(row("h-3")?.hasAttribute("data-message-focus")).toBe(true), { timeout: 10_000 });
     expect(pages.mock.calls.at(-1)?.[2]).toMatchObject({ around: "h-3", limit: 200 });
     expect(results()).toBeNull();
   }, 15_000);
@@ -265,7 +273,7 @@ describe("the header search (Discord's)", () => {
       await settle(6);
     };
     await goToReply();
-    expect(row("m-reply").classList.contains("ac-msg--focus")).toBe(true);
+    expect(row("m-reply").hasAttribute("data-message-focus")).toBe(true);
     expect(within(thread() as HTMLElement).getByRole("heading", { level: 1 })).toBeTruthy();
     expect(router.state.location.search).toEqual({ thread: "m-1", tm: "m-reply" });
 
@@ -339,7 +347,7 @@ describe("the header search (Discord's)", () => {
     await settle(8);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${GENERAL_ID}`);
     expect(router.state.location.search).toEqual({ m: "m-general" });
-    expect(row("m-general").classList.contains("ac-msg--focus")).toBe(true);
+    expect(row("m-general").hasAttribute("data-message-focus")).toBe(true);
     expect(results()).toBeNull();
     expect(box().value).toBe("zebra");
 
@@ -350,7 +358,7 @@ describe("the header search (Discord's)", () => {
     await settle(8);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
     expect(router.state.location.search).toEqual({ thread: "m-1", tm: "m-reply" });
-    expect(row("m-reply").classList.contains("ac-msg--focus")).toBe(true);
+    expect(row("m-reply").hasAttribute("data-message-focus")).toBe(true);
     await act(async () => fireEvent.click(screen().getByRole("button", { name: "Voltar aos resultados" })));
     await settle(2);
     expect(results()).toBeTruthy();
@@ -397,7 +405,7 @@ describe("the header search (Discord's)", () => {
     await act(() => new Promise((r) => setTimeout(r, 200)));
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${GENERAL_ID}`);
-    expect(row("m-new").classList.contains("ac-msg--focus")).toBe(true);
+    expect(row("m-new").hasAttribute("data-message-focus")).toBe(true);
     expect(document.body.textContent).not.toContain("Essa mensagem não está disponível.");
   });
 
@@ -442,7 +450,7 @@ describe("the header search (Discord's)", () => {
     await settle(4);
     expect(screen().queryByRole("complementary", { name: "Thread" })).toBeNull();
     expect(results()).toBeNull();
-    expect(row("m-1").classList.contains("ac-msg--focus")).toBe(true);
+    expect(row("m-1").hasAttribute("data-message-focus")).toBe(true);
   });
 
   test("a DM's hit: there with the results closed, the words kept; Enter brings them back, the × closes them", async () => {
@@ -458,12 +466,14 @@ describe("the header search (Discord's)", () => {
     await act(async () => fireEvent.click(within(inDm).getByRole("button", { name: "Ir para a mensagem de Ada" })));
     await settle(8);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dm/agent/${ADA_ID}`);
-    expect(row(`m-${dm}`).classList.contains("ac-msg--focus")).toBe(true);
+    expect(row(`m-${dm}`).hasAttribute("data-message-focus")).toBe(true);
     expect(results()).toBeNull();
     expect(box().value).toBe("zebra");
     await enter();
     const panel = results() as HTMLElement;
-    expect(within(panel).getByRole("region", { name: "DM com Ada" })).toBeTruthy();
+    const hit = within(within(panel).getByRole("region", { name: "DM com Ada" }));
+    // The DM draws bubbles; a hit stays a card, its Ir para at the end of the name's line, not by the bubble's time.
+    expect(hit.getByRole("button", { name: "Ir para a mensagem de Ada" }).closest(".ac-msg__head")).toBeTruthy();
     await act(async () => fireEvent.click(within(panel).getByRole("button", { name: "Fechar" })));
     await settle(4);
     expect(results()).toBeNull();
@@ -474,10 +484,7 @@ describe("the header search (Discord's)", () => {
     const query = spyOn(api.search, "query");
     const { router } = await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(6);
-    const chip = () => {
-      box();
-      return document.querySelector(".channel__header .ac-token")?.textContent;
-    };
+    const chip = () => box().closest(".channel__header")?.querySelector(".ac-token")?.textContent;
     expect(chip()).toBe("em: #eng");
     // The starting chip alone runs no search until the results show.
     expect(query).not.toHaveBeenCalled();

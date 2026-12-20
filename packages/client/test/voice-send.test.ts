@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { QueryClient } from "@tanstack/react-query";
 import type { ApiClient, Message } from "../src/index";
 import { ApiError, keys, NetworkError, retryVoice, sendVoiceMessage, voiceLocalUrl } from "../src/index";
-import { voiceSendRetries } from "../src/lib/errors";
+import { sendRetries } from "../src/lib/errors";
 
 /** A recording sent through an API whose answers the test lists, in order: an Error is thrown, anything else goes. */
 function setup(...answers: unknown[]) {
@@ -95,10 +95,12 @@ test("what was selected in the file and the thread panel's reply go with it", as
 });
 
 test("only the server's own failures and its busy limit are tried again", () => {
-  expect(voiceSendRetries(storageDown())).toBe(true);
-  expect(voiceSendRetries(new ApiError(408, "timeout", "Timeout"))).toBe(true);
-  expect(voiceSendRetries(new ApiError(429, "rate_limited", "Slow down"))).toBe(true);
-  expect(voiceSendRetries(new ApiError(429, "voice_limit", "Too many"))).toBe(false);
-  expect(voiceSendRetries(new ApiError(409, "voice.plan", "Plan"))).toBe(false);
-  expect(voiceSendRetries(new TypeError("Failed to fetch"))).toBe(false);
+  expect(sendRetries(storageDown())).toBe(true);
+  expect(sendRetries(new ApiError(408, "timeout", "Timeout"))).toBe(true);
+  expect(sendRetries(new ApiError(429, "rate_limited", "Slow down"))).toBe(true);
+  expect(sendRetries(new ApiError(429, "voice_limit", "Too many"))).toBe(false);
+  expect(sendRetries(new ApiError(409, "voice.plan", "Plan"))).toBe(false);
+  expect(sendRetries(new TypeError("Failed to fetch"))).toBe(false);
+  // The proxy's own answer while the server restarts waits for the connection instead (`sendWaits`).
+  expect(sendRetries(new ApiError(502, "http_502", "Bad Gateway"))).toBe(false);
 });

@@ -223,7 +223,7 @@ describe("offer_connect_app", () => {
     expect((await cards(f)).length).toBe(2);
   });
 
-  test("a catalog MCP server by name, however it's said; a brand with variants or a typo gets the closest names", async () => {
+  test("a catalog MCP server by name, however it's said; a brand's variant it doesn't have or a typo gets the closest names", async () => {
     f = await setup();
     const ctx = await runFor(f, f.owner.id, "adiciona o MCP do Vercel");
     const out = await call(f, ctx, "offer_connect_app", { app: "MCP do Vercel", why: "Para ver os deploys." });
@@ -239,13 +239,15 @@ describe("offer_connect_app", () => {
     expect(catalogConnector("Intercom")?.id).toBe("intercom");
     expect(catalogConnector("GitLab")?.id).toBe("gitlab");
 
-    const brand = await call(f, ctx, "offer_connect_app", { app: "Cloudflare MCP", why: "x" });
+    // The brand alone is its whole-account server, not one of its variants.
+    expect(catalogConnector("Cloudflare MCP")?.id).toBe("cloudflare");
+    const brand = await call(f, ctx, "offer_connect_app", { app: "Datadog US", why: "x" });
     expect(brand.isError).toBe(true);
-    expect(brand.content).toContain("Closest: Cloudflare (Workers), Cloudflare (logs).");
+    expect(brand.content).toContain("Closest: Datadog, Datadog (US3), Datadog (US5), Datadog (EU), Datadog (AP1).");
     const typo = await call(f, ctx, "offer_connect_app", { app: "Supabse", why: "x" });
     expect(typo.content).toContain("Closest: Supabase, Supabase (read-only).");
     expect((await call(f, ctx, "offer_connect_app", { app: "Gmail MCP", why: "x" })).content).toContain(
-      "Browse connectors › Email",
+      "[Loja de apps](/org/",
     );
     const none = await call(f, ctx, "offer_connect_app", { app: "Acme Interno", why: "x" });
     expect(none.content).not.toContain("Closest");
@@ -287,9 +289,10 @@ test("offer_connect_app: a mailbox or a database says where it's connected; a se
   };
   const gmail = await run({ app: "Gmail", why: "x" });
   expect(gmail).toMatchObject({ isError: true });
-  expect(gmail.content).toContain("Browse connectors › Email");
+  expect(gmail.content).toContain("[Loja de apps](/org/");
+  expect(gmail.content).toContain("under Email.");
   expect(gmail.content).not.toContain("https address");
-  expect((await run({ app: "Postgres", why: "x" })).content).toContain("Browse connectors › Database");
+  expect((await run({ app: "Postgres", why: "x" })).content).toContain("under Database.");
   const listing = connectorListing(server);
   const soon = listing.find((e) => e.soon);
   const off = listing.find((e) => !e.available && !e.soon);
@@ -466,6 +469,22 @@ describe("create_channel", () => {
       code: "action.changed_since",
     });
     expect(await archived()).toBeNull();
+  });
+
+  test("private and with its responsible agent from the start, never made public and closed after", async () => {
+    f = await setup();
+    const lia = await addLia(f, f.owner.id);
+    await addMember(f.db, f.org.id, "member", "bia");
+    const ctx = await runFor(f, f.owner.id, "cria um canal privado #diretoria com a bia, a lia cuida dele");
+    const out = await call(f, ctx, "create_channel", {
+      name: "diretoria",
+      private: true,
+      people: ["bia"],
+      responsible: "@lia",
+    });
+    expect(out.content).toBe(`Created the private channel #diretoria with bia, @lia, ${lia.name} responsible for it.`);
+    const channel = await channelNamed(f, "diretoria");
+    expect(channel).toMatchObject({ visibility: "private", leadAgentId: lia.id });
   });
 
   test("with the rights of the person who asked: a member can't bring an agent they don't own, and nothing is created", async () => {

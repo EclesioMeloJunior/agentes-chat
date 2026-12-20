@@ -97,6 +97,28 @@ test("push a folder: zipped as <folder>.zip, symlinks left out", async () => {
   expect(entries.map((e) => e.path).sort()).toEqual(["site/assets/app.js", "site/index.html"]);
 });
 
+test("push a folder: env files, keys and a repository's .git stay out of the zip", async () => {
+  const ws = tempDir();
+  dirs.push(ws);
+  mkdirSync(path.join(ws, "repo", ".git"), { recursive: true });
+  writeFileSync(path.join(ws, "repo", "main.ts"), "export {};");
+  writeFileSync(path.join(ws, "repo", ".env"), "TOKEN=fake-not-a-token");
+  writeFileSync(path.join(ws, "repo", "id_rsa"), "FAKE KEY");
+  writeFileSync(path.join(ws, "repo", ".git", "config"), "url = https://fake:fake@example.com/r.git");
+  const { calls, fetch } = capture();
+  await pushPath({
+    workspaceReal: ws,
+    token: "agm_secret",
+    path: "repo",
+    url: "https://agentes.test/api/machines/uploads/u3",
+    uploadId: "u3",
+    maxBytes: 1_000_000,
+    fetch,
+  });
+  const entries = readZip((calls[0] as Captured).body, { maxFiles: 10, maxBytes: 1_000_000 });
+  expect(entries.map((e) => e.path)).toEqual(["repo/main.ts"]);
+});
+
 test("push: limits, missing files, escapes and server errors", async () => {
   const ws = tempDir();
   const outside = tempDir("runner-outside-");

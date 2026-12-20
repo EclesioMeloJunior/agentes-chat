@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
 import { en, ptBR } from "@agenteschat/i18n";
 import {
+  accessInputOf,
   accessMatrix,
   BUILTIN_TOOL_INFO,
   BUILTIN_TOOLS,
@@ -14,6 +15,7 @@ import {
   getAgentAccess,
   grantKey,
   postPersonMessage,
+  replaceableGrants,
   resolveApps,
   setAgentAccess,
   setAgentScopes,
@@ -47,6 +49,18 @@ test("resolution: deny > tool allow > connector wildcard > scope > all", () => {
 });
 
 describe("agent access", () => {
+  test("the owner can disable personal tabs and keep the agent's own browser", async () => {
+    f = await setup();
+    const tree = await setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, {
+      ...none,
+      scopes: [{ connectionId: null, scope: "browser:use" }],
+      tools: { allow: [], deny: [{ connectionId: null, name: "personal_browser" }] },
+    });
+    const browser = tree.builtins.find((b) => b.scope === "browser:use");
+    expect(browser?.tools.find((t) => t.name === "personal_browser")?.state).toBe("denied");
+    expect(browser?.tools.find((t) => t.name === "browser_read")?.state).toBe("granted");
+  });
+
   async function withGithub() {
     const mcp = fakeGithubMcp();
     const deps: ConnectorDeps = { db: f.db, keyWrappers: [f.keyWrapper], publicUrl: "https://chat.example.com" };
@@ -198,6 +212,25 @@ describe("agent access", () => {
     expect(cells["builtin|list_issues"]).toBe("off");
     expect(cells["builtin|read_artifact"]).toBe("denied");
   });
+
+  test("a built-in grant the catalog no longer has stays when what the agent holds is saved back; a new one is refused", async () => {
+    f = await setup();
+    const retired = "retired:scope";
+    await f.db.insert(schema.agentScopes).values({ orgId: f.org.id, agentId: f.agent.id, scope: retired });
+    const held = await replaceableGrants(f.db, f.org.id, f.agent.id);
+    await setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, {
+      ...accessInputOf(held),
+      scopes: [...accessInputOf(held).scopes, { connectionId: null, scope: "drive:read" }],
+    });
+    await setAgentScopes(f.db, f.owner.id, f.org.id, f.agent.id, await replaceableGrants(f.db, f.org.id, f.agent.id));
+    const after = await replaceableGrants(f.db, f.org.id, f.agent.id);
+    expect(after.map((g) => g.scope)).toEqual(expect.arrayContaining([retired, "drive:read"]));
+    const fresh = { ...none, scopes: [{ connectionId: null, scope: "other:retired" }] };
+    await expect(setAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id, fresh)).rejects.toBeInstanceOf(ValidationError);
+    await expect(setAgentScopes(f.db, f.owner.id, f.org.id, f.agent.id, fresh.scopes)).rejects.toBeInstanceOf(
+      ValidationError,
+    );
+  });
 });
 
 test("write implies read for built-ins: issues:write lets the agent list its issues", async () => {
@@ -215,7 +248,10 @@ test("write implies read for built-ins: issues:write lets the agent list its iss
   const tree = await getAgentAccess(f.db, f.owner.id, f.org.id, f.agent.id);
   const issuesRead = tree.builtins.find((b) => b.scope === "issues:read");
   expect(issuesRead?.state).toBe("inherited");
-  expect(issuesRead?.tools.map((t) => [t.name, t.state])).toEqual([["list_issues", "inherited"]]);
+  expect(issuesRead?.tools.map((t) => [t.name, t.state])).toEqual([
+    ["list_issues", "inherited"],
+    ["list_issue_columns", "inherited"],
+  ]);
   expect(tree.builtins.find((b) => b.scope === "drive:read")?.tools.every((t) => t.state === "inherited")).toBe(true);
   expect(tree.builtins.find((b) => b.scope === "calendar:read")?.state).toBe("off");
 });

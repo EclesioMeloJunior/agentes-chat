@@ -1,5 +1,11 @@
 import { type RunAccount, type RunAccountSwitch, useAccountOrder } from "@agenteschat/client";
-import { accountCardFacts, accountInOrder, accountMark, accountTitle } from "@agenteschat/client/lib/ai-accounts";
+import {
+  accountCardFacts,
+  accountInOrder,
+  accountMark,
+  ownSignInRun,
+  runAccountName,
+} from "@agenteschat/client/lib/ai-accounts";
 import { PlanMeter, Popover, ProviderLogo, useHoverCard } from "@agenteschat/ui";
 import { Trans, useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
@@ -16,9 +22,9 @@ export function AccountRef({ account }: { account: RunAccount }) {
   const order = useAccountOrder(org.id);
   const card = useHoverCard(HOVER_OPEN_MS);
   const found = accountInOrder(order.data?.groups, account.id);
-  // The run stored the name it went by then, with its owner's for someone else's: the viewer's own reads as every
-  // app titles it now (its email, never the automatic "Claude 2").
-  const name = found?.account.mine ? accountTitle(t, found.account) : account.name;
+  const name = runAccountName(t, account, found);
+  // A computer's own sign-in has no account to show: its name alone.
+  if (ownSignInRun(account)) return <span className="channel-ref">{name}</span>;
   return (
     <Popover
       hover={card}
@@ -47,10 +53,11 @@ function AccountCardBody({ account }: { account: RunAccount }) {
   const { org } = useOrg();
   const order = useAccountOrder(org.id);
   const found = accountInOrder(order.data?.groups, account.id);
+  const name = runAccountName(t, account, found);
   if (!found) {
     return (
       <div className="profile-card__body">
-        <span className="profile-card__name">{account.name}</span>
+        <span className="profile-card__name">{name}</span>
         <p className="small muted channel-card__facts">
           {order.isPending ? t("channelRefs.loading") : t("accountRef.gone")}
         </p>
@@ -62,9 +69,9 @@ function AccountCardBody({ account }: { account: RunAccount }) {
     <div className="profile-card__body">
       <div className="channel-card__head">
         <ProviderLogo id={accountMark(a)} size="sm" />
-        <span className="profile-card__name">{accountTitle(t, a)}</span>
+        <span className="profile-card__name">{name}</span>
       </div>
-      <p className="small muted channel-card__facts">{accountCardFacts(t, a, found.computer).join(" · ")}</p>
+      <p className="small muted channel-card__facts">{accountCardFacts(t, a, found.computer, name).join(" · ")}</p>
       {a.usage && <PlanMeter compact usage={a.usage} text={planMeterText(t, i18n.language)} />}
     </div>
   );

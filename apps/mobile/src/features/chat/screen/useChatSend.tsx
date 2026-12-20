@@ -1,11 +1,11 @@
 import {
   type Agent,
-  type ArtifactDetail,
   type ArtifactRef,
   keys,
   type Message,
   type MessageMedia,
   newClientId,
+  outbox,
   sendHelpers,
   type useApi,
   useCreateMission,
@@ -16,7 +16,7 @@ import {
 import { type FoundKey, looksLikeApiKey, withoutApiKeys } from "@agenteschat/client/lib/api-key-text";
 import { canTalk } from "@agenteschat/client/lib/audience";
 import { draftKeyOf } from "@agenteschat/client/lib/composer-drafts";
-import { deviceFailure, errorText, sendFailureOf, sendNeedsEdit } from "@agenteschat/client/lib/errors";
+import { errorText, sendFailureOf, sendNeedsEdit, sendWaits } from "@agenteschat/client/lib/errors";
 import { offersEveryone } from "@agenteschat/client/lib/everyone";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "@agenteschat/client/lib/files";
 import { isMediaAlone, mediaTabsOf } from "@agenteschat/client/lib/media";
@@ -41,16 +41,13 @@ import { Directory, File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { useTranslation } from "react-i18next";
-import { Linking } from "react-native";
-import { reportError } from "@/lib/error-reports";
+import { Linking, Platform } from "react-native";
 import { voiceSetupSeen } from "@/lib/storage";
 import type { ComposerProps, SendHow, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { handKeyToConnectAi } from "../../ai/connect-flow";
 import { openConnectAi } from "../../ai/NoAiCard";
-import { isLocalMedia, LOCAL_FILES, type LocalFile, localFilesOf } from "../../files/local-files";
-import { rememberLocalCopy } from "../../files/source";
-import { uploadPart } from "../../files/upload-part";
+import { LOCAL_FILES, type LocalFile, localFilesOf, uploadMessageFiles, withSentFiles } from "../../files/local-files";
 import { chatHref } from "../../links/logic";
 import { LiveQuoteBar } from "../../live-files/talk/AboutLine";
 import { dropTalkAbout, useTalkAbout } from "../../live-files/talk/store";
@@ -65,6 +62,7 @@ import { discardVoice, retryVoice } from "../../voice/outbox";
 import { useSayVoiceRefusal } from "../../voice/useVoiceTake";
 import { VoiceSetupSheet } from "../../voice/VoiceSetupSheet";
 import { AttachmentStrip, MAX_PENDING, type PendingFile } from "../AttachmentStrip";
+import { useAttachLink } from "../attach/useAttachPanel";
 import { ChannelPicker } from "../ChannelPicker";
 import { KeyGuardSheet } from "../KeyGuardSheet";
 import { handKeyToVault } from "../key-guard";
@@ -73,6 +71,7 @@ import { MediaPickerSheet } from "../MediaPickerSheet";
 import { MentionPicker } from "../MentionPicker";
 import { newMissionHref } from "../new-mission";
 import { QuoteBar } from "../QuoteLine";
+import { uploadLocalFile } from "../send-files";
 import { datedBehind } from "../send-order";
 import { MissionSummaryView, PlusActions, type PlusPick } from "../sheets";
 import { lockedIn, TalkComposerHint } from "../TalkAsks";
@@ -81,6 +80,8 @@ import type { ChatData } from "./useChatData";
 
 /** How long a photo or file picker takes to cover the screen as it opens (ms). */
 const PICKER_COVERS_MS = 500;
+/** The "+" opens the attachment panel over the keyboard on iOS (`AttachPanel`); Android keeps its sheet. */
+const ATTACH_PANEL = Platform.OS === "ios";
 /**
  * A run in these takes a new message of its conversation into its work (the server steers it there): no second
  * "pensando…" for it. One waiting for an approval never does (the message gets a run of its own).
@@ -566,6 +567,8 @@ export function useChatSend({
   // send uploads them and sends everything as one message. A thumbnail dims while its upload runs; one that fails
   // stays, marked, and the caption comes back to the field, so nothing typed is lost.
   const [pending, setPending] = useState<PendingFile[]>([]);
+  // The "+"'s panel (iOS, `AttachPanel`): its photos fly into the field's thumbnails.
+  const attachLink = useAttachLink();
   // A picker is open or still handing its files over (a video being converted): a thumbnail says so in the field.
   const [preparing, setPreparing] = useState(false);
   // That thumbnail only once the picker covers the screen: set as the picker opened, it came up in the dock for the
@@ -598,17 +601,19 @@ export function useChatSend({
     },
     [qc, voiceTakeBack],
   );
-  const addPending = (all: Omit<PendingFile, "id" | "state">[]) => {
+  /** Puts files above the field; answers the ones that went in (none past the size limit, none past `MAX_PENDING`). */
+  const addPending = (all: Omit<PendingFile, "id" | "state">[]): PendingFile[] => {
     // Past the upload limit a file never goes: said as it is picked, not after a wait at send.
     const files = all.filter((f) => f.size === undefined || f.size <= MAX_UPLOAD_BYTES);
     if (files.length < all.length)
       toast({ title: t("errors.artifact.fileTooLarge", { max: MAX_UPLOAD_MB }), icon: "x" });
-    if (files.length === 0) return;
+    if (files.length === 0) return [];
     const at = Date.now();
     const picked = files.map((f, i): PendingFile => ({ ...f, id: `${at}-${i}-${f.uri}`, state: "waiting" }));
     if (pending.length + picked.length > MAX_PENDING)
       toast({ title: t("mobile.chat.attach.tooMany", { count: MAX_PENDING }), icon: "file" });
     setPending((now) => [...now, ...picked].slice(0, MAX_PENDING));
+    return picked.slice(0, Math.max(0, MAX_PENDING - pending.length));
   };
   const removePending = (id: string) => setPending((now) => now.filter((f) => f.id !== id));
   // A draft past the length limit goes as a text file instead, which agents open like any other.
@@ -619,19 +624,8 @@ export function useChatSend({
     file.write(text);
     addPending([{ uri: file.uri, name: file.name, type: "text/plain" }]);
   };
-  const uploadOne = async (file: LocalFile): Promise<ArtifactRef> => {
-    try {
-      const saved: ArtifactDetail = await api.artifacts.upload(orgId, uploadPart(file), {
-        channelId,
-        ...(threadId ? { threadId } : {}),
-      });
-      return { id: saved.id, version: saved.version, title: saved.title };
-    } catch (error) {
-      // A file this phone couldn't read or hand over; the server's refusals and the network's are no bug here.
-      if (deviceFailure(error)) reportError(error, { where: "attachment.upload", file_type: file.type });
-      throw error;
-    }
-  };
+  const uploadOne = (picked: LocalFile): Promise<ArtifactRef> =>
+    uploadLocalFile(api, qc, orgId, { channelId, threadId }, picked);
   /** Uploads what waits above the field; null when one failed (they stay, the failed ones marked). */
   const uploadPending = async (files: PendingFile[]): Promise<ArtifactRef[] | null> => {
     setPending((now) => now.map((f): PendingFile => ({ ...f, state: "sending" })));
@@ -697,38 +691,40 @@ export function useChatSend({
       return deliverFiles(local, how);
     });
   };
-  /** A just-sent message's files go up, then the message goes with them; one that can't turns it "Not sent". */
+  /**
+   * A just-sent message's files go up, then the message goes with them. Without a connection it waits in the outbox,
+   * with what went up kept, and goes from whatever screen is open once the connection is back (`readyLocalFiles`), in
+   * its place among what I sent; a refusal turns it "Not sent", with why.
+   */
   const deliverFiles = async (local: Message, how?: SendHow) => {
-    const files = localFilesOf(local.meta);
-    const results = await Promise.allSettled(files.map(uploadOne));
-    const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-    if (failed) {
-      qc.setQueryData<Message[]>(keys.messages(orgId, channelId), (list) =>
+    let refs: ArtifactRef[];
+    try {
+      refs = await uploadMessageFiles(qc, orgId, local, uploadOne);
+    } catch (error) {
+      const key = keys.messages(orgId, channelId);
+      const waits = sendWaits(error);
+      // Its copy as it is now: the files that went up are on it (`uploadMessageFiles`), and never go again.
+      if (waits) outbox.add(orgId, qc.getQueryData<Message[]>(key)?.find((m) => m.id === local.id) ?? local);
+      qc.setQueryData<Message[]>(key, (list) =>
         list?.map((m) =>
           m.local && m.clientId === local.clientId
-            ? { ...m, local: "failed" as const, sendFailure: sendFailureOf(failed.reason) }
+            ? { ...m, local: "failed" as const, sendFailure: waits ? undefined : sendFailureOf(error) }
             : m,
         ),
       );
-      // Why, when it is known (too large, the workspace's storage full, no connection…); else the plain line.
-      const said = errorText(t, failed.reason, i18n.language, { maxMb: MAX_UPLOAD_MB });
+      if (waits) return;
+      // Why, when it is known (too large, the workspace's storage full…); else the plain line.
+      const said = errorText(t, error, i18n.language, { maxMb: MAX_UPLOAD_MB });
       toast({ title: said !== t("common.unknownError") ? said : t("mobile.chat.uploadFailed"), icon: "x" });
       return;
     }
-    const refs = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-    // The phone's own copies stand in for the server's: the sent pictures never fade out and back in.
-    results.forEach((r, i) => {
-      const f = files[i];
-      if (r.status === "fulfilled" && f && isLocalMedia(f)) rememberLocalCopy(r.value.id, f.uri);
-    });
-    const meta = Object.fromEntries(Object.entries(local.meta ?? {}).filter(([k]) => k !== LOCAL_FILES));
     // Awaited (its answer or its failure, which marks the row): what waits behind it goes after it (`behindFiles`).
     await post
       .mutateAsync({
         body: local.body,
         clientId: local.clientId ?? newClientId(),
         threadId: local.threadId,
-        meta: { ...meta, artifacts: refs },
+        meta: withSentFiles(local.meta, refs),
         ...(how === "now" ? { steer: "now" as const } : {}),
       })
       .catch(() => undefined);
@@ -766,6 +762,10 @@ export function useChatSend({
     // Asked before the sheet opens, so its tiles never move under the thumb. Only whether there is one: reading it is
     // what makes iOS ask, at the tap on Paste.
     const paste = await Clipboard.hasImageAsync().catch(() => false);
+    if (ATTACH_PANEL) {
+      attachLink.open({ paste, media: mediaTabs.length > 0 });
+      return;
+    }
     sheet.open(<PlusActions media={mediaTabs.length > 0} paste={paste} onPick={(p) => void onPlus(p)} />);
   };
   const onPlus = async (pick: PlusPick) => {
@@ -786,6 +786,11 @@ export function useChatSend({
         return;
     }
     await new Promise<void>((done) => sheet.close(done));
+    // The message takes no more files: said before the camera or a picker opens, not after a choice made for nothing.
+    if (pending.length >= MAX_PENDING) {
+      toast({ title: t("mobile.chat.attach.tooMany", { count: MAX_PENDING }), icon: "file" });
+      return;
+    }
     switch (pick) {
       case "camera": {
         const perm = await ImagePicker.requestCameraPermissionsAsync();
@@ -843,10 +848,11 @@ export function useChatSend({
         return;
       }
       case "file": {
-        // A large file is copied before the picker answers: the same "preparing" thumbnail meanwhile.
-        const res = await whilePicking(() =>
-          DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: true }),
-        );
+        // Android copies a large file before its picker answers: the same "preparing" thumbnail meanwhile. iOS answers
+        // only as its picker goes away, a cancel included: the thumbnail set under it came up and went on every cancel,
+        // as if a file had been picked.
+        const pickFiles = () => DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true, multiple: true });
+        const res = Platform.OS === "ios" ? await pickFiles() : await whilePicking(pickFiles);
         if (!res.canceled)
           addPending(
             res.assets.map((a) => ({
@@ -869,6 +875,9 @@ export function useChatSend({
   const voiceFromField = useLatest(withVoice);
   const voiceAsk = useLatest(askVoice);
   const plusFromField = useLatest(openPlus);
+  // What the panel hands back: the photos it picked or took, and the picks that go on as the sheet's do.
+  const attachFromPanel = useLatest(addPending);
+  const pickFromPanel = useLatest((pick: PlusPick) => void onPlus(pick));
   // GIFs and stickers also beside the mic while the field is empty, where they can be sent: one tap from the field.
   const mediaFromField = useLatest(openMedia);
   const canSendMedia = mediaTabs.length > 0;
@@ -913,9 +922,9 @@ export function useChatSend({
   const composerAttachments = useMemo(
     () =>
       pending.length > 0 || preparing ? (
-        <AttachmentStrip files={pending} preparing={preparing} onRemove={removeFromStrip} />
+        <AttachmentStrip files={pending} preparing={preparing} onRemove={removeFromStrip} landing={attachLink} />
       ) : undefined,
-    [pending, preparing, removeFromStrip],
+    [pending, preparing, removeFromStrip, attachLink],
   );
   const everyoneOffered = offersEveryone(org, Boolean(dm));
   const mentionCard = useCallback<NonNullable<ComposerProps["mention"]>>(
@@ -938,6 +947,8 @@ export function useChatSend({
   const onFocusField = useCallback(() => sendIntent("focus"), [sendIntent]);
   return {
     afterVoice,
+    attachFromPanel,
+    attachLink,
     canAttach,
     captionBack,
     channelAgents,
@@ -958,6 +969,8 @@ export function useChatSend({
     openNewMission,
     openRemind,
     pending,
+    pickFromPanel,
+    plusAnchor: attachLink.plusAnchor,
     plusFromField,
     quote,
     quoteInsert,

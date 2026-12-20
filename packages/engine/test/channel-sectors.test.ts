@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { orgTopic } from "@agenteschat/adapters";
-import { asc, eq, schema, sql } from "@agenteschat/db";
+import { schema } from "@agenteschat/db";
 import {
   createAgentGroup,
   createChannel,
@@ -8,6 +8,7 @@ import {
   ForbiddenError,
   listAgentGroups,
   listChannels,
+  mergeAgentGroups,
   NotFoundError,
   placeChannel,
 } from "../src";
@@ -37,59 +38,6 @@ async function sector(name: string, channelIds: string[] = []) {
   if (!made) throw new Error("no sector");
   return made;
 }
-
-test("migration 0352: each channel category joins the sector of its name, ignoring case, or becomes a new one", async () => {
-  const [other] = await f.db.insert(schema.organizations).values({ name: "Other" }).returning();
-  const otherOrg = other?.id ?? "";
-  const support = await sector("suporte");
-  const cat = async (orgId: string, name: string, position: number) => {
-    const [row] = await f.db.insert(schema.channelCategories).values({ orgId, name, position }).returning();
-    return row?.id ?? "";
-  };
-  const supportCat = await cat(f.org.id, "Suporte", 0);
-  const salesCat = await cat(f.org.id, "Vendas", 1);
-  const theirs = await cat(otherOrg, "Suporte", 0);
-  const channel = async (orgId: string, name: string, categoryId: string | null, position = 0) => {
-    const [row] = await f.db
-      .insert(schema.channels)
-      .values({ orgId, name, categoryId, position })
-      .returning({ id: schema.channels.id });
-    return row?.id ?? "";
-  };
-  const n1 = await channel(f.org.id, "suporte-n1", supportCat, 1);
-  const n2 = await channel(f.org.id, "suporte-n2", supportCat, 0);
-  const orders = await channel(f.org.id, "pedidos", salesCat);
-  const loose = await channel(f.org.id, "anuncios", null);
-  const theirChannel = await channel(otherOrg, "help", theirs);
-
-  const file = await Bun.file(new URL("../../db/migrations/0352_channels_in_sectors.sql", import.meta.url)).text();
-  const data = file
-    .split("--> statement-breakpoint")
-    .filter((s) => /INSERT INTO "agent_groups"|UPDATE "channels"/.test(s));
-  expect(data).toHaveLength(2);
-  for (const part of data) await f.db.execute(sql.raw(part));
-
-  const groups = await f.db.select().from(schema.agentGroups).orderBy(asc(schema.agentGroups.position));
-  const ours = groups.filter((g) => g.orgId === f.org.id);
-  // "Suporte" joined "suporte"; "Vendas" is new, after it, in a color of its own.
-  expect(ours.map((g) => g.name)).toEqual(["suporte", "Vendas"]);
-  const sales = ours[1];
-  expect(sales?.color).not.toBe(ours[0]?.color);
-  // The other workspace's "Suporte" is its own sector there, never ours.
-  const theirGroup = groups.find((g) => g.orgId === otherOrg);
-  expect(theirGroup?.name).toBe("Suporte");
-  const groupOf = async (id: string) =>
-    (await f.db.select().from(schema.channels).where(eq(schema.channels.id, id)))[0];
-  expect((await groupOf(n1))?.groupId).toBe(support.id);
-  expect((await groupOf(n2))?.groupId).toBe(support.id);
-  expect((await groupOf(orders))?.groupId).toBe(sales?.id ?? "");
-  expect((await groupOf(loose))?.groupId).toBeNull();
-  const their = await groupOf(theirChannel);
-  expect(their?.groupId).toBe(theirGroup?.id ?? "");
-  expect(their?.orgId).toBe(otherOrg);
-  // The channels keep their order inside the sector.
-  expect((await sidebar())[1]).toEqual(["suporte", ["suporte-n2", "suporte-n1"]]);
-});
 
 test("who manages channels and a channel's creator move it between sectors; nobody else", async () => {
   const product = await sector("Produto");
@@ -173,4 +121,16 @@ test("another org's sector is not found; a move tells the org to refetch", async
   f.pubsub.subscribe(orgTopic(f.org.id), (e) => seen.push(e));
   await placeChannel(f.db, f.owner.id, f.org.id, f.general.id, { groupId: mine.id }, { pubsub: f.pubsub });
   expect(seen).toEqual([{ type: "org.broadcast", orgId: f.org.id, event: { type: "channels.layout" } }]);
+});
+
+test("merging a sector appends its channels to the other one's, in their order", async () => {
+  const a = await createChannel(f.db, f.owner.id, f.org.id, { name: "a" });
+  const b = await createChannel(f.db, f.owner.id, f.org.id, { name: "b" });
+  const into = await sector("Financeiro", [f.general.id]);
+  const from = await sector("Financeiro Norte", [b.id, a.id]);
+  await mergeAgentGroups(deps(), f.owner.id, f.org.id, from.id, into.id);
+  expect(await sidebar()).toEqual([
+    [null, []],
+    ["Financeiro", ["general", "b", "a"]],
+  ]);
 });

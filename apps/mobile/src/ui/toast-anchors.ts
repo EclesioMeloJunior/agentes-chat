@@ -5,9 +5,9 @@
 
 /**
  * What sits at the bottom of the screen, which Android's snackbar keeps over (Material 3 stacks it over the bottom bar,
- * a FAB and a docked bar). `height`: its top, in points over the window's bottom edge, with the keyboard down (a tab
- * root's: the navigation bar's 80 over the system's navigation inset, the work line on it; a FAB's: its own top over
- * all that). `ridesKeyboard`: it rises with the keyboard (a composer's dock), so the snackbar keeps over it there too;
+ * a work strip and a docked bar). `height`: its top, in points over the window's bottom edge, with the keyboard down (a tab
+ * root's: the navigation bar's 80 over the system's navigation inset, the work line on it).
+ * `ridesKeyboard`: it rises with the keyboard (a composer's dock), so the snackbar keeps over it there too;
  * otherwise the keyboard covers it and the snackbar keeps over the keyboard. `keyboardLift`: how much less than the
  * keyboard's height a riding one rises by, the `opened` offset of the `KeyboardStickyView` that carries it (what of it
  * drops behind the keys: a docked bar's home-indicator room); none, it rises by the keyboard's whole height (a
@@ -60,8 +60,7 @@ export const publishedAnchors = (): readonly ToastAnchor[] => published;
 /**
  * What Android's snackbar keeps its gap over, in points over the window's bottom edge: the system's navigation, the
  * keyboard while it is up, and each anchor where it stands now. So with the keyboard up a composer that rode up above
- * it counts, not a taller FAB the keyboard covers (a list's FAB and a conversation's composer side by side on a wide
- * screen). `keyboard` and `progress` are keyboard-controller's values: the height, negative while up, which edge to edge
+ * it counts, while the keyboard covers the tab bar. `keyboard` and `progress` are keyboard-controller's values: the height, negative while up, which edge to edge
  * already reaches from the window's bottom edge (the system's navigation is under it, never added to it), and how far
  * the keyboard has come in (0 to 1). A riding anchor stands where its sticky view carries it: its height, plus the
  * keyboard's less its `keyboardLift` in the share the keyboard has come in (`KeyboardStickyView`'s own offset rule,

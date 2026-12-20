@@ -1,17 +1,13 @@
 import type { TFunction } from "i18next";
-import type { CustomServer, CustomTool, ToolAccess, ToolDecision } from "../api/types";
+import type { CustomServer } from "../api/types";
 import { formatInt } from "./format";
 
 /**
  * Classification of a custom MCP server's tools ("O que {{name}} faz"). Each
  * tool is on or off, and when on it reads, writes, or always asks for
- * approval. Undecided tools start with the backend's suggestion (else: read
- * when the server says read-only, approval otherwise). Nothing is exposed
- * until an admin saves; tools that appear later stay hidden until decided.
+ * approval. Tools come in working at the backend's level (ADR 0016 addendum of
+ * 2026-12-09); a person changes any of them.
  */
-
-export const defaultAccess = (tool: Pick<CustomTool, "readOnlyHint">): ToolAccess =>
-  tool.readOnlyHint === true ? "read" : "approval";
 
 /** `list_tickets`, `github.list-tickets` → `List tickets`, `Github list tickets` (when the server gives no name). */
 export const humanize = (name: string) => {
@@ -23,40 +19,33 @@ export const humanize = (name: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-export interface ToolDraft {
-  name: string;
-  description: string;
-  label: string;
-  access: ToolAccess;
-  /** Off: never offered to agents. */
-  on: boolean;
-  /** Appeared after the last review. */
-  isNew: boolean;
-}
-
-export function draftFrom(server: CustomServer): ToolDraft[] {
-  return server.tools.map((t) => ({
-    name: t.name,
-    description: t.description,
-    label: t.label || humanize(t.name),
-    access: t.access && t.access !== "off" ? t.access : (t.suggestedAccess ?? defaultAccess(t)),
-    on: t.access !== "off",
-    isNew: t.access === null && server.reviewedAt !== null,
-  }));
-}
-
-/** The `PUT …/tools` body: each tool's decision. */
-export const decisionsOf = (drafts: ToolDraft[]): { name: string; access: ToolDecision; label: string }[] =>
-  drafts.map((d) => ({ name: d.name, access: d.on ? d.access : "off", label: d.label }));
-
-/** Tools waiting for a decision ("N ferramentas novas para revisar"). */
+/**
+ * Tools stored with no level: only rows from before tools came in with one, until the server's next listing gives
+ * them one (ADR 0016 addendum of 2026-12-09).
+ */
 export const toolsToReview = (server: CustomServer) => server.tools.filter((t) => t.access === null).length;
 
-/** What agents can see: tools of a reviewed server that are on. */
+/** What agents can see: the tools that are on. */
 export const exposedTools = (server: CustomServer) =>
-  server.reviewedAt ? server.tools.filter((t) => t.access !== null && t.access !== "off") : [];
+  server.tools.filter((t) => t.access !== null && t.access !== "off");
 
 export const isHttpsUrl = (v: string) => /^https:\/\/[^\s/]+/.test(v.trim());
+
+/**
+ * A git host's address as the server takes it: an https:// address, or a bare host it puts https:// before. No other
+ * scheme, and no user or password in it. The server is still the one that checks where it resolves.
+ */
+export const isGitHostAddress = (v: string) => {
+  const s = v.trim();
+  if (!s) return false;
+  const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : `https://${s}`;
+  try {
+    const url = new URL(withScheme);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+};
 
 /**
  * An address a custom MCP server may have: https://, or http:// for a self-hosted server whose operator listed that

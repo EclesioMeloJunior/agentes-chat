@@ -157,7 +157,6 @@ describe("Conversas with the strip and one list", () => {
   test("loading stands as the one section it will be; nothing yet invites the first conversation", () => {
     const loading = home.slice(home.indexOf("<SkeletonOver"), home.indexOf("</SkeletonOver>"));
     expect(loading).toContain('title={t("mobile.chats.recent")}');
-    expect(loading).toContain("<SkeletonList rows={6} />");
     expect(loading).not.toContain("count=");
     expect(home).toContain('place="chats"');
   });
@@ -210,13 +209,11 @@ describe("Conversas with the strip and one list", () => {
     expect(home).toContain('const moves = !collapsed.includes("pinned") && facts.face === "run" && live < LIVE_ROWS;');
   });
 
-  test("its words in both languages, and the per-kind sections' words gone", () => {
+  test("its words in both languages", () => {
     for (const keysOf of [featureKeysEn, featureKeysPtBR]) {
       expect(typeof keysOf.chats.favorites).toBe("string");
       expect(typeof keysOf.chats.recent).toBe("string");
       expect(typeof keysOf.chats.seeAll).toBe("string");
-      expect("section" in keysOf.chats).toBe(false);
-      expect("seeAll" in keysOf.categories).toBe(false);
     }
     expect(featureKeysPtBR.chats.favorites).toBe("Favoritos");
     expect(featureKeysPtBR.chats.recent).toBe("Recentes");

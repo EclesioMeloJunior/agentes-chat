@@ -192,8 +192,8 @@ export function NewIssueForm() {
             </GroupedFooter>
           ) : null}
         </View>
-        <View>
-          <GroupedHeader>{t("mobile.issues.form.details")}</GroupedHeader>
+        {/* Its facts under a list of their own, with no heading: each row names itself. */}
+        <View style={styles.details}>
           <GroupedList>
             {column ? (
               <GroupedRow icon="circle" label={t("issues.column")} sub={columnLabel(column)} subLines={0} />
@@ -238,4 +238,6 @@ export function NewIssueForm() {
 const styles = StyleSheet.create({
   // Under the page's own 4 pt top: the fields 8 under the bar, 12 apart.
   fields: { paddingTop: 4, gap: 12 },
+  // A header's room above the list, so it stands apart from the one over it.
+  details: { paddingTop: 12 },
 });

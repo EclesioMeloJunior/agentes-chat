@@ -78,6 +78,7 @@ export const CONNECTOR_BRANDS: Record<string, { file: string; color: string | nu
   meta: { file: "meta", color: "#0467DF" },
   klaviyo: { file: "klaviyo", color: null },
   millionsend: { file: "millionsend", color: null },
+  elevenlabs: { file: "elevenlabs", color: null },
   semrush: { file: "semrush", color: "#FF642D" },
   ahrefs: { file: "ahrefs", color: "#FF8800" },
   wix: { file: "wix", color: null },
@@ -98,9 +99,37 @@ export const CONNECTOR_BRANDS: Record<string, { file: string; color: string | nu
   reddit: { file: "reddit", color: "#FF4500" },
   whatsapp: { file: "whatsapp", color: "#25D366" },
   telegram: { file: "telegram", color: "#26A5E4" },
+  clarity: { file: "clarity", color: "#2563C9" },
   x: { file: "x", color: null },
   threads: { file: "threads", color: null },
   tiktok: { file: "tiktok", color: null },
+  descript: { file: "descript", color: "#F73B3B" },
+  runway: { file: "runway", color: null },
+  huggingface: { file: "huggingface", color: null },
+  apollo: { file: "apollo", color: null },
+  mailchimp: { file: "mailchimp", color: null },
+  perplexity: { file: "perplexity", color: "#1FB8CD" },
+  tavily: { file: "tavily", color: null },
+  exa: { file: "exa", color: "#1018EB" },
+  firecrawl: { file: "firecrawl", color: "#FA5D19" },
+  apify: { file: "apify", color: null },
+  context7: { file: "context7", color: null },
+  digitalocean: { file: "digitalocean", color: "#0080FF" },
+  render: { file: "render", color: null },
+  otter: { file: "otter", color: null },
+  readai: { file: "readai", color: "#4361EE" },
+  lucid: { file: "lucid", color: null },
+  egnyte: { file: "egnyte", color: "#00968F" },
+  cloudinary: { file: "cloudinary", color: "#3448C5" },
+  similarweb: { file: "similarweb", color: null },
+  customerio: { file: "customerio", color: null },
+  helpscout: { file: "helpscout", color: "#1292EE" },
+  gorgias: { file: "gorgias", color: null },
+  pylon: { file: "pylon", color: null },
+  ramp: { file: "ramp", color: null },
+  hex: { file: "hex", color: "#473982" },
+  clickhouse: { file: "clickhouse", color: null },
+  motherduck: { file: "motherduck", color: "#FF9538" },
   "meta-ads": { file: "meta", color: "#0467DF" },
 };
 
@@ -114,7 +143,7 @@ export interface ConnectorListingEntry {
    */
   kind: "catalog" | "remote_mcp";
   category: ConnectorCategory;
-  /** How it connects. A one-click server takes a key too, except one marked `cloudOAuthOnly`, on the Cloud. */
+  /** How it connects: a one-click server takes a key too, unless `oauthOnly` (or `cloudOAuthOnly`, on the Cloud). */
   auth: ("oauth" | "api_key")[];
   /** Signs in with OAuth here: our OAuth app, the vendor's MCP OAuth, or Composio's. */
   oauthConfigured: boolean;
@@ -131,6 +160,11 @@ export interface ConnectorListingEntry {
   address?: "optional" | "required";
   /** Connects through Composio (its page, its OAuth app): available only with `COMPOSIO_API_KEY` (ADR 0107). */
   via?: "composio";
+  /**
+   * Its vendor sends the sign-in back only to an app on the person's computer: it signs in through the desktop app
+   * (ADR 0299), on the web and in that app; the phone hands it to a computer.
+   */
+  viaComputer?: true;
   /** Where it connects, by the way this server picked (a `remote_mcp` entry's address). */
   serverUrl: string;
   /** Served by the web app: `/connectors/{file}.svg` (one color) or `/brands/{file}.svg` (its own colors); null for a monogram. */
@@ -145,12 +179,26 @@ const brand = (key: string) => {
   return { iconUrl: b ? `/${b.own ? "brands" : "connectors"}/${b.file}.svg` : null, brandColor: b?.color ?? null };
 };
 
+/** A connector's mark as the connectors store shows it: our catalog's by its id, a one-click preset's by its icon. */
+export const connectorMark = (id: string) => brand(MCP_PRESETS.find((p) => p.id === id)?.icon ?? id);
+
 /**
  * Whether this server offers our catalog connector: always, except one a one-click preset stands in for (Linear,
  * Sentry), which only with its OAuth app.
  */
 export const offersCatalog = (id: string, oauthApps: Record<string, unknown> = {}) =>
   !MCP_PRESETS.some((p) => p.id === id) || Boolean(CONNECTOR_CATALOG[id]?.oauth && oauthApps[id]);
+
+/**
+ * Whether connecting `id` here is a sign-in (as `startOAuth` and `connectCustomServer` start one): our catalog connector
+ * with this server's OAuth app or the server's own MCP OAuth, or a one-click preset standing in for it. False for one
+ * that takes only a key.
+ */
+export function signsInByOAuth(id: string, oauthApps: Record<string, unknown> = {}): boolean {
+  const def = CONNECTOR_CATALOG[id];
+  if (!def || !offersCatalog(id, oauthApps)) return MCP_PRESETS.some((p) => p.id === id);
+  return Boolean(def.oauth && oauthApps[id]) || (def.auth.includes("oauth") && !def.oauth);
+}
 
 /**
  * What this server's connectors store can connect: its OAuth apps (`connectorOAuthApps`), its mail paths and
@@ -167,13 +215,19 @@ export interface ServerCatalog {
 /**
  * The one way a preset connects here (ADR 0107 §1): the vendor's server when it connects today, else Composio when this
  * server is set up for it, else "Em breve" for a vendor that hasn't approved agentes.chat, else unavailable. A server
- * that takes only the workspace's own app (`ownAppOnly`) comes after Composio.
+ * that takes only the workspace's own app (`ownAppOnly`) or signs in only through the desktop app (`returnsToComputer`)
+ * comes after Composio, which needs neither.
  */
 function presetWay(p: McpPreset, composio: ComposioConnectors | null | undefined) {
   const viaComposio = p.composio ? composioToolkitUrl(p.composio.toolkit) : null;
-  const composioFirst = Boolean(p.ownAppOnly && viaComposio && composio);
+  const composioFirst = Boolean((p.ownAppOnly || p.returnsToComputer) && viaComposio && composio);
   if (!p.soon && p.serverUrl !== viaComposio && !composioFirst) {
-    return { serverUrl: p.serverUrl, available: true, soon: false };
+    return {
+      serverUrl: p.serverUrl,
+      available: true,
+      soon: false,
+      ...(p.returnsToComputer ? { viaComputer: true as const } : {}),
+    };
   }
   if (viaComposio && composio) {
     return { serverUrl: viaComposio, available: true, soon: false, via: "composio" as const };
@@ -232,7 +286,8 @@ export function connectorListing(server: ServerCatalog): ConnectorListingEntry[]
       kind: "remote_mcp",
       category: p.category,
       // A service through Composio signs in there; a vendor's own server takes a key too.
-      auth: way.via === "composio" || (p.cloudOAuthOnly && server.cloud) ? ["oauth"] : ["oauth", "api_key"],
+      auth:
+        way.via === "composio" || p.oauthOnly || (p.cloudOAuthOnly && server.cloud) ? ["oauth"] : ["oauth", "api_key"],
       oauthConfigured: true,
       ...way,
       ...brand(p.icon),

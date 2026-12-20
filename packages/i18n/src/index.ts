@@ -68,3 +68,19 @@ export function serverText(code: AppLocale, key: string, vars: Record<string, st
   }
   return key;
 }
+
+/**
+ * `serverText` called the way the apps call their translator, for code of theirs the server runs to say the same
+ * words: `(key, { ...values, defaultValue })`. A key no language has answers `defaultValue` when one is given, else the
+ * key itself, as the apps' translator does.
+ */
+export const serverTranslator =
+  (code: AppLocale) =>
+  (key: string, options: Record<string, unknown> = {}): string => {
+    const { defaultValue, ...values } = options;
+    const vars = Object.fromEntries(
+      Object.entries(values).flatMap(([name, value]) => (value == null ? [] : [[name, String(value)]])),
+    );
+    const said = serverText(code, key, vars);
+    return said === key && typeof defaultValue === "string" ? defaultValue : said;
+  };

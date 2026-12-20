@@ -63,7 +63,7 @@ function NameDialog({
   const [label, setLabel] = useState(initial);
   const ok = label.trim() !== "";
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={title} closeLabel={t("common.close")} width={440}>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={title} closeLabel={t("common.close")} size="sm">
       <form
         style={{ display: "contents" }}
         onSubmit={(e) => {
@@ -246,7 +246,7 @@ export function WhatsAppPanel() {
         title={t("whatsApp.remove.title")}
         description={t("whatsApp.remove.text")}
         closeLabel={t("common.close")}
-        width={440}
+        size="sm"
       >
         <DialogFooter>
           <Button onClick={() => setUnlinking(null)}>{t("common.cancel")}</Button>

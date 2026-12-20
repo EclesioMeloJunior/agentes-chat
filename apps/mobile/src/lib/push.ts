@@ -83,6 +83,24 @@ export async function ensureAndroidChannel(name: string, description: string) {
   }).catch(() => {});
 }
 
+/**
+ * Android's channel for a call that rings (ADR 0297): the highest importance, with the system's sound, so it shows over
+ * what is on screen. The server names it on a ringing call's push.
+ */
+export const CALLS_CHANNEL = "calls";
+
+export async function ensureCallsChannel(name: string, description: string) {
+  if (Platform.OS !== "android") return;
+  await Notifications.setNotificationChannelAsync(CALLS_CHANNEL, {
+    name,
+    description,
+    importance: Notifications.AndroidImportance.MAX,
+    sound: "default",
+    vibrationPattern: [0, 400, 300, 400],
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+  }).catch(() => {});
+}
+
 export type PushPermission = "granted" | "denied" | "undetermined";
 
 export async function pushPermission(): Promise<PushPermission> {

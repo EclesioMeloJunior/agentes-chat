@@ -21,6 +21,8 @@ export interface ExecRequest {
   vault?: Extract<MachineRequest, { op: "exec" }>["vault"];
   /** What the computer's Activity says it ran, in place of the command line. */
   label?: string;
+  /** Bytes the computer keeps per stream (head and tail), when the caller reads less than its default. */
+  maxOutputBytes?: number;
 }
 
 export interface ExecResult {
@@ -59,6 +61,9 @@ export interface PullSource {
   signal?: AbortSignal;
 }
 
+/** What `searchFiles` asks the computer: `search` without the op and the agent. */
+export type SearchRequest = Omit<Extract<MachineRequest, { op: "search" }>, "op" | "agent">;
+
 /** What a computer sent: the uploaded name (`report.pdf`, or `folder.zip`), size, SHA-256 (hex) and type. */
 export type PushReceipt = MachineReplies["push"];
 
@@ -80,6 +85,8 @@ export interface ComputerChannel {
   /** Null when the file doesn't exist. */
   readFile(id: string, path: string): Promise<Uint8Array | null>;
   listFiles(id: string, path: string, depth?: number): Promise<SandboxFile[]>;
+  /** Lines matching a pattern in the files under `path`, found on the computer with `readFile`'s checks on each. */
+  searchFiles(id: string, request: SearchRequest): Promise<MachineReplies["search"]>;
   /** The computer sends a file (a folder: zipped) straight to `target`, so the bytes never pass through the model. */
   pushFile(id: string, path: string, target: PushTarget): Promise<PushReceipt>;
   /** The computer fetches a stored file to `path` itself, for what `writeFile` can't carry. */

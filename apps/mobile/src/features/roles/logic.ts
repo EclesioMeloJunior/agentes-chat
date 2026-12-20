@@ -78,18 +78,6 @@ export function reachLine(t: TFunction, role: OrgRole, everyone: OrgRole | undef
   return base ? t("mobile.roles.reach.baseNone") : t("mobile.roles.reach.none");
 }
 
-/** The glance under a cargo's name: its people, then what it adds ("3 pessoas · +3 permissões · +2 canais"). */
-export function glanceLine(
-  t: TFunction,
-  role: OrgRole,
-  everyone: OrgRole | undefined,
-  areas: OrgRoles["areas"],
-  people: number,
-) {
-  const who = people > 0 ? t("rolesPage.people", { count: people }) : t("mobile.roles.nobody");
-  return `${who}${SEP}${reachLine(t, role, everyone, areas)}`;
-}
-
 /** The values beside Permissões, Canais and Agentes on a cargo's page: "+3" (Todos': "7"), nothing at zero. */
 export function tabValues(t: TFunction, role: OrgRole, everyone: OrgRole | undefined, areas: OrgRoles["areas"]) {
   const r = reachOf(role, everyone, areas);
@@ -312,7 +300,7 @@ export function peopleNames(t: TFunction, people: readonly Pick<Person, "userId"
 
 /**
  * The live line under "Quem pode": who loses it ("Deixam de poder: Carla, Diego e mais 3."), "Todo mundo passa a
- * poder." when everyone gets it, else "Ninguém perde."; for the computers what Todos goes to first.
+ * poder." when everyone gets it, nothing when nobody loses it; for the computers what Todos goes to first.
  */
 export function whoCanLines(
   t: TFunction,
@@ -334,8 +322,6 @@ export function whoCanLines(
     );
   if (losing.length > 0) lines.push(t("mobile.roles.losing", { names: peopleNames(t, losing, meId) }));
   else if (who.mode === "everyone" && gaining.length > 0) lines.push(t("mobile.roles.everyoneGets"));
-  else lines.push(t("mobile.roles.nobodyLoses"));
-  lines.push(t("mobile.roles.ownersAlways"));
   return lines;
 }
 
@@ -426,7 +412,7 @@ export const whoSeesInput = (w: WhoSees) =>
 
 /**
  * The live line under "Quem vê": who leaves the channel, who stops seeing it ("Quem já está continua. Deixam de ver:
- * Carla e mais 2."), "Todo o histórico fica aberto para o workspace." when it opens, else "Ninguém perde.".
+ * Carla e mais 2."), "Todo o histórico fica aberto para o workspace." when it opens, else nothing.
  */
 export function whoSeesLines(
   t: TFunction,
@@ -439,7 +425,7 @@ export function whoSeesLines(
 ) {
   const input = whoSeesInput(next);
   if (input.visibility === "public")
-    return channel.visibility === "public" ? [t("mobile.roles.nobodyLoses")] : [t("mobile.roles.channels.openAllText")];
+    return channel.visibility === "public" ? [] : [t("mobile.roles.channels.openAllText")];
   const { leave, unsee } = channelLeavers(
     channel,
     { visibility: input.visibility ?? channel.visibility, audienceRoleIds: input.audienceRoleIds ?? [] },
@@ -451,7 +437,7 @@ export function whoSeesLines(
   if (leave.length > 0)
     lines.push(t("mobile.roles.channels.leave", { count: leave.length, names: peopleNames(t, leave, meId) }));
   if (unsee.length > 0) lines.push(t("mobile.roles.channels.unsee", { names: peopleNames(t, unsee, meId) }));
-  return lines.length ? lines : [t("mobile.roles.nobodyLoses")];
+  return lines;
 }
 
 /** Whether a channel's name has every word of a search, typed with its "#" or not. */
@@ -564,7 +550,7 @@ export const audienceValid = (a: AgentAudience, agent: Pick<Agent, "ownerUserId"
   a.mode === "everyone" ||
   (a.mode === "owner" ? hasAgentOwner(agent) : a.userIds.length + (a.roleIds?.length ?? 0) > 0);
 
-/** Who stops talking to the agent with `next` ("Deixam de falar com Max: Carla e mais 2."), or "Ninguém perde.". */
+/** Who stops talking to the agent with `next` ("Deixam de falar com Max: Carla e mais 2."), or nothing. */
 export function agentLosingLine(
   t: TFunction,
   agent: Agent,
@@ -578,7 +564,7 @@ export function agentLosingLine(
   );
   return losing.length
     ? t("mobile.roles.agents.losing", { agent: agent.name, names: peopleNames(t, losing, meId) })
-    : t("mobile.roles.nobodyLoses");
+    : null;
 }
 
 /** Whether neither Todos nor this cargo lets its people talk to agents: the Agentes tab says so first. */

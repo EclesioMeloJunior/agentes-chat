@@ -10,6 +10,8 @@ import {
   GITHUB_GUIDANCE,
   grantScopes,
   postPersonMessage,
+  SAY_HOW_CHECKED,
+  SHOW_VISUAL_CHANGES,
   setAgentScopes,
   summarizeGrants,
 } from "../src";
@@ -126,4 +128,15 @@ test("GitHub work goes through the connector and the git proxy, never the person
   expect(describeCapabilities([{ name: "run_code", description: "x", scope: "sandbox:run" }])).not.toContain(
     GITHUB_GUIDANCE,
   );
+});
+
+test("evidence lines come only with the tools they speak of: how a change was checked, pictures of what people see", () => {
+  const with_ = (name: string) => describeCapabilities([{ name, description: "x", scope: "" }]);
+  expect(with_("run_code")).toContain(SAY_HOW_CHECKED);
+  expect(with_("browser_screenshot")).toContain(SHOW_VISUAL_CHANGES);
+  expect(with_("desktop_screenshot")).toContain(SHOW_VISUAL_CHANGES);
+  const plain = with_("read_artifact");
+  expect(plain).not.toContain(SAY_HOW_CHECKED);
+  expect(plain).not.toContain(SHOW_VISUAL_CHANGES);
+  expect(SHOW_VISUAL_CHANGES).toContain("before you change it");
 });

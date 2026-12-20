@@ -9,7 +9,7 @@
  */
 
 import type { KeepRunning, LocalServerStatus } from "./local-server";
-import type { MacPermission } from "./permissions";
+import { MAC_PERMISSIONS, type MacPermission } from "./permissions";
 import type { Platform } from "./platform";
 import { isPaired, type TrayInput } from "./tray";
 
@@ -251,8 +251,15 @@ export function essentialsOf(input: EssentialsInput): Essential[] {
   return list;
 }
 
-/** Off and on by default: what "N things need you" counts, and what turns the tray to `attention`. */
-export const needsYou = (list: readonly Essential[]) => list.filter((e) => e.state === "off" && !e.optional).length;
+/**
+ * Off and on by default: what "N things need you" counts everywhere, and what turns the tray to `attention`. The macOS
+ * permissions count once, as their one row in This Mac's settings with its one Allow.
+ */
+export function needsYou(list: readonly Essential[]) {
+  const off = list.filter((e) => e.state === "off" && !e.optional);
+  const perms = off.filter((e) => (MAC_PERMISSIONS as readonly string[]).includes(e.id)).length;
+  return off.length - Math.max(0, perms - 1);
+}
 
 /**
  * Whether an essential that is off fell by itself (macOS took a permission back, reach or a backup failed, the server

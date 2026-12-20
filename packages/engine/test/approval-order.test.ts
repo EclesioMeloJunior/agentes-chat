@@ -196,3 +196,42 @@ test("the run before it stopped: the later approved action goes", async () => {
   expect((await row(first.id))?.status).toBe("canceled");
   expect(sent).toEqual(["Segunda"]);
 });
+
+test("three actions asked together, one refused: one card, the other two run, and the agent reads all three", async () => {
+  sent.length = 0;
+  prompts.length = 0;
+  f = await setup({
+    toolSources: [mail],
+    reply: (req, call) => {
+      prompts.push(JSON.stringify(req));
+      if (call === 1) {
+        return {
+          chunks: ["Três respostas prontas."],
+          toolUses: [reply(FIRST, "Primeira"), reply(SECOND, "Segunda"), reply(THIRD, "Terceira")],
+        };
+      }
+      return { chunks: ["Feito."] };
+    },
+  });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "@dev responde os três feedbacks",
+  });
+  await drainOutbox(f.db, f.handlers);
+  const rows = await f.db.select().from(schema.approvals).orderBy(asc(schema.approvals.createdAt));
+  expect(rows).toHaveLength(3);
+  const [first, second, third] = rows as [(typeof rows)[0], (typeof rows)[0], (typeof rows)[0]];
+  expect(new Set(rows.map((r) => r.messageId)).size).toBe(1);
+  expect(new Set(rows.map((r) => r.runId)).size).toBe(1);
+
+  await decide(second.id, "refuse");
+  await drainOutbox(f.db, f.handlers);
+  await decide(first.id, "approve");
+  await decide(third.id, "approve");
+  await drainOutbox(f.db, f.handlers);
+  expect(sent).toEqual(["Primeira", "Terceira"]);
+  expect(await runStatus(first.runId)).toBe("done");
+  const resumed = prompts.at(-1) ?? "";
+  expect(resumed).toContain("Primeira");
+  expect(resumed).toContain("Terceira");
+  expect(resumed).toMatch(/refused/i);
+});

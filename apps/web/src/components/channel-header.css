@@ -1,9 +1,18 @@
-/* A channel's header (ChannelHeader.tsx): the name, then icon buttons of one size and the search field. */
+/* A channel's header (ChannelHeader.tsx): the name, which opens the channel's menu, then the search and the column's
+   toggle, icon buttons of one size. */
 .channel__header:has(.channel__head-text) {
   flex-wrap: nowrap;
   min-height: 56px;
   padding-top: 8px;
   padding-bottom: 8px;
+}
+/* A conversation's own header, a channel's or a DM's, stands as tall in both (a DM's face and its line, the glyphs with
+   12 over and under them), so moving between them never moves the conversation, and the column's header beside it
+   (`SideHead`) keeps one height. A panel's header (`.thread-head`) keeps its own. */
+@media (min-width: 761px) {
+  .shell__main--chat > .channel__header:not(.thread-head) {
+    min-height: calc(var(--control-h-md) + 2 * var(--space-3));
+  }
 }
 /* A channel's or a DM's name and the header's glyphs (`.channel__acts`) are an action line: the glyphs share the
    name's row while the name keeps one line there, else they go under it as one group. Glyphs beside a name and its
@@ -26,13 +35,46 @@
   flex: 0 1 auto;
   min-width: 0;
   display: flex;
+}
+/* The name is its menu's trigger: the # and the name as they read, a chevron after them on the name's first line, and
+   the plate of the header's glyphs around them on hover and while the menu is open. It holds the 3 over and under the
+   name, and reaches 8 past the # and the chevron into the line's room, so nothing moves. */
+.channel__name-menu {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
   align-items: flex-start;
   gap: 6px;
-  padding-block: 3px;
+  margin-inline: calc(-1 * var(--space-2));
+  padding: 3px var(--space-2);
+  border: 0;
+  border-radius: var(--control-r-sm);
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
 }
-.channel__head-text .channel__title > span {
+.channel__name-menu > span {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.channel__name-menu:hover,
+.channel__name-menu[aria-expanded="true"] {
+  background: var(--plate);
+}
+html:not([data-pointer]) .channel__name-menu:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.channel__name-menu > .channel__name-caret {
+  flex: none;
+  color: var(--faint);
+  translate: 0 calc(12px - var(--cap-mid) - 50%);
+}
+.channel__name-menu:is(:hover, [aria-expanded="true"]) > .channel__name-caret {
+  color: var(--ink);
 }
 /* On the capitals of the name's first line (24px), as an `.ac-iconline` lead: a name that wraps keeps its # there. */
 .channel__title-hash.ac-icon {
@@ -55,10 +97,15 @@
   content: "";
   height: 30px;
 }
+/* Its one line decides whether it fits (its size), and on the hidden line it takes the box's width, cut there instead
+   of running past the box's edge: that "…" never shows, only a topic that fits whole does. */
 .channel__head-text .channel__topic > span {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   line-height: 30px;
   white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--muted);
 }
 /* The header's glyphs: 32 boxes 8 apart at every width, the last one's ink on the header's padding line. */
@@ -87,10 +134,6 @@
 }
 .channel__acts > .channel__icon.ac-btn:last-child {
   margin-right: calc((20px - var(--control-h-sm)) / 2);
-}
-.channel__icon.ac-btn {
-  background: none;
-  box-shadow: none;
 }
 .channel__icon.ac-btn:hover,
 .channel__icon.ac-btn:active,
@@ -168,9 +211,7 @@ html:not([data-pointer]) .channel__icon.ac-btn:focus-visible {
 }
 .channel__search .search-box__field:focus-within {
   background: var(--field-bg);
-  box-shadow:
-    inset 0 0 0 1px var(--field-line),
-    var(--focus-ring);
+  box-shadow: var(--field-inset), var(--focus-ring);
 }
 .channel__search .search-box__icon {
   left: 10px;
@@ -212,6 +253,16 @@ html:not([data-pointer]) .channel__icon.ac-btn:focus-visible {
   .channel__line {
     column-gap: var(--space-2);
   }
+  /* A channel's glyphs stay on the name's first row, as a phone's title bar keeps its buttons: a long name wraps in the
+     room they leave, never sending them to a row of their own under it. On the toggle's middle, as the name's first
+     line is. A DM keeps the action line: its face and name beside its glyphs would be left a letter a line. */
+  .channel__line:has(> .channel__head-text) {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .channel__line > .channel__head-text + .channel__acts {
+    margin-top: calc((var(--control-h-md) - var(--control-h-sm)) / 2);
+  }
   /* The name alone, as Discord's app has it. */
   .channel__head-text .channel__topic {
     display: none;
@@ -220,14 +271,8 @@ html:not([data-pointer]) .channel__icon.ac-btn:focus-visible {
     width: 18px;
     height: 18px;
   }
-  /* Threads, pins and the settings move to the members sheet's head (the cog stays when there's no sheet to open); the
-     search takes the whole screen, from its icon, a DM's too. */
-  .channel__acts > .channel__threads,
-  .channel__acts > .channel__pin,
+  /* The search takes the whole screen, from its icon, a DM's too. */
   .channel__acts > .channel__search {
-    display: none;
-  }
-  .channel__acts:has(.channel__members-toggle) > .channel__cog {
     display: none;
   }
   .search-sheet {

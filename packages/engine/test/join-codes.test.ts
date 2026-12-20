@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createFakeEmailSender, createMemoryRateLimiter, type EmailSender } from "@agenteschat/adapters";
-import { eq, inArray, schema } from "@agenteschat/db";
+import {
+  createFakeEmailSender,
+  createMemoryRateLimiter,
+  createPostgresRateLimiter,
+  type EmailSender,
+} from "@agenteschat/adapters";
+import { eq, inArray, schema, sql } from "@agenteschat/db";
 import {
   approveJoinRequest,
   askToJoin,
@@ -415,10 +420,10 @@ describe("approving a proven request", () => {
     await drainOutbox(fx().db, fx().handlers);
 
     const list = await listWaitingJoinRequests(fx().db, fx().owner.id, fx().org.id, NOW);
-    expect(list.map((r) => [r.email, r.verified, r.confirmed])).toEqual([
-      ["bia@example.com", true, true],
-      ["rui@example.com", true, false],
-      ["eva@example.com", false, false],
+    expect(list.map((r) => [r.email, r.verified])).toEqual([
+      ["bia@example.com", true],
+      ["rui@example.com", true],
+      ["eva@example.com", false],
     ]);
     const approve = (email: string) =>
       approveJoinRequest(
@@ -454,7 +459,7 @@ describe("approving a proven request", () => {
         expiresAt: at(DAY),
       });
     const [row] = await listWaitingJoinRequests(fx().db, fx().owner.id, fx().org.id, NOW);
-    expect(row).toMatchObject({ email: "gil@example.com", verified: true, confirmed: true });
+    expect(row).toMatchObject({ email: "gil@example.com", verified: true });
     expect(await approveJoinRequest(deps(), PUBLIC, fx().owner.id, fx().org.id, row?.id ?? "", [], NOW)).toEqual({
       outcome: "joined",
     });
@@ -527,4 +532,60 @@ describe("the code's email", () => {
     expect(left.map((r) => r.key)).not.toContain("email:join-code:stray");
     expect(left.map((r) => r.key)).toContain("email:k-other");
   });
+});
+
+describe("codes on a full pool", () => {
+  // PGlite is one connection: a limit counted in Postgres while a transaction holds the pool would never return.
+  test("sends and asks at once, with every limit in Postgres, each complete", async () => {
+    const token = await start();
+    const pg = createPostgresRateLimiter(fx().db);
+    try {
+      const emails = Array.from({ length: 5 }, (_, i) => `ana${i}@example.com`);
+      const sent = await Promise.all(
+        emails.map((email) =>
+          sendJoinCode({ ...deps(), rateLimiter: pg }, PUBLIC, { token, user: null, email, from: "198.51.100.7" }, NOW),
+        ),
+      );
+      expect(sent.map((s) => s.email)).toEqual(emails);
+      const mail = await codeEmails();
+      const asked = await Promise.all(
+        emails.map((email) =>
+          askToJoin(
+            { ...deps(), rateLimiter: pg },
+            PUBLIC,
+            {
+              token,
+              user: null,
+              name: "Ana Souza",
+              email,
+              proofNeeded: true,
+              code: mail.find((m) => m.to[0] === email)?.code,
+            },
+            NOW,
+          ),
+        ),
+      );
+      expect(asked.map((a) => a.created)).toEqual(emails.map(() => true));
+    } finally {
+      pg.stop();
+    }
+  });
+
+  // Locks between connections: a real server only (`TEST_DATABASE_URL`).
+  test.skipIf(!process.env.TEST_DATABASE_URL)(
+    "a send while another holds the mailbox is refused, not queued",
+    async () => {
+      const token = await start();
+      const key = `join-codes:${fx().org.id}:${sha256(mailboxOf("lia@example.com"))}`;
+      await fx().db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${key}))`);
+        const refused = await send(token, "lia@example.com").then(
+          () => "ok",
+          (e: { code?: string }) => e.code,
+        );
+        expect(refused).toBe("rate_limited");
+      });
+      expect(await send(token, "lia@example.com")).toMatch(/^\d{6}$/);
+    },
+  );
 });

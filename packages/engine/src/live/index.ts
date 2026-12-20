@@ -56,7 +56,7 @@ export {
   markWords,
   openFileConversation,
 } from "./conversation";
-export { createLiveFile } from "./create";
+export { createLiveFile, createTableSpreadsheet } from "./create";
 export {
   createLiveDocs,
   INLINE_BYTES,
@@ -114,7 +114,16 @@ export {
   type LiveJobDeps,
   liveJobHandlers,
 } from "./jobs";
-export { isMediaKind, isTalkKind, MEDIA_KINDS, type MediaKind, mediaOfType, type TalkKind, talkKindOf } from "./media";
+export {
+  isMediaKind,
+  isTalkKind,
+  MEDIA_KINDS,
+  type MediaKind,
+  mediaOfFile,
+  mediaOfType,
+  type TalkKind,
+  talkKindOf,
+} from "./media";
 export {
   exportLive,
   type LiveExportFormat,

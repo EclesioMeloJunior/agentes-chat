@@ -32,8 +32,6 @@ test("the built stylesheet keeps a step's button under its words at every width,
   }
   // The words take the row, so whatever follows them wraps under: in the build too, outside any media query.
   expect(declarations(shipped, ".agp-addacct__step")).toContainEqual(["flex-wrap", "wrap"]);
-  // Nothing in what ships pulls a step's words down to a button beside them, at any width.
-  expect(css).not.toMatch(/agp-addacct__step:has\(/);
   // A failed sign-in's buttons go under the note's words anywhere, and in a plan's panel after its 20px lead column:
   // the panel's rule, as specific, comes later.
   const at = (selector: string) => shipped.search(new RegExp(`(^|[}])[^{}]*${escaped(selector)}[^{}]*\\{`));

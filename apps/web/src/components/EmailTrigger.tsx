@@ -9,6 +9,7 @@ import type { TFunction } from "i18next";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { AddressList } from "@/components/AddressList";
+import { AppStoreLink } from "@/components/app-store-context";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
 
@@ -77,13 +78,7 @@ export function EmailTriggerFields({
         <Icon name="mail" size={16} />
         <span>
           {t("mail.routine.noMailbox")}{" "}
-          <Link
-            className="ac-link"
-            to="/org/$orgId/settings/$section"
-            params={{ orgId: org.id, section: "connectors" }}
-          >
-            {t("mail.routine.openConnectors")}
-          </Link>
+          <AppStoreLink className="ac-link">{t("mail.routine.openConnectors")}</AppStoreLink>
         </span>
       </p>
     );

@@ -14,7 +14,7 @@ import { LoadFailed } from "../shared/FirstUse";
 import { useOrgId } from "../shared/hooks";
 import { PromptForm } from "../shared/PromptForm";
 import { successHaptic, Tile } from "../shared/parts";
-import { useSheet } from "../shared/SheetHost";
+import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 
 /** A section's channels, for the line under it ("#bugs, #tech, #deploys"). */
 function channelLine(channels: readonly Channel[], ids: readonly string[], except: string) {
@@ -32,6 +32,14 @@ function channelLine(channels: readonly Channel[], ids: readonly string[], excep
  * up or down. Each person's own: nobody else's list changes.
  */
 export function PickSectorScreen({ channelId }: { channelId: string }) {
+  return (
+    <SheetHostProvider>
+      <PickSector channelId={channelId} />
+    </SheetHostProvider>
+  );
+}
+
+function PickSector({ channelId }: { channelId: string }) {
   const { t } = useTranslation();
   const orgId = useOrgId();
   const sheet = useSheet();

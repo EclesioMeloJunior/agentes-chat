@@ -44,7 +44,7 @@ export function SheetPage({ detail }: { detail: ArtifactDetail }) {
   if (!table && (preview.isError || (preview.data && preview.data.kind !== "workbook")))
     return <Failed onRetry={() => void preview.refetch()} />;
   if (!workbook) return <GridBones />;
-  return <WorkbookView workbook={workbook} footer={table ? null : <EditAs detail={detail} view="sheet" />} />;
+  return <WorkbookView workbook={workbook} footer={<EditAs detail={detail} view="sheet" />} />;
 }
 
 /** An uploaded deck (`pptx`), its slides one under the other at the screen's width, read-only. */
@@ -112,8 +112,9 @@ export function deckSketches(deck: DeckData): SketchSlide[] {
 }
 
 /**
- * Under an upload: what it is ("Arquivo do Excel") and the way to work on it here ("Editar como planilha"), which makes
- * a copy beside it and opens that; the upload stays as it is. Only for whoever may add files.
+ * Under an upload or an old table: what it is ("Arquivo do Excel", "Tabela") and the way to work on it here ("Editar
+ * como planilha"), which makes a copy beside it and opens that; the original stays as it is. Only for whoever may add
+ * files.
  */
 export function EditAs({ detail, view }: { detail: ArtifactDetail; view: OfficeView }) {
   const { t } = useTranslation();
@@ -134,7 +135,7 @@ export function EditAs({ detail, view }: { detail: ArtifactDetail; view: OfficeV
   return (
     <View style={[styles.bar, { backgroundColor: c.bg, borderTopColor: c.line2 }]}>
       <Text variant="footnote" tone="faint" numberOfLines={2} style={styles.what}>
-        {t(`live.office.kind.${kind}`)}
+        {detail.content.kind === "table" ? t("artifacts.kind.table") : t(`live.office.kind.${kind}`)}
       </Text>
       {can(org, "upload_files") && detail.inDrive !== false ? (
         // On the words' first line, centred on its middle, when they wrap to two.

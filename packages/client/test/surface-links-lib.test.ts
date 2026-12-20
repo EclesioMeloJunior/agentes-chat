@@ -7,17 +7,20 @@ import { applyUnreadEvent } from "../src/api/queries";
 import type { SurfaceLink, SurfaceLinks } from "../src/api/types";
 import { ApiError } from "../src/index";
 import { errorText } from "../src/lib/errors";
-import { rightHandName } from "../src/lib/right-hand";
+import { outsideQuotesOf } from "../src/lib/reply";
+import { type RightHandSentence, rightHandName, rightHandSays } from "../src/lib/right-hand";
 import {
   CODE_TTL_MS,
   codeDeadline,
+  linkConfirmReady,
+  linkDigits,
   newlyLinked,
-  PIN_SHAPE,
-  pinChosen,
-  pinDigits,
-  pinMismatch,
+  surfaceReturnLine,
   surfaceRowOf,
+  surfacesOf,
   surfaceViaName,
+  surfaceWorkspaceChoice,
+  surfaceWorkspacesOf,
 } from "../src/lib/surface-links";
 import { appVia, surfaceVia } from "../src/lib/via";
 
@@ -33,7 +36,6 @@ const link = (extra: Partial<SurfaceLink> = {}): SurfaceLink => ({
   createdAt: "2026-01-10T11:00:00Z",
   confirmedAt: "2026-01-10T11:01:00Z",
   expiresAt: null,
-  pinSet: false,
   ...extra,
 });
 const pending = (expiresAt: string) => link({ id: "p1", status: "pending", confirmedAt: null, expiresAt });
@@ -104,11 +106,9 @@ test("every refusal of linking says its cause in the person's words", () => {
     "surface.no_assistant": en.errors.surface.noAssistant,
     "surface.no_workspace": en.errors.surface.noWorkspace,
     "surface.link_gone": en.errors.surface.linkGone,
-    "surface.taken": en.errors.surface.taken,
+    "surface.accounts_full": en.errors.surface.accountsFull,
     "surface.undo_gone": en.errors.surface.undoGone,
     "surface.code_gone": en.errors.surface.codeGone,
-    "surface.pin_unset": en.errors.surface.pinUnset,
-    "surface.email_unverified": en.errors.surface.emailUnverified,
   };
   for (const [code, line] of Object.entries(lines)) expect(errorText(t.t, new ApiError(409, code, "x"))).toBe(line);
 });
@@ -129,10 +129,11 @@ test("a link confirmed on another device is one active link more than when the c
   expect(newlyLinked(undefined, [])).toBeNull();
 });
 
-test("a via mark's surface name: the server's when it matches the id, else the id capitalized", () => {
+test("a via mark's surface name: the server's for that id, whatever it reads, else the id capitalized", () => {
   expect(surfaceViaName("example chat", "Example Chat")).toBe("Example Chat");
-  expect(surfaceViaName("otherchat", "Example Chat")).toBe("Otherchat");
+  expect(surfaceViaName("social", "\u{1D54F}")).toBe("\u{1D54F}");
   expect(surfaceViaName("otherchat", undefined)).toBe("Otherchat");
+  expect(surfaceViaName("otherchat", " ")).toBe("Otherchat");
 });
 
 test("the right hand's name, null while the agents load or when there is none", () => {
@@ -146,14 +147,120 @@ test("the right hand's name, null while the agents load or when there is none", 
   ).toBe("Iris");
 });
 
-test("a PIN field keeps six digits; choosing one takes the same six twice", () => {
-  expect(pinDigits("48 2-9a13 77")).toBe("482913");
-  expect(PIN_SHAPE.test("482913")).toBe(true);
-  expect(PIN_SHAPE.test("48291")).toBe(false);
-  expect(pinChosen("482913", "482913")).toBe(true);
-  expect(pinChosen("482913", "482914")).toBe(false);
-  expect(pinChosen("48291", "48291")).toBe(false);
-  // Said only once the second is whole, never while it is still being typed.
-  expect(pinMismatch("482913", "4829")).toBe(false);
-  expect(pinMismatch("482913", "482914")).toBe(true);
+test("a sentence names the right hand by its name, else in the generic words, capitalized only at its start", () => {
+  const keys: RightHandSentence[] = [
+    "surface.link.consent",
+    "surface.link.title",
+    "surface.link.doneText",
+    "surface.row.hint",
+    "surface.row.none",
+    "surface.row.unlinkText",
+    "surface.nudge.hint",
+  ];
+  const wrong: string[] = [];
+  for (const lng of Object.keys(resources)) {
+    const i18n = i18next.createInstance();
+    void i18n.init({ lng, resources, initAsync: false, interpolation: { escapeValue: false } });
+    const t = i18n.t;
+    const generic = t("rightHand.label");
+    const capitalized = t("rightHand.labelCapitalized");
+    for (const key of keys) {
+      const named = rightHandSays(t, key, "iris", { surface: "Example Chat" });
+      const said = rightHandSays(t, key, null, { surface: "Example Chat" });
+      // The brand is always written in lower case, even where it starts a sentence.
+      const lowerStart = !said.startsWith("agentes.chat") && said.charAt(0) !== said.charAt(0).toLocaleUpperCase(lng);
+      const midCapital = capitalized !== generic && said.indexOf(capitalized, 1) !== -1;
+      if (!named.includes("iris") || !said.toLowerCase().includes(generic.toLowerCase()) || lowerStart || midCapital) {
+        wrong.push(`${lng} ${key}: ${said}`);
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
+  const t = i18next.createInstance();
+  void t.init({ lng: "en", resources, initAsync: false, interpolation: { escapeValue: false } });
+  expect(rightHandSays(t.t, "surface.link.title", null, { surface: "Example Chat" })).toBe(
+    "Talk to your right hand on Example Chat",
+  );
+  expect(rightHandSays(t.t, "surface.link.doneText", null)).toBe("Your right hand answers you there from now on.");
+});
+
+test("the workspace that answers is offered only where there is another one to pick", () => {
+  const two = [{ orgId: "o1" }, { orgId: "o2" }];
+  expect(surfaceWorkspaceChoice(link(), [{ orgId: "o1" }])).toBe(false);
+  expect(surfaceWorkspaceChoice(link(), two)).toBe(true);
+  // The workspace that answered is gone, or no longer one of the person's: the one left is offered.
+  expect(surfaceWorkspaceChoice(link({ orgId: null }), [{ orgId: "o1" }])).toBe(true);
+  expect(surfaceWorkspaceChoice(link({ orgId: "gone" }), [{ orgId: "o1" }])).toBe(true);
+  expect(surfaceWorkspaceChoice(link({ orgId: null }), [])).toBe(false);
+});
+
+test("the workspaces offered are the ones the server says can answer; an older server's answer offers every one", () => {
+  const orgs = [
+    { id: "o1", name: "Acme" },
+    { id: "o2", name: "Northwind" },
+  ];
+  const reachable = [{ orgId: "o1", name: "Acme" }];
+  expect(surfaceWorkspacesOf(answer([link()], { workspaces: reachable }), orgs)).toEqual(reachable);
+  // In two workspaces, answered in one: nothing to choose.
+  expect(surfaceWorkspaceChoice(link(), surfaceWorkspacesOf(answer([link()], { workspaces: reachable }), orgs))).toBe(
+    false,
+  );
+  expect(surfaceWorkspacesOf(answer([link()]), orgs)).toEqual([...reachable, { orgId: "o2", name: "Northwind" }]);
+  expect(surfaceWorkspacesOf(undefined, orgs)).toHaveLength(2);
+});
+
+test("a link asked for from the surface waits for both digits its chat shows; one made by a code waits for none", () => {
+  expect(linkDigits(" 4a 27")).toBe("42");
+  expect(linkDigits("7")).toBe("7");
+  expect(linkConfirmReady({ asked: true }, "")).toBe(false);
+  expect(linkConfirmReady({ asked: true }, "4")).toBe(false);
+  expect(linkConfirmReady({ asked: true }, "42")).toBe(true);
+  expect(linkConfirmReady({ asked: false }, "")).toBe(true);
+  // A server from before it says nothing of how the link was made.
+  expect(linkConfirmReady({}, "")).toBe(true);
+});
+
+test("every surface of the answer, an older server's one as the chat's (ADR 0322)", () => {
+  const pending = link({ id: "p2", status: "pending" });
+  const answer: SurfaceLinks = {
+    surfaces: [
+      { id: "example chat", name: "Example Chat", reply: "chat", allowed: true, links: [], workspaces: [] },
+      { id: "example social", name: "Example Social", reply: "app", allowed: true, links: [pending], workspaces: [] },
+    ],
+    surface: { name: "Example Chat" },
+    allowed: true,
+    links: [],
+  };
+  const [chat, social] = surfacesOf(answer);
+  expect(chat).toMatchObject({ id: "example chat", reply: "chat", surface: { name: "Example Chat" } });
+  expect(surfaceRowOf(social, NOW)).toMatchObject({ kind: "pending", surface: "Example Social" });
+  expect(surfacesOf({ surface: { name: "Example Chat" }, allowed: true, links: [] })).toEqual([
+    { id: "example chat", reply: "chat", surface: { name: "Example Chat" }, allowed: true, links: [] },
+  ]);
+  expect(surfacesOf({ surface: null, allowed: false, links: [] })).toEqual([]);
+});
+
+test("the posts a message from a surface replied to or quoted read as quote lines with nothing to open", () => {
+  expect(
+    outsideQuotesOf({
+      outsideContext: [{ kind: "quoted", author: "@someone_else", text: "Our launch is on Friday." }, { text: 1 }],
+    }),
+  ).toEqual([
+    {
+      messageId: "",
+      threadId: null,
+      author: { type: "app", id: null },
+      authorName: "someone_else",
+      excerpt: "Our launch is on Friday.",
+    },
+  ]);
+  expect(outsideQuotesOf(undefined)).toEqual([]);
+});
+
+test("back from a surface's sign-in page: a confirm no longer waiting reads as expired, once the list is loaded", () => {
+  expect(surfaceReturnLine("pending", true, true)).toBeUndefined();
+  expect(surfaceReturnLine("pending", true, false)).toBe("expired");
+  expect(surfaceReturnLine("pending", false, false)).toBeUndefined();
+  expect(surfaceReturnLine("denied", true, false)).toBe("denied");
+  expect(surfaceReturnLine(undefined, true, false)).toBeUndefined();
 });

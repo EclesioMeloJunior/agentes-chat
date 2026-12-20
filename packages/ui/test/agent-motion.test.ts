@@ -29,12 +29,23 @@ test("idle: only an agent at work moves; one waiting on someone who isn't there 
   expect(agentMotion("thinking", on({ sight: "idle" }))).toBe("full");
   expect(agentMotion("writing", on({ sight: "idle" }))).toBe("full");
   expect(agentMotion("waiting", on({ sight: "idle" }))).toBe("still");
-  expect(agentMotion("idle", on({ sight: "idle", hovered: true, reacting: true }))).toBe("still");
+  expect(agentMotion("idle", on({ sight: "idle", hovered: true, gazing: true }))).toBe("still");
 });
 
-test("nobody looking, or reduced motion: nothing moves", () => {
-  for (const sight of ["away", "hidden"] as const)
-    for (const state of ["thinking", "writing", "waiting", "idle"] as const)
-      expect(agentMotion(state, on({ sight, hovered: true, reacting: true }))).toBe("still");
-  expect(agentMotion("writing", on({ reduced: true }))).toBe("still");
+test("another window in front: an agent at work keeps moving, at rest's rate; the others stand still", () => {
+  expect(agentMotion("thinking", on({ sight: "away" }))).toBe("rest");
+  expect(agentMotion("writing", on({ sight: "away" }))).toBe("rest");
+  for (const state of ["waiting", "idle", "sleeping"] as const)
+    expect(agentMotion(state, on({ sight: "away", hovered: true, gazing: true }))).toBe("still");
+});
+
+test("a face being made plays to its end wherever it can be seen", () => {
+  for (const sight of ["present", "idle", "away"] as const)
+    expect(agentMotion("idle", on({ sight, reacting: true }))).toBe("full");
+});
+
+test("out of sight, or with reduced motion: nothing moves", () => {
+  for (const state of ["thinking", "writing", "waiting", "idle"] as const)
+    expect(agentMotion(state, on({ sight: "hidden", hovered: true, reacting: true }))).toBe("still");
+  expect(agentMotion("writing", on({ reduced: true, reacting: true }))).toBe("still");
 });

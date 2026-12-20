@@ -10,30 +10,34 @@ import { serverUrl } from "@/lib/server";
 import {
   Button,
   Chip,
-  EmptyState,
   Filters,
   GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
+  type HeaderMenuItem,
   type IconName,
+  IconTile,
   SearchField,
   Segmented,
   SkeletonList,
   Text,
   useToast,
 } from "@/ui";
+import { ROW_TILE } from "@/ui/IconTile";
 import { router } from "@/ui/navigation";
 import { openPage } from "../ai/parts";
-import { Gap, SettingsPage } from "../settings/parts";
-import { FirstUse, LoadFailed } from "../shared/FirstUse";
+import { chooseAction, Gap, SettingsPage } from "../settings/parts";
+import { FirstUse, LoadFailed, NoResults } from "../shared/FirstUse";
 import { useColors, useNow, useOrgId } from "../shared/hooks";
 import { Loaded, MONO, successHaptic } from "../shared/parts";
+import { SiteIcon } from "../shared/SiteIcon";
 import {
   agentsSummary,
   connectionLine,
   connectionState,
   firstTab,
+  hostOf,
   itemLine,
   KIND_ICON,
   kindsIn,
@@ -69,7 +73,7 @@ export function VaultScreen() {
   if (!data) {
     return (
       <SettingsPage title={title}>
-        {vault.isError ? <LoadFailed onRetry={() => void vault.refetch()} /> : <SkeletonList rows={4} />}
+        {vault.isError ? <LoadFailed onRetry={() => void vault.refetch()} size="page" /> : <SkeletonList rows={4} />}
       </SettingsPage>
     );
   }
@@ -123,6 +127,33 @@ export function VaultScreen() {
     openBulkAccess({ ids: chosen.map((i) => i.id), scope: current, access: first.access });
     setPicked(null);
   };
+  const addChoices: HeaderMenuItem[] =
+    current === "connections"
+      ? []
+      : [
+          ...(adds
+            ? [
+                {
+                  label: t("mobile.vault.newItem"),
+                  icon: "plus",
+                  sf: "plus",
+                  onPress: create,
+                } satisfies HeaderMenuItem,
+                {
+                  label: t("vault.env.open"),
+                  icon: "paste",
+                  sf: "doc.on.clipboard",
+                  onPress: () => router.push(vaultHref.env(current === "team" ? "team" : "personal") as never),
+                } satisfies HeaderMenuItem,
+              ]
+            : []),
+          {
+            label: t("mobile.vault.import.title"),
+            icon: "laptop",
+            sf: "laptopcomputer",
+            onPress: () => openPage(webSettingsUrl(serverUrl(), orgId, "vault")),
+          },
+        ];
   const header = picked
     ? { action: { label: t("common.cancel"), onPress: () => setPicked(null) } }
     : {
@@ -137,8 +168,18 @@ export function VaultScreen() {
                 },
               ]
             : []),
-          ...(adds
-            ? [{ icon: "plus" as const, sf: "plus" as const, label: t("mobile.vault.newItem"), onPress: create }]
+          // Adding is one "+": a new item, keys pasted or read from a file, or a computer's import (on the web, open to
+          // everyone as before). Its choices in the app's sheet too, where a pane's bar calls onPress (pane.tsx).
+          ...(addChoices.length > 0
+            ? [
+                {
+                  icon: "plus" as const,
+                  sf: "plus" as const,
+                  label: t("mobile.vault.newItem"),
+                  onPress: () => chooseAction(t("mobile.vault.newItem"), addChoices, t("common.cancel")),
+                  menu: addChoices,
+                },
+              ]
             : []),
         ],
       };
@@ -175,9 +216,11 @@ export function VaultScreen() {
         : {})}
     >
       <Loaded>
-        <GroupedFooter>{t("settings.sectionText.vault")}</GroupedFooter>
+        {/* Each tab says what it holds under it: no line for the whole page over the tabs. */}
         <View style={styles.tabs}>
           <Segmented
+            wide="fit"
+            size="page"
             items={[
               { key: "team", label: t("mobile.vault.tab.team"), count: counts.team },
               { key: "personal", label: t("mobile.vault.tab.personal"), count: counts.personal },
@@ -228,7 +271,6 @@ function Items({
   picking?: Picking;
 }) {
   const { t } = useTranslation();
-  const orgId = useOrgId();
   const now = useNow(60_000);
   const [kind, setKind] = useState<VaultKindFilter>("all");
   const [q, setQ] = useState("");
@@ -238,15 +280,6 @@ function Items({
   const mayAdd = tab === "personal" || data.canManageTeam;
   return (
     <>
-      {all.length > 0 ? (
-        <GroupedFooter>
-          {tab === "personal"
-            ? t("mobile.vault.personalText")
-            : data.canManageTeam
-              ? t("mobile.vault.teamText")
-              : t("mobile.vault.teamReadText")}
-        </GroupedFooter>
-      ) : null}
       {all.length === 0 ? (
         <FirstUse
           place={tab === "personal" ? "vaultPersonal" : "vaultTeam"}
@@ -267,7 +300,8 @@ function Items({
               />
             </View>
           ) : null}
-          {kinds.length > 1 ? (
+          {/* A short list reads faster than its filters: they come with the search. */}
+          {kinds.length > 1 && all.length > SEARCH_FROM ? (
             <View style={styles.filters}>
               <Filters
                 items={[
@@ -282,20 +316,14 @@ function Items({
             <Gap />
           )}
           {shown.length === 0 ? (
-            <EmptyState
-              size="inline"
-              title={t("mobile.vault.noResults", { q: q.trim() })}
-              action={
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  label={t("filters.clearAll")}
-                  onPress={() => {
-                    setQ("");
-                    setKind("all");
-                  }}
-                />
-              }
+            <NoResults
+              icon="filter"
+              title={q.trim() ? t("mobile.vault.noResults", { q: q.trim() }) : t("vault.list.noMatch")}
+              label={t("filters.clearAll")}
+              onPress={() => {
+                setQ("");
+                setKind("all");
+              }}
             />
           ) : (
             <>
@@ -324,30 +352,6 @@ function Items({
               </GroupedList>
             </>
           )}
-        </>
-      )}
-      {picking ? null : (
-        <>
-          <Gap />
-          <GroupedList>
-            {mayAdd ? (
-              <GroupedRow
-                icon="key"
-                label={t("vault.env.open")}
-                chevron
-                onPress={() => router.push(vaultHref.env(tab) as never)}
-              />
-            ) : null}
-            <GroupedRow
-              icon="laptop"
-              label={t("mobile.vault.import.title")}
-              sub={t("mobile.vault.import.text")}
-              subLines={4}
-              media
-              chevron
-              onPress={() => openPage(webSettingsUrl(serverUrl(), orgId, "vault"))}
-            />
-          </GroupedList>
         </>
       )}
     </>
@@ -381,9 +385,12 @@ function ItemRow({
       : t("mobile.vault.neverUsed"),
   ].join(" · ");
   const chips = item.sourceName !== null || item.missing;
+  const host = item.kind === "login" ? hostOf(item.website) : null;
   return (
     <GroupedRow
-      icon={icon}
+      {...(host
+        ? { leading: <SiteIcon host={host} size={ROW_TILE} tile fallback={<IconTile icon={icon} />} /> }
+        : { icon })}
       label={item.title}
       {...(line ? { sub: line } : {})}
       belowText={facts}
@@ -416,7 +423,6 @@ function Connections({ data }: { data: VaultOverview }) {
   const now = useNow(60_000);
   return (
     <>
-      <GroupedFooter>{t("mobile.vault.connections.text")}</GroupedFooter>
       {data.connections.length > 0 ? (
         <>
           <GroupedHeader>{t("mobile.vault.connections.connected")}</GroupedHeader>
@@ -493,7 +499,8 @@ function ConnectionRow({ icon, conn, now }: { icon: IconName; conn: VaultConnect
 const styles = StyleSheet.create({
   bulk: { flexDirection: "row", gap: 10 },
   grow: { flex: 1, minWidth: 0 },
-  tabs: { paddingTop: 20, paddingBottom: 4, paddingHorizontal: 4 },
+  // On the page's edge, where the cards under them start.
+  tabs: { paddingTop: 8, paddingBottom: 4 },
   search: { paddingTop: 12, paddingBottom: 4 },
   // The pills scroll to the screen's edges; their row has its own inset.
   filters: { marginHorizontal: -16, paddingTop: 10, paddingBottom: 10 },

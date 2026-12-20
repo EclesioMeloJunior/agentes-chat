@@ -20,7 +20,7 @@ export interface LockInfo {
   pid: number;
   mode: string;
   startedAt: string;
-  /** The boot of the computer it was taken in (`bootId`); absent in locks from older versions. */
+  /** The boot of the computer it was taken in (`bootId`); absent where the system doesn't say (Windows). */
   boot?: string;
   /**
    * What the runner holding it is: the `version` and `protocol` it puts in its `hello`. `status` reports these,
@@ -55,7 +55,7 @@ export function bootId(): string {
 
 /**
  * Whether a lock was taken before this boot of the computer: its boot isn't this one, or, in a lock
- * that doesn't say its boot (older versions), it was taken before the computer started.
+ * that doesn't say its boot (Windows), it was taken before the computer started.
  */
 function beforeThisBoot(holder: LockInfo, boot: string): boolean {
   if (holder.boot) return Boolean(boot) && holder.boot !== boot;

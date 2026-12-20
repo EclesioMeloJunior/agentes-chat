@@ -34,8 +34,9 @@ export function ArchivedChannelsDialog({ open, onClose }: { open: boolean; onClo
                 <span className="ac-mediarow__face">
                   <Icon name={c.visibility === "private" ? "lock" : "channel"} size={16} />
                 </span>
+                {/* Its mark is the "#" (or the lock): the name follows it alone. */}
                 <span className="ac-mediarow__head">
-                  <b>#{c.name}</b>
+                  <b>{c.name}</b>
                 </span>
                 <span className="ac-mediarow__body small muted">
                   {t("channel.archivedOn", { date: formatShortDate(i18n.language, c.archivedAt) })}

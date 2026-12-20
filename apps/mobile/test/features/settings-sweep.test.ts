@@ -10,7 +10,7 @@ const route = (file: string) => join(import.meta.dir, "../../app/(app)/(main,she
 describe("the workspace's settings: one header standard", () => {
   test("a list of places to go takes the pushed lists' large title, a form keeps the compact bar", () => {
     const parts = flat("features/settings/parts.tsx");
-    expect(parts).toContain("return props.largeTitle ? <LargeTitlePage {...props} /> : <CompactPage {...props} />;");
+    expect(parts).toContain("return page.largeTitle ? <LargeTitlePage {...page} /> : <CompactPage {...page} />;");
     expect(parts).toContain("<PushedLargeTitle title={title} grouped");
     for (const file of [
       "features/settings/WorkspaceScreen.tsx",

@@ -1,11 +1,12 @@
 /**
  * "Get this Mac ready for Acme's agents?" (route `pairOffer`, ADR 0265 §7): shown once after sign-in for a workspace
- * this computer doesn't work for yet. The card is the ask, so no system dialog follows. It says what agents get here
- * in four lines and asks nothing else: no switches (the tools start open, `pairTools`, and change in Settings), no
+ * this computer doesn't work for yet. The card is the ask, so no system dialog follows. It names what agents get here
+ * in four rows, each one's meaning behind its ⓘ, and asks nothing else: no switches (the tools start open, `pairTools`, and change in Settings), no
  * checkbox (a computer made ready opens agentes.chat at login). Get it ready pairs it with the main window's session,
  * then goes on to Prepare on a Mac with a permission still off (route `prepare`), else the sheet steps aside.
  */
 import { errorText } from "@agenteschat/client/lib/errors";
+import { keepWhole } from "@agenteschat/client/lib/format";
 import { Button, type IconName } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,13 +17,14 @@ import { serverKind } from "../../control/server";
 import { toolsFound } from "../../control/this-mac";
 import { useLocalServer } from "../../hooks";
 import { needsPrepare } from "../../ui/permissions";
-import { PrefRow } from "../../ui/settings";
+import { hintFor, PrefRow } from "../../ui/settings";
 import { ConnectArt, Sheet, SheetIcon, SheetProblem } from "./SheetFrame";
 
-/** One thing agents get here: the sheets' row, its glyph in the rows' column, a title and one line under it. */
-const Line = ({ icon, title, children }: { icon: IconName; title: string; children: ReactNode }) => (
-  <PrefRow lead={<SheetIcon icon={icon} />} title={title} desc={children} />
-);
+/** One thing agents get here: the sheets' row, its glyph in the rows' column, a title and what it means behind its ⓘ. */
+function Line({ icon, title, children }: { icon: IconName; title: string; children: ReactNode }) {
+  const { t } = useTranslation();
+  return <PrefRow lead={<SheetIcon icon={icon} />} title={title} hint={hintFor(t, title, children)} />;
+}
 
 export function ReadySheet({ target, onClose }: { target: PairTarget; onClose: () => void }) {
   const { t, i18n } = useTranslation();
@@ -79,11 +81,12 @@ export function ReadySheet({ target, onClose }: { target: PairTarget; onClose: (
   return (
     <Sheet
       screen="ready"
-      step={prepareNext ? t("desktop.sheets.step", { at: 1, total: 2 }) : t("desktop.sheets.stepOnly")}
+      // Where this setup is only when there is a next step: the picture already says it is this computer.
+      step={prepareNext ? t("desktop.sheets.step", { at: 1, total: 2 }) : undefined}
       art={<ConnectArt org={org} kind={host.platform} />}
       title={t("desktop.sheets.ready.title", { org })}
-      lead={onlyOpens ? t("desktop.pair.offerOnlyIf", { org }) : t("desktop.sheets.ready.lead")}
-      help={t("desktop.sheets.ready.help")}
+      // The workspace's name kept on one line: the lead breaks between words, never inside the name.
+      lead={onlyOpens ? t("desktop.pair.offerOnlyIf", { org: keepWhole(org) }) : undefined}
       acts={
         <>
           <Button disabled={busy} onClick={onClose}>

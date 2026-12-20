@@ -15,6 +15,7 @@ import type { LiveEditorProps } from "@/components/live/editor";
  */
 
 function EditorStub(props: LiveEditorProps) {
+  // Its padding is the room its buttons' focus rings keep inside the page, which clips at its edges.
   return (
     <div
       data-testid="editor"
@@ -22,6 +23,7 @@ function EditorStub(props: LiveEditorProps) {
       data-readonly={String(props.readOnly)}
       data-locale={props.locale}
       data-following={props.following ? props.following.user.id : ""}
+      style={{ padding: 4 }}
     >
       <button type="button" onClick={() => props.onSelection({ label: "Planilha 1!B2:C3", range: "B2:C3" })}>
         select cells
@@ -110,8 +112,8 @@ describe("the live file's page", () => {
     expect(crumbs.getByText("Sem canal")).toBeTruthy();
     expect((header().getByRole("textbox", { name: "Nome do arquivo" }) as HTMLTextAreaElement).value).toBe("Orçamento");
     await waitFor(() => expect(header().getByRole("status").textContent).toBe("Salvo"));
-    // The browser tab and the desktop app's window are named after the file.
-    expect(document.title).toBe("Orçamento");
+    // The browser tab and the desktop app's window are named after the file, then the Drive and the workspace.
+    expect(document.title).toBe("Orçamento · Drive · Acme");
     // A spreadsheet has no Present.
     expect(header().queryByRole("button", { name: "Apresentar" })).toBeNull();
     expect(app.router.state.location.pathname).toMatch(/\/drive\/[^/]+$/);
@@ -125,7 +127,7 @@ describe("the live file's page", () => {
     await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
     await settle(4);
     expect(methods()).toContain("live.rename");
-    await waitFor(() => expect(document.title).toBe("Orçamento 2027"));
+    await waitFor(() => expect(document.title).toBe("Orçamento 2027 · Drive · Acme"));
 
     await act(async () => field.focus());
     await type(field, "Nome errado");

@@ -6,7 +6,6 @@ import { errorText } from "@agenteschat/client/lib/errors";
 import { can as orgCan } from "@agenteschat/client/lib/permissions";
 import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { Button, Card, EmptyState, Icon, Menu, MenuItem, SearchField, Segmented, Toolbar } from "@agenteschat/ui";
-import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -18,6 +17,7 @@ import {
   toolLabel,
   useConnectedById,
 } from "@/components/AccessLevels";
+import { AppStoreLink } from "@/components/app-store-context";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { LoadingLine } from "@/components/Loading";
 import { PersonalOf } from "@/components/OwnerScope";
@@ -39,7 +39,7 @@ import { ToolServersCard } from "./ToolServersCard";
 type AccessFilter = "all" | "on" | "ask";
 
 /**
- * Ferramentas e acesso: one level per connector and built-in area (the skills' own too). Saved with the save bar. What
+ * Aplicativos: one level per connector and built-in area (the skills' own too). Saved with the save bar. What
  * the agent knows has a tab of its own (`SkillsTab`). In a personal workspace (ADR 0159 §3) it comes
  * in two parts: `basic` (its apps and mailboxes, the "Can use" tab) and `advanced` (built-in areas, databases and
  * rules, in the Advanced tab); what it knows is its Skills tab there too. Connections: the team's, then the
@@ -99,6 +99,7 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
     const name = resourceName(t, r, items);
     const key = `levels:${r.id}`;
     const changed = Boolean(changeOf(key));
+    const note = shellNote(r);
     return (
       <LevelRow
         key={r.id}
@@ -119,17 +120,21 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
               <Icon name="lock" size={14} />
               <span>{t("vault.tab.personal")}</span>
             </span>
-          ) : (
-            (shellNote(r) ??
-            (r.kind === "builtin" && r.area === "browser" && noChromeOn && level(r) !== "none" ? (
-              <span className="level-row__owner ac-iconline">
-                <Icon name="alert" size={14} />
-                <span>{t("browser.chrome.notFound", { computer: noChromeOn })}</span>
-              </span>
-            ) : undefined))
-          )
+          ) : r.kind === "builtin" && r.area === "browser" && noChromeOn && level(r) !== "none" ? (
+            <span className="level-row__owner ac-iconline">
+              <Icon name="alert" size={14} />
+              <span>{t("browser.chrome.notFound", { computer: noChromeOn })}</span>
+            </span>
+          ) : undefined
         }
-        extra={changed ? <WasLine changeKey={key} /> : undefined}
+        extra={
+          note || changed ? (
+            <>
+              {note && <span>{note}</span>}
+              {changed && <WasLine changeKey={key} />}
+            </>
+          ) : undefined
+        }
         below={
           isGithub(r) && level(r) !== "none" ? (
             <>
@@ -251,14 +256,10 @@ export function AccessTab({ part = "all" }: { part?: "all" | "basic" | "advanced
                     empty
                   )}
                   {viewer === "admin" && !needle && !noConnectors && (
-                    <Link
-                      className="newag__addrow ac-iconline"
-                      to="/org/$orgId/settings/$section"
-                      params={{ orgId: org.id, section: "connectors" }}
-                    >
+                    <AppStoreLink className="newag__addrow ac-iconline">
                       <Icon name="plug" />
                       {t("newAgent.connectOther")}
-                    </Link>
+                    </AppStoreLink>
                   )}
                 </Card>
               )}

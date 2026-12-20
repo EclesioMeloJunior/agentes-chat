@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { wrapPage } from "../src/browser/tools";
 import { wrapRows } from "../src/databases/text";
-import { wrapUntrusted } from "../src/mail/text";
+import { isEmailAddress, wrapUntrusted } from "../src/mail/text";
 import { HIDDEN_CHARS_NOTE, neutralizeUntrusted, quotedUntrusted, untrustedBlock } from "../src/untrusted";
 
 const tagged = (s: string) => [...s].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("");
@@ -83,5 +83,23 @@ describe("another agent's words quoted on one line", () => {
 
   test("cut to its length with a mark", () => {
     expect(JSON.parse(quotedUntrusted("a".repeat(500), 100)).length).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("an email address", () => {
+  test("has a domain of dot-separated labels, none empty", () => {
+    expect(isEmailAddress("ada@example.com")).toBe(true);
+    expect(isEmailAddress("ada.b+x@mail.example.co.uk")).toBe(true);
+    for (const bad of ["a@b..c", "a@.b.c", "a@b.c.", "a@b", "a b@c.d", "a@b@c.d"])
+      expect(isEmailAddress(bad)).toBe(false);
+  });
+
+  test("a long input that almost matches is turned down at once", () => {
+    // Inputs long enough that a pattern which backtracks takes tens of seconds, against a bound far above what a busy
+    // runner needs for a linear one: the test tells the two apart without timing anything close.
+    const started = performance.now();
+    expect(isEmailAddress(`a@${"a.".repeat(200_000)}@`)).toBe(false);
+    expect(isEmailAddress(`a@${".".repeat(200_000)}!`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 });

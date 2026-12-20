@@ -1,3 +1,4 @@
+import { type BrainTurnRequest, FRESH_PROMPT_PROTOCOL } from "@agenteschat/adapters";
 import type { BrainTurn } from "./types";
 
 /**
@@ -25,6 +26,20 @@ export function computerPrompt(turn: ComputerTurn, start = ""): string {
   const now = [head, start.trim(), head === all ? "" : found].filter(Boolean).join("\n\n");
   const body = conversationPrompt(turn);
   return now ? `${now}\n\n${body}` : body;
+}
+
+/**
+ * The turn's prompt and, when it resumes, the one a new session reads (`promptFresh`) for a runner that finds no
+ * session to resume after all (`FRESH_PROMPT_PROTOCOL`).
+ */
+export function promptFields(
+  protocol: number | undefined,
+  turn: ComputerTurn,
+  start = "",
+): Pick<BrainTurnRequest, "prompt" | "promptFresh"> {
+  const prompt = computerPrompt(turn, start);
+  if (!turn.session?.resume || (protocol !== undefined && protocol < FRESH_PROMPT_PROTOCOL)) return { prompt };
+  return { prompt, promptFresh: computerPrompt({ ...turn, session: { ...turn.session, resume: false } }, start) };
 }
 
 function conversationPrompt(turn: BrainTurn): string {

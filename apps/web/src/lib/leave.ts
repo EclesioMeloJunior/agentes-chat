@@ -61,3 +61,36 @@ export function takeOverLeaving(nodes: (Element | null | undefined)[] = []): boo
   leaving();
   return !self;
 }
+
+/** The rises a landing pane gives what comes into it (threads.css, `[data-landing]`), and their reduced-motion fade. */
+const LANDING_RISES = new Set(["ac-msg-enter", "ac-fade-in"]);
+
+/**
+ * Ends a pane's landing (`data-landing`) once no rise it gave is still under way. Taking the attribute away cancels a
+ * rise where it stands: a row that came in late (a thread's replies loading for a second) still waits out its delay
+ * 6px down (`backwards`) and would snap up with every row above it. Rows that come in during the wait rise too, and the
+ * landing ends after theirs. Returns what stops it (the pane closing).
+ */
+export function endLanding(pane: HTMLElement): () => void {
+  let stopped = false;
+  const end = () => {
+    if (stopped) return;
+    const rising =
+      typeof pane.getAnimations === "function"
+        ? pane
+            .getAnimations({ subtree: true })
+            .filter(
+              (a) => a.playState === "running" && LANDING_RISES.has((a as Partial<CSSAnimation>).animationName ?? ""),
+            )
+        : [];
+    if (rising.length === 0) {
+      pane.removeAttribute("data-landing");
+      return;
+    }
+    void Promise.allSettled(rising.map((a) => a.finished)).then(end);
+  };
+  end();
+  return () => {
+    stopped = true;
+  };
+}

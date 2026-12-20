@@ -102,9 +102,12 @@ const empty = (): AccessInput => ({
   tools: { allow: [], deny: [] },
 });
 
-/** A custom server's classified tools in two scopes, like the backend (`custom:{id}:read` / `:write`). */
+/**
+ * A custom server's tools that are on, in two scopes, like the backend (`custom:{id}:read` / `:write`): they work as
+ * they came in, whether or not anyone saved the levels (ADR 0016 addendum of 2026-12-09).
+ */
 function customScopes(s: CustomServer): { scope: string; label: string; tools: FakeTool[] }[] {
-  const exposed = s.reviewedAt ? s.tools.filter((t) => t.access !== null && t.access !== "off") : [];
+  const exposed = s.tools.filter((t) => t.access !== null && t.access !== "off");
   const of = (read: boolean) =>
     exposed
       .filter((t) => (t.access === "read") === read)
@@ -194,7 +197,7 @@ export function createFakeAccess(
   /** Who is asking: someone else's personal connection shows (bare) only with `others` and while the agent holds it. */
   meId: () => string | null = () => null,
 ): ApiClient["access"] & {
-  /** A new connection, as the backend gives it (`grantToEveryAgent`): every agent's, whole. */
+  /** A new connection, as the backend gives it (`grantInitialAccess`): every agent's, whole. */
   connected: (connectionId: string, agentIds: string[]) => void;
   /** The agents that hold a connection (someone else's personal row says only this). */
   holders: (connectionId: string) => string[];

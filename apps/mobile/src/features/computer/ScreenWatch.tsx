@@ -1,5 +1,6 @@
 import { type DesktopViewState, keys } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { DEFAULT_DESKTOP, fitScale, type Size } from "@agenteschat/client/lib/screen-view";
 import { useQueryClient } from "@tanstack/react-query";
 import { type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,7 +14,6 @@ import { DesktopAgentPointer } from "./AgentPointer";
 import { watchView } from "./agent-pointer";
 import { Cover } from "./Cover";
 import { reportStuck, ScreenPage, type ScreenPageHandle } from "./ScreenPage";
-import { DEFAULT_DESKTOP, fitScale, type Size } from "./screen-view";
 
 /** How long the screen may stay opening: a socket refused before it opens never closes with a code. */
 const STUCK_MS = 30_000;

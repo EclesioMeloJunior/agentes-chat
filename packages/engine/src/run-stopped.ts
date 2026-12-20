@@ -1,11 +1,9 @@
 import type { PubSub } from "@agenteschat/adapters";
-import { and, type Database, eq, rowsOf, schema, sql } from "@agenteschat/db";
+import { type Database, eq, rowsOf, schema, sql } from "@agenteschat/db";
 import { deliverNotice, publishDelivery } from "./delivery";
-import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
-import { publishMessageCreated } from "./events";
-import { messageView, replyExcerpt } from "./messages";
+import { ValidationError } from "./errors";
+import { replyExcerpt } from "./messages";
 import type { Notice } from "./notices";
-import { requireActiveMembership } from "./organizations";
 import { type AgentRun, computerWaitOf, type RunStatus, replyThreadOf } from "./runs";
 
 /**
@@ -15,7 +13,7 @@ import { type AgentRun, computerWaitOf, type RunStatus, replyThreadOf } from "./
  * asks to continue").
  */
 
-const { agentRuns, agents, agentWorks, messages, threads, users } = schema;
+const { agents, agentWorks, messages, threads, users } = schema;
 
 /** A stop reason's length at most. */
 export const STOP_REASON_MAX = 500;
@@ -122,54 +120,4 @@ export async function tellAgentStopped(
     }),
   );
   await publishDelivery(deps.pubsub, delivered);
-}
-
-/**
- * The reason, said after the stop ("Dizer por quê"): only who stopped it, once. The notice the agent reads changes;
- * an agent that already read it reads the reason on its next turn.
- */
-export async function setStopReason(
-  deps: { db: Database; pubsub?: PubSub },
-  userId: string,
-  orgId: string,
-  runId: string,
-  reason: string,
-): Promise<{ messageId: string }> {
-  const { db } = deps;
-  await requireActiveMembership(db, userId, orgId);
-  const text = cleanReason(reason);
-  if (!text) throw new ValidationError("Say why, or leave it");
-  const [run] = await db
-    .select({ channelId: agentRuns.channelId })
-    .from(agentRuns)
-    .where(and(eq(agentRuns.orgId, orgId), eq(agentRuns.id, runId)));
-  if (!run) throw new NotFoundError("Run not found");
-  const [message] = await db
-    .select()
-    .from(messages)
-    .where(
-      and(
-        eq(messages.orgId, orgId),
-        eq(messages.channelId, run.channelId),
-        sql`${messages.meta}->'notice'->>'kind' = 'run_stopped'`,
-        sql`${messages.meta}->'notice'->'refs'->>'runId' = ${runId}`,
-      ),
-    )
-    .limit(1);
-  if (!message) throw new NotFoundError("This task wasn't stopped by a person");
-  const notice = message.meta.notice as Notice;
-  const refs = notice.refs as unknown as StoppedRefs;
-  if (refs.byUserId !== userId) {
-    throw new ForbiddenError("Only who stopped it can say why", "run.stop_reason_forbidden");
-  }
-  if (refs.reason) throw new ValidationError("The reason was already sent");
-  const next: StoppedRefs = { ...refs, reason: text };
-  const meta = { ...message.meta, notice: { ...notice, text: stoppedText(next), refs: refsOf(next) } };
-  const [updated] = await db
-    .update(messages)
-    .set({ meta, body: stoppedText(next) })
-    .where(and(eq(messages.orgId, orgId), eq(messages.id, message.id)))
-    .returning();
-  if (updated && deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(updated));
-  return { messageId: message.id };
 }

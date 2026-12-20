@@ -9,10 +9,11 @@ import {
   useUpdateInvitation,
 } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatShortDate } from "@agenteschat/client/lib/format";
+import { formatShortDate, heldWhole } from "@agenteschat/client/lib/format";
 import { changedLists, inviteRefusal, inviteRefusalText, type RefusedPick } from "@agenteschat/client/lib/invite-start";
 import { sendsEmail } from "@agenteschat/client/lib/join-requests";
 import { can } from "@agenteschat/client/lib/permissions";
+import { breaksAfterSlashes } from "@agenteschat/client/lib/text";
 import { useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -171,18 +172,23 @@ export function EditLinkScreen() {
         <>
           <GroupedHeader>{t("members.link.title")}</GroupedHeader>
           <GroupedList>
-            <GroupedRow icon="link" label={url} labelLines={0} />
+            {/* Broken after its slashes, never at a hyphen ("acme" then "-link"); copied from the button at its end. */}
             <GroupedRow
-              icon={copied ? "check" : "copy"}
-              label={copied ? t("common.copied") : t("members.copyLink")}
-              onPress={() =>
-                void copyText(url).then((ok) => {
-                  // A copy the system refused says so, never a row that did nothing.
-                  if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
-                  successHaptic();
-                  setCopied(true);
-                })
-              }
+              label={breaksAfterSlashes(heldWhole(url))}
+              labelLines={0}
+              buttons={[
+                {
+                  icon: copied ? "check" : "copy",
+                  label: copied ? t("common.copied") : t("members.copyLink"),
+                  onPress: () =>
+                    void copyText(url).then((ok) => {
+                      // A copy the system refused says so, never a button that did nothing.
+                      if (!ok) return toast({ title: t("mobile.app.failed"), icon: "x" });
+                      successHaptic();
+                      setCopied(true);
+                    }),
+                },
+              ]}
             />
           </GroupedList>
         </>
@@ -212,7 +218,7 @@ export function EditLinkScreen() {
       {uses > 0 ? <GroupedFooter>{t("invites.usedSoFar", { count: uses })}</GroupedFooter> : null}
       <Gap />
       <GroupedList>
-        <GroupedRow icon="x" label={t("invites.turnOff")} danger disabled={busy} onPress={confirmOff} />
+        <GroupedRow label={t("invites.turnOff")} danger centered disabled={busy} onPress={confirmOff} />
       </GroupedList>
     </SettingsPage>
   );
@@ -317,7 +323,6 @@ export function EditInvitationScreen() {
       <Locked when={expired} readable>
         <GroupedList>{start.fields}</GroupedList>
       </Locked>
-      <GroupedFooter>{t("members.invitations.roleText")}</GroupedFooter>
       <Lines refused={refused} lines={start.lines} />
     </SettingsPage>
   );

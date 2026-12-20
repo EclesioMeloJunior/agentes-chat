@@ -1,4 +1,5 @@
 import { light } from "@agenteschat/tokens";
+import { isStill } from "../features/links/landing";
 
 /**
  * Pure helpers for the native navigation (tab bar, headers, sheets). No React Native imports, so the
@@ -19,6 +20,42 @@ export function needsHeaderBlur(os: string, version: string | number): boolean {
   if (os !== "ios") return false;
   const major = Number.parseInt(String(version), 10);
   return Number.isFinite(major) && major < 26;
+}
+
+export interface NativeStackRoute {
+  name: string;
+  key?: string;
+  params?: object;
+}
+
+/**
+ * A normal Android push detaches the tab's child fragment before its outgoing animation. That leaves
+ * the navigation bar floating over a blank window. Keep only the tabs underneath their immediate
+ * successor. This is a react-native-screens prop: the router still pushes an opaque card with its
+ * usual slide, header and back behavior. A deeper push detaches the tabs as usual.
+ *
+ * Only keep tabs that actually appeared. A cold link has the same stack shape but no outgoing screen.
+ * Mounting both fragments together there can cover the toolbar of the incoming conversation.
+ */
+export function androidStackProps(
+  tabsShown: boolean,
+  routes: readonly NativeStackRoute[] | undefined,
+  route: NativeStackRoute,
+  tone?: string,
+) {
+  const overTabs =
+    tabsShown &&
+    routes?.[0]?.name === "(tabs)" &&
+    route.key !== undefined &&
+    route.name !== "(tabs)" &&
+    route.name !== "images" &&
+    !isStill(route.params) &&
+    // The descriptor for a new route can be read while the router still reports the previous stack.
+    (routes.length === 1 || routes[1]?.key === route.key);
+  return {
+    ...(overTabs ? { stackPresentation: "transparentModal" as const } : {}),
+    ...(tone !== undefined ? { headerConfig: { backgroundColor: tone } } : {}),
+  };
 }
 
 export { contrastRatio } from "@agenteschat/ui/sky/math";

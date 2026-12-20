@@ -8,9 +8,11 @@ import {
   createChannel,
   createContextToolSource,
   createIssue,
+  createIssueColumn,
   createIssueProject,
   createIssueToolSource,
   createScheduleToolSource,
+  createWikiPage,
   createWikiToolSource,
   createWorkspaceToolSource,
   drainOutbox,
@@ -117,7 +119,62 @@ async function toolsOf(sources: { tools(ctx: ToolContext): Promise<ToolDefinitio
 const deps = (fx: Fixture) => ({ db: fx.db, pubsub: fx.pubsub });
 const rows = (fx: Fixture) => fx.db.select().from(schema.agentActions);
 
+test("the wiki index filters folders and a long read continues exactly at the returned Unicode boundary", async () => {
+  f = await setup();
+  const ctx = await runContext(f);
+  const call = await toolsOf([createWikiToolSource({ pubsub: f.pubsub, search: f.context })], ctx);
+  const create = (title: string, folder: string, body: string) =>
+    createWikiPage(deps(f), person(f.owner.id), f.org.id, { title, folder, body });
+  const page = await create("Manual de verão", "Estúdio/Reels", `${"a".repeat(39999)}🌊 Fim do manual`);
+  await create("Outros arquivos", "Estúdio antigo", "another page");
+  const index = (await call("list_wiki_pages", { folder: "Estúdio" })).content;
+  expect(index).toContain(page.slug);
+  expect(index).not.toContain("Outros arquivos");
+  expect(index).not.toContain("Fim do manual");
+  const first = (await call("read_wiki_page", { page: page.slug })).content;
+  expect(first).toContain("offset 39999");
+  expect(first).not.toContain("Fim do manual");
+  const next = (await call("read_wiki_page", { page: page.slug, offset: 39999 })).content;
+  expect(next).toContain("🌊 Fim do manual");
+  expect(next).not.toContain("Continues:");
+});
+
 describe("act with undo: issues", () => {
+  test("the agent sees empty columns, filters and moves inside a stage, and undo restores the exact column", async () => {
+    f = await setup();
+    const ctx = await runContext(f);
+    const call = await toolsOf([createIssueToolSource(f.artifactDeps)], ctx);
+    const add = (name: string) => createIssueColumn(deps(f), f.owner.id, f.org.id, { name, stage: "todo" });
+    await add("Roteiro");
+    const columns = await add("Edição");
+    const edit = columns.find((c) => c.name === "Edição");
+    if (!edit) throw new Error("missing column");
+    expect((await call("list_issue_columns", {})).content).toContain(`Edição [todo] id=${edit.id}`);
+    await call("create_issue", { title: "Reel", column: "roteiro", description: `${"x".repeat(9996)}FIM!continua` });
+    await call("create_issue", { title: "Outro" });
+    const detail = (await call("list_issues", { issue: "#1" })).content;
+    expect(detail).toContain("FIM!");
+    expect(detail).toContain("description_offset 10000");
+    expect((await call("list_issues", { issue: "#1", description_offset: 10000 })).content).toContain("continua");
+    const first = (await call("list_issues", { column: "todo" })).content;
+    expect(first).toContain("Outro");
+    expect(first).not.toContain("Reel");
+    expect((await call("update_issue", { issue: "#1", column: edit.id })).content).toContain("Edição");
+    expect((await call("list_issues", { column: "EDIÇÃO" })).content).toContain("Reel");
+    await reply(f, ctx);
+    const action = (await rows(f)).find((a) => a.kind === "issue.updated");
+    if (!action) throw new Error("missing action");
+    await undoAgentAction(deps(f), f.owner.id, f.org.id, action.id);
+    expect((await call("list_issues", { issue: "#1" })).content).toContain("Roteiro");
+    await redoAgentAction(deps(f), f.owner.id, f.org.id, action.id);
+    expect((await call("list_issues", { issue: "#1" })).content).toContain("Edição");
+    await add("Edição");
+    await expect(call("update_issue", { issue: "#1", column: "Edição" })).rejects.toThrow("Ambiguous");
+    await expect(call("update_issue", { issue: "#1", column: crypto.randomUUID() })).rejects.toThrow("Unknown");
+    await expect(call("update_issue", { issue: "#1", column: edit.id, status: "done" })).rejects.toThrow("belongs to");
+    expect((await call("update_issue", { issue: "#1", column: "in_review" })).content).toContain("[in_review]");
+  });
+
   test("create_issue leaves a receipt on the reply; undo cancels it, redo brings it back; notes reach the agent", async () => {
     f = await setup();
     const ctx = await runContext(f);

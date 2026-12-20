@@ -29,11 +29,12 @@ describe("the sidebar's defaults by the workspace's mode (ADR 0159)", () => {
     expect(inSight(true)).toEqual(["waiting"]);
     expect(sidebarDefaults(true).waiting).toBe("always");
     expect(inSidebarList(sidebarPlace({}, "waiting", true), 2)).toBe(true);
-    // Approvals is no longer a tool: nothing has a default for it.
-    expect(Object.keys(sidebarDefaults(true))).not.toContain("approvals");
-    expect(Object.keys(sidebarDefaults(false))).not.toContain("approvals");
+    // Both histories belong to the inbox.
+    for (const personal of [true, false]) {
+      expect(Object.keys(sidebarDefaults(personal))).not.toContain("approvals");
+      expect(Object.keys(sidebarDefaults(personal))).not.toContain("proposals");
+    }
     for (const id of [
-      "proposals",
       "routines",
       "drive",
       "calendar",
@@ -73,6 +74,6 @@ describe("the sidebar's defaults by the workspace's mode (ADR 0159)", () => {
   test("a saved order keeps its tools; the ones it lacks follow in the mode's order", () => {
     expect(knownToolOrder([], true)).toEqual([...PERSONAL_SIDEBAR_ITEMS]);
     expect(knownToolOrder([])).toEqual([...SIDEBAR_ITEMS]);
-    expect(knownToolOrder(["wiki"], true).slice(0, 3)).toEqual(["wiki", "waiting", "proposals"]);
+    expect(knownToolOrder(["wiki"], true).slice(0, 3)).toEqual(["wiki", "waiting", "routines"]);
   });
 });

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Agent } from "@agenteschat/client";
 import { type OutageTargetLike, targetOptions, waitingComputerByAgent } from "@agenteschat/client/lib/machine-outages";
 import { teamLines, type WorkItem } from "../../src/features/agents/logic";
-import { agentRowState } from "../../src/features/chats/now";
+import { indexAgentRows } from "../../src/features/chats/now";
 import {
   computerIcon,
   dismissedOutages,
@@ -10,7 +10,6 @@ import {
   moveToast,
   namesText,
   noticeText,
-  sheetDesc,
   targetText,
   waitCardText,
   waitingText,
@@ -53,30 +52,39 @@ describe("Computador desconectado (phone)", () => {
     expect(noticeText(t, air)).toEqual({
       title: "O MacBook Air desconectou",
       a11y: "Computador desconectado",
-      sub: "Ada e Theo esperam por ele · 3 tarefas",
+      sub: "Ada e Theo esperam por ele",
     });
     // The Cloud's one computer isn't answering, and it is being looked after.
     expect(noticeText(t, { ...air, name: "Computador da Acme" }, true)).toEqual({
       title: "O Computador da Acme não está respondendo",
       a11y: "Computador sem resposta",
-      sub: "Já estamos cuidando · Ada e Theo esperam por ele · 3 tarefas",
+      sub: "Já estamos cuidando · Ada e Theo esperam por ele",
     });
     const one = { ...air, waitingRuns: 1, agents: [air.agents[0]] } as MachineOutage;
-    expect(noticeText(t, one).sub).toBe("Ada espera por ele · 1 tarefa");
+    expect(noticeText(t, one).sub).toBe("Ada espera por ele");
     expect(namesText(t, ["Ada", "Theo", "Atlas", "Lisa"])).toBe("Ada, Theo e mais 2");
     const en = await translator("en");
     expect(noticeText(en, air)).toEqual({
       title: "MacBook Air disconnected",
       a11y: "Computer disconnected",
-      sub: "Ada and Theo are waiting for it · 3 tasks",
+      sub: "Ada and Theo are waiting for it",
     });
     expect(noticeText(en, { ...air, name: "Acme's computer" }, true).sub).toBe(
-      "We're on it · Ada and Theo are waiting for it · 3 tasks",
+      "We're on it · Ada and Theo are waiting for it",
     );
     // Moving to another server: said so, never that it isn't answering.
-    const moving = noticeText(t, { ...air, name: "Computador da Acme", moving: true }, true);
+    const moving = noticeText(
+      t,
+      {
+        ...air,
+        name: "Computador da Acme",
+        moving: true,
+        maintenance: { kind: "moving", since: "", eta: null, detail: null, away: true },
+      },
+      true,
+    );
     expect(moving.title).toBe("Mudando de servidor… volta em alguns minutos");
-    expect(moving.sub).toBe("Ada e Theo esperam por ele · 3 tarefas");
+    expect(moving.sub).toBe("Ada e Theo esperam por ele");
     const card = waitCardText(
       en,
       {
@@ -92,13 +100,10 @@ describe("Computador desconectado (phone)", () => {
     expect(card?.title).toBe("Acme's computer: Restarting… back in a few minutes");
   });
 
-  test("the sheet: who waits for what, the targets' lines, the line under the title (who, not the computer again)", async () => {
+  test("the sheet: who waits for what, the targets' lines", async () => {
     const t = await translator("pt-BR");
     expect(waitingText(t, air.agents[0] as MachineOutage["agents"][number])).toBe("2 rotinas esperando");
     expect(waitingText(t, air.agents[1] as MachineOutage["agents"][number])).toBe("1 conversa esperando");
-    expect(sheetDesc(t, air, new Set(["ada", "theo"]))).toBe("Escolha onde Ada e Theo passam a trabalhar.");
-    expect(sheetDesc(t, air, new Set(["ada"]))).toBe("Escolha onde Ada passa a trabalhar.");
-    expect(sheetDesc(await translator("en"), air, new Set(["ada"]))).toBe("Choose where Ada works from now on.");
     const [on, off, ...rest] = targetOptions(air, [office, pro], ["ada"]);
     expect(rest).toEqual([]);
     expect(on && targetText(t, on)).toEqual({
@@ -173,14 +178,14 @@ describe("Computador desconectado (phone)", () => {
         since: "2026-10-18T20:00:00.000Z",
       } as WorkItem,
     ];
-    expect(agentRowState("ada", "d1", work, [], offline)).toEqual({ kind: "computer", computer: "MacBook Air" });
+    expect(indexAgentRows(work, [], offline)("ada", "d1")).toEqual({ kind: "computer", computer: "MacBook Air" });
     // Waiting on your ok still wins.
     expect(
-      agentRowState("ada", "d1", work, [{ agentId: "ada", kind: "approval", title: "Merge" }], offline),
+      indexAgentRows(work, [{ agentId: "ada", kind: "approval", title: "Merge" }], offline)("ada", "d1"),
     ).toMatchObject({
       kind: "waiting",
     });
-    expect(agentRowState("ada", "d1", work, [])).toMatchObject({ kind: "working" });
+    expect(indexAgentRows(work, [])("ada", "d1")).toMatchObject({ kind: "working" });
 
     const agent = (id: string, name: string) => ({ id, name, role: "", instructions: "" }) as unknown as Agent;
     const { working, free } = teamLines([agent("ada", "Ada"), agent("atlas", "Atlas")], work, [], [], offline);

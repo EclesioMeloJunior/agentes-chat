@@ -114,8 +114,8 @@ function RoleTicks({
   );
 }
 
-/** A dialog's lines under its choice: what always holds ("Donos sempre podem.") and the live one, its room kept. */
-function Lines({ quiet = [], live }: { quiet?: { icon: IconName; text: ReactNode }[]; live: ReactNode }) {
+/** A dialog's lines under its choice: what always holds ("Donos sempre podem."). */
+function Lines({ quiet }: { quiet: { icon: IconName; text: ReactNode }[] }) {
   return (
     <div className="roles-lines">
       {quiet.map((q, i) => (
@@ -125,11 +125,20 @@ function Lines({ quiet = [], live }: { quiet?: { icon: IconName; text: ReactNode
           <span>{q.text}</span>
         </p>
       ))}
-      <p className="roles-line roles-line--live ac-iconline" aria-live="polite">
-        <Icon name="members" size={16} />
-        <span>{live}</span>
-      </p>
     </div>
+  );
+}
+
+/**
+ * Who the choice moves, said live in the footer beside Save: last in a body that scrolls (a long list of roles or
+ * people), it could be out of sight when Save is pressed.
+ */
+function LiveLine({ children }: { children: ReactNode }) {
+  return (
+    <span className="roles-line roles-line--live ac-iconline" aria-live="polite">
+      <Icon name="members" size={16} />
+      <span>{children}</span>
+    </span>
   );
 }
 
@@ -275,17 +284,11 @@ function WhoCan({
               },
             ]}
           />
-          <Lines
-            quiet={[
-              ...(step ? [{ icon: "audienceEveryone" as const, text: step }] : []),
-              { icon: "audienceOwner", text: t("rolesPage.who.owners") },
-            ]}
-            live={live}
-          />
+          {step && <Lines quiet={[{ icon: "audienceEveryone", text: step }]} />}
           {save.isError && <Alert>{errorText(t, save.error)}</Alert>}
         </DialogBody>
       </Locked>
-      <DialogFooter bar>
+      <DialogFooter bar note={<LiveLine>{live}</LiveLine>}>
         <Button onClick={onClose} disabled={save.isPending}>
           {t("common.cancel")}
         </Button>
@@ -437,11 +440,10 @@ function WhoSees({
               { value: "private", title: t("rolesPage.sees.private"), description: t("rolesPage.sees.privateDesc") },
             ]}
           />
-          <Lines live={live} />
           {save.isError && <Alert>{errorText(t, save.error)}</Alert>}
         </DialogBody>
       </Locked>
-      <DialogFooter bar>
+      <DialogFooter bar note={<LiveLine>{live}</LiveLine>}>
         <Button onClick={onClose} disabled={save.isPending}>
           {t("common.cancel")}
         </Button>
@@ -585,18 +587,20 @@ function TalksDialog({
                 },
               ]}
             />
-            <Lines
-              live={
-                losing.length > 0 ? (
-                  <PeopleLine prefix={t("rolesPage.talks.losing", { ...g, agent: agent.name })} people={losing} />
-                ) : (
-                  t("rolesPage.who.nobody")
-                )
-              }
-            />
           </DialogBody>
         </Locked>
-        <DialogFooter bar>
+        <DialogFooter
+          bar
+          note={
+            <LiveLine>
+              {losing.length > 0 ? (
+                <PeopleLine prefix={t("rolesPage.talks.losing", { ...g, agent: agent.name })} people={losing} />
+              ) : (
+                t("rolesPage.who.nobody")
+              )}
+            </LiveLine>
+          }
+        >
           <Button onClick={onClose} disabled={busy}>
             {t("common.cancel")}
           </Button>

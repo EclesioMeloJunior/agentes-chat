@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { domWindow, setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
@@ -11,14 +11,30 @@ afterEach(() => cleanup());
 
 const click = (el: Element) => act(async () => fireEvent.click(el));
 const type = (el: Element, value: string) => act(async () => fireEvent.change(el, { target: { value } }));
-// The workspace card opens a full-screen menu (MenuOverlay): a dialog with our menu items.
+/** Radix menus open from the keyboard here (a pointer press, not a click, opens them with a mouse). */
+const press = async (el: Element, key: string) => {
+  await act(async () => {
+    fireEvent.keyDown(el, { key });
+    fireEvent.keyUp(el, { key });
+  });
+  await settle(2);
+};
+// The workspace card opens its dropdown: the workspace's options, then your workspaces.
 const openMenu = async (trigger: HTMLElement) => {
-  await act(async () => fireEvent.click(trigger));
-  await act(() => new Promise((r) => setTimeout(r, 0)));
+  trigger.focus();
+  await press(trigger, "Enter");
   return screen().getAllByRole("menu")[0] as HTMLElement;
 };
-/** An item's name without its count chip, shortcut or description. */
-const itemName = (el: Element) => el.querySelector(".ac-mo__name")?.firstChild?.textContent ?? "";
+/** An item's name without its description, count or check. */
+const itemName = (el: Element) => el.querySelector(".ac-menu__label")?.firstChild?.textContent ?? "";
+/** The workspace's options: the items outside Your workspaces, but Add workspace's. */
+const options = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole("menuitem")
+    .filter((i) => !i.closest('[role="group"]') && i.getAttribute("aria-haspopup") === null)
+    .map(itemName);
+/** The drawing of an element's first icon. */
+const drawing = (el: Element | null | undefined) => el?.querySelector("svg")?.innerHTML;
 const go = async (path: string, state = seedState()) => {
   const r = await renderApp(`/org/${ORG_ID}/${path}`, { api: createFakeApi(state) });
   await settle(6);
@@ -26,52 +42,132 @@ const go = async (path: string, state = seedState()) => {
 };
 
 describe("finding the settings", () => {
-  test("the workspace header opens its full-screen menu: invite, members, settings sections", async () => {
+  test("the workspace header opens into its menu without repeating the only workspace as a destination", async () => {
     const { router } = await go("issues");
-    const menu = await openMenu(screen().getByRole("button", { name: "Menu do workspace Acme" }));
+    const header = screen().getByRole("button", { name: "Menu do workspace Acme" });
+    const menu = await openMenu(header);
+    expect(menu.getAttribute("aria-label")).toBe("Menu do workspace Acme");
+    // The head is the only copy of the name. Adding another workspace is still one menu away.
+    const head = menu.firstElementChild as HTMLElement;
+    expect(head.matches("[data-menu-head]")).toBe(true);
+    expect(head.textContent).toBe(header.textContent);
+    expect(within(menu).getAllByText("Acme")).toHaveLength(1);
+    expect(within(menu).queryByRole("group", { name: "Seus workspaces" })).toBeNull();
     expect(within(menu).getAllByRole("menuitem").map(itemName)).toEqual([
       "Convidar pessoas",
       "Membros",
-      "Conectores e MCPs",
+      "Aplicativos",
       "Agentes e acesso",
       "Skills",
       "Configurações do workspace",
+      "Adicionar workspace",
     ]);
-    await click(within(menu).getByRole("menuitem", { name: /^Conectores/ }));
+    // Apps wears the app store's icon, as the sidebar's store tile draws it, never the plug (ADR 0016 addendum).
+    const store = drawing(document.querySelector(".sidebar__store"));
+    expect(store).toBeTruthy();
+    const apps = within(menu).getByRole("menuitem", { name: /^Aplicativos/ });
+    expect(drawing(apps)).toBe(store);
+    await click(apps);
     await settle(6);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/connectors`);
     // The entry's title, first in the page, its tabs under it.
-    expect(document.querySelector(".settings__body .ac-pagehead h2")?.textContent).toBe("Conectores");
+    expect(document.querySelector(".settings__body .ac-pagehead h2")?.textContent).toBe("Aplicativos");
+    // Settings' list draws the same icon for it.
+    const sections = screen().getByRole("navigation", { name: "Seções das configurações" });
+    expect(drawing(within(sections).getByRole("link", { name: /^Aplicativos/ }))).toBe(store);
   });
 
-  test("the workspace menu lists my workspaces (this one marked) and a digit opens an option", async () => {
-    const { router } = await go("issues");
-    await openMenu(screen().getByRole("button", { name: "Menu do workspace Acme" }));
-    const dialog = screen().getByRole("dialog", { name: "Acme" });
-    const mine = within(dialog).getByRole("menu", { name: "Seus workspaces" });
-    const current = within(mine)
-      .getAllByRole("menuitem")
-      .find((i) => i.getAttribute("aria-current"));
-    expect(current?.textContent).toContain("Você está aqui");
-    await act(async () => fireEvent.keyDown(dialog, { key: "3" }));
+  test("when I can switch, the menu checks my workspace and reads the whole count beside a short badge", async () => {
+    const state = seedState();
+    const me = state.me;
+    if (!me) throw new Error("signed in");
+    me.organizations.push({ id: "org-beta", name: "Beta", role: "member" });
+    state.deviceAccounts = [
+      {
+        current: true,
+        user: { id: me.user.id, name: me.user.name, email: me.user.email, image: null },
+        organizations: me.organizations,
+        unread: [{ orgId: "org-beta", unread: 1280, waiting: 0 }],
+      },
+    ];
+    await go("issues", state);
+    const menu = await openMenu(screen().getByRole("button", { name: "Menu do workspace Acme" }));
+    const mine = within(menu).getByRole("group", { name: "Seus workspaces" });
+    const [here] = within(mine).getAllByRole("menuitem");
+    expect(here && itemName(here)).toBe("Acme");
+    expect(here?.getAttribute("aria-current")).toBe("true");
+    // Marked by the chosen option's check at its end, never by words beside its name.
+    expect(here?.querySelector(".ac-menu__check")).not.toBeNull();
+    expect(here?.textContent).toBe("Acme");
+    const beta = within(mine).getByRole("menuitem", { name: /Beta/ });
+    expect(within(beta).getByRole("img", { name: "1280 mensagens não lidas" }).textContent).toBe("99+");
+  });
+
+  test("a warning on the only workspace stays visible", async () => {
+    const state = seedState();
+    const org = state.me?.organizations[0];
+    if (!org) throw new Error("signed in");
+    org.deletion = {
+      dueAt: new Date(Date.now() + 86_400_000).toISOString(),
+      requestedAt: new Date().toISOString(),
+      requestedBy: null,
+    };
+    await go("issues", state);
+    const menu = await openMenu(screen().getByRole("button", { name: "Menu do workspace Acme" }));
+    expect(within(menu).getByRole("menuitem", { name: /Acme.*Sendo apagado/ })).toBeTruthy();
+  });
+
+  test("a failed switch explains the error and retries the same account after the menu has closed", async () => {
+    const state = seedState();
+    state.deviceAccounts = [
+      {
+        current: false,
+        user: { id: "user-ana", name: "Ana", email: "ana@example.com", image: null },
+        organizations: [{ id: "org-studio", name: "Studio", role: "member" }],
+        unread: [],
+      },
+    ];
+    const api = createFakeApi(state);
+    const attempts: string[] = [];
+    api.account.switchDeviceAccount = async (userId) => {
+      attempts.push(userId);
+      throw new Error("offline");
+    };
+    const { router } = await renderApp(`/org/${ORG_ID}/issues`, { api });
     await settle(6);
-    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/settings/connectors`);
-    expect(document.documentElement.hasAttribute("data-menu-overlay")).toBe(false);
+    const menu = await openMenu(screen().getByRole("button", { name: "Menu do workspace Acme" }));
+    await click(within(menu).getByRole("menuitem", { name: "Studio" }));
+    await settle(4);
+    expect(screen().queryByRole("menu")).toBeNull();
+    expect(screen().getByText("Algo deu errado. Tente de novo.")).toBeTruthy();
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/issues`);
+    await click(screen().getByRole("button", { name: "Tentar de novo" }));
+    expect(attempts).toEqual(["user-ana", "user-ana"]);
   });
 
-  test("New workspace only for whoever can make one (on agentes.chat Cloud, by invitation for now)", async () => {
-    for (const [can, offered] of [
-      [undefined, true],
-      [false, false],
+  test("Add workspace says each way: create one only for whoever can make one (on agentes.chat Cloud, by invitation for now), another account", async () => {
+    for (const [can, ways] of [
+      [undefined, ["Criar workspace", "Adicionar outra conta"]],
+      [false, null],
     ] as const) {
       const state = seedState();
       if (state.me && can === false) state.me.user.canCreateWorkspace = false;
       await go("issues", state);
-      await openMenu(screen().getByRole("button", { name: "Menu do workspace Acme" }));
-      const mine = within(screen().getByRole("dialog", { name: "Acme" })).getByRole("menu", {
-        name: "Seus workspaces",
-      });
-      expect(within(mine).queryByRole("menuitem", { name: /Novo workspace/ }) !== null).toBe(offered);
+      const menu = await openMenu(screen().getByRole("button", { name: "Menu do workspace Acme" }));
+      const add = within(menu).queryByRole("menuitem", { name: "Adicionar workspace" });
+      if (ways) {
+        // Its ways in a menu beside it.
+        expect(add?.getAttribute("aria-haspopup")).toBe("menu");
+        add?.focus();
+        await press(add as HTMLElement, "ArrowRight");
+        const sub = screen().getAllByRole("menu")[1] as HTMLElement;
+        expect(within(sub).getAllByRole("menuitem").map(itemName)).toEqual([...ways]);
+      } else {
+        // A way alone is the line itself: nothing to create here, so another account.
+        expect(add).toBeNull();
+        expect(within(menu).queryByRole("menuitem", { name: /Criar workspace/ })).toBeNull();
+        expect(within(menu).getByRole("menuitem", { name: "Adicionar outra conta" })).toBeTruthy();
+      }
       cleanup();
     }
   });
@@ -81,22 +177,13 @@ describe("finding the settings", () => {
     if (state.me?.organizations[0]) state.me.organizations[0].role = "member";
     await go("issues", state);
     const menu = await openMenu(screen().getByRole("button", { name: "Menu do workspace Acme" }));
-    expect(within(menu).getAllByRole("menuitem").map(itemName)).toEqual([
-      "Membros",
-      "Conectores e MCPs",
-      "Skills",
-      "Configurações do workspace",
-    ]);
+    expect(options(menu)).toEqual(["Membros", "Aplicativos", "Skills", "Configurações do workspace"]);
   });
 
-  test("the account card is one button, no gear beside it (settings open from its menu, the workspace's and the column's)", async () => {
+  test("no gear in a team's sidebar: Configurações is in my face's menu", async () => {
     await go("issues");
-    const foot = document.querySelector(".sidebar__foot") as HTMLElement;
-    expect(within(foot).queryByRole("link", { name: "Configurações" })).toBeNull();
-    // The one gear in the sidebar is the tool column's, under Agora (ADR 0260).
     const nav = screen().getByRole("navigation", { name: "Navegação do workspace" });
-    const gears = within(nav).getAllByRole("link", { name: "Configurações" });
-    expect(gears.map((g) => g.closest(".sidebar__col") !== null)).toEqual([true]);
+    expect(within(nav).queryAllByRole("link", { name: "Configurações" })).toEqual([]);
   });
 
   test("every section has its own URL, with the sub-nav marking it", async () => {
@@ -106,8 +193,8 @@ describe("finding the settings", () => {
       ["general", "Workspace", "general"],
       ["members", "Pessoas", "members"],
       ["invites", "Pessoas", "members"],
-      ["access", "Conectores", "connectors"],
-      ["connectors", "Conectores", "connectors"],
+      ["access", "Aplicativos", "connectors"],
+      ["connectors", "Aplicativos", "connectors"],
       ["storage", "Armazenamento", "storage"],
       ["devices", "Dispositivos", "devices"],
       ["usage", "IA e uso", "usage"],
@@ -138,6 +225,26 @@ describe("finding the settings", () => {
     expect(head.closest("nav")?.getAttribute("aria-label")).toBe("Seções das configurações");
     expect(head.querySelector("h1.ac-pagehead__title")?.textContent).toBe("Configurações");
     expect(org.parentElement?.className).toBe("ac-pagehead__meta");
+  });
+
+  test("on a phone the top bar names the workspace: the settings' header doesn't say it again", async () => {
+    const media = spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === "(max-width: 760px)",
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      await go("settings/general");
+      expect(document.querySelector(".shell__bar-name")?.textContent).toBe("Acme");
+      expect(document.querySelector(".settings__org")).toBeNull();
+      expect(document.querySelector(".settings__head h1")?.textContent).toBe("Configurações");
+    } finally {
+      media.mockRestore();
+    }
   });
 
   test("Sobre o agentes.chat: for a member too, with the license's attribution, the version and the source", async () => {
@@ -345,9 +452,10 @@ describe("the sections' strip on a phone", () => {
       const i = [...strip.querySelectorAll(".settings__link")].indexOf(this);
       return box(16 + i * (wide + 4) - strip.scrollLeft, wide) as DOMRect;
     };
-    // The strip is only ever asked with options. happy-dom's own scroll lands a smooth one on the next timer tick.
+    // The strip is only ever asked with options (a section's own tabs centre theirs too: not counted). happy-dom's own
+    // scroll lands a smooth one on the next timer tick.
     Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions) {
-      asked.push(options?.behavior);
+      if (this.classList.contains("settings__groups")) asked.push(options?.behavior);
       Reflect.apply(real.scrollTo, this, [options]);
     } as typeof Element.prototype.scrollTo;
   }

@@ -1,7 +1,7 @@
 import { NativeTabs } from "expo-router/native-tabs";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Platform } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 import { alongInAccessory } from "@/features/work-along/logic";
 import { AccessoryLine } from "@/features/work-along/WorkAlong";
 import { androidTabBadge, TAB_BADGE, tabBadge } from "@/lib/nav";
@@ -9,6 +9,7 @@ import type { SFSymbolName } from "@/ui/icons.sf";
 import { type TabGlyph, tabGlyphKey } from "@/ui/tabGlyphs";
 import { tabGlyphFamily } from "@/ui/tabIcons";
 import { useTheme } from "@/ui/theme";
+import { androidTabLabels } from "./logic";
 
 /**
  * The tabs, the same in a team's and a personal workspace. `sf`: the system's symbols on iOS, outline and filled when
@@ -89,6 +90,7 @@ export interface SystemTabBarProps {
 export function SystemTabBar({ chats, waiting, along, hidden = false }: SystemTabBarProps) {
   const { t } = useTranslation();
   const { colors, scheme } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
   const counts: Record<string, number> = { "(chats)": chats, activity: waiting };
   // The bar's colors, built once per theme (the system bar is configured again whenever these change). Android's is
   // Material's navigation bar: Android's bar tone a step off the page's (`chrome`), the chosen tab's pill a tone of the
@@ -101,10 +103,7 @@ export function SystemTabBar({ chats, waiting, along, hidden = false }: SystemTa
       ANDROID
         ? {
             iconColor: { default: colors.muted, selected: colors.ink },
-            labelStyle: {
-              default: { color: colors.muted, fontSize: 12, fontFamily: "sans-serif-medium" },
-              selected: { color: colors.ink, fontSize: 12 },
-            },
+            labelStyle: androidTabLabels(colors, width / TABS.length, fontScale),
             surface: colors.chrome,
             indicator: colors.tonal,
             badge: androidTabBadge(scheme, colors),
@@ -120,7 +119,7 @@ export function SystemTabBar({ chats, waiting, along, hidden = false }: SystemTa
             ripple: colors.plate,
             content: { backgroundColor: colors.bg },
           },
-    [colors, scheme],
+    [colors, scheme, width, fontScale],
   );
   return (
     <NativeTabs

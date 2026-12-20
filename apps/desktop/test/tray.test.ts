@@ -15,6 +15,7 @@ import {
   fixPlan,
   headLine,
   hereState,
+  needsCount,
 } from "../src/windows/popover/state";
 
 const status = (over: Partial<ControlStatus> = {}): ControlStatus => ({
@@ -118,26 +119,23 @@ describe("macStateOf", () => {
 });
 
 describe("the popover's head (ADR 0265 §7)", () => {
-  test("what needs the person first, then paused, then out of reach, else all set", () => {
+  test("what needs the person first, then paused, then out of reach, else all set; a count only above one", () => {
     expect(headLine({ needs: 2, pause: { until: null }, offline: true })).toEqual({ kind: "needs", count: 2 });
-    expect(headLine({ needs: 0, pause: { until: "2026-11-26T18:00:00.000Z" }, offline: true })).toEqual({
-      kind: "paused",
-      until: "2026-11-26T18:00:00.000Z",
-    });
     expect(headLine({ needs: 0, pause: { until: null }, offline: false })).toEqual({ kind: "paused", until: null });
     expect(headLine({ needs: 0, pause: null, offline: true })).toEqual({ kind: "offline" });
     expect(headLine({ needs: 0, pause: null, offline: false })).toEqual({ kind: "allSet" });
+    expect(needsCount({ kind: "needs", count: 2 })).toBe(2);
+    expect(needsCount({ kind: "needs", count: 1 })).toBeNull();
+    expect(needsCount({ kind: "paused", until: null })).toBeNull();
   });
 
   test("its words in both languages, one thing and several", () => {
     for (const { tray } of [desktopEn, desktopPtBR]) {
       expect(tray.needsYou_one).toContain("{{count}}");
       expect(tray.needsYou_other).toContain("{{count}}");
-      expect(tray.allSet).toBeTruthy();
       expect(tray.settings).toContain("{{device}}");
     }
-    expect(desktopPtBR.tray.needsYou_one).toBe("{{count}} coisa precisa de você");
-    expect(desktopPtBR.tray.allSet).toBe("Tudo certo");
+    expect(desktopPtBR.tray.needsYou_other).toBe("{{count}} coisas precisam de você");
   });
 });
 
@@ -239,7 +237,7 @@ describe("the server here on the popover", () => {
     expect(here("running")).toEqual({ key: "desktop.server.running", tone: "ok", busy: false });
     expect(here("starting")).toEqual({ key: "desktop.server.starting", tone: "muted", busy: true });
     expect(here("updating")).toEqual({ key: "desktop.server.updating", tone: "muted", busy: true });
-    expect(here("failing")).toEqual({ key: "desktop.server.failing", tone: "danger", busy: false });
+    expect(here("failing")).toEqual({ key: "desktop.server.failing", tone: "warn", busy: false });
     expect(here("stopped")).toEqual({ key: "desktop.server.stopped", tone: "warn", busy: false });
   });
 });

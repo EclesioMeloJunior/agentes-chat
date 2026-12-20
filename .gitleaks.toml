@@ -36,6 +36,15 @@ description = "A made-up Stripe-shaped key in an onboarding test, in one past co
 targetRules = ["stripe-access-token"]
 commits = ["4ab7eabf182cbd7da2e1cf0fad078b0dcfcd87c0"]
 
+# A test's made-up key in a website label (an option to Jev must never carry it) had a Stripe secret key's shape
+# ("sk_live_" and twenty capitals in order), in one commit of the CAPTCHA decision's branch. History stays as it is, so
+# that commit is allowed for this rule only; the test now uses a password in no provider's format, and a real key in
+# any other commit still fails the scan.
+[[allowlists]]
+description = "A made-up Stripe-shaped key in the CAPTCHA decision's test, in one past commit"
+targetRules = ["stripe-access-token"]
+commits = ["d4f9eaffed883ff5cb10093e550b7310b6ad2331"]
+
 # A test's made-up private keys (a run nobody is behind must never send a credential) once sat close enough
 # that the private-key rule read them as one key, in a commit already on main. History stays as it is, so
 # that commit is allowed for this rule only; a real key in any other commit still fails the scan.
@@ -43,6 +52,15 @@ commits = ["4ab7eabf182cbd7da2e1cf0fad078b0dcfcd87c0"]
 description = "Made-up private keys read as one in a test, in one past commit"
 targetRules = ["private-key"]
 commits = ["cfab1cb463a3470c8303f3b2efac9c17959d5e2b"]
+
+# The agent plugins' tests built made-up private keys at run time between PEM markers that sat close enough for the
+# private-key rule to read two as one key, in one commit of their branch. History stays as it is, so that commit is
+# allowed for this rule only; the tests now join the label at run time, and a real key in any other commit still fails
+# the scan.
+[[allowlists]]
+description = "Made-up private keys read as one in the plugins' tests, in one past commit"
+targetRules = ["private-key"]
+commits = ["ab8d5d4de0a5f55f6790ce2ff429b6617838d0ad"]
 
 # The characters the runner draws a desktop's VNC passwords from (letters and digits without look-alikes) sit
 # in a constant whose name says "password", so the generic rule reads the alphabet as a key. Only that exact
@@ -83,3 +101,14 @@ targetRules = ["jwt"]
 condition = "AND"
 paths = ['''^packages/adapters/test/bad-actor\.test\.ts$''']
 regexes = ['''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiJyZXBseSJ9\.c2lnbmF0dXJlLWhlcmU$''']
+
+# The emails pictured in the catalog once carried a made-up link token of a key's shape, in one commit of their
+# branch. History stays as it is, so only that exact token in that file in that commit is allowed; the file now uses an
+# obviously made-up word.
+[[allowlists]]
+description = "A made-up link token in the catalog's emails, in one past commit"
+targetRules = ["generic-api-key"]
+condition = "AND"
+commits = ["ff66cc3e573edde698f4b2f7d865dd2912462a99"]
+paths = ['''^scripts/catalog/emails\.ts$''']
+regexes = ['''^Xk2dQ9xWm4Lp7Rt1Vb8Nc3Zs6Yf0Ja5Ue$''']

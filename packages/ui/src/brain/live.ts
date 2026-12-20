@@ -5,6 +5,7 @@
  * again when what it shows changes).
  */
 
+import { outOfSight } from "../sight";
 import { onThemeChange } from "../theme";
 import { type BrainAgentLook, type BrainPortraitKind, type BrainPortraitState, drawBrain } from "./portrait.js";
 
@@ -49,8 +50,7 @@ export function drawLiveBrain(b: LiveBrain, t = now()) {
 function tick() {
   timer = 0;
   const t = now();
-  if (typeof document === "undefined" || !document.hidden)
-    for (const b of brains) if (visible.has(b.canvas)) drawLiveBrain(b, t);
+  if (!outOfSight()) for (const b of brains) if (visible.has(b.canvas)) drawLiveBrain(b, t);
   schedule();
 }
 

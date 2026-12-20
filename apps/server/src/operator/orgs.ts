@@ -91,6 +91,10 @@ const Vitals = z
           rssBytes: z.number().int(),
           heapUsedBytes: z.number().int(),
           heapTotalBytes: z.number().int(),
+          externalBytes: z.number().int().nullable().openapi({
+            description: "Memory outside the JS heap (strings and buffers held natively); null: not recorded yet.",
+          }),
+          arrayBuffersBytes: z.number().int().nullable(),
           eventLoopP99Ms: z.number().nullable().openapi({
             description: "How late its event loop ran what was due over its last minute; null before one ended.",
           }),
@@ -133,6 +137,10 @@ const Vitals = z
               description:
                 "What the apps that reported to it over its last minute measured, by platform (`ios`, `android`, `web`, and the desktop app on each system: `macos`, `windows`, `linux`): cold start to the first screen and to the first rows, JavaScript stalls, heap, the desktop's web view memory (`webviewBytes`), reads after each return to the app, socket reconnects. Null: no report.",
             }),
+          machineHellosBusy: z.number().int().openapi({
+            description:
+              "Computers' reconnects it turned away busy over its last minute (`MACHINE_HELLOS_AT_ONCE`): each tries again 2 to 10 seconds later. Many after a restart is the cap at work, not computers down.",
+          }),
         }),
       )
       .openapi({
@@ -297,9 +305,19 @@ const LookState = z
   })
   .openapi("OperatorLookState");
 
+const JevCheck = z
+  .object({
+    state: z.enum(["off", "ok", "invalid", "no_credit"]).openapi({
+      description:
+        "`off`: no key. `invalid`: TypeSafe or OpenRouter refused the key. `no_credit`: its account is out of credit. A limit, an outage or no answer within 5 s leaves the state as it was, `ok` until a call said otherwise.",
+    }),
+    via: z.enum(["typesafe", "openrouter"]).nullable().openapi({ description: "Where Jev is called and paid." }),
+  })
+  .openapi("OperatorJevCheck");
+
 export function registerOperatorOrgs(
   api: OpenAPIHono,
-  { db, version, humanCheck, eventLoopLag, pubsub, blobs }: OperatorDeps,
+  { db, version, humanCheck, eventLoopLag, pubsub, blobs, jev }: OperatorDeps,
 ) {
   const started = new Date();
   api.openapi(
@@ -353,6 +371,8 @@ export function registerOperatorOrgs(
             rssBytes: p.rssBytes,
             heapUsedBytes: p.heapUsedBytes,
             heapTotalBytes: p.heapTotalBytes,
+            externalBytes: p.externalBytes,
+            arrayBuffersBytes: p.arrayBuffersBytes,
             eventLoopP99Ms: p.eventLoopP99Ms,
             eventLoopMaxMs: p.eventLoopMaxMs,
             heapSnapshot:
@@ -361,11 +381,28 @@ export function registerOperatorOrgs(
                 : null,
             routes: p.routes ?? [],
             clientVitals: p.clientVitals ?? null,
+            machineHellosBusy: p.machineHellosBusy ?? 0,
           })),
           runClaims: claims,
         },
         200,
       );
+    },
+  );
+
+  api.openapi(
+    createRoute({
+      method: "post",
+      path: "/jev/check",
+      tags,
+      summary: "Asks Jev with the installation's key now, and says whether the key works",
+      description:
+        "One tiny real call (about 50 tokens), so out of credit shows whichever process met it: Jev's state is each process's own, in memory. A key found working again is used again at once by this process.",
+      responses: { 200: json(JevCheck), 401: errors[401] },
+    }),
+    async (c) => {
+      const view = jev ? await jev.check() : { state: "off" as const, via: null };
+      return c.json({ state: view.state, via: view.via }, 200);
     },
   );
 

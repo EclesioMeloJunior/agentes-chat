@@ -125,7 +125,9 @@ describe("Abrir no celular", () => {
     };
     try {
       const inApp = await openPhoneDialog(state);
-      expect(inApp.textContent).toContain("Ligue Acessar pelo celular e pela equipe. Depois volte aqui.");
+      // In the app on that computer: the fact and its button on one line, no box and no second line.
+      expect(inApp.textContent).toContain("Este servidor só abre no computador onde ele roda");
+      expect(inApp.querySelector(".ac-alert")).toBeNull();
       expect(inApp.textContent).not.toContain("Configurações");
       await click(within(inApp).getByRole("button", { name: "Abrir Servidor neste Mac" }));
       expect(asked).toContainEqual({ kind: "settings", section: "server", focus: "reach" });

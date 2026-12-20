@@ -28,4 +28,16 @@ describe("GroupHeading", () => {
     // A note follows the count on the title's line.
     expect(third?.querySelector(".ac-grouphead__count + .ac-grouphead__note")?.textContent).toBe("ninguém mais vê");
   });
+
+  test("a hint is a mark beside the heading that says it on hover, outside the heading's name", () => {
+    const { container } = render(
+      <GroupHeading title="Meus painéis" count={2} hint={{ name: "Quem vê", text: "Só você vê.", icon: "lock" }} />,
+    );
+    const line = container.querySelector(".ac-grouphead > .ac-hintline");
+    expect(line?.firstElementChild?.matches("h2.ac-grouphead__title")).toBe(true);
+    expect(line?.querySelector("h2")?.textContent).toBe("Meus painéis2");
+    const mark = line?.querySelector("button.ac-hint");
+    expect(mark?.getAttribute("aria-label")).toBe("Quem vê");
+    expect(mark?.querySelector("svg.ac-icon")).not.toBeNull();
+  });
 });

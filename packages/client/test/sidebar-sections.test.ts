@@ -17,6 +17,7 @@ import {
 } from "../src/lib/sidebar-view";
 
 test("Favoritos start from the pins of before them, else day one's agents, and drop what is gone", () => {
+  expect(favoritesOf(undefined, ["a1", "a2"])).toEqual([]);
   expect(favoritesOf(SIDEBAR_VIEW_DEFAULT, ["a1", "a2"])).toEqual(["agent:a1", "agent:a2"]);
   const pinned = { ...SIDEBAR_VIEW_DEFAULT, pins: { agents: ["a1"], channels: ["c1"], people: ["u1", "u2"] } };
   expect(favoritesOf(pinned, ["a9"])).toEqual(["agent:a1", "person:u1", "person:u2", "channel:c1"]);

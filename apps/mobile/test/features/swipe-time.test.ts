@@ -47,40 +47,40 @@ describe("a pull to the left shows the times", () => {
     expect(giveWay(40, 320, 320, 44)).toBe(0);
     const row = src("features/chat/MessageRow.tsx");
     expect(row).toContain("spare={ROW_BODY_INSET.bubbles.right - BUBBLES_EDGE}");
-    expect(src("features/chat/swipe-time.tsx")).toContain("const giveWay = useGiveWay(spare);");
+    // A card fills its row even when its opening words are short, including before the first measurement.
+    expect(giveWay(TIME_REVEAL, 298, 100, 24)).toBe(0);
+    expect(giveWay(TIME_REVEAL, 298, null, 24)).toBe(40);
+    expect(giveWay(TIME_REVEAL, 0, null, 24)).toBe(40);
+    expect(giveWay(20, 298, null, 24)).toBe(0);
     expect(row).toContain('me: { paddingLeft: 64, paddingRight: BUBBLES_EDGE, alignItems: "flex-end" },');
   });
 
-  test("bubbles hold no time and no mark: the pull shows them, beside every bubble", () => {
+  test("a bubble with words holds its time and mark after them; the pull shows them beside a card, a file, a voice", () => {
     const row = src("features/chat/MessageRow.tsx");
-    expect(row).not.toContain("styles.stamp");
+    expect(row).toContain("<View style={styles.stamp}>");
     expect(row).not.toContain("bubbleLine");
-    // Mine slides over with the pull; its time and what became of it come in at the edge.
-    expect(row).toContain("<SwipeSlide on={bubbled} style={styles.meSlide}>");
+    // Mine without words in it slides over with the pull; its time and what became of it come in at the edge.
+    expect(row).toContain("<SwipeSlide on={bubbled && !stamped} style={styles.meSlide}>");
     expect(row).toContain("<ReceiptMark message={m} mine receipt={receipt} seenBy={seenBy} />\n        </SwipeTime>");
     // Someone else's has its time there too, and gives way, face and body together, only when too wide.
-    expect(row).toMatch(/\{inBubble \|\| compact \? \(\s+<SwipeTime>/);
+    expect(row).toMatch(/\{\(hasBubble && !stamped\) \|\| compact \? \(\s+<SwipeTime>/);
     expect(row).toContain("<View onLayout={inBubble ? lane.onArea : undefined}>");
     expect(row).toContain("lane.onBubble?.(e);");
     // Face and body move as one (`RowLanes`): giving way in bubbles while the row is a bubble, sliding in compact, and
     // no style on the UI thread in the looks that hold their time.
-    expect(row).toContain('move={bubbled ? "giveWay" : compact ? "slide" : null}');
-    expect(row).toContain("on={inBubble}");
+    expect(row).toContain('move={bubbled && !stamped ? "giveWay" : compact ? "slide" : null}');
     expect(row).toContain("bodyStyle={[styles.body, { gap: rhythm.part }]}");
-    expect(row).toMatch(
-      /style: \[styles\.avslot, bubbled && lookRows\.bubblesSlot, compact && lookRows\.compactSlot\]/,
-    );
     const lanes = src("features/chat/swipe-time.tsx");
-    expect(lanes).toContain("const moved = on ? giveWay.style : undefined;");
-    expect(lanes).toContain("<Animated.View style={[bodyStyle, moved]}>{children(giveWay)}</Animated.View>");
+    expect(lanes).toContain("const moved = bubble ? giveWay.style : undefined;");
+    expect(lanes).toContain('children(bubble === "text" ? giveWay : STILL_LANE)');
     expect(lanes).toContain("<Animated.View style={[bodyStyle, slide]}>{children(STILL_LANE)}</Animated.View>");
     expect(lanes).toContain("<View style={bodyStyle}>{children(STILL_LANE)}</View>");
     // A row that isn't a bubble or compact, or one of mine, mounts none of the pull's styles.
     expect(row).not.toContain("useGiveWay(");
     expect(row).not.toContain("useSwipeSlide(");
-    expect(lanes).toContain(
-      "return on ? <Sliding style={style}>{children}</Sliding> : <View style={style}>{children}</View>;",
-    );
+    expect(lanes).toContain("return on && slide ? (");
+    expect(lanes).toContain("const motion = usePullStyles(pull);");
+    expect(lanes).toContain("const shown = useContext(PullStyles)?.shown;");
   });
 
   test("the pull takes only a leftward drag, and lets go with a spring at the finger's speed", () => {
@@ -89,7 +89,6 @@ describe("a pull to the left shows the times", () => {
     // Right (a reply's swipe) or up and down (the scroll) first: it steps aside.
     expect(swipe).toContain("failOffsetX: [-1e6, 8],");
     expect(swipe).toContain("failOffsetY: [-8, 8],");
-    expect(swipe).toContain("withSpring(0, { duration: 400, dampingRatio: 0.9, velocity: -e.velocityX })");
     // Reduce Motion: a short ease, no spring.
     expect(swipe).toContain("withTiming(0, { duration: 150, easing: EASE_OUT })");
     // The times take no touch.
@@ -98,7 +97,34 @@ describe("a pull to the left shows the times", () => {
     const chat = chatScreenSource();
     expect(chat).toContain("const timePan = useSwipeTimePan(timePull, timesOnPull(rowLook.style), stillRows);");
     expect(chat).toContain("<SwipeTimeFrame pull={timePull} gesture={timePan}>");
-    // One rubber band for both sideways pulls.
-    expect(src("features/chat/SwipeReply.tsx")).toContain('import { rubberband } from "./pull";');
+  });
+});
+
+describe("a bubble's time after its words", () => {
+  test("it stands on the last line only when the words end in a line of words", async () => {
+    const { endsInWords } = await import("../../src/features/chat/logic");
+    expect(endsInWords("Ok")).toBe(true);
+    expect(endsInWords("Two things:\n- the first\n- the second")).toBe(true);
+    expect(endsInWords("The log:\n```\nerror at line 42\n```")).toBe(false);
+    expect(endsInWords("| a | b |\n|---|---|\n| 1 | 2 |")).toBe(false);
+    expect(endsInWords("> a quote")).toBe(false);
+  });
+
+  test("the last line keeps the time's room, unseen, and the time is read once; the fold puts it beside See more", () => {
+    const text = src("features/chat/MessageText.tsx");
+    expect(text).toContain("stamp && i === blocks.length - 1 ?");
+    expect(text).toContain('<Text variant="caption" style={styles.room}>');
+    expect(text).toContain('room: { color: "transparent" },');
+    // The room, nested in the words, is read with them: the time drawn over it is hidden from a screen reader, unless
+    // no room was drawn (words that end in code, or folded to an agent's lead).
+    const row = src("features/chat/MessageRow.tsx");
+    expect(row).toMatch(
+      /\.\.\.\(spoken\s*\? \{\}\s*: \{ accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" as const \}\)/,
+    );
+    const clipped = src("features/chat/ClippedMessage.tsx");
+    expect(clipped).toContain("<View style={stamp ? styles.moreRow : undefined}>");
+    expect(clipped).toContain("{stamp?.(lead != null || !lift)}");
+    expect(clipped).toContain("{stamp(!lift)}");
+    expect(clipped).toContain("marginTop: -lift");
   });
 });

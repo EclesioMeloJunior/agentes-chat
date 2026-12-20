@@ -5,7 +5,7 @@
 
 ## Context
 
-Agents work on computers: their cloud computer (ADR 0021, Daytona) or a connected machine (ADR 0025). Real work there keeps needing something only a person has:
+Agents work on computers: a connected machine (ADR 0025). Real work there keeps needing something only a person has:
 
 - an OAuth code to finish a CLI sign-in (`claude`, `gh auth login`, `gcloud`, `vercel login`);
 - a token for a CLI (npm, AWS, Vercel), a password, a 2FA code, the values of a `.env`.
@@ -47,7 +47,7 @@ The person's browser and the agent's computer. Our server, database, logs, outbo
 
 ### 4. Targets
 
-- **`env`**: one line in `~/.agentes/secrets/env` (mode 600). Commands the agent runs see it as an environment variable: on Daytona our exec wrapper sources that file; the runner adds it to the child's environment.
+- **`env`**: one line in `~/.agentes/secrets/env` (mode 600). Commands the agent runs see it as an environment variable: the runner adds it to the child's environment.
 - **`file`**: a path in the agent's workspace (e.g. `.npmrc`, `.env`), mode 600; paths outside it are refused.
 - **`site`** (2026-10-31, §7): a password the agent's browser types on one site (ADR 0040 §5), never in a command's environment or a file.
 - **`stdin`** (later): the input of a process that is waiting (a CLI sign-in in a session kept by the computer). Until then, interactive sign-ins use the computer's terminal shown in the app, which talks to the computer directly (Claude Code sign-in must complete through Anthropic's own flow).
@@ -97,7 +97,6 @@ The agent has a shell on its computer, so it can read a secret it was given. We 
 
 - **Paste it in the chat.** What happens today: stored, shown and sent to the model. Rejected.
 - **An organization vault on our server, injected at exec time** (like ADR 0007). Simpler, and right for secrets the organization manages (it may come later as "segredos da organização"), but the server sees the plaintext. That isn't acceptable for personal credentials and is forbidden for Claude sign-ins.
-- **A form served by the computer itself** (a Daytona preview URL, straight from browser to computer). It bypasses our server entirely, but it only exists for Daytona, not for connected machines, and every computer would need to run a small web server. We keep that direct path only for the interactive terminal.
 
 ## Addendum: connectors first
 

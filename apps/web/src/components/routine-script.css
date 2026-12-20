@@ -1,0 +1,6 @@
+/* In the code's dialog: the reads it names, then the code. */
+.routine-script__code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}

@@ -151,6 +151,7 @@ const PinnedFace = memo(function PinnedFace({
   return (
     <OpensConversation
       row={r}
+      label={a11y}
       // Only a pinned agent never talked to starts its conversation; the others open theirs.
       onStart={r.kind === "dm" && !r.channelId ? onStart : undefined}
       onHold={onHold}

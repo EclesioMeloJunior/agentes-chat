@@ -58,9 +58,7 @@ test("one rule for the composers, the renderer and the server", async () => {
   expect([lib.channelQuery, lib.insertChannelRef]).toEqual([shared.channelQuery, shared.insertChannelRef]);
 });
 
-test("a channel card's facts: people, agents, and whether I'm in it (web card and phone sheet)", () => {
+test("a channel card's facts: people and agents (web card and phone sheet); its Join button says I'm not in it", () => {
   const t = ((key: string, v?: { count?: number }) => (v ? `${key}=${v.count}` : key)) as unknown as TFunction;
-  expect(channelCardFacts(t, { people: 2, agents: 1, isMember: false })).toBe(
-    "channelRefs.people=2 · channelRefs.agents=1 · channelRefs.notMember",
-  );
+  expect(channelCardFacts(t, { people: 2, agents: 1 })).toBe("channelRefs.people=2 · channelRefs.agents=1");
 });

@@ -73,6 +73,16 @@ export function sectorsBefore(groups: readonly AgentGroup[], agentIds: readonly 
     .sort((a, b) => (a.index ?? -1) - (b.index ?? -1));
 }
 
+/**
+ * Where "Mudar setor" starts: the sector every picked agent is in (`none` when they are in none), else the first
+ * sector.
+ */
+export function sectorToStart(groups: readonly AgentGroup[], agentIds: readonly string[], none: string): string {
+  const shared = new Set(agentIds.map((id) => groupOf(groups, id)?.id ?? none));
+  const [only] = shared;
+  return shared.size === 1 && only ? only : (groups[0]?.id ?? none);
+}
+
 /** The agents a "Mudar IA" changed (its AI, or only its Autonomia), each with the setup that puts it back. */
 export const setupsBefore = (results: readonly AgentSetupResult[]): SetupChange[] =>
   results.flatMap((r) => (r.before ? [{ agentId: r.agentId, setup: r.before }] : []));

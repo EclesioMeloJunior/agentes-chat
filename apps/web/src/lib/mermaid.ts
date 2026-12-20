@@ -202,10 +202,12 @@ let apart: Promise<boolean> | undefined;
 /**
  * Whether a drawing may start without the viewer asking for it: only where the frame runs apart from the page, in a
  * process of its own, so a drawing that takes long can't hold the page up. Asked once a page load, of a frame without
- * mermaid's bundle: the page sends it a question and then keeps itself busy for 60 ms, and the frame answers when it
- * read the question (after 25 ms of its own, so that its answer falls within the page's 60). On the page's thread the
- * frame can't read anything while the page is busy, so only a frame apart from it can answer with a time inside. A late
- * answer or none reads as sharing the thread, which is why the question waits for the page to be on screen and idle.
+ * mermaid's bundle: the frame keeps itself busy for 60 ms once it reads the question and says when, while the page
+ * notes when its own short tasks ran. On the page's thread none of them can run while the frame is busy, so only a
+ * page apart from it has one inside. The page's own code never waits busy (on a shared thread the frame's 60 ms still
+ * holds the page, once a page load), and a clock that stands still (frozen by a test or a screenshot tool) puts nothing
+ * inside: that, a late answer or none reads as sharing the thread, which is why the question waits for the page to be
+ * on screen and idle.
  *
  * False from the first drawing that timed out: a fresh frame downloads mermaid's bundle again in Chrome, and the
  * drawings behind a slow one wait it out.
@@ -214,33 +216,35 @@ export function mermaidRunsApart(): Promise<boolean> {
   apart ??= new Promise((resolve) => {
     const ask = () => {
       const host = makeFrame([frameScript]);
-      let busy: [number, number] | undefined;
-      let spell: ReturnType<typeof setTimeout> | undefined;
+      const ran: number[] = [];
+      let next: ReturnType<typeof setTimeout> | undefined;
       const done = (value: boolean) => {
         window.removeEventListener("message", listen);
         clearTimeout(timer);
-        clearTimeout(spell);
+        clearTimeout(next);
         host.remove();
         resolve(value);
       };
+      let asked = 0;
+      // Well past the frame's 60 ms: a frame that never answers doesn't keep the page waking until the time limit.
+      const tick = () => {
+        ran.push(Date.now());
+        if (performance.now() - asked < 200) next = setTimeout(tick, 1);
+      };
       const question = () => {
         host.window()?.postMessage({ probe: true }, "*");
-        // In a task after this one: Chrome sends a message to another process once the task that posted it is over.
-        spell = setTimeout(() => {
-          const from = Date.now();
-          while (Date.now() - from < 60) {
-            // Busy.
-          }
-          busy = [from, Date.now()];
-        }, 5);
+        asked = performance.now();
+        tick();
       };
       const listen = ({ source, data }: MessageEvent) => {
         if (source !== host.window()) return;
         if (data?.ready === true) {
           if (typeof requestIdleCallback === "function") requestIdleCallback(question, { timeout: 1000 });
           else setTimeout(question);
-        } else if (typeof data?.at === "number")
-          done(busy !== undefined && busy[0] + 5 < data.at && data.at < busy[1] - 5);
+        } else if (typeof data?.from === "number" && typeof data?.to === "number") {
+          const { from, to } = data;
+          done(ran.some((at) => from + 5 < at && at < to - 5));
+        }
       };
       // A frame that doesn't answer couldn't draw either.
       const timer = setTimeout(() => done(false), timeLimit);

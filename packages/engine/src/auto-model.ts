@@ -19,6 +19,7 @@ import type { Judge, JudgeGroup } from "./judge";
 import { missionOfThread } from "./missions";
 import { isRightHand } from "./right-hand";
 import { orgModelProvider } from "./router";
+import type { PreviousRun } from "./tool-loading";
 
 /**
  * "Automático": an agent whose model (or effort) is `auto` gets them
@@ -37,8 +38,13 @@ import { orgModelProvider } from "./router";
 export type AutoEffort = "low" | "medium" | "high";
 export const AUTO_EFFORTS: readonly AutoEffort[] = ["low", "medium", "high"];
 
-/** The judge answers within this, or the run starts on the medium tier with medium effort. */
+/**
+ * The judge answers within this (or until the run's context is built, when later), or the run starts on the medium
+ * tier with medium effort.
+ */
 export const AUTO_MODEL_TIMEOUT_MS = 800;
+
+export const AUTO_SOURCES = ["judge", "timeout", "error", "none", "kept", "conversation"] as const;
 
 /** What the judge decided for a run (or why it fell back). */
 export interface AutoChoice {
@@ -50,9 +56,13 @@ export interface AutoChoice {
    * "judge", or why it is medium/medium ("timeout", "error", "none": no judge, "kept": resumed without one), or
    * "conversation": the previous run's here, kept (`keptAutoChoice`).
    */
-  source: "judge" | "timeout" | "error" | "none" | "kept" | "conversation";
+  source: (typeof AUTO_SOURCES)[number];
   /** The judge's probability for `tier`, where it gave one. */
   tierP?: number;
+  /** The judge's probability for `effort`, where it gave one and its pick stood. */
+  effortP?: number;
+  /** When the judge chose what this run thinks with (ms): a kept choice carries its run's (`keptAutoChoice`). */
+  chosenAt?: number;
 }
 
 /** Kept on the transcript: the choice and the API model it mapped to (stable if the keys change mid-run). */
@@ -75,6 +85,9 @@ export function fallbackChoice(source: Exclude<AutoChoice["source"], "judge" | "
 const ACTING =
   "acting for the person with tools (opening a site, taking a screenshot, clicking or filling in a page, running a command, changing files, sending something)";
 
+/** Never the small tier either: a doubt reads like a short question, yet the answer means checking the work again. */
+const CHECKING = 'doubting or questioning an earlier answer or result ("are you sure?", "why did that happen?")';
+
 /** Never the small tier either: a short message that moves work along reads like a quick turn and is not one. */
 const GOING_ON =
   'a go-ahead or \'continue\' ("ok", "next", "pode seguir"), the next step of work already under way, setting up, configuring or testing something, or handing work to others and following it';
@@ -88,7 +101,7 @@ const REWORK =
   "redoing work the person rejected, corrected or asked to change, or a brief that says an earlier result was rejected";
 
 const TIER_CRITERIA: Record<ModelTier, string> = {
-  small: `A quick, simple turn that only answers: a greeting or thanks, a short factual answer, a status, a yes/no to a plain question. Little reasoning. Never ${GOING_ON}. Never ${ACTING}.`,
+  small: `A quick, simple turn that only answers: a greeting or thanks, a short factual answer, a status, a yes/no to a plain question. Little reasoning. Never ${GOING_ON}. Never ${CHECKING}. Never ${ACTING}.`,
   medium: `Everyday work: an answer that needs some care, ${ACTING}, ${GOING_ON}, a few tool calls, a summary, an ordinary fix, document or routine check. Never ${CONTENT}. Never ${REWORK}.`,
   large: `Hard or high-stakes work: deep reasoning, a long multi-step task, planning, a subtle bug, writing or reviewing substantial code, ${CONTENT}, ${REWORK}, or a mistake would be costly.`,
 };
@@ -132,6 +145,8 @@ export async function chooseAutoModel(
     /** It has tools beyond the conversation. */
     tools: boolean;
     timeoutMs?: number;
+    /** The judge has until this settles too (the run's context is built): the run waits for it anyway. */
+    until?: Promise<void>;
     /** Asked with the run's other start judgments (`JudgeGroup`). */
     group?: JudgeGroup;
     /**
@@ -163,7 +178,10 @@ async function askAutoChoice(
     "An AI agent of a team (`agent`) is about to work on `message` (`recent` is what was said before it; `run` says whether a routine started it in the background, whether it is part of a mission, whether it works on a computer with files and a shell, and whether it has tools). Missions, code work, content for publication and redoing rejected work usually need more; greetings and quick questions the least.";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), input.timeoutMs ?? AUTO_MODEL_TIMEOUT_MS);
+    timer = setTimeout(
+      () => void Promise.resolve(input.until).then(() => resolve("timeout")),
+      input.timeoutMs ?? AUTO_MODEL_TIMEOUT_MS,
+    );
   });
   try {
     const answers = await Promise.race([
@@ -225,6 +243,7 @@ async function askAutoChoice(
         reason: reason.charAt(0).toUpperCase() + reason.slice(1),
         source: "judge",
         ...(typeof p === "number" ? { tierP: p } : {}),
+        ...(typeof sure === "number" && !unsureHigh ? { effortP: sure } : {}),
       },
       input,
     );
@@ -266,33 +285,46 @@ export function flooredAutoChoice(choice: AutoChoice, run: { mission: boolean })
 
 /** How long a conversation keeps its "Automático" choice: the prompt cache's longest life (`cacheTtl` 1h). */
 export const AUTO_KEEP_MS = 60 * 60_000;
-/** A bigger tier replaces the kept choice only when the judge is at least this sure of it. */
+/** A bigger tier, or more effort on the same tier, replaces the kept choice only when the judge is this sure. */
 export const AUTO_UPGRADE_P = 0.6;
 
 /**
- * Within `AUTO_KEEP_MS` of the agent's previous run in this conversation, that run's tier and effort stand: another
- * model or effort reads the whole prompt again uncached. A bigger tier the judge is sure of replaces them (an
- * upgrade), and so does a judged small tier: its uncached read costs about what the big tier's cached one does, and
- * its output a fortieth. A medium one, another effort or a judge that didn't answer waits for the hour.
+ * Within `AUTO_KEEP_MS` of when the judge chose for the agent's earlier run in this conversation (not of that run's
+ * end, so a busy conversation asks again every hour), that choice stands: another model or effort reads the whole
+ * prompt again uncached. Replaced by a bigger tier, or more effort on the same tier, the judge is sure of, and by a
+ * judged small tier (its uncached read costs about what the big tier's cached one does). A small tier is never kept:
+ * its prompt is cheap to read again, and it is the tier that falls short. A medium one, less effort or a judge that
+ * didn't answer waits for the hour.
  */
 export function keptAutoChoice(
   choice: AutoChoice,
-  previous: { updatedAt: Date; autoModel: { tier?: unknown; effort?: unknown } | null } | null,
+  previous: Pick<PreviousRun, "updatedAt" | "autoModel"> | null,
   now = Date.now(),
 ): AutoChoice {
-  const tier = previous?.autoModel?.tier as ModelTier;
-  const effort = previous?.autoModel?.effort as AutoEffort;
-  if (!previous || now - previous.updatedAt.getTime() >= AUTO_KEEP_MS) return choice;
-  if (!MODEL_TIERS.includes(tier) || !AUTO_EFFORTS.includes(effort)) return choice;
-  if (tier === choice.tier && effort === choice.effort) return choice;
-  if (choice.source === "judge" && choice.tier === "small") return choice;
-  const bigger = MODEL_TIERS.indexOf(choice.tier) > MODEL_TIERS.indexOf(tier);
-  if (choice.source === "judge" && bigger && (choice.tierP ?? 1) >= AUTO_UPGRADE_P) return choice;
+  const judged = choice.source === "judge" ? { ...choice, chosenAt: now } : choice;
+  const kept = previous?.autoModel;
+  const tier = kept?.tier as ModelTier;
+  const effort = kept?.effort as AutoEffort;
+  // A fallback (timeout, error) is no choice the judge made: nothing to keep.
+  if (!previous || (kept?.source !== "judge" && kept?.source !== "conversation")) return judged;
+  // A choice kept from before `chosenAt` was recorded dates from its run's end.
+  const chosenAt = typeof kept.chosenAt === "number" ? kept.chosenAt : previous.updatedAt.getTime();
+  if (now - chosenAt >= AUTO_KEEP_MS) return judged;
+  if (!MODEL_TIERS.includes(tier) || !AUTO_EFFORTS.includes(effort) || tier === "small") return judged;
+  if (choice.source === "judge") {
+    if (tier === choice.tier && effort === choice.effort) return judged;
+    if (choice.tier === "small") return judged;
+    const bigger = MODEL_TIERS.indexOf(choice.tier) > MODEL_TIERS.indexOf(tier);
+    if (bigger && (choice.tierP ?? 1) >= AUTO_UPGRADE_P) return judged;
+    const harder = choice.tier === tier && AUTO_EFFORTS.indexOf(choice.effort) > AUTO_EFFORTS.indexOf(effort);
+    if (harder && (choice.effortP ?? 1) >= AUTO_UPGRADE_P) return judged;
+  }
   return {
     tier,
     effort,
     reason: `Kept from the previous run here (asked: ${choice.tier} tier, ${choice.effort} effort).`,
     source: "conversation",
+    chosenAt,
   };
 }
 
@@ -381,7 +413,7 @@ export function autoModelFor(
   const ownHere = own
     ? provider === "custom"
       ? endpoint?.credentialId === parseCustomModel(own)?.credentialId
-      : modelInfo(own)?.provider === provider
+      : modelInfo(own)?.provider === provider && !modelInfo(own)?.estimated
     : false;
   if (own && ownHere) return own;
   // An endpoint declares no catalog tiers: its one best model answers for every tier.

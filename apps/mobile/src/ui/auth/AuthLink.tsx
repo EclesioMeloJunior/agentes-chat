@@ -1,4 +1,5 @@
 import { Pressable, View } from "react-native";
+import { TOUCH } from "../rhythm";
 import { Text } from "../Text";
 import { useTheme } from "../theme";
 
@@ -11,11 +12,11 @@ export function AuthLink({ lead, label, onPress }: { lead?: string; label: strin
           {lead}
         </Text>
       ) : null}
-      {/* A 20-point line: 12 of slop around it reaches the 44-point target. */}
+      {/* A 20-point line: the slop around it reaches a finger's target (44 on iOS, 48 on Android). */}
       <Pressable
         onPress={onPress}
         accessibilityRole="link"
-        hitSlop={12}
+        hitSlop={(TOUCH - 20) / 2}
         style={({ pressed }) => (pressed ? { opacity: 0.6 } : null)}
       >
         <Text variant="subhead" style={{ fontWeight: "600" }}>

@@ -8,7 +8,6 @@ import { Button, haptics, Locked } from "@/ui";
 import { AuthField } from "@/ui/auth/AuthField";
 import { AuthScaffold } from "@/ui/auth/AuthScaffold";
 import { router } from "@/ui/navigation";
-import { Quiet } from "./AuthFlow";
 import { useHumanCheck } from "./HumanCheck";
 import { CheckCancelled, failureText } from "./human-check";
 import { inviteStepHref, sendJoinCode } from "./InviteSteps";
@@ -16,6 +15,7 @@ import { rememberInvite } from "./invite";
 import { endInviteFlow, setInviteFlow, updateLinkInvite, useInviteFlow } from "./invite-flow";
 import { CloseIfFirst, DidYouMean, ErrorLine, InviteCrew, InviteTerms } from "./invite-parts";
 import { type Asked, askAction, askProgress } from "./invite-steps";
+import { Quiet } from "./sign-in-parts";
 
 /**
  * Asking through a link, signed out, where email goes out (ADR 0090 §1): three screens. The email here, with who called
@@ -95,7 +95,7 @@ export function LinkSteps({
 
   const fix = emailTypoFix(email);
   const { n, total } = askProgress("email");
-  const progress = t("mobile.invite.ask.stepOf", { n, total, name: t("mobile.invite.ask.step.email") });
+  const progress = t("invite.ask.stepOf", { n, total });
 
   return (
     <AuthScaffold
@@ -109,7 +109,6 @@ export function LinkSteps({
             ? t("mobile.invite.ask.called", { name: by, org })
             : t("mobile.invite.ask.calledNoName", { org })
       }
-      subtitle={isPersonal(preview) ? t("invite.ask.leadNoName") : t("mobile.invite.ask.approves", { org })}
       progress={progress}
       // One sky for the three steps, the lower one the "you" step's fields need: a sky that changed height between
       // them jumped from one screen to the next.

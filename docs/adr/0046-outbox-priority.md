@@ -23,7 +23,7 @@ New column `outbox.priority smallint not null default 2`:
 | Priority | Meaning | Jobs |
 | --- | --- | --- |
 | 0 | A person is waiting | runs woken by a person's message, an approval decision, an `ask_user` answer, "Continuar" |
-| 1 | Agent to agent | runs woken by an agent's message, `ask_agent`, `tell_agent` (ADR 0048), a background work finishing (ADR 0045), a routine's handoff (ADR 0047) |
+| 1 | Agent to agent | runs woken by an agent's message, `ask_agent`, `tell_agent` (ADR 0095), a background work finishing, a routine's handoff (ADR 0047) |
 | 2 | Background | `routine.run`, webhooks, reflections, consolidation, indexing, summaries, push, mail |
 
 `enqueue` takes `priority`. `createAgentRuns` derives it from what woke the run: the trigger message's author (person or agent) and the trigger meta (routine, consultation). Jobs without a priority stay at 2.

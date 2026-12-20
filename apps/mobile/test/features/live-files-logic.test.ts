@@ -155,7 +155,7 @@ describe("the Drive and messages know the three kinds", () => {
   test("a message's live file is its own card, opening no document", () => {
     const files = src("features/files/MessageFiles.tsx");
     expect(files).toContain("if (detail && opensLive(detail.kind)) {");
-    expect(files).toContain("<LiveFileCard key={d.id} detail={d} width={blockWidth} />");
+    expect(files).toContain("<LiveFileCard detail={d} width={blockWidth} onHold={onHold} />");
     const card = src("features/live-files/LiveFileCard.tsx");
     expect(card).not.toContain("useLiveDoc");
     expect(card).toContain("useLivePresence(orgId, [detail.id])");

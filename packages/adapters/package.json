@@ -19,8 +19,11 @@
     "./host-stats": "./src/host-stats.ts",
     "./in-flight": "./src/in-flight.ts",
     "./browser-start": "./src/browser-start.ts",
+    "./browser-device": "./src/browser-device.ts",
     "./page-layout": "./src/page-layout.ts",
-    "./vault/site": "./src/vault/site.ts"
+    "./vault/site": "./src/vault/site.ts",
+    "./site-domain": "./src/site-domain.ts",
+    "./ip-address": "./src/ip-address.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

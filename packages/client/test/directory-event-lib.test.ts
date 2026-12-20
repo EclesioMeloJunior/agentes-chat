@@ -5,7 +5,7 @@ import { applyMembershipEvent, applyWorkspaceEvent, readUnknownMembers } from ".
 
 const stale = (qc: QueryClient, key: readonly unknown[]) => qc.getQueryState(key)?.isInvalidated;
 
-test("agents.changed: the team's lists, the DMs that name them, the open agent's page and its skills are read again", () => {
+test("agents.changed: the team's lists, the DMs that name them, the open agent's page, its skills and what waits on it are read again", () => {
   const qc = new QueryClient();
   const lists = [
     keys.agents("o1"),
@@ -15,6 +15,10 @@ test("agents.changed: the team's lists, the DMs that name them, the open agent's
     keys.agentDetail("o1", "a1"),
     keys.skills("o1"),
     keys.agentSkills("o1", "a1"),
+    // "Aprovar sempre" on a waiting request follows its agent's level and owner now.
+    keys.approvals("o1"),
+    keys.approval("o1", "ap1"),
+    [...keys.approvals("o1"), "card", "m1"],
   ];
   for (const key of lists) qc.setQueryData(key, []);
   qc.setQueryData(keys.agents("o2"), []);

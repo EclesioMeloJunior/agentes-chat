@@ -1,6 +1,6 @@
 import { LICENSE_URL, PUBLIC_SOURCE_URL } from "@agenteschat/client/lib/about";
 import { DOCS_SITE } from "@agenteschat/i18n/docs";
-import { Button, MenuItem, MoreMenu, Section, SettingRow, Switch } from "@agenteschat/ui";
+import { Button, Disclosure, MenuItem, MoreMenu, Section, SettingRow, Switch } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useHost } from "../../app";
@@ -8,7 +8,6 @@ import { AUTO_UPDATE_PREF, autoUpdateOn, noteLines } from "../../control/version
 import { readPref, type UpdateCheck, useAppInfo, useLocalServer } from "../../hooks";
 import { hintFor } from "../../ui/settings";
 import { useToast } from "../../ui/Toast";
-import { clock } from "../../ui/time";
 import { writeAutoUpdate } from "./fixes";
 
 /**
@@ -18,7 +17,7 @@ import { writeAutoUpdate } from "./fixes";
  * Linux package) the download and, on a Mac, the manual steps come back.
  */
 export function Updates({ update }: { update: UpdateCheck }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const host = useHost();
   const toast = useToast();
   const { latest, available, required } = update.state;
@@ -73,9 +72,6 @@ export function Updates({ update }: { update: UpdateCheck }) {
 
   // Known newer and installable here: the version's row offers it, and shows its download under it while it runs.
   const installNow = available && latest && !manual;
-  const checked = update.checkedAt
-    ? t("desktop.prefs.updates.lastCheck", { time: clock(new Date(update.checkedAt).toISOString(), i18n.language) })
-    : t("desktop.prefs.updates.neverChecked");
 
   return (
     <div className="dk-group" data-focus="updates">
@@ -88,22 +84,14 @@ export function Updates({ update }: { update: UpdateCheck }) {
           status={
             // Its state in words, in its colour (never a pill). Before any check nothing is known: that alone.
             required ? (
-              <span>
-                <span className="dk-sx__warn">{t("desktop.prefs.updates.required")}</span>
-                {` · ${checked}`}
-              </span>
+              <span className="dk-sx__warn">{t("desktop.prefs.updates.required")}</span>
             ) : available && latest ? (
-              <span>
-                <span className="dk-sx__warn">{t("desktop.prefs.updates.newer", { version: latest.version })}</span>
-                {` · ${checked}`}
-              </span>
+              // A new version is good news, not a warning: the line's own ink, its button the call.
+              t("desktop.prefs.updates.newer", { version: latest.version })
             ) : update.checkedAt ? (
-              <span>
-                <span className="dk-sx__ok">{t("desktop.prefs.updates.upToDate")}</span>
-                {` · ${checked}`}
-              </span>
+              <span className="dk-sx__ok">{t("desktop.prefs.updates.upToDate")}</span>
             ) : (
-              checked
+              t("desktop.prefs.updates.neverChecked")
             )
           }
           under={
@@ -190,18 +178,18 @@ export function Updates({ update }: { update: UpdateCheck }) {
                 <Button variant="primary" icon="download" onClick={() => void host.openExternal(latest.url)}>
                   {t("desktop.prefs.updates.download", { version: latest.version })}
                 </Button>
-                <span className="dk-help">{t("desktop.prefs.updates.keepNote")}</span>
               </div>
             </Section>
           )}
+          {/* What's new folds: the version's row already says one is out. */}
           {noteLines(latest.notes).length > 0 && (
-            <Section title={t("desktop.prefs.updates.whatsNew", { version: latest.version })}>
+            <Disclosure summary={t("desktop.prefs.updates.whatsNew", { version: latest.version })}>
               <ul className="dk-changes">
                 {noteLines(latest.notes).map((line) => (
                   <li key={line}>{line}</li>
                 ))}
               </ul>
-            </Section>
+            </Disclosure>
           )}
         </>
       )}
@@ -220,7 +208,7 @@ function Out({ href, children }: { href: string; children?: ReactNode }) {
 }
 
 /**
- * App settings › About: with the server here, its versions and the way to Jev's key (its owner sets it on the web,
+ * App settings › About: with the server here, the way to Jev's key (its versions are in its Copy details) (its owner sets it on the web,
  * and the app has no session there to read it with); then AGPL-3.0's Appropriate Legal Notices and the attribution
  * the section 7(b) term in NOTICE requires, with no setting that hides them.
  */
@@ -233,12 +221,6 @@ export function About() {
   return (
     <div className="dk-group" data-focus="about">
       <Section title={t("settings.section.about")}>
-        {local.run && local.installedVersion && (
-          <SettingRow title={t("desktop.server.installedVersion")} status={local.installedVersion} />
-        )}
-        {local.run && local.serverVersion && (
-          <SettingRow title={t("desktop.server.internalVersion")} status={local.serverVersion} />
-        )}
         {local.run && (
           <SettingRow
             title={t("desktop.server.jev")}

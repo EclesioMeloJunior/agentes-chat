@@ -1,22 +1,20 @@
 import { namesText } from "@agenteschat/client/lib/format";
-import type { AgentTalkState } from "@agenteschat/client/lib/talk-line";
-import { AvatarStack, agentGradient, cx, EventPill, Icon, Tip } from "@agenteschat/ui";
-import type { CSSProperties, ReactNode } from "react";
+import { type AgentTalkState, talkSideParts } from "@agenteschat/client/lib/talk-line";
+import { agentGradient, cx, EventPill, Icon, Tip } from "@agenteschat/ui";
+import { type CSSProperties, Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentWho } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
 import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
 import "./agent-talk.css";
 
-/** How many faces each side of the line shows; the names say the rest. */
-const FACES = 3;
-
 /**
- * One agent asking another, the one way it shows in a conversation: "<faces> Theo ⇄ Atlas", centred, with no verb,
- * subject, place, time, preview or hairlines, and a state word only while it isn't done (`talk-line.ts`). The whole
- * line is one button: it opens the two agents' conversation (`onOpen`). `tip`: what the line leaves out (the question,
- * why it failed), on hover.
+ * One agent asking another, the one way it shows in a conversation: "[face] Theo ⇄ [face] Atlas", each face right
+ * before its own name, centred, with no verb, subject, place, time, preview or hairlines (`talk-line.ts`). The arrows
+ * carry the state while it isn't done: the working agent's colour with a pulse, amber waiting on you, red failed; the
+ * state's words are the line's tip and its label. The whole line is one button: it opens the two agents' conversation
+ * (`onOpen`). `tip`: what the line leaves out (the question, why it failed), on hover.
  */
 export function AgentTalkLine({
   askers,
@@ -44,44 +42,52 @@ export function AgentTalkLine({
   handoff?: string;
   below?: ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const nameOf = (id: string) => dir.agentById.get(id)?.name ?? t("channel.unknownAgent");
   const from = namesText(t, askers.map(nameOf), 2);
   const to = namesText(t, asked.map(nameOf), 2);
   const talking = t("agentTalk.talking", { from, to });
-  // The names are for the eye; the arrows say the whole line to a screen reader.
+  const words = state ? t(state.key as "chat.consultPair.asking", state.values) : null;
+  const label = [talking, words].filter(Boolean).join(", ");
+  const side = (ids: readonly string[]) =>
+    talkSideParts(i18n.language, ids, (count) => t("notifications.namesMore", { count })).map((p, k) =>
+      typeof p === "string" ? (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a list's words have no identity of their own
+        <Fragment key={k}>{p}</Fragment>
+      ) : (
+        <AgentWho key={p.agentId} agentId={p.agentId} name={nameOf(p.agentId)} />
+      ),
+    );
+  // The names are for the eye; the arrows say the whole line, its state too, to a screen reader.
   const sentence = (
     <>
-      <span aria-hidden>{from}</span>
-      <Icon name="swap" size={16} inline label={talking} className="talk-line__arrows" />
-      <span aria-hidden>{to}</span>
+      <span aria-hidden>{side(askers)}</span>
+      <Icon
+        name="swap"
+        size={16}
+        inline
+        label={label}
+        className={cx("talk-line__arrows", state && `talk-line__arrows--${state.tone}`)}
+      />
+      <span aria-hidden>{side(asked)}</span>
     </>
   );
-  // A working word in the colour of the agent at work.
+  // The arrows at work in the colour of the agent at work.
   const worker = dir.agentById.get(asked[0] ?? "");
   const tone =
     state?.tone === "working" && worker
       ? ({ "--agent-tone": agentGradient(colorOf(worker))[1] } as CSSProperties)
       : undefined;
-  const faces = (ids: readonly string[], live: boolean) => (
-    <AvatarStack>
-      {ids.slice(0, FACES).map((id) => (
-        <AgentAvatar
-          key={id}
-          agentId={id}
-          size="xs"
-          name={nameOf(id)}
-          state={
-            live && state?.tone === "waiting" ? "waiting" : live && state?.tone === "working" ? "thinking" : "idle"
-          }
-        />
-      ))}
-    </AvatarStack>
+  const tipShown = words ? (
+    <>
+      <b>{words}</b>
+      {tip && <span>{tip}</span>}
+    </>
+  ) : (
+    tip
   );
-  const words = state ? t(state.key as "chat.consultPair.asking", state.values) : null;
-  const label = [talking, words].filter(Boolean).join(", ");
   const open = onOpen && (
     <button
       type="button"
@@ -89,21 +95,22 @@ export function AgentTalkLine({
       aria-label={label}
       aria-pressed={expanded === undefined ? pressed : undefined}
       aria-expanded={expanded}
+      aria-description={tip || undefined}
       onClick={onOpen}
     >
       {sentence}
     </button>
   );
   const text = open ? (
-    tip ? (
-      <Tip button look="ac-msg__tip tm-tip" tip={tip}>
+    tipShown ? (
+      <Tip button look="ac-msg__tip tm-tip" tip={tipShown}>
         {open}
       </Tip>
     ) : (
       open
     )
-  ) : tip ? (
-    <Tip look="ac-msg__tip tm-tip" tip={tip} tabIndex={0} aria-description={tip}>
+  ) : tipShown ? (
+    <Tip look="ac-msg__tip tm-tip" tip={tipShown} tabIndex={0} aria-description={tip || undefined}>
       {sentence}
     </Tip>
   ) : (
@@ -111,18 +118,10 @@ export function AgentTalkLine({
   );
   return (
     <EventPill
-      variant="talk"
       className={cx("talk-line", onOpen && "talk-line--opens")}
       style={tone}
       data-message-id={messageId}
       data-handoff={handoff}
-      mark={
-        <>
-          {faces(askers, false)}
-          {faces(asked, true)}
-        </>
-      }
-      state={words ? { label: words, tone: state?.tone ?? "working" } : undefined}
       below={below}
     >
       {text}

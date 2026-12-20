@@ -152,7 +152,7 @@ export function setupRow(t: TFunction, step: AgentSetupStep, done: boolean, f: S
     case "ai":
       return done
         ? { title: t("agentSetup.ai.done"), action: t("agentSetup.switch") }
-        : { title: t("agentSetup.ai.todo"), desc: t("agentSetup.ai.todoDesc"), action: t("agentSetup.ai.action") };
+        : { title: t("agentSetup.ai.todo"), action: t("agentSetup.ai.action") };
     case "apps":
       if (done) {
         return {
@@ -163,7 +163,6 @@ export function setupRow(t: TFunction, step: AgentSetupStep, done: boolean, f: S
       return f.suggested
         ? {
             title: t("agentSetup.apps.todo", { apps: f.suggested }),
-            desc: t("agentSetup.apps.todoDesc"),
             action: t("agentSetup.apps.action"),
           }
         : {
@@ -181,12 +180,10 @@ export function setupRow(t: TFunction, step: AgentSetupStep, done: boolean, f: S
       return f.firstChannel
         ? {
             title: t("agentSetup.where.todo", { channel: f.firstChannel }),
-            desc: t("agentSetup.where.todoDesc"),
             action: t("agentSetup.where.action"),
           }
         : {
             title: t("agentSetup.where.todoNone"),
-            desc: t("agentSetup.where.todoDesc"),
             action: t("agentSetup.choose"),
           };
     case "who":

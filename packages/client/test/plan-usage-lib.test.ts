@@ -13,6 +13,8 @@ import {
   accountKinds,
   accountOwner,
   accountShares,
+  apiBudgetShare,
+  budgetLevel,
   groupUsageAccounts,
   loginsText,
   notSharedText,
@@ -565,7 +567,17 @@ describe("the quota per model of a plan whose models have limits of their own", 
     // Plans we do read, and a computer's own sign-in (its CLI reports it), aren't "no reading".
     expect(notSharedText(t, { kind: "claude_code", provider: "opencode" })).toBeNull();
     expect(notSharedText(t, { kind: "claude_code", provider: null })).toBeNull();
+    expect(notSharedText(t, { kind: "codex", provider: null })).toBeNull();
     expect(planModelUsage(t, "en", withModels({ "glm-5.3": { at: NOW.toISOString() } }), null, NOW)).toEqual([]);
+  });
+
+  test("a sign-in whose limits no computer reads says so, never that they come after its next use", () => {
+    // Grok Build, Cursor and Devin report no windows: only a refusal at the limit ever says anything about them.
+    expect(notSharedText(t, { kind: "grok", provider: null })).toBe("Grok Build doesn't share usage here.");
+    expect(notSharedText(t, { kind: "cursor", provider: null })).toBe("Cursor doesn't share usage here.");
+    expect(noWindowsText(t, { kind: "devin", provider: null, agents: [{} as never] })).toBe(
+      "Devin CLI doesn't share usage here.",
+    );
   });
 
   test("a Gemini account, personal or an Enterprise seat, says Google doesn't share its usage and where to see it", () => {
@@ -662,5 +674,18 @@ describe("an account's use by kind", () => {
     expect(cells.share).not.toContain(" ");
     expect(cells.tokens).not.toContain(" ");
     expect(shareCells(t, "en", null, { share: null, tokens: 0 })).toEqual({ share: null, tokens: null });
+  });
+});
+
+describe("an agent's row in the workspace's API card", () => {
+  test("its share comes from the money when the server sent it, else from the server's rounded percent", () => {
+    expect(apiBudgetShare({ budgetPercent: 0, costUsd: 0.04, budgetUsd: 50 })).toBeCloseTo(0.08);
+    expect(apiBudgetShare({ budgetPercent: 23, costUsd: 11.5, budgetUsd: 50 })).toBe(23);
+    expect(apiBudgetShare({ budgetPercent: 12.5 })).toBe(12.5);
+    expect(apiBudgetShare({ budgetPercent: 100, costUsd: 3, budgetUsd: 0 })).toBe(100);
+  });
+
+  test("its tone: none below the gateway's warning at 80%, almost from there, over from 100%", () => {
+    expect([0, 79.9, 80, 99.9, 100, 140].map(budgetLevel)).toEqual([null, null, "almost", "almost", "over", "over"]);
   });
 });

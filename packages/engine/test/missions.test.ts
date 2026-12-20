@@ -687,12 +687,12 @@ describe("missions (ADR 0029)", () => {
     const { view, runner, task: main } = await proposed();
     await startMission(md(), f.owner.id, f.org.id, view.id);
     const full = "/home/ag-0193aaaa/dev-0193aaaa/clips/big.mp4";
-    runner.pushes.refusal = { code: "too_large", message: "The file has 90000000 bytes (max 52428800)" };
+    runner.pushes.refusal = { code: "too_large", message: "The file has 300000000 bytes (max 268435456)" };
     const big = await runner.mcp(main.taskId, "upload_artifact", { path: full });
     expect(runner.sent.filter((s) => s.type === "request" && s.op === "push")).toEqual([
       expect.objectContaining({ path: full }),
     ]);
-    expect(JSON.stringify(big)).toContain("is over the 50 MB the Drive takes per file");
+    expect(JSON.stringify(big)).toContain("is over the 256 MB the Drive takes per file");
   });
 
   test("reviews: approve or ask for changes resumes the item session with the outcome", async () => {

@@ -29,6 +29,8 @@ test("opens on the name, selected and focused; Enter saves it trimmed, once, and
   expect(input.value).toBe("Claude 2");
   expect(document.activeElement).toBe(input);
   expect([input.selectionStart, input.selectionEnd]).toEqual([0, 8]);
+  // The caret at the start: a long name shows from its first letter.
+  expect(input.selectionDirection).toBe("backward");
   fireEvent.change(input, { target: { value: "  Work account " } });
   await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
   await act(async () => fireEvent.blur(input));
@@ -64,6 +66,23 @@ test("leaving it saves; unchanged or empty saves nothing", async () => {
   fireEvent.change(empty.input, { target: { value: "   " } });
   await act(async () => fireEvent.keyDown(empty.input, { key: "Enter" }));
   expect(empty.log).toEqual(["done"]);
+});
+
+test("where empty means the name it was made from, an empty one is saved too", async () => {
+  const log: string[] = [];
+  const { getByRole } = render(
+    <InlineName
+      value="Fix the login"
+      aria-label="Name"
+      allowEmpty
+      onSave={(name) => void log.push(`save:${name}`)}
+      onDone={() => log.push("done")}
+    />,
+  );
+  const input = getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+  fireEvent.change(input, { target: { value: "  " } });
+  await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+  expect(log).toEqual(["save:", "done"]);
 });
 
 test("a refused save keeps the field with what was typed, read only while it waits", async () => {

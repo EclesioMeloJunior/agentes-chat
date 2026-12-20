@@ -79,7 +79,7 @@ describe("Requests in the inbox (ADR 0218)", () => {
 
   test("waiting rows, one open beside them; refusing sends the reason and moves it to the decided requests", async () => {
     const { state } = await go("notifications", waiting());
-    const list = screen().getByRole("region", { name: "Esperando você" });
+    const list = screen().getByRole("region", { name: "Precisa da sua atenção" });
     expect(list.contains(row("ap-merge"))).toBe(true);
     expect(list.contains(row("ap-deploy"))).toBe(true);
     expect(row("ap-merge").textContent).toContain("Ada");
@@ -152,7 +152,7 @@ describe("Requests in the inbox (ADR 0218)", () => {
       {
         ...merge,
         id: "ap-trace",
-        tool: "sentry_execute_tool",
+        tool: "sentry_execute_sentry_tool",
         scope: "custom:conn-sentry:write",
         title: "Sentry: Execute sentry tool",
         connector: "custom:conn-sentry",
@@ -160,11 +160,12 @@ describe("Requests in the inbox (ADR 0218)", () => {
       },
     ];
     await go("notifications", state);
+    await click(row("ap-trace"));
     const open = card();
     expect(open.querySelector(".ib-read__title")?.textContent).toBe("Ver stack trace do evento");
     expect(open.textContent).not.toContain("custom:");
     expect(open.textContent).not.toContain("get_event_stacktrace");
-    await click(within(open).getByRole("button", { name: "Detalhes do pedido" }));
+    await click(within(open).getByRole("button", { name: "Ver detalhes" }));
     const details = open.querySelector(".rqp__details") as HTMLElement;
     expect(details.querySelector(".ap-exact__via")?.textContent).toContain("Só lê");
     expect(details.querySelector(".ap-exact__via")?.textContent).not.toContain("custom:");
@@ -172,7 +173,11 @@ describe("Requests in the inbox (ADR 0218)", () => {
       d.querySelector("dt")?.textContent,
       d.querySelector("dd")?.textContent,
     ]);
+    expect(values).toContainEqual(["Name", "get_event_stacktrace"]);
     expect(values).toContainEqual(["Issue", "ACME-177"]);
+    // The tool's id only in the technical details.
+    expect(details.querySelector(".ap-exact__via code")).toBeNull();
+    expect(details.querySelector(".ap-exact__tech pre")?.textContent).toContain("sentry_execute_sentry_tool");
     expect(details.querySelector(".ap-exact__tech pre")?.textContent).toContain("get_event_stacktrace");
   });
 
@@ -230,20 +235,28 @@ describe("Memória e propostas", () => {
     expect(document.body.textContent).toContain("Nada encontrado com “zzz”.");
   });
 
+  test("an agent that remembers nothing yet: its empty state, and no search over nothing", async () => {
+    await go(`agents/${ATLAS_ID}/memory`);
+    expect(screen().queryByRole("article")).toBeNull();
+    expect(screen().queryByRole("searchbox", { name: "Buscar" })).toBeNull();
+  });
+
   test("Agent improvements: the change drawn as Markdown, green and red; while the review weighs it, nothing to decide", async () => {
     const r = await go(`proposals?agent=${ADA_ID}`);
-    // A page of its own, with no tabs: a history of what the agents changed (ADR 0219).
-    expect(screen().getByRole("heading", { level: 1, name: "Melhorias dos agentes" })).toBeTruthy();
-    expect(screen().queryByRole("tab")).toBeNull();
+    // Even an old link to this agent's history opens inside the inbox.
+    expect(r.router.state.location.pathname).toBe(`/org/${ORG_ID}/notifications`);
+    expect(r.router.state.location.search).toEqual({ filter: "proposals", agent: ADA_ID });
+    expect(screen().getByRole("heading", { level: 1, name: "Caixa de entrada" })).toBeTruthy();
+    expect(screen().getByRole("button", { name: "Filtrar notificações" }).textContent).toBe("Melhorias dos agentes");
     expect(screen().getByRole("link", { name: "O que a Ada sabe" })).toBeTruthy();
     const detail = screen().getByRole("article");
-    // Who proposed it and what it changes, on the requests' head; that its review is weighing it, as words.
-    expect(detail.querySelector(".ap-review__by")?.textContent).toContain("Adainstruções da Ada");
+    expect(detail.querySelector(".ib-read__who")?.textContent).toContain("Ada · instruções da Ada");
     expect(detail.querySelector(".ac-chip")).toBeNull();
     const row = within(screen().getByRole("navigation", { name: "Melhorias" })).getAllByRole("button")[0];
     expect(row?.textContent).toContain("Avaliando…");
     expect(row?.querySelector(".ap-li__state")).toBeNull();
-    expect(detail.querySelector(".ap-outcome h2")?.textContent).toStartWith("Avaliando… · ");
+    // The head says when it came: the outcome card says only that it is being weighed.
+    expect(detail.querySelector(".ap-outcome h2")?.textContent).toBe("Avaliando…");
     const added = detail.querySelectorAll(".ac-diff__block--add");
     const removed = detail.querySelectorAll(".ac-diff__block--del");
     expect(added.length).toBe(2);
@@ -295,7 +308,7 @@ describe("Memória e propostas (fase 5)", () => {
     const [first] = state.proposals;
     if (!first) throw new Error("a proposal expected");
     Object.assign(first, applied());
-    const r = await go(`proposals?agent=${ADA_ID}`, state);
+    const r = await go(`notifications?filter=proposals&agent=${ADA_ID}`, state);
     const outcome = screen().getByRole("article").querySelector(".ap-outcome--done") as HTMLElement;
     expect(outcome.querySelector("h2")?.textContent).toBe("Aplicado pela Ada · agora");
     expect(outcome.textContent).toContain("Uma correção que se repetiu.");
@@ -313,7 +326,7 @@ describe("Memória e propostas (fase 5)", () => {
     const [again] = changed.proposals;
     if (!again) throw new Error("a proposal expected");
     Object.assign(again, applied());
-    await go(`proposals?agent=${ADA_ID}`, changed);
+    await go(`notifications?filter=proposals&agent=${ADA_ID}`, changed);
     again.undoable = false;
     await click(screen().getByRole("button", { name: "Desfazer" }));
     await settle(4);
@@ -324,7 +337,7 @@ describe("Memória e propostas (fase 5)", () => {
     const state = seedState();
     const [first] = state.proposals;
     if (first) Object.assign(first, { why: "Remover o sistema antigo.", whyCode: "corrected" });
-    await go("proposals", state);
+    await go("notifications?filter=proposals", state);
     expect(screen().getByRole("article").textContent).toContain("Uma pessoa corrigiu: Remover o sistema antigo.");
   });
 
@@ -335,7 +348,7 @@ describe("Memória e propostas (fase 5)", () => {
     state.proposals.push({ ...context, id: "prop-twin", stale: true, status: "refused" });
     Object.assign(ada, { createdAt: "2026-11-01T10:00:00.000Z" });
     Object.assign(context, { createdAt: "2026-11-05T10:00:00.000Z" });
-    await go("proposals", state);
+    await go("notifications?filter=proposals", state);
     const rows = within(screen().getByRole("navigation", { name: "Melhorias" })).getAllByRole("button");
     expect(rows).toHaveLength(2);
     expect(rows[0]?.textContent).toContain("Atualizar o contexto da Acme");
@@ -343,17 +356,23 @@ describe("Memória e propostas (fase 5)", () => {
     expect(rows[1]?.textContent).toContain("Atualizar as instruções da Ada");
   });
 
-  test("the history is drawn on the requests' layout: the same list rows and review column, with no decision bar", async () => {
-    await go("proposals");
+  test("an old link without an agent opens the filter, one with an agent selects its change even when it is older", async () => {
+    const { router } = await go("proposals");
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/notifications`);
+    expect(router.state.location.search).toEqual({ filter: "proposals" });
+    expect(screen().getByRole("article").textContent).toContain("Atualizar as instruções da Ada");
+    cleanup();
+
+    await go(`proposals?agent=${ATLAS_ID}`);
     const list = screen().getByRole("navigation", { name: "Melhorias" });
-    expect(list.className).toBe("ap-list");
-    expect(list.parentElement?.className).toBe("ap-split page-split");
-    expect(within(list).getAllByRole("button")[0]?.className).toContain("ap-li ac-mediarow");
-    const open = screen().getByRole("article");
-    expect(open.className).toBe("ap-review");
-    expect(open.querySelector(".ap-review__head .ap-review__title")).not.toBeNull();
-    expect(open.querySelectorAll(".ap-review__body > .ap-review__card").length).toBeGreaterThanOrEqual(2);
-    expect(open.querySelector(".ap-bar")).toBeNull();
+    expect(
+      within(list)
+        .getByRole("button", { name: /Atualizar o contexto/ })
+        .getAttribute("aria-current"),
+    ).toBe("true");
+    expect(screen().getByRole("article").textContent).toContain("Atualizar o contexto da Acme");
+    await click(within(list).getByRole("button", { name: /Atualizar as instruções/ }));
+    expect(screen().getByRole("article").textContent).toContain("Atualizar as instruções da Ada");
     expect(screen().queryByRole("group", { name: "Decidir todas as propostas" })).toBeNull();
   });
 
@@ -362,7 +381,7 @@ describe("Memória e propostas (fase 5)", () => {
     const [first] = state.proposals;
     if (!first) throw new Error("a proposal expected");
     Object.assign(first, applied({ status: "refused", undoable: false, review: "Já está nas instruções." }));
-    await go(`proposals?agent=${ADA_ID}`, state);
+    await go(`notifications?filter=proposals&agent=${ADA_ID}`, state);
     const outcome = screen().getByRole("article").querySelector(".ap-outcome") as HTMLElement;
     expect(outcome.classList.contains("ap-outcome--done")).toBe(false);
     expect(outcome.querySelector("h2")?.textContent).toBe("Não aplicado pela Ada · agora");
@@ -372,11 +391,26 @@ describe("Memória e propostas (fase 5)", () => {
     expect(screen().queryByRole("button", { name: "Desfazer" })).toBeNull();
     cleanup();
     Object.assign(first, applied({ undoable: false }));
-    await go(`proposals?agent=${ADA_ID}`, state);
+    await go(`notifications?filter=proposals&agent=${ADA_ID}`, state);
     expect(screen().getByRole("article").querySelector(".ap-outcome--done h2")?.textContent).toBe(
       "Aplicado pela Ada · agora",
     );
     expect(screen().queryByRole("button", { name: "Desfazer" })).toBeNull();
+  });
+
+  test("a person allowed to apply an improvement can do it in the inbox and see the result in both panes", async () => {
+    const state = seedState();
+    const [first] = state.proposals;
+    if (!first) throw new Error("a proposal expected");
+    Object.assign(first, applied({ status: "refused", undoable: false, applicable: true }));
+    const { router } = await go(`notifications?filter=proposals&agent=${ADA_ID}`, state);
+    await click(within(screen().getByRole("article")).getByRole("button", { name: "Fazer a mudança" }));
+    await settle(4);
+    expect(state.calls.filter((c) => c.method === "proposals.accept").map((c) => c.args[1])).toEqual([first.id]);
+    expect(router.state.location.search).toMatchObject({ filter: "proposals" });
+    expect(screen().getByRole("article").textContent).toContain("Aplicado por você");
+    expect(screen().getByRole("navigation", { name: "Melhorias" }).textContent).toContain("Aplicado por você");
+    expect(screen().queryByRole("button", { name: "Fazer a mudança" })).toBeNull();
   });
 
   test("a role proposal's change reads “Mudança · função da Ada”, never “Mudança em função de” (because of)", async () => {
@@ -385,7 +419,7 @@ describe("Memória e propostas (fase 5)", () => {
     if (!first) throw new Error("a proposal expected");
     const target = { type: "agent_role" as const, agentId: ADA_ID };
     state.proposals = [{ ...first, target, before: "Dev", after: "Revisora de código" }];
-    await go("proposals", state);
+    await go("notifications?filter=proposals", state);
     const change = screen().getByRole("region", { name: "Mudança proposta" });
     expect(within(change).getByRole("heading").textContent).toBe("Mudança · função da Ada");
     expect(change.textContent).toContain("Função: Dev → Revisora de código");
@@ -582,7 +616,9 @@ describe("Equipe (ADR 0148)", () => {
     const table = screen().getByRole("table");
     const ada = within(table).getByRole("link", { name: /Ada/ }).closest("tr") as HTMLElement;
     expect(ada.textContent).toContain("Dev");
-    expect(ada.textContent).toContain("João");
+    // Grouped by who looks after them: João heads Ada's group, not a column repeating him on each row.
+    expect(ada.textContent).not.toContain("João");
+    expect(table.querySelector(".team-table__section")?.textContent).toContain("João");
     expect(ada.textContent).toContain("eng");
     // The fixture's request waits for Walter: that is what Ada is on now.
     expect(ada.textContent).toContain("Esperando você");
@@ -643,11 +679,23 @@ describe("Equipe (ADR 0148)", () => {
         target: { value: "" },
       }),
     );
-    // Walter looks after none of them.
-    await click(screen().getByRole("button", { name: /^Meus/ }));
+    // Walter looks after none of them: a filter that would show nobody isn't offered.
+    expect(screen().queryByRole("button", { name: /^Meus/ })).toBeNull();
+    await act(async () =>
+      fireEvent.change(screen().getByRole("searchbox", { name: "Buscar no time" }), {
+        target: { value: "nobody" },
+      }),
+    );
     expect(rows()).toEqual([]);
     expect(screen().getByText("Nenhum agente encontrado.")).toBeTruthy();
-    await click(screen().getByRole("button", { name: /^Meus/ }));
+    await act(async () =>
+      fireEvent.change(screen().getByRole("searchbox", { name: "Buscar no time" }), {
+        target: { value: "" },
+      }),
+    );
+    await click(screen().getByRole("button", { name: /^Esperando você/ }));
+    expect(rows()).toEqual(["Ada", "Atlas"]);
+    await click(screen().getByRole("button", { name: /^Esperando você/ }));
     await click(screen().getByRole("button", { name: "Agente" }));
     expect(rows()).toEqual(["Atlas", "Ada"]);
   });
@@ -671,6 +719,27 @@ describe("Equipe (ADR 0148)", () => {
     ]);
   });
 
+  test("Mapa: while dashed lines show, an ⓘ in the corner says what they mean", async () => {
+    const state = seedState();
+    state.teamConsultations = [
+      {
+        id: "c-1",
+        askerAgentId: ADA_ID,
+        targetAgentId: ATLAS_ID,
+        status: "answered",
+        createdAt: "2026-05-01T12:00:00.000Z",
+      },
+    ];
+    await go("team", state);
+    await view("Mapa");
+    const map = screen().getByRole("region", { name: "Mapa" });
+    expect(map.querySelector('.team-map__lines path[data-kind="ask"]')).toBeTruthy();
+    const about = within(map).getByRole("button", { name: "Sobre Mapa" });
+    expect(document.getElementById(about.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      "Linhas tracejadas: agentes que se consultaram no último dia.",
+    );
+  });
+
   test("Mapa: a column per channel; dropping an agent on another channel asks the right hand for a card", async () => {
     const { state } = await go("team");
     await view("Mapa");
@@ -678,6 +747,8 @@ describe("Equipe (ADR 0148)", () => {
     const eng = within(map).getByRole("region", { name: "#eng" });
     expect([...eng.querySelectorAll(".team-map__card b")].map((b) => b.textContent)).toEqual(["Ada", "Atlas"]);
     expect(map.querySelector(".team-map__people")?.textContent).toContain("João");
+    // No dashed line, so nothing to explain.
+    expect(within(map).queryByRole("button", { name: "Sobre Mapa" })).toBeNull();
     const ada = eng.querySelector(".team-map__card") as HTMLElement;
     const general = map.querySelector('[data-map-col="00000000-0000-4000-8000-0000000000c1"]') as HTMLElement;
     const dataTransfer = { setData: () => {}, getData: () => "", effectAllowed: "", dropEffect: "" };
@@ -753,6 +824,13 @@ describe("Equipe (ADR 0148)", () => {
       await settle(2);
       expect(dialog().textContent).toContain("Atlas e Bento");
       expect(dialog().textContent).toContain("Bento fica como está. Só quem gerencia um agente muda o setor dele.");
+      // It starts where Atlas is: nothing to apply until another setor is picked.
+      const field = within(dialog()).getByRole("combobox", { name: "Setor" });
+      expect(field.textContent).toContain("Engenharia");
+      expect((within(dialog()).getByRole("button", { name: "Aplicar" }) as HTMLButtonElement).disabled).toBe(true);
+      field.focus();
+      await act(async () => fireEvent.keyDown(field, { key: "Enter" }));
+      await click(screen().getByRole("option", { name: "Suporte" }));
       await click(within(dialog()).getByRole("button", { name: "Aplicar a 1 agente" }));
       await settle(4);
       expect(state.calls.filter((c) => c.method === "agentGroups.move").map((c) => c.args.slice(1))).toEqual([

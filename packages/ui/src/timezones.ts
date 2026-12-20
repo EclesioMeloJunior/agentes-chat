@@ -57,13 +57,21 @@ export function allZones(): string[] {
 /** Minutes east of UTC for `timeZone` at `at` (−180 for São Paulo). */
 export function offsetMinutes(timeZone: string, at = new Date()): number {
   try {
-    const part = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" })
-      .formatToParts(at)
-      .find((p) => p.type === "timeZoneName")?.value;
-    const m = /GMT([+-])(\d{2}):(\d{2})/.exec(part ?? "");
-    if (!m) return 0;
-    const v = Number(m[2]) * 60 + Number(m[3]);
-    return m[1] === "-" ? -v : v;
+    // Hermes on iOS can give no longOffset part, which used to label every city UTC. Read the
+    // local clock and calendar instead. Include the date for cities on the other side of midnight.
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(at);
+    const read = (key: string) => Number(parts.find((p) => p.type === key)?.value);
+    // Some clocks write midnight as 24:00 on the same day.
+    const local = Date.UTC(read("year"), read("month") - 1, read("day"), read("hour") % 24, read("minute"));
+    return Number.isFinite(local) ? local / 60_000 - Math.floor(at.getTime() / 60_000) : 0;
   } catch {
     return 0;
   }
@@ -97,28 +105,18 @@ const AREA: Record<string, ZoneRegion> = {
 };
 export const regionOf = (zone: string): ZoneRegion => AREA[zone.split("/")[0] ?? ""] ?? "Other";
 
-/** Places in the EU or the EEA whose IANA zone isn't under `Europe/`. */
-const EUROPEAN_ELSEWHERE = new Set([
-  "Atlantic/Canary",
-  "Atlantic/Madeira",
-  "Atlantic/Azores",
-  "Africa/Ceuta",
-  "Asia/Nicosia",
-  "Asia/Famagusta",
-  "Atlantic/Reykjavik",
-  "Indian/Reunion",
-  "Indian/Mayotte",
-  "America/Guadeloupe",
-  "America/Martinique",
-  "America/Cayenne",
-  "America/Marigot",
-]);
+/** Zone names carry no accents, and these cities are written with them. */
+const ACCENTED = new Map(
+  ["São Paulo", "Belém", "Cuiabá", "Maceió", "Santarém", "Araguaína", "Eirunepé", "Bogotá", "Asunción", "Panamá"].map(
+    (city) => [city.normalize("NFD").replace(/\p{M}/gu, ""), city],
+  ),
+);
 
-/** Every `Europe/…` zone (a little wider than the EU, the EEA and the UK), plus the places above. */
-export const isEuropeanTimeZone = (zone: string) => zone.startsWith("Europe/") || EUROPEAN_ELSEWHERE.has(zone);
-
-/** "Sao_Paulo" → "Sao Paulo"; "America/Argentina/Buenos_Aires" → "Buenos Aires". */
-export const cityOf = (zone: string) => (zone.split("/").pop() ?? zone).replace(/_/g, " ");
+/** "America/Sao_Paulo" → "São Paulo"; "America/Argentina/Buenos_Aires" → "Buenos Aires". */
+export const cityOf = (zone: string) => {
+  const city = (zone.split("/").pop() ?? zone).replace(/_/g, " ");
+  return ACCENTED.get(city) ?? city;
+};
 
 export interface ZoneOption {
   zone: string;
@@ -140,9 +138,12 @@ export function zoneOption(zone: string, nameOf?: (zone: string) => string | und
     offset,
     offsetLabel: offsetLabel(offset),
     region: regionOf(zone),
-    haystack: fold(`${name} ${zone.replace(/[_/]/g, " ")} ${zone}`),
+    haystack: zone === "UTC" ? "utc gmt etc/utc etc/gmt" : fold(`${name} ${zone.replace(/[_/]/g, " ")} ${zone}`),
   };
 }
+
+/** The same UTC choice on devices reporting different IANA aliases. Never combine cities by offset. */
+export const zoneId = (zone: string) => (/^(?:Etc\/)?(?:UTC|GMT)$/.test(zone) ? "UTC" : zone);
 
 /** Options, suggested first (in the given order), then the rest by region and offset. */
 export function zoneOptions(
@@ -152,13 +153,20 @@ export function zoneOptions(
   zones = allZones(),
 ): { suggested: ZoneOption[]; rest: ZoneOption[] } {
   const seen = new Set<string>();
+  // Different identifiers with the same displayed name and offset need only one suggestion.
+  const shown = new Set<string>();
   const top: ZoneOption[] = [];
-  for (const z of suggested) {
+  for (const raw of suggested) {
+    const z = zoneId(raw);
     if (!z || seen.has(z)) continue;
     seen.add(z);
-    top.push(zoneOption(z, nameOf, at));
+    const option = zoneOption(z, nameOf, at);
+    const looks = `${option.name}|${option.offset}`;
+    if (shown.has(looks)) continue;
+    shown.add(looks);
+    top.push(option);
   }
-  const rest = zones
+  const rest = [...new Set(zones.map(zoneId))]
     .filter((z) => !seen.has(z))
     .map((z) => zoneOption(z, nameOf, at))
     .sort(

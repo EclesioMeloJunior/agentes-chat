@@ -48,10 +48,10 @@ export function OfferApprovals({ card }: { card: ApprovalsCard }) {
     const group = digestRows(
       routine,
       (a) => approvalTitleText(t, a),
-      (a) => approvalDetail(a, { title: approvalTitleText(t, a), service: sourceOf(a).name }),
+      (a) => approvalDetail(a, { t, title: approvalTitleText(t, a), service: sourceOf(a).name }),
       all,
     );
-    // When to ask is one agent's choice ("Ask before acting: Only when risky", as on the request's screen): several
+    // When to ask is one agent's choice ("Ask before acting: Only what is risky", as on the request's screen): several
     // agents' requests leave it to each request's screen.
     const decider = routine.find((a) => a.canDecide);
     const oneAgent = decider && routine.every((a) => a.agentId === decider.agentId) ? decider : undefined;
@@ -94,6 +94,11 @@ export function OfferApprovals({ card }: { card: ApprovalsCard }) {
                     {under ? (
                       <Text variant="footnote" tone="muted">
                         <Spans inline={parseInline(under)} />
+                      </Text>
+                    ) : null}
+                    {row.why ? (
+                      <Text variant="footnote" tone="muted">
+                        <Spans inline={parseInline(row.why)} />
                       </Text>
                     ) : null}
                   </View>

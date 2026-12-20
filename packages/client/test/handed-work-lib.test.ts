@@ -3,7 +3,7 @@ import { resources } from "@agenteschat/i18n";
 import i18next, { type TFunction } from "i18next";
 import { withHandedWork } from "../src/api/queries";
 import type { Message, WorkView } from "../src/api/types";
-import { handedLine, handedReportsShown, handedRows, nextUpdateLine } from "../src/lib/long-work";
+import { handedLine, handedReportsShown, handedRows } from "../src/lib/long-work";
 
 const NOW = new Date("2026-11-15T21:20:00Z");
 const ago = (min: number) => new Date(NOW.getTime() - min * 60_000).toISOString();
@@ -105,6 +105,7 @@ describe("failed hand-offs, said once (handedRows, handedReportsShown)", () => {
   const failed = (id: string, errorCode: string | null = "run.no_ai") =>
     work({
       id,
+      agentId: `agent-${id}`,
       status: "failed",
       state: null,
       errorCode,
@@ -126,6 +127,23 @@ describe("failed hand-offs, said once (handedRows, handedReportsShown)", () => {
       "c",
     ]);
     expect(rows[1]).toMatchObject({ kind: "failed", text: "3 agents didn't finish: no AI available" });
+    // A second hand-off to one of them isn't in the group, nor folded into: a failure keeps its own line.
+    const again = handedRows(en, [failed("a"), { ...failed("e"), agentId: "agent-a", status: "live" as const }]);
+    expect(again.map((r) => (r.kind === "one" ? [r.work.id, r.earlier?.length ?? 0] : null))).toEqual([
+      ["a", 0],
+      ["e", 0],
+    ]);
+  });
+
+  test("a hand-off right after finished ones to the same agent is their line, saying the newest", () => {
+    const done = (id: string) => ({ ...failed(id), agentId: "rio", status: "done" as const, errorCode: null });
+    const live = { ...done("n"), status: "live" as const };
+    const rows = handedRows(en, [done("a"), done("b"), live]);
+    expect(rows).toMatchObject([{ kind: "one", work: { id: "n" }, earlier: [{ id: "a" }, { id: "b" }] }]);
+    // One still at work before it, one stopped, or another agent's, keeps its own line.
+    expect(handedRows(en, [{ ...done("a"), status: "canceled" as const }, live]).length).toBe(2);
+    expect(handedRows(en, [live, { ...live, id: "m" }]).length).toBe(2);
+    expect(handedRows(en, [done("a"), { ...live, agentId: "iris" }]).length).toBe(2);
   });
 
   test("one failed alone: its line says why", () => {
@@ -140,17 +158,5 @@ describe("failed hand-offs, said once (handedRows, handedReportsShown)", () => {
     });
     const shown = handedReportsShown([reply, end("end-a"), end("end-b", "run.provider_overloaded"), end("other")]);
     expect([...shown]).toEqual(["end-a"]);
-  });
-});
-
-describe("when the agent says more", () => {
-  const at = (min: number) => new Date(NOW.getTime() + min * 60_000).toISOString();
-  test("a line of its own, opening with a capital; soon once under a minute; none when it promised none", () => {
-    expect(nextUpdateLine(en, { nextUpdateAt: at(9) }, NOW, "en")).toMatch(/^[A-Z].*9/);
-    expect(nextUpdateLine(en, { nextUpdateAt: at(0.5) }, NOW, "en")).toBe(
-      nextUpdateLine(en, { nextUpdateAt: at(0.2) }, NOW, "en"),
-    );
-    expect(nextUpdateLine(en, { nextUpdateAt: null }, NOW, "en")).toBeNull();
-    expect(nextUpdateLine(translator("pt-BR"), { nextUpdateAt: at(9) }, NOW, "pt-BR")).toBe("Próximo update em ~9 min");
   });
 });

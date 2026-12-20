@@ -120,6 +120,15 @@ test("the webhook keeps what the bot heard, a message to it fires its routines o
   });
   const raw = JSON.stringify(privateMessage(1, "Oi, vocês abrem sábado?"));
   await expect(handleTelegramWebhook(deps(tg.http), row.id, "wrong", raw)).rejects.toThrow("No Telegram bot");
+  // Past its workspace's budget: refused before the update is kept.
+  const asked: string[] = [];
+  const admit = async (orgId: string) => {
+    asked.push(orgId);
+    return false;
+  };
+  const full = { ...deps(tg.http), admit };
+  await expect(handleTelegramWebhook(full, row.id, secret, raw)).rejects.toThrow("Too many calls");
+  expect(asked).toEqual([f.org.id]);
   expect(await handleTelegramWebhook(deps(tg.http), row.id, secret, raw)).toEqual({ fired: 1 });
   expect(await handleTelegramWebhook(deps(tg.http), row.id, secret, raw)).toEqual({ fired: 0 });
   // In a group, only what mentions or answers the bot is for it.

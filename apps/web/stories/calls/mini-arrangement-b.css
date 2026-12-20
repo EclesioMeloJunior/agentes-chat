@@ -1,0 +1,25 @@
+/* A picture only: the small window's other arrangement, kept beside the one the app ships to compare them. A title row
+   on top (where and how long, then pop out and back), the faces, then the controls alone under them. */
+.call-mini[data-arrangement="b"] {
+  padding-top: calc(var(--space-2) + var(--control-h-sm) + var(--space-2));
+}
+.call-mini[data-arrangement="b"] .ac-call-controls__start {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-3);
+  right: calc(var(--space-2) + 2 * var(--control-h-sm) + var(--space-2));
+  height: var(--control-h-sm);
+  flex-direction: row;
+}
+.call-mini[data-arrangement="b"] .call-mini__who {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+}
+.call-mini[data-arrangement="b"] .call-mini__corner {
+  top: var(--space-2);
+  right: var(--space-2);
+  background: none;
+  color: var(--ink-muted);
+  backdrop-filter: none;
+}

@@ -31,7 +31,7 @@ describe("Excluir tarefa", () => {
     await click(within(items as HTMLElement).getByRole("menuitem", { name: "Excluir tarefa" }));
     await settle(3);
     const dialog = screen().getByRole("dialog", { name: "Excluir a tarefa #128?" });
-    expect(dialog.textContent).toContain("com a conversa e os arquivos da conversa");
+    expect(dialog.textContent).toContain("com a conversa e os arquivos dela");
     expect(dialog.textContent).toContain("Não dá para desfazer.");
     await click(within(dialog).getByRole("button", { name: "Excluir" }));
     await settle(6);

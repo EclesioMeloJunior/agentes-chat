@@ -14,26 +14,31 @@ import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { Avatar, Button, EmptyState } from "@agenteschat/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { Link } from "@tanstack/react-router";
+import { type ReactNode, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { CallButton } from "@/calls/CallButton";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { AgentSetupIntro, useSetupSettled, useSetupSteps } from "@/components/AgentSetup";
 import { useAgentPanelShown, useOpenAgentPanel } from "@/components/agent-panel-context";
-import { ModelPickerButton } from "@/components/ai/ModelPicker";
+import { ModelPickerButton, type ModelPickerForm } from "@/components/ai/ModelPicker";
 import { DmMoreMenu } from "@/components/ConversationMenu";
 import { ComputerButton } from "@/components/computer/ComputerDialog";
 import { ErrorState } from "@/components/Loading";
-import { NavToggle } from "@/components/NavDrawer";
+import { COMPACT_QUERY, NavToggle, useMediaQuery } from "@/components/NavDrawer";
 import { useOrg } from "@/components/org-context";
 import { PlanOwnerOnlyNote } from "@/components/PlanOwnerOnly";
 import { ProfileTrigger } from "@/components/ProfileCard";
 import { LetMeTalkButton, NoDmNote, WorksForNote } from "@/components/ReachLines";
 import { RightHandIntro } from "@/components/RightHandIntro";
+import { RightHandMinePicker } from "@/components/RightHandSettings";
 import { HeaderSearch } from "@/components/search/HeaderSearch";
 import { AgentTasksPill } from "@/components/tasks/AgentTasksPanel";
 import { useDirectory } from "@/hooks/useDirectory";
+import { useLineFit } from "@/hooks/useLineFit";
 import { useAgentPresence } from "@/hooks/usePresence";
+import { usePageTitle } from "@/lib/page-title";
 import { ChannelPage, ChannelSkeleton, type DmSideControl } from "./ChannelPage";
 
 /** A direct message with an agent or a person: the channel layout with its own header and empty state. */
@@ -59,6 +64,8 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
   const agent = "agentId" in target ? dir.agentById.get(target.agentId) : undefined;
   const person = "userId" in target ? dir.memberById.get(target.userId) : undefined;
   const name = agent?.name ?? person?.name ?? "";
+  // "Lodi · Acme": who it is with names the tab.
+  usePageTitle([name]);
   const rightHand = isRightHand(agent);
   // At work anywhere, its face here wears its aura (ADR 0084 §26).
   const working = useAgentPresence(agent?.id)?.presence === "working";
@@ -79,7 +86,15 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
           {agent && errorCode(dm.error) === "audience.no_dm" ? (
             <NoDmNote agent={agent} />
           ) : isGone(dm.error) ? (
-            <EmptyState icon={toAgent ? "agent" : "person"}>
+            <EmptyState
+              icon={toAgent ? "agent" : "person"}
+              size="page"
+              actions={
+                <Button asChild>
+                  <Link to="/">{t("empty.goHome")}</Link>
+                </Button>
+              }
+            >
               {toAgent ? t("agent.notFound") : t("errors.said.notInWorkspace")}
             </EmptyState>
           ) : (
@@ -101,15 +116,19 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
   const role = agent ? agent.role || `@${agent.handle}` : "";
   // My roles don't write to agents in DMs (ADR 0085 addendum of 2026-12-02): the history stays, the composer gives way.
   const noDm = Boolean(agent) && !writesDm(org, agent);
-  // The right hand (ADR 0137) says what it is and whose permissions it acts with, never an owner, nor a model: each
-  // person's DM with it thinks with their own AI, shown with its maker's logo in the side panel's Como pensa.
+  // The right hand (ADR 0137) says what it is in place of an owner.
   const agentLine = agent
     ? rightHand
-      ? `${t("rightHand.label")} · ${t("rightHand.actsAsYou")}`
+      ? t("rightHand.label")
       : owner
         ? t("dm.subtitle", { role, owner })
         : t("dm.subtitleNoOwner", { role })
     : undefined;
+  // A phone's line says only what it is, as the phone app's bar does (`.channel__topic-tail` goes there): whose stays
+  // in the tip and on its page. Every language starts the line with what it is; one that doesn't shows it whole.
+  const lineHead = rightHand ? t("rightHand.label") : role;
+  const lineTail =
+    agentLine?.startsWith(lineHead) && agentLine !== lineHead ? agentLine.slice(lineHead.length) : undefined;
   const header = ({
     onSearch,
     side,
@@ -121,53 +140,71 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
   }) => (
     <header className="channel__header">
       <NavToggle />
-      {/* Who it is with and the header's glyphs: the glyphs go under a name that can't keep its line beside them. */}
-      <div className="ac-actline channel__line">
-        <DmWho agentId={agent?.id} userId={person?.userId} label={t("profile.of", { name })} tip={agentLine}>
-          <div className="dm-who__text">
-            {agent ? (
-              <AgentAvatar agentId={agent.id} name={agent.name} running={working} />
-            ) : (
-              <Avatar name={name} imageUrl={person?.image} />
+      {/* Who it is with and the header's glyphs, on one row while the glyphs' words can give way (`DmHeadLine`). */}
+      <DmHeadLine
+        fit={Boolean(agent)}
+        fitKey={`${name}|${agentLine ?? ""}`}
+        who={
+          <DmWho agentId={agent?.id} userId={person?.userId} label={t("profile.of", { name })} tip={agentLine}>
+            <div className="dm-who__text">
+              {agent ? (
+                <AgentAvatar agentId={agent.id} name={agent.name} running={working} />
+              ) : (
+                <Avatar name={name} imageUrl={person?.image} />
+              )}
+              <h1 className={agent || person ? "channel__title ac-captop" : "channel__title"}>
+                <span className="channel__name">{name}</span>
+              </h1>
+              {agent && (
+                <span className="channel__topic channel__topic--line" data-right-hand={rightHand || undefined}>
+                  {lineTail === undefined ? (
+                    agentLine
+                  ) : (
+                    <>
+                      {lineHead}
+                      <span className="channel__topic-tail">{lineTail}</span>
+                    </>
+                  )}
+                </span>
+              )}
+              {person && <span className="channel__topic">{person.email}</span>}
+            </div>
+          </DmWho>
+        }
+        acts={(form) => (
+          <>
+            {/* Its tasks (ADR 0128), while it has any: they open in the side panel. */}
+            {agent && <AgentTasksPill counts={form.counts} />}
+            {agent &&
+              (rightHand ? (
+                <RightHandMinePicker agent={agent} header form={form.brain} />
+              ) : (
+                <ModelPickerButton agent={agent} className="channel__brain" saysNoAi form={form.brain} />
+              ))}
+            {/* The sidebar has the computer: only a line of turns waiting for it still shows here. A viewer of its
+                public card gets the sidebar's head alone, so the way in stays for one who may still watch it. */}
+            {agent && <ComputerButton agent={agent} queueOnly={side?.docked && seesDetails(agent)} />}
+            {!noDm && <CallButton channelId={dm.data.channelId} name={name} />}
+            {/* The same field as a channel's, held to this DM. */}
+            <HeaderSearch channelId={dm.data.channelId} onOpen={onSearch} searching={searching} dm />
+            {/* Its own list, as its right click elsewhere, with this conversation's background. */}
+            <DmMoreMenu channelId={dm.data.channelId} name={name} agent={agent} person={person} />
+            {side && (
+              <Button
+                size="sm"
+                variant="ghost"
+                iconOnly
+                icon="sidebar"
+                className="channel__icon dm-side-toggle"
+                aria-label={t("agentSide.label")}
+                aria-pressed={side.open}
+                title={t(side.open ? "agentSide.hide" : "agentSide.show")}
+                onClick={side.toggle}
+              />
             )}
-            <h1 className={agent || person ? "channel__title ac-captop" : "channel__title"}>
-              <span className="channel__name">{name}</span>
-            </h1>
-            {agent && (
-              <span className="channel__topic channel__topic--line" data-right-hand={rightHand || undefined}>
-                {agentLine}
-              </span>
-            )}
-            {person && <span className="channel__topic">{person.email}</span>}
-          </div>
-        </DmWho>
-        <div className="channel__acts">
-          {/* Its tasks (ADR 0128), while it has any: they open in the side panel. */}
-          {agent && <AgentTasksPill />}
-          {/* The sidebar has the computer: only a line of turns waiting for it still shows here. A viewer of its public
-              card gets the sidebar's head alone, so the way in stays for one who may still watch the computer. The
-              right hand's AI is each person's own ("Sua IA" in the sidebar), so its header has no model button. */}
-          {agent && !rightHand && <ModelPickerButton agent={agent} className="channel__brain" />}
-          {agent && <ComputerButton agent={agent} queueOnly={side?.docked && seesDetails(agent)} />}
-          {/* The same field as a channel's, held to this DM. */}
-          <HeaderSearch channelId={dm.data.channelId} onOpen={onSearch} searching={searching} dm />
-          {/* Its own list, as its right click elsewhere, with this conversation's background. */}
-          <DmMoreMenu channelId={dm.data.channelId} name={name} agent={agent} person={person} />
-          {side && (
-            <Button
-              size="sm"
-              variant="ghost"
-              iconOnly
-              icon="sidebar"
-              className="channel__icon dm-side-toggle"
-              aria-label={t("agentSide.label")}
-              aria-pressed={side.open}
-              title={t(side.open ? "agentSide.hide" : "agentSide.show")}
-              onClick={side.toggle}
-            />
-          )}
-        </div>
-      </div>
+          </>
+        )}
+      />
     </header>
   );
   return (
@@ -215,6 +252,68 @@ export function DmPage({ target, focusMessageId }: { target: DmTarget; focusMess
         suggestions: agent && !noDm ? greetingSuggestions(t, agent.role) : [],
       }}
     />
+  );
+}
+
+/**
+ * What gives way, in turn, so a DM's header keeps one row with the name and its line whole: the AI's plan (its model
+ * alone, "Opus 5.5"), then its model (its maker's mark alone, as one of the header's glyphs), then the tasks' words
+ * (their counts).
+ */
+const HEAD_FORMS: readonly HeadForm[] = [
+  { brain: "full", counts: false },
+  { brain: "model", counts: false },
+  { brain: "mark", counts: false },
+  { brain: "mark", counts: true },
+];
+
+interface HeadForm {
+  brain: ModelPickerForm;
+  counts: boolean;
+}
+
+/**
+ * The glyphs share the face's row, and the line under the name isn't cut. A line not laid out (a page kept hidden)
+ * has nothing to measure: it fits, and is measured once it shows.
+ */
+function headFits(line: HTMLElement) {
+  const who = line.firstElementChild;
+  const acts = line.lastElementChild;
+  if (!who || !acts || who === acts) return true;
+  const face = who.getBoundingClientRect();
+  if (face.height === 0) return true;
+  if (acts.getBoundingClientRect().top >= face.bottom - 1) return false;
+  const topic = who.querySelector<HTMLElement>(".channel__topic");
+  return !topic || topic.scrollWidth <= topic.clientWidth + 0.5;
+}
+
+/**
+ * A DM's header line (an `.ac-actline`): who it is with, then the header's glyphs in the longest form of `HEAD_FORMS`
+ * that keeps them on its row with the name and its line whole (`useLineFit`, an agent's DM only). Where even the
+ * shortest can't, the glyphs go under the name, in that form. On a phone the tasks say only their counts, as the
+ * phone app's badge does.
+ */
+function DmHeadLine({
+  fit,
+  fitKey,
+  who,
+  acts,
+}: {
+  fit: boolean;
+  /** The words beside the glyphs: new ones start the forms over. */
+  fitKey: string;
+  who: ReactNode;
+  acts: (form: HeadForm) => ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const phone = useMediaQuery(COMPACT_QUERY);
+  const step = useLineFit(ref, fit ? HEAD_FORMS.length : 1, fitKey, headFits);
+  const form = HEAD_FORMS[step] ?? { brain: "full", counts: false };
+  return (
+    <div ref={ref} className="ac-actline channel__line">
+      {who}
+      <div className="channel__acts">{acts({ brain: form.brain, counts: phone || form.counts })}</div>
+    </div>
   );
 }
 

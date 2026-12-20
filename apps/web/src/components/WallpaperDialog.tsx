@@ -16,7 +16,6 @@ import {
   wallpaperHueOf,
   wallpaperName,
 } from "@agenteschat/client/lib/wallpaper";
-import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import {
   type AgentColor,
   agentGradient,
@@ -187,7 +186,7 @@ function WallpaperPicker({ conversation, onDone }: { conversation?: WallpaperCon
   // For every conversation, the tiles show "auto" as every agent's color; the preview, as the samples' agent's.
   const bands = conversation ? undefined : AUTO_BANDS;
   const tileOf = (w: Wallpaper) => (bands ? w : resolveWallpaper(w, hue));
-  const { style, tone } = chatLookOf(prefs, dm, isPersonal(org));
+  const { style, tone } = chatLookOf(prefs, dm);
   const page = WALLPAPER_PAGE[dark ? "dark" : "light"];
   /** My bubble on a tile: the tile's own color, else the conversation's (as `bubbles` mixes it). */
   const mineOn = (w: Wallpaper) => {
@@ -267,9 +266,9 @@ function WallpaperPicker({ conversation, onDone }: { conversation?: WallpaperCon
     : resolveWallpaper(chosen ?? others, hue);
   const plain = chosen === undefined ? "same" : chosen.kind === "none" ? "none" : "";
   const talk: SampleLine[] = [
-    { who: "me", text: t("settings.account.chat.sample.ask"), time: "14:30" },
-    { who: "agent", text: t("settings.account.chat.sample.answer"), time: "14:31" },
-    { who: "me", text: t("settings.account.chat.sample.go"), time: "14:32" },
+    { who: "me", text: t("settings.account.chat.sample.ask") },
+    { who: "agent", text: t("settings.account.chat.sample.answer") },
+    { who: "me", text: t("settings.account.chat.sample.go") },
   ];
   const look = { style, tone, mine: agentGradient(hue ?? "sky")[1], names: !dm, faces: facesShown(style, dm) };
   const percent = new Intl.NumberFormat(i18n.language, { style: "percent" });
@@ -432,7 +431,7 @@ function WallpaperPicker({ conversation, onDone }: { conversation?: WallpaperCon
           </div>
         </DialogBody>
       </Locked>
-      <DialogFooter note={conversation ? undefined : t("settings.account.chat.wallpaper.help")}>
+      <DialogFooter>
         <Button variant="primary" onClick={onDone}>
           {t("settings.account.chat.wallpaper.done")}
         </Button>

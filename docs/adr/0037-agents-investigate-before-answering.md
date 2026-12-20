@@ -1,6 +1,6 @@
 # 0037. Agents investigate before answering
 
-- Status: Accepted (rounds 1 and 2 built). Amended 2026-10-30: round 3, agents follow through. Amended 2026-10-31 by ADR 0089: round 3's promise word list goes (the judge reads every conversation run's end) and `follow_up` is bound by the stretch's limits instead of `NOTICE_WAKE_MAX_HOP`. Amended 2026-11-13: a return's line leaves the conversation for the bar above the composer, and only the person it is for, the agent's owner and admins cancel it (below)
+- Status: Accepted (rounds 1 and 2 built). Amended 2026-10-30: round 3, agents follow through. Amended 2026-10-31 by ADR 0089: round 3's promise word list goes (the judge reads every conversation run's end) and `follow_up` is bound by the stretch's limits instead of `NOTICE_WAKE_MAX_HOP`. Amended 2026-11-13: a return's line leaves the conversation for the bar above the composer, and only the person it is for, the agent's owner and admins cancel it (below). Amended 2026-12-10 (ADR 0097's addendum of that day): a return waits on something outside the agent, 3 minutes ahead at least, never pauses its own work, and announces no time
 - Date: 2026-10-18
 - Extends: ADR 0015 (approvals), ADR 0032 (agent engine), ADR 0034 (agents talk to each other)
 
@@ -127,3 +127,22 @@ conversation could cancel it, with no context. So:
 
 - Answers take more tool calls (cost and latency) but come back with evidence; budgets still apply through the Model Gateway.
 - Computer brains get a slightly different system text than the model brain for the same run; the prompt-cache prefix for the model brain is unchanged.
+
+## Addendum 2026-12-10: a return ends where its work is done, and a helper comes back where the person asked
+
+A return belonged to the one conversation that set it: a run elsewhere that did exactly what it waited for could
+neither see it nor end it, so the agent showed as coming back to finished work. A helper working for another agent
+could not set one at all (nobody reads the agents' DM), so the nudge made it wait inside its turn.
+
+- **Every run reads its agent's returns for the person behind it** ("# Your returns still to come", `returnsBrief`: the
+  five soonest, with where each waits), in any conversation that person reads, and ends one already done or no longer
+  needed with `cancel_follow_up` and its id. The tool takes the id of a return set in another conversation when it is
+  for the same person, who may cancel it there (`mayCancelReturn`); with no id it cancels this conversation's.
+- **A helper's follow-up** (a run another agent handed work to, in an agents' DM) waits where the person behind the
+  hand-off asked (`handedHome`), when the agent takes part there, so people see it and may cancel it; with nobody behind
+  the hand-off it is refused and the helper answers now. It wakes the agent there once its run ended. Any other run
+  wakes where it answers now, moved there (`moveRun`) or not. `runReturns` finds a run's pending returns wherever they
+  wait, by the workspace's pending `agent.follow_up` jobs. The DM nudge tells a helper facing a slow wait (a build, a
+  deploy) to set one and answer with where things stand.
+- **A row goes to its run's reply only where the return is** (`orgReturns`): a helper's answer in the agents' DM is in no
+  conversation people read, so its row in "Retornos" leads nowhere rather than there.

@@ -78,7 +78,8 @@ describe("Tarefas: how I left it", () => {
     const dialog = screen().getByRole("dialog", { name: "Exibição" });
     expect(within(dialog).getByRole("button", { name: "Quadro" }).getAttribute("aria-pressed")).toBe("true");
     expect(within(dialog).queryByRole("button", { name: "Voltar ao padrão" })).toBeNull();
-    expect(dialog.textContent).toContain("Salvo para você neste workspace");
+    // Kept at once, as a person expects: no line says it.
+    expect(dialog.textContent).not.toContain("Salvo para você");
     await click(within(dialog).getByRole("button", { name: "Lista" }));
     const groupBy = within(dialog).getByRole("radiogroup", { name: "Agrupar por" });
     await click(within(groupBy).getByRole("radio", { name: "Prioridade" }));
@@ -165,13 +166,38 @@ describe("Tarefas: a card", () => {
     expect(who.querySelector(".issue-card__state")).toBeNull();
   });
 
-  test("a second label is +1 after the pill; the criteria say how many are done, green when all are", async () => {
+  test("the card keeps one label and a checklist once started", async () => {
     await go();
-    expect(facts(cardOf(131))).toEqual(["#131", "produto", "+1", "Alta", expect.any(String), "0/4"]);
-    expect(cardOf(131).querySelector('.ac-factline__fact[title="agendamento"]')?.textContent).toBe("+1");
+    expect(facts(cardOf(131))).toEqual(["#131", "produto", "Alta", expect.any(String)]);
+    expect(cardOf(131).querySelector('.ac-factline__fact[title="agendamento"]')).toBeNull();
     expect(cardOf(129).querySelector('.ac-factline__fact[title="1 de 2 critérios de aceite"]')?.textContent).toBe(
       "1/2",
     );
+  });
+
+  test("the list keeps +1 after the label and every checklist, started or not", async () => {
+    await go(seedState({ issuesView: view({ layout: "list" }) }));
+    expect(facts(cardOf(131))).toEqual(["#131", "produto", "+1", "Alta", expect.any(String), "0/4"]);
+  });
+
+  test("a low priority and a conversation with nothing new stay off the card; one with unread replies shows, bold", async () => {
+    const conversation = {
+      channelId: "task_c",
+      rootId: "root_r",
+      count: 22,
+      lastAt: new Date().toISOString(),
+      participants: [],
+      working: false,
+    };
+    const state = seedState();
+    const api = withTasks({ 131: { priority: "low", conversation }, 129: { conversation } }, state);
+    const unread = (await api.issues.list(ORG_ID, {})).find((i) => i.number === 129);
+    state.unreadTasks = [{ issueId: unread?.id ?? "", unread: 2, mentions: 0 }];
+    await go(state, api);
+    expect(facts(cardOf(131))).toEqual(["#131", "produto", expect.any(String)]);
+    const talk = cardOf(129).querySelector('.ac-factline__fact[data-fact="talk"]');
+    expect(talk?.textContent).toBe("22");
+    expect(talk?.getAttribute("data-tone")).toBe("bold");
   });
 
   test("one state from one place: an agent's question wins over a turn live in its conversation", async () => {
@@ -195,7 +221,8 @@ describe("Tarefas: a card", () => {
     // Waiting on a person: the approval card's sky at its top, and no aura, which is for an agent at work.
     expect(card.firstElementChild?.className).toBe("ac-approval__sky");
     expect(card.querySelector(".ac-avatar--running")).toBeNull();
-    expect(facts(card)).toContain("22");
+    // Its conversation, all read, is no news on the card.
+    expect(facts(card)).not.toContain("22");
   });
 
   test("an agent at work: its face in its aura, Trabalhando in its color, no band and no sky", async () => {
@@ -214,6 +241,8 @@ describe("Tarefas: a card", () => {
   test("stopped for two days, and approval asked", async () => {
     await go(undefined, withTasks({ 129: { work: work("stalled") }, 128: { work: work("waiting_approval") } }));
     expect(cardOf(129).querySelector(".issue-card__state")?.textContent).toBe("Parado há 2 dias");
+    // Stopped is said in the card's quiet words: nothing waits on the person.
+    expect(cardOf(129).querySelector(".issue-card__state")?.getAttribute("data-tone")).toBe("rest");
     expect(cardOf(129).querySelector(".ac-approval__sky")).toBeNull();
     expect(cardOf(128).querySelector(".issue-card__state")?.textContent).toBe("Pede aprovação");
     expect(cardOf(128).querySelector(".ac-approval__sky")).toBeTruthy();

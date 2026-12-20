@@ -104,7 +104,7 @@ describe("Toolbar", () => {
     }
   });
 
-  test("a toolbar without a search wraps as it is: nothing measures it", () => {
+  test("a toolbar without a search wraps as it is: only its filters' row is watched, for its fades", () => {
     const ro = observe();
     try {
       const { container } = render(
@@ -112,11 +112,32 @@ describe("Toolbar", () => {
           <button type="button">Rotinas</button>
         </Toolbar>,
       );
-      expect(ro.callbacks).toEqual([]);
+      expect(ro.callbacks).toHaveLength(1);
+      ro.resize();
       expect(container.querySelector(".ac-toolbar")?.hasAttribute("data-stack")).toBe(false);
     } finally {
       ro.restore();
     }
+  });
+});
+
+describe("Toolbar's filters", () => {
+  test("a row that slides fades at the side with more to see", () => {
+    const { container } = render(
+      <Toolbar search={<SearchField aria-label="Buscar" />}>
+        <FilterToggle pressed={false} onPressedChange={() => {}}>
+          Minhas
+        </FilterToggle>
+      </Toolbar>,
+    );
+    const row = container.querySelector(".ac-toolbar__filters") as HTMLElement;
+    Object.defineProperty(row, "clientWidth", { value: 200 });
+    Object.defineProperty(row, "scrollWidth", { value: 480 });
+    act(() => {
+      row.dispatchEvent(new Event("scroll"));
+    });
+    expect(row.dataset.fadeEnd).toBe("true");
+    expect(row.dataset.fadeStart).toBe("false");
   });
 });
 
@@ -152,9 +173,22 @@ test("a raised button in a toolbar takes the field look of the search beside it:
   const css = await Bun.file(new URL("../src/styles/components.css", import.meta.url).pathname).text();
   const raised =
     '.ac-toolbar .ac-btn:not(.ac-btn--primary, .ac-btn--ghost, .ac-btn--agent, .ac-btn--danger, [aria-pressed="true"])';
-  const look = css.split(`\n${raised} {`)[1]?.split("}")[0] ?? "";
-  expect(look).toContain("background: var(--field-bg)");
-  expect(look).toContain("box-shadow: inset 0 0 0 1px var(--field-line)");
-  // The search's own look, so the row reads as one kind of control.
-  expect(css.split("\n.ac-searchfield {")[1]?.split("}")[0]).toContain("box-shadow: inset 0 0 0 1px var(--field-line)");
+  const surface = (selector: string) => {
+    const rule = css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
+    return {
+      background: rule.match(/background:\s*([^;]+)/)?.[1],
+      shadow: rule.match(/box-shadow:\s*([^;]+)/)?.[1],
+    };
+  };
+  const search = surface(".ac-searchfield");
+  expect(search.background).toBeTruthy();
+  expect(surface(raised)).toEqual(search);
+  // Both themes draw the whole edge inside the control, even when the edge has several layers.
+  const shadowName = search.shadow?.match(/^var\((--[\w-]+)\)$/)?.[1];
+  if (!shadowName) throw new Error("Expected a shared field shadow");
+  const shadows = [...css.matchAll(new RegExp(`${shadowName}:\\s*([^;]+);`, "g"))];
+  expect(shadows.length).toBeGreaterThan(0);
+  for (const [, shadow = ""] of shadows) {
+    for (const layer of shadow.split(/,(?![^()]*\))/)) expect(layer.trim().startsWith("inset ")).toBe(true);
+  }
 });

@@ -329,11 +329,13 @@ function rig(
     ...(opts.emulatorStartMs ? { emulatorStartMs: opts.emulatorStartMs } : {}),
     pairPollMs: 5,
   });
+  // A poll may catch the child between creating the log and finishing a line.
+  // The fake ends every entry with a newline. Still reject malformed complete entries.
   const calls = () =>
     existsSync(logFile)
       ? readFileSync(logFile, "utf8")
-          .trim()
           .split("\n")
+          .slice(0, -1)
           .map((l) => JSON.parse(l) as string[])
       : [];
   const io = { folder, resolve: async (p: string) => path.resolve(folder, p), signal: new AbortController().signal };
@@ -359,6 +361,19 @@ function rig(
     },
   };
 }
+
+test("polling a running phone tool sees only completed log entries", () => {
+  const r = rig({}, { tools: [] });
+  const log = path.join(r.root, "log");
+  writeFileSync(log, "");
+  expect(r.calls()).toEqual([]);
+  writeFileSync(log, '["adb"]\n["scr');
+  expect(r.calls()).toEqual([["adb"]]);
+  writeFileSync(log, '["adb"]\n["scrcpy"]\n');
+  expect(r.calls()).toEqual([["adb"], ["scrcpy"]]);
+  writeFileSync(log, "invalid\n");
+  expect(r.calls).toThrow(SyntaxError);
+});
 
 /** `PNP_SHELL` on a Windows PC with a Pixel and a Galaxy plugged in and no driver for either, beside other devices. */
 const PNP_OUT = JSON.stringify([

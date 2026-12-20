@@ -616,7 +616,7 @@ test("a routine whose account signed out says so where it reports; Answer now ru
   expect(card).toMatchObject({
     channelId: f.general.id,
     threadId: null,
-    body: "I can't answer yet: my AI is signed out.",
+    body: "I can't answer yet: my AI is disconnected.",
   });
   expect(card?.meta.noAi).toMatchObject({ reason: "not_signed_in", routineId: routine.id });
   expect(judgeKinds()).toEqual([]);

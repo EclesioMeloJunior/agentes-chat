@@ -3,6 +3,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
+import { keys } from "@agenteschat/client";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
 import { renderApp, screen, settle } from "./render";
@@ -39,6 +40,46 @@ const thumbsDown = async () => {
 };
 
 describe("agents' reactions", () => {
+  test("the menu, pills and feedback toolbar share one subscription, including after hover", async () => {
+    const { services } = await open();
+    const watchers = (id: string) =>
+      services.queryClient
+        .getQueryCache()
+        .find({ queryKey: keys.reactions(ORG_ID, id) })
+        ?.getObserversCount();
+    expect(watchers("m-1")).toBe(1);
+    expect(watchers("m-2")).toBe(1);
+    await thumbsDown();
+    expect(watchers("m-2")).toBe(1);
+    const reply = within(article("Achei a causa"));
+    expect(reply.getByRole("button", { name: "Não ajudou" }).getAttribute("aria-pressed")).toBe("true");
+    expect(reply.getByRole("group", { name: "Reações" }).textContent).toContain("👎");
+  });
+
+  test("the toolbar and pill update together before the server replies and roll back together on failure", async () => {
+    const api = createFakeApi(seedState());
+    let refuse!: (error: Error) => void;
+    api.chat.react = () =>
+      new Promise((_, reject) => {
+        refuse = reject;
+      });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(6);
+    const message = article("Achei a causa");
+    await act(async () => fireEvent.mouseEnter(message));
+    await settle();
+    const reply = within(message);
+    const up = reply.getByRole("button", { name: "Útil" });
+    await act(async () => fireEvent.click(up));
+    await settle();
+    expect(up.getAttribute("aria-pressed")).toBe("true");
+    expect(reply.getByRole("group", { name: "Reações" }).textContent).toContain("👍");
+    await act(async () => refuse(new Error("offline")));
+    await settle();
+    expect(up.getAttribute("aria-pressed")).toBe("false");
+    expect(reply.queryByRole("group", { name: "Reações" })).toBeNull();
+  });
+
   test("an agent's reaction is in the same pills, with its mini avatar and its name", async () => {
     const state = seedState();
     const first = state.messages.find((m) => m.id === "m-1");

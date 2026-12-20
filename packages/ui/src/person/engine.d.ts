@@ -76,5 +76,7 @@ export const PORTRAIT_MARK: "#px=";
 export function recipeOfUrl(url: string | null | undefined): PersonRecipe | null;
 /** A color field's value as CSS (a color, or the background's gradient); null for fields that are not colors. */
 export function swatchOf(field: PersonField, value: string): string | null;
+/** A random number generator in [0, 1) that gives the same numbers for the same `seed`. */
+export function rng(seed: string | number): () => number;
 /** A portrait at random (steady per seed), of the build asked for when one is given. */
 export function randomPerson(seed?: string | number, build?: PersonBuild): PersonRecipe;

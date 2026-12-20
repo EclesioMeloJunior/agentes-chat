@@ -1,12 +1,14 @@
 import { isLocalPlace, looksLikeRepo, useCodeSessions, useCodeStart, useCreateCodeSession } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { Button, cx, Icon, Popover, SearchField, Select } from "@agenteschat/ui";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { ErrorState, LoadingLine } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { usePageTitle } from "@/lib/page-title";
 import { CodeHomeAgent } from "./CodeHomeAgent";
 import { CodeHomeSky } from "./CodeSky";
 import { takeCodeKey, useCodeKey } from "./shortcuts";
@@ -35,6 +37,7 @@ function saveLastPick(orgId: string, pick: { agentId: string; repo: string }) {
 export function CodeHome() {
   const { t } = useTranslation();
   const { org } = useOrg();
+  usePageTitle([t("codeSessions.title")]);
   const dir = useDirectory(org.id);
   const navigate = useNavigate();
   const start = useCodeStart(org.id);
@@ -46,12 +49,12 @@ export function CodeHome() {
   const [text, setText] = useState("");
   // The last pick, else the first agent and its first repository.
   useEffect(() => {
-    if (agentId || agents.length === 0) return;
+    if (agents.length === 0 || agents.some((a) => a.agentId === agentId)) return;
     const last = readLastPick(org.id);
     const agent = agents.find((a) => a.agentId === last.agentId) ?? agents[0];
     if (!agent) return;
     setAgentId(agent.agentId);
-    setRepo(last.repo ?? agent.repos[0] ?? "");
+    setRepo((last.agentId === agent.agentId && last.repo) || agent.repos[0] || "");
   }, [agents, agentId, org.id]);
   const picked = agents.find((a) => a.agentId === agentId) ?? null;
   // The projects only on this agent's computer that my sessions used: offered beside its repositories.
@@ -63,8 +66,8 @@ export function CodeHome() {
   // ⌥⌘N: the caret in the field, here already or brought here by the key.
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
-    if (takeCodeKey("newSession")) field.current?.focus();
-  }, []);
+    if (picked && takeCodeKey("newSession")) field.current?.focus();
+  }, [picked]);
   useCodeKey("newSession", () => {
     takeCodeKey("newSession");
     field.current?.focus();
@@ -94,14 +97,14 @@ export function CodeHome() {
       submit();
     }
   };
-  // Its words come in once the home knows where they stand: with an agent over them, or with none to pick.
-  const placed = start.isError || (start.isSuccess && (agents.length === 0 || Boolean(pickedAgent)));
+  // The directory can arrive after the available projects. Only the illustration needs the avatar.
+  const loading = start.isPending || (start.isSuccess && agents.length > 0 && !picked);
   return (
     <div className="code-home" ref={home}>
       <div className="code-stage" aria-hidden="true">
         <CodeHomeSky />
       </div>
-      <form className={cx("code-mid", pickedAgent && "code-mid--agent", placed && "is-in")} onSubmit={submit}>
+      <form className={cx("code-mid", pickedAgent && "code-mid--agent", !loading && "is-in")} onSubmit={submit}>
         {pickedAgent && <CodeHomeAgent agent={pickedAgent} name={pickedAgent.name} area={home} />}
         <div className="code-mid__head">
           <span className="code-title">
@@ -117,9 +120,12 @@ export function CodeHome() {
               <span className="code-mid__t code-mid__t--brand">{t("codeSessions.home.was")}</span>
             </span>
           </span>
-          <span className="code-mid__beta">{t("codeSessions.home.beta")}</span>
         </div>
-        {agents.length === 0 && start.isSuccess ? (
+        {loading ? (
+          <LoadingLine />
+        ) : start.isError ? (
+          <ErrorState error={start.error} onRetry={() => void start.refetch()} />
+        ) : !picked ? (
           <p className="code-mid__none">{t("codeSessions.home.noAgents")}</p>
         ) : (
           <div className="ac-composer code-start">
@@ -138,6 +144,7 @@ export function CodeHome() {
                 size="sm"
                 className="code-select"
                 aria-label={t("codeSessions.home.agent")}
+                placeholder={t("codeSessions.home.agent")}
                 value={agentId ?? undefined}
                 onValueChange={pickAgent}
                 options={agents.map((a) => ({
@@ -167,6 +174,16 @@ export function CodeHome() {
             {errorText(t, create.error)}
           </p>
         )}
+        <p className="code-mid__transition">
+          {t("coding.retiring")}{" "}
+          {picked ? (
+            <Link to="/org/$orgId/dm/agent/$agentId" params={{ orgId: org.id, agentId: picked.agentId }}>
+              {t("coding.chat")}
+            </Link>
+          ) : (
+            t("coding.chat")
+          )}
+        </p>
       </form>
     </div>
   );
@@ -294,7 +311,6 @@ function RepoPicker({
             )}
           </div>
         )}
-        <p className="code-repopop__note">{t("codeSessions.home.repoNote")}</p>
       </Popover>
     </div>
   );

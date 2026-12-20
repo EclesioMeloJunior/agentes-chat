@@ -45,7 +45,7 @@ export function agentProxyRoutes(deps: AppDeps) {
   const { db, adapters } = deps;
   const proxies = {
     db,
-    keyWrappers: [adapters.keyWrapper, ...adapters.legacyKeyWrappers],
+    keyWrappers: [adapters.keyWrapper],
     pubsub: adapters.pubsub,
     hub: deps.extras?.sandbox?.machines?.hub,
     resolveHost: deps.extras?.resolveHost,

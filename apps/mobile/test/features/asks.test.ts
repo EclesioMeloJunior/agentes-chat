@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { LiveRun, SecretRequest } from "@agenteschat/client";
 import { firstChange } from "@agenteschat/client/lib/proposals";
+import type { ConversationWait } from "@agenteschat/client/lib/waiting";
 import {
   APPROVAL_TTL_MS,
   AskStore,
   approvalMayWait,
   askEndedAt,
   cardShows,
+  changeCardsOf,
   lastDecidedAt,
   MAX_TIMER_MS,
   type Measurable,
@@ -16,7 +18,8 @@ import {
   secretRequestOf,
   timerDelay,
 } from "../../src/features/chat/ask-store";
-import { lineStops, workingEntries } from "../../src/features/chat/logic";
+import { lineStops, waitingNotice, workingEntries } from "../../src/features/chat/logic";
+import { translator } from "./fixtures";
 
 const ask = (id: string, order: number, over: Partial<PendingAsk> = {}): PendingAsk => ({
   id,
@@ -144,6 +147,135 @@ describe("the requests waiting in a conversation", () => {
   });
 });
 
+describe("the request dock over the composer", () => {
+  const ids = (store: AskStore) => store.getDock().entries.map((e) => e.messageId);
+
+  test("one entry per asking message, in the conversation's order, the oldest in front", () => {
+    const store = new AskStore(true);
+    store.put(ask("b", 5));
+    store.put(ask("a", 2));
+    store.put(ask("c", 9, { messageId: "m-b" }));
+    expect(ids(store)).toEqual(["m-a", "m-b"]);
+    expect(store.getDock().entries[1]?.ids).toEqual(["b", "c"]);
+    expect(store.getDock().front).toBe("m-a");
+  });
+
+  test("docked, no request is ever out of view: the line above the composer never says one", () => {
+    const store = new AskStore(true);
+    store.put(ask("a", 1));
+    store.setHidden(["a"]);
+    expect(store.getAway()).toBeNull();
+    expect(store.docked(["a"])).toBe(true);
+    expect(store.docked(["z"])).toBe(false);
+  });
+
+  test("a store that doesn't dock keeps its cards where they are", () => {
+    const store = new AskStore();
+    store.put(ask("a", 1));
+    expect(store.docked(["a"])).toBe(false);
+    expect(store.getDock().entries).toEqual([]);
+  });
+
+  test("an approval from elsewhere docks even with inline local cards, and cannot reappear after deciding", () => {
+    const store = new AskStore();
+    const elsewhere = [{ messageId: "elsewhere", id: "other" }];
+    store.put(ask("local", 1));
+    store.setElsewhere(elsewhere);
+    expect(ids(store)).toEqual(["elsewhere"]);
+    expect(store.waiting().map((a) => a.id)).toEqual(["local"]);
+    store.fold(true);
+    expect(store.getDock().folded).toBe(true);
+    store.settle("other");
+    store.setElsewhere(elsewhere);
+    expect(ids(store)).toEqual([]);
+    store.setElsewhere([{ messageId: "elsewhere", id: "next" }]);
+    expect(store.getDock()).toMatchObject({ front: "elsewhere", folded: false });
+    store.setElsewhere([]);
+    expect(store.getDock().front).toBeNull();
+  });
+
+  test("an approval arriving before its message stays in front once the local card takes over", () => {
+    const store = new AskStore(true);
+    const approval = ask("a", 1);
+    store.setElsewhere([approval]);
+    expect(store.getDock().front).toBe(approval.messageId);
+    store.put(approval);
+    expect(ids(store)).toEqual([approval.messageId]);
+    store.setElsewhere([]);
+    expect(store.getDock().front).toBe(approval.messageId);
+    expect(store.docked([approval.id])).toBe(true);
+    store.settle(approval.id);
+    expect(ids(store)).toEqual([]);
+  });
+
+  test("a single dock steps from local cards to other conversations and back", () => {
+    const store = new AskStore(true);
+    store.setElsewhere([{ messageId: "other", id: "b" }]);
+    store.put(ask("a", 1));
+    expect(ids(store)).toEqual(["m-a", "other"]);
+    expect(store.getDock().front).toBe("m-a");
+    store.step(1);
+    expect(store.getDock().front).toBe("other");
+    store.fold(true);
+    store.setElsewhere([{ messageId: "other", id: "c" }]);
+    expect(store.getDock()).toMatchObject({ front: "other", folded: false });
+    store.setElsewhere([]);
+    expect(store.getDock().front).toBe("m-a");
+  });
+
+  test("its steps go round the stack, and a stub brings its card forward, open", () => {
+    const store = new AskStore(true);
+    for (const [id, order] of [
+      ["a", 1],
+      ["b", 2],
+      ["c", 3],
+    ] as const)
+      store.put(ask(id, order));
+    store.step(-1);
+    expect(store.getDock()).toMatchObject({ front: "m-c" });
+    store.step(1);
+    expect(store.getDock()).toMatchObject({ front: "m-a" });
+    store.fold(true);
+    expect(store.getDock().folded).toBe(true);
+    const flash = store.getDock().flash;
+    store.show("m-b");
+    expect(store.getDock()).toMatchObject({ front: "m-b", folded: false, flash: flash + 1 });
+  });
+
+  test("answered, the request in front gives its place to the one after it", () => {
+    const store = new AskStore(true);
+    for (const [id, order] of [
+      ["a", 1],
+      ["b", 2],
+      ["c", 3],
+    ] as const)
+      store.put(ask(id, order));
+    store.show("m-b");
+    store.settle("b");
+    expect(store.getDock().front).toBe("m-c");
+    store.settle("c");
+    expect(store.getDock().front).toBe("m-a");
+  });
+
+  test("a new request opens a folded dock", () => {
+    const store = new AskStore(true);
+    store.put(ask("a", 1));
+    store.fold(true);
+    store.put(ask("b", 2));
+    expect(store.getDock().folded).toBe(false);
+  });
+
+  test("its listeners hear only a change", () => {
+    const store = new AskStore(true);
+    let heard = 0;
+    store.subscribeDock(() => heard++);
+    store.put(ask("a", 1));
+    store.put(ask("a", 1));
+    store.fold(false);
+    expect(heard).toBe(1);
+  });
+});
+
 describe("whether a card shows", () => {
   const band = { top: 100, bottom: 700 };
 
@@ -175,9 +307,22 @@ describe("which messages may ask something", () => {
     expect(mayAsk({ author: agent, meta: { secretRequest: { id: "s1" } } })).toBe(true);
   });
 
-  test("a change an agent proposed asks nobody: its review applies it or leaves it out (ADR 0219)", () => {
-    expect(mayAsk({ author: agent, meta: { proposalId: "p1" } })).toBe(false);
-    expect(mayAsk({ author: agent, meta: { memoryUpdates: [{ action: "proposed", proposalId: "p1" }] } })).toBe(false);
+  test("a change an agent proposed may ask the person to make it (ADR 0092, amendment of 2026-12-08)", () => {
+    expect(mayAsk({ author: agent, meta: { proposalId: "p1" } })).toBe(true);
+    expect(mayAsk({ author: agent, meta: { memoryUpdates: [{ action: "proposed", proposalId: "p1" }] } })).toBe(true);
+  });
+
+  test("the cards of changes that may ask: the agent's, and the right hand's unless its decision was handed over", () => {
+    const updates = { memoryUpdates: [{ action: "proposed", proposalId: "p1", proposalIds: ["p1", "p2"] }] };
+    expect(changeCardsOf(updates)).toEqual([["p1", "p2"]]);
+    // What it learned or saved is no change of anyone's setup.
+    expect(changeCardsOf({ memoryUpdates: [{ action: "saved", itemId: "m1" }] })).toEqual([]);
+    expect(changeCardsOf({ proposalId: "p3" })).toEqual([["p3"]]);
+    const settings = { kind: "settings_proposal", forUserId: "u1", proposalIds: ["p4"] };
+    expect(changeCardsOf({ actionCard: settings })).toEqual([["p4"]]);
+    const handed = { ...settings, delegate: { agentId: "lodi", state: "approved", reason: "" } };
+    expect(changeCardsOf({ actionCard: handed })).toEqual([]);
+    expect(changeCardsOf(undefined)).toEqual([]);
   });
 
   test("no such key, or a person's message", () => {
@@ -247,6 +392,45 @@ describe("a timer to an expiry", () => {
 
   test("a far expiry is waited for in steps a timer can take", () => {
     expect(timerDelay(40 * 86_400_000, 0)).toBe(MAX_TIMER_MS);
+  });
+});
+
+describe("a request beside the working line", () => {
+  const question: ConversationWait = {
+    id: "n1",
+    kind: "agent_question",
+    asker: { type: "agent", id: "dev" },
+    source: { channelId: "c1", messageId: "m1" },
+    question: "O relatório está pronto ou ainda falta revisar os gráficos?",
+    since: "2026-10-31T12:00:00.000Z",
+  };
+  const nameOf = () => "Ada";
+
+  test("a thread gets one short link from the first render, with the full question for a screen reader", async () => {
+    const t = await translator("pt-BR");
+    const item = { ...question, fromThread: "root" };
+    const loading = waitingNotice(t, item, 1, "", nameOf);
+    const ready = waitingNotice(t, item, 1, "Relatório da semana", nameOf);
+    for (const notice of [loading, ready]) {
+      expect(notice).toMatchObject({ kind: "link", title: "Pergunta de Ada", icon: "reply" });
+      expect(notice.label).toContain(question.question);
+      expect(notice.label).toContain(t("threads.open"));
+    }
+    expect(ready.label).toContain("Relatório da semana");
+  });
+
+  test("a DM is another conversation even though its channel name is null", async () => {
+    const t = await translator("en");
+    const item = { ...question, fromChannel: null, question: "" };
+    const notice = waitingNotice(t, item, 1, t("threads.dm"), nameOf);
+    expect(notice).toMatchObject({ kind: "link", title: "Question from Ada", icon: "chat" });
+    expect(notice.label).toContain(t("threads.dm"));
+  });
+
+  test("an older request in this conversation keeps its preview and avatar", async () => {
+    const notice = waitingNotice(await translator("pt-BR"), question, 1, "", nameOf);
+    expect(notice).toMatchObject({ kind: "local", avatar: "dev" });
+    expect(notice.title).toContain(question.question);
   });
 });
 

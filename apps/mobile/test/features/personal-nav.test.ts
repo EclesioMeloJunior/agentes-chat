@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
+import { workRows } from "../../src/features/me/logic";
 
 // A personal workspace on the phone (ADR 0159): the same screens and data, only what is in sight and its words change.
 const ROOT = join(import.meta.dir, "..", "..");
@@ -49,25 +50,16 @@ describe("You in a personal workspace", () => {
   test("no workspace name after the handle, and its own words under the workspace", () => {
     expect(me).toContain("personal ? null : org.org?.name]");
     expect(me).toContain("t(modeKey(org.org, `mobile.me.role.");
-    expect(me).toContain("<WorkspaceMark org={org.org} size={36} />");
+    expect(me).toContain("<WorkspaceMark org={org.org} size={ROW_TILE} />");
   });
 
-  test("Work leads with Routines and ends with Team, then the archived channels; a team's leads with Threads", () => {
-    const list = (name: string) => {
-      const from = me.indexOf(`const ${name}: WorkRow[] = [`);
-      return me
-        .slice(from, me.indexOf("];", from))
-        .match(/"(\w+)"/g)
-        ?.map((k) => k.replaceAll('"', ""));
-    };
-    expect(list("PERSONAL_WORK")).toEqual([
-      "routines",
+  test("Calendar includes routines and leads Work in a personal workspace", () => {
+    expect(workRows(true)).toEqual([
       "calendar",
       "issues",
       "code",
       "threads",
-      "proposals",
-      "connectors",
+      "store",
       "skills",
       "wiki",
       "dashboards",
@@ -75,14 +67,15 @@ describe("You in a personal workspace", () => {
       "team",
       "archived",
     ]);
-    expect(list("TEAM_WORK")).toEqual([
+  });
+
+  test("a team's Work starts with Threads and Issues, then one Calendar entry", () => {
+    expect(workRows(false)).toEqual([
       "threads",
       "issues",
-      "proposals",
-      "routines",
       "calendar",
       "members",
-      "connectors",
+      "store",
       "skills",
       "code",
       "wiki",
@@ -90,13 +83,16 @@ describe("You in a personal workspace", () => {
       "memory",
       "archived",
     ]);
+  });
+
+  test("Work opens the team, members, store, skills and coding screens", () => {
     // The Drive is a tab: no row of its own in You.
     expect(me).not.toContain('open("/drive")');
     expect(me).toContain('onPress={() => open("/team")}');
-    // Members (a team's: Android has no places menu to list them), Connectors and Skills in the work too, the screens
-    // Settings opens (Skills for who may read the workspace).
+    // Members (a team's: Android has no places menu to list them), the app store and Skills in the work too, the
+    // screens Settings opens (Skills for who may read the workspace). The store leads to Apps, what is connected.
     expect(me).toContain('onPress={() => open("/me/members")}');
-    expect(me).toContain('onPress={() => open("/connectors")}');
+    expect(me).toContain('onPress={() => open("/connectors/store")}');
     expect(me).toContain('skills: can(org.org, "read") ? (');
     expect(me).toContain('onPress={() => open("/settings/skills")}');
     // Código (ADR 0215): the sessions, pushed as their own screen.

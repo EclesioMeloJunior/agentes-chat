@@ -9,7 +9,7 @@ import type * as Y from "yjs";
  */
 
 export type { LiveScreen } from "./routes";
-export { hereRoute, LIVE_ICON, LIVE_KINDS_MADE, LIVE_SCREENS, LIVE_SF, LIVE_TOOL_SF, liveRoute } from "./routes";
+export { hereRoute, LIVE_ICON, LIVE_KINDS_MADE, LIVE_SCREENS, LIVE_SF, liveRoute } from "./routes";
 
 /** What the bar says under a live file's name. */
 export type LiveStatusWord = "opening" | "saved" | "saving" | "offline" | "offlineKept" | "readOnly";

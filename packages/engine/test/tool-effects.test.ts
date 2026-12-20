@@ -21,6 +21,27 @@ afterEach(async () => {
   f = undefined;
 });
 
+describe("pages a run's reply sends", () => {
+  test("a page asked for again, here or through the bridge, keeps one button where it was first asked for", () => {
+    const t: ToolSideEffects = {};
+    absorbToolData(t, { appView: { kind: "board", id: "org" } });
+    absorbToolData(t, { appView: { kind: "screen", id: "ada" } });
+    absorbToolData(t, { appView: { kind: "board", id: "org" } });
+    mergeToolEffects(t, {
+      views: [
+        { kind: "screen", id: "ada" },
+        { kind: "task", id: "t1", number: 1 },
+        { kind: "task", id: "t1", number: 1 },
+      ],
+    });
+    expect(t.views).toEqual([
+      { kind: "board", id: "org" },
+      { kind: "screen", id: "ada" },
+      { kind: "task", id: "t1", number: 1 },
+    ]);
+  });
+});
+
 describe("files a run's tools leave for its reply", () => {
   test("the same file twice (kept by the bridge and taken again, or saved again) is one card, newest version", () => {
     const t: ToolSideEffects = {};
@@ -127,8 +148,19 @@ describe("where the agent browsed, for the card after the run", () => {
     absorbBrowserCall(t, { name: "mcp__agentes__browser_click", input: { ref: "e2" } }, true, at);
     absorbBrowserCall(t, { name: "read_file", input: { path: "a.md" } }, false, at);
     expect(t.browser).toEqual([
-      { tool: "browser_open", detail: "www.airbnb.com.br/rooms/1", at: at.toISOString() },
+      { tool: "browser_open", detail: "www.airbnb.com.br/rooms/1", at: at.toISOString(), opened: true },
       { tool: "browser_click", at: at.toISOString(), failed: true },
+    ]);
+  });
+
+  test("an open that was refused, or waits for an approval, isn't marked opened", () => {
+    const t: ToolSideEffects = {};
+    const call = { name: "mcp__agentes__browser_open", input: { url: "https://made.example.com/" } };
+    absorbBrowserCall(t, call, true, at);
+    absorbBrowserCall(t, call, null, at);
+    expect(t.browser).toEqual([
+      { tool: "browser_open", detail: "made.example.com", at: at.toISOString(), failed: true },
+      { tool: "browser_open", detail: "made.example.com", at: at.toISOString() },
     ]);
   });
 

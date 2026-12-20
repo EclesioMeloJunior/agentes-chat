@@ -9,7 +9,6 @@ import {
   spillOfUse,
   spillUseOf,
   taskChoices,
-  tasksAutoText,
 } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { computerKind } from "@agenteschat/client/lib/machines";
@@ -99,6 +98,13 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
   const mayPick = sharing && !share.isPending && !d.shareInternet?.inUse && lending !== null && mine;
   const shareFailed = (err: unknown) => toast({ title: errorText(t, err), icon: "x" });
   const tasksEditable = mayChangeTasks(d, meId ?? "", admin);
+  // Where tasks start on room: what runs and what still fits, in one line under the row's name.
+  const running = d.status.kind === "busy" ? d.status.running : 0;
+  const tasksLine = d.taskRoom
+    ? d.taskRoom.more > 0
+      ? t("mobile.settings.machine.tasksRoom", { running, more: d.taskRoom.more })
+      : t("mobile.settings.machine.tasksFull", { running })
+    : undefined;
   const wifi = useWifiIphones(
     useOrgId(),
     d.id,
@@ -125,8 +131,7 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
               <GroupedRow
                 label={t("devices.maxTasks")}
                 hint={{ name: t("common.about", { label: t("devices.maxTasks") }), text: t("devices.tasksAutoHint") }}
-                status={tasksAutoText(t, d) ?? undefined}
-                subLines={2}
+                status={tasksLine}
               />
             ) : null}
             {d.taskRoom && tasksEditable && brought ? (
@@ -160,18 +165,18 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
                   : {})}
               />
             ) : null}
-            {/* Its help, its owner's one choice: never, only as backup, or first for their own agents' work. The
-                workspace's switch off wins. */}
+            {/* Its help, its owner's one choice: never, only as backup, or first for their own agents' work, said under
+                its name (beside it the two did not fit one line). The workspace's switch off wins, its ⓘ says so. */}
             {brought && mine && !d.systemMode ? (
               <GroupedRow
                 label={t("devices.helpUse")}
-                labelLines={2}
                 hint={{
                   name: t("common.about", { label: t("devices.helpUse") }),
-                  text: t(d.belongsToWorkspace ? "devices.helpUseTeamHint" : "devices.helpUseHint"),
+                  text: helpOff
+                    ? t("devices.spillWorkspaceOff")
+                    : t(d.belongsToWorkspace ? "devices.helpUseTeamHint" : "devices.helpUseHint"),
                 }}
-                {...(helpOff ? { status: t("devices.spillWorkspaceOff"), subLines: 0 } : {})}
-                value={t(`devices.helpUses.${helpOff ? "off" : helpUse}`)}
+                status={helpOff ? t("mobile.settings.machine.helpOffWorkspace") : t(`devices.helpUses.${helpUse}`)}
                 menu
                 disabled={helpOff}
                 onPress={askUse}
@@ -180,13 +185,14 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
             {/* Someone else's computer: an admin may only turn its help off. */}
             {brought && !mine && d.mayManage && !d.systemMode ? (
               <GroupedRow
-                label={t("devices.spillOwn")}
-                labelLines={2}
+                label={t("mobile.settings.machine.helpTeam")}
                 hint={{
-                  name: t("common.about", { label: t("devices.spillOwn") }),
-                  text: t(d.belongsToWorkspace ? "devices.spillTeamHint" : "devices.spillOwnHint"),
+                  name: t("common.about", { label: t("mobile.settings.machine.helpTeam") }),
+                  text: helpOff
+                    ? t("devices.spillWorkspaceOff")
+                    : t(d.belongsToWorkspace ? "devices.spillTeamHint" : "devices.spillOwnHint"),
                 }}
-                {...(helpOff ? { status: t("devices.spillWorkspaceOff"), subLines: 0 } : {})}
+                {...(helpOff ? { status: t("mobile.settings.machine.helpOffWorkspace") } : {})}
                 toggle={spillOn && !helpOff}
                 disabled={helpOff || !spillOn}
                 onPress={() =>
@@ -197,10 +203,9 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
             {/* Its owner lends its internet to the workspace's computer; an admin may only stop it (ADR 0237). */}
             {d.shareInternet && (d.mayManage || sharing) ? (
               <GroupedRow
-                label={t("devices.shareInternet")}
-                labelLines={2}
+                label={t("mobile.settings.machine.lendInternet")}
                 hint={{
-                  name: t("common.about", { label: t("devices.shareInternet") }),
+                  name: t("common.about", { label: t("mobile.settings.machine.lendInternet") }),
                   text: shareInternetHint(t, auth.data),
                 }}
                 status={shareInternetText(t, d, lending) ?? undefined}
@@ -225,21 +230,21 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
             {sharing && d.shareInternet?.only !== undefined && (d.mayManage || onlyLent) ? (
               <GroupedRow
                 depth={1}
-                label={t("devices.shareInternetOnly")}
-                labelLines={2}
+                label={t("mobile.settings.machine.lendOnly")}
                 hint={{
-                  name: t("common.about", { label: t("devices.shareInternetOnly") }),
+                  name: t("common.about", { label: t("mobile.settings.machine.lendOnly") }),
                   text: t("devices.shareInternetOnlyHint"),
                 }}
                 toggle={onlyLent}
                 disabled={!d.mayManage || (!mine && !onlyLent)}
+                // Online and carrying nothing: the agents have no internet, and this switch is the way out.
+                {...(onlyLent && d.shareInternet?.stalled ? { status: t("machines.egress.lenderStalled") } : {})}
                 onPress={() => shareOnly.mutate(!onlyLent, { onError: shareFailed })}
               />
             ) : null}
             {brought && admin ? (
               <GroupedRow
                 label={t("mobile.devices.page.belongs")}
-                labelLines={2}
                 hint={{
                   name: t("common.about", { label: t("mobile.devices.page.belongs") }),
                   text: t("mobile.devices.page.belongsHint"),
@@ -266,12 +271,12 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
               <GroupedRow
                 key={p.serial}
                 icon="wifi"
-                label={t("mobile.devices.iphone.wifi.also", { host: name, name: p.name ?? p.model })}
-                labelLines={3}
+                label={p.name ?? p.model}
                 hint={{
                   name: t("common.about", { label: t("mobile.devices.iphone.wifi.use") }),
                   text: t("mobile.devices.iphone.wifi.hint"),
                 }}
+                status={t("mobile.settings.machine.wifiNear")}
                 below={
                   <Button
                     size="sm"
@@ -291,7 +296,6 @@ export function ComputerSection({ device: d, name }: { device: ComputerDevice; n
                 key={p.id}
                 leading={<DevicePortrait phone={p} />}
                 label={p.name}
-                labelLines={2}
                 below={<StatusLine status={p.status} hostName={name} />}
                 chevron
                 onPress={() => openPhone(p.id)}

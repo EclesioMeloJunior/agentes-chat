@@ -1,21 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 import { pointerInView, pointerShare, CURSOR_TAG_BELOW as TAG_BELOW } from "@agenteschat/client";
-import { pointerStep, watchView } from "../../src/features/computer/agent-pointer";
-import { CURSOR_CELLS, cursorCells } from "../../src/features/computer/pixel-cursor";
-import {
-  BUTTON,
-  POINTER_MS,
-  PointerLine,
-  pageCall,
-  screenCall,
-  screenEvent,
-  screenPageStays,
-  screenPageUrl,
-  screenWaits,
-  sessionAnswer,
-  sessionCookieScript,
-  typedSince,
-} from "../../src/features/computer/screen-page";
+import { CURSOR_CELLS, cursorCells } from "@agenteschat/client/lib/pixel-cursor";
+import { BUTTON, POINTER_MS, PointerLine, typedSince } from "@agenteschat/client/lib/screen-input";
 import {
   atDesktopEdge,
   boundCamera,
@@ -35,7 +21,18 @@ import {
   TAP_DRAG_MS,
   toDesktop,
   zoomCamera,
-} from "../../src/features/computer/screen-view";
+} from "@agenteschat/client/lib/screen-view";
+import { pointerStep, watchView } from "../../src/features/computer/agent-pointer";
+import {
+  pageCall,
+  screenCall,
+  screenEvent,
+  screenPageStays,
+  screenPageUrl,
+  screenWaits,
+  sessionAnswer,
+  sessionCookieScript,
+} from "../../src/features/computer/screen-page";
 
 const SERVER = "https://app.example";
 const PHONE = { width: 336, height: 320 };
@@ -532,20 +529,32 @@ describe("the agent's own pointer on its screen", () => {
   const card = watchView({ width: 336, height: 336 * (900 / 1280) }, desk);
   const p = { x: 640, y: 450, width: 1280, height: 900, n: 1, at: 10_000 };
 
-  test("a click rings once, a double click twice, typing leaves only the face; past 0.74 of the box the name turns", () => {
+  test("a click rings once, a double click twice, typing shows a caret, a scroll its way; the bubble turns where the right edge is near", () => {
     expect(pointerStep({ ...p, act: "click" }, card, 10_000)).toEqual({
       to: { x: 0.5, y: 0.5 },
       presses: 1,
-      quiet: false,
+      held: false,
+      mark: null,
+      turn: 0,
+      words: "click",
       flip: false,
       lift: false,
       rest: false,
     });
     expect(pointerStep({ ...p, act: "double" }, card, 10_000)?.presses).toBe(2);
-    expect(pointerStep({ ...p, act: "move" }, card, 10_000)?.presses).toBe(0);
-    expect(pointerStep({ ...p, act: "type" }, card, 10_000)).toMatchObject({ presses: 0, quiet: true });
-    expect(pointerStep({ ...p, x: 1000, act: "move" }, card, 10_000)?.flip).toBe(true);
-    expect(pointerStep({ ...p, x: 900, act: "move" }, card, 10_000)?.flip).toBe(false);
+    expect(pointerStep({ ...p, act: "move" }, card, 10_000)).toMatchObject({ presses: 0, words: null });
+    expect(pointerStep({ ...p, act: "type" }, card, 10_000)).toMatchObject({
+      presses: 0,
+      mark: "caret",
+      words: "type",
+    });
+    expect(pointerStep({ ...p, act: "scroll-up" }, card, 10_000)).toMatchObject({ mark: "scroll", turn: 180 });
+    expect(pointerStep({ ...p, act: "drag" }, card, 10_000)).toMatchObject({ held: true, words: "drag" });
+    // Shown later, a click is placed at rest: no ring.
+    expect(pointerStep({ ...p, act: "click" }, card, 20_000)).toMatchObject({ presses: 0, rest: true });
+    // The card is 336 wide: the widest bubble needs 152 to the tip's right.
+    expect(pointerStep({ ...p, x: 800, act: "move" }, card, 10_000)?.flip).toBe(true);
+    expect(pointerStep({ ...p, x: 600, act: "move" }, card, 10_000)?.flip).toBe(false);
   });
 
   test("zoomed in and panned, the name turns where the tip lands near the box's right edge, not by the desktop", () => {
@@ -590,13 +599,11 @@ describe("the agent's own pointer on its screen", () => {
 
   test("a gesture over before the view showed it is placed at rest where it went, never replayed", () => {
     expect(pointerStep({ ...p, act: "click" }, card, 10_000 + 4000)).toMatchObject({ presses: 1, rest: false });
-    const placed = { to: { x: 0.5, y: 0.5 }, presses: 0, quiet: false, flip: false, lift: false, rest: true };
-    expect(pointerStep({ ...p, act: "click" }, card, 10_000 + 4001)).toEqual(placed);
-    expect(pointerStep({ ...p, act: "double" }, card, 10_000 + 60_000)).toEqual(placed);
+    const placed = { to: { x: 0.5, y: 0.5 }, presses: 0, flip: false, lift: false, rest: true };
+    expect(pointerStep({ ...p, act: "click" }, card, 10_000 + 4001)).toMatchObject(placed);
+    expect(pointerStep({ ...p, act: "double" }, card, 10_000 + 60_000)).toMatchObject(placed);
     // The server's copy of the last one, sent as the view opened (`at` 0): at rest at once.
-    expect(pointerStep({ ...p, act: "click", at: 0 }, card, 10_000)).toEqual(placed);
-    // Typing then, only its face still.
-    expect(pointerStep({ ...p, act: "type", at: 0 }, card, 10_000)).toMatchObject({ quiet: true, rest: true });
+    expect(pointerStep({ ...p, act: "click", at: 0 }, card, 10_000)).toMatchObject(placed);
   });
 
   test("its fade ends at the resting look, and the help request's peek of the page draws it too", async () => {

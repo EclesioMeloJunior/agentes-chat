@@ -65,7 +65,7 @@ export function ApprovalCard({
   const tone = status === "waiting" ? "waiting" : status === "approved" ? "done" : "neutral";
   return (
     <Tag
-      className={cx("ac-approval", compact && "ac-approval--done", wide && "ac-approval--wide", className)}
+      className={cx("ac-approval ac-msgcard", compact && "ac-approval--done", wide && "ac-approval--wide", className)}
       role={Tag === "div" ? "group" : undefined}
       {...rest}
     >

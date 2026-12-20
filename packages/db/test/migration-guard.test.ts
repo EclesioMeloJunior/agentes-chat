@@ -18,8 +18,19 @@ const known = [
 test("matching, pending, changed and newer-database cases", () => {
   expect(checkMigrations([{ hash: "a", createdAt: 1 }], known)).toBeNull(); // one pending: fine
   expect(checkMigrations([], known)).toBeNull();
-  expect(checkMigrations([{ hash: "x", createdAt: 1 }], known)).toContain("Migration 0000_init was changed");
-  expect(checkMigrations([{ hash: "a", createdAt: 9 }], known)).toContain("0000_init"); // journal date changed
+  const hash = checkMigrations([{ hash: "x", createdAt: 1 }], known);
+  expect(hash).toContain("Migration 0000_init does not match");
+  expect(hash).toContain("index 0 (hash: expected a, found x)");
+  expect(hash).toContain("Send a report in the desktop app, or open an issue");
+  const date = checkMigrations(
+    [
+      { hash: "a", createdAt: 1 },
+      { hash: "b", createdAt: 9 },
+    ],
+    known,
+  );
+  expect(date).toContain("0001_more");
+  expect(date).toContain("index 1 (date: expected 2, found 9)");
   expect(
     checkMigrations(
       [

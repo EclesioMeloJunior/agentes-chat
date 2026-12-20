@@ -27,10 +27,27 @@ export interface MeterSegment {
   deep: string;
 }
 
+/** A ChatGPT plan's credits, as the API's `PlanUsage.credits` says them. */
+export interface PlanMeterCredits {
+  /** A turn can use them once the plan's windows are full. */
+  left: boolean;
+  unlimited?: true;
+  balance?: number;
+  /** They ran out with a window of the plan full. */
+  ended?: true;
+}
+
+/** What the plan's owner pays past its windows: a ChatGPT plan's credits, Claude's extra usage. */
+export type PaidUsage = "credits" | "extra";
+
 export interface PlanMeterUsage {
   windows: readonly PlanMeterWindow[];
   /** The plan refused a request for its limit. */
   limited?: boolean;
+  /** A ChatGPT plan's credits; `balance` only for the account's owner. */
+  credits?: PlanMeterCredits;
+  /** Its sign-in's owner turned on going on into the credits: off, they are only shown, never spent. */
+  creditsOn?: true;
   at: string;
   /** Stuck at its limit: when the server last asked its computer to read it again. */
   checkedAt?: string;
@@ -48,12 +65,21 @@ export interface PlanMeterText {
   almost: string;
   /** "No limite até 15:40"; `until` null: when it resets isn't known. */
   limited(until: string | null): string;
+  /** "Usando os créditos": its windows are full and it goes on into what its owner pays. */
+  paid(by: PaidUsage): string;
+  /** "Créditos", and how many: "1.250", "Ilimitados", "Disponíveis"; null where there are none to show. */
+  credits(c: PlanMeterCredits): { name: string; amount: string } | null;
   /** "Atualizado há 3 min". */
   updated(iso: string): string;
   /** The compact line's age of the numbers, mid-line: "atualizado há 51 min". */
   ago(iso: string): string;
   /** The same past `PLAN_STALE_MS`: "desatualizado, de há 7 h". */
   stale(iso: string): string;
+  /**
+   * Windows read too long ago (`windowStale`), by name, in place of their number: "semana: última leitura há 22 h".
+   * Never a bare "semana atualizado há 22 h", which reads as a number gone missing.
+   */
+  lastRead(windows: string, iso: string): string;
   /**
    * The full meter's heading over a model group's quotas (`modelQuota`): "Só Claude and GPT"; null, over the
    * account's own, "Todos os modelos". Absent: the windows stay one list, each by its own name.
@@ -93,6 +119,10 @@ const NOT_A_MODEL = new Set([EXTRA_USAGE_LABEL, "OAuth apps"]);
 /** A model's own quota: an `other` window named for a model or a group of them (Claude's `model_scoped`, Antigravity's groups). */
 const modelOwn = (w: { kind: string; label?: string }) => w.kind === "other" && !!w.label && !NOT_A_MODEL.has(w.label);
 
+/** A window that limits the plan or some of its models: never its paid extra usage nor its OAuth apps' count. */
+export const limitWindow = (w: { kind: string; label?: string }) =>
+  !(w.kind === "other" && w.label !== undefined && NOT_A_MODEL.has(w.label));
+
 /**
  * A model group's own quota as the runner names it (`<group> · 5h|7d`, the Antigravity CLI's groups): the group
  * ("Claude and GPT models" → "Claude and GPT") and the window it is. Null for any other window, a model's own week
@@ -116,9 +146,10 @@ export function modelQuota(w: { kind: string; label?: string }): {
 const quotaOfModel = (label: string, model: string) =>
   label
     .toLowerCase()
-    .replace(/\s*·\s*(?:5h|7d)$/, "")
+    .replace(/\s+/g, " ")
+    .replace(/· ?(?:5h|7d)$/, "")
     .replace(/\bmodels?\b/g, "")
-    .split(/\s+and\s+|,|\//)
+    .split(/ and |,|\//)
     .map((name) => name.trim().replace(/\s+/g, "-"))
     .some((name) => name !== "" && model.includes(name));
 const passed = (iso: string | undefined, now: number) => iso !== undefined && Date.parse(iso) <= now;
@@ -181,16 +212,21 @@ export const planFull = (usage: { windows: readonly PlanMeterWindow[] }, now = D
  * Where the plan stands: at its limit (a window is full, or it refused a
  * request and no full window has reset since), almost (`PLAN_ALMOST`), or fine.
  * `until`: when every full window has reset; `used`: the tightest window's.
+ * `paid`: full, and it goes on into what its owner pays (`paidUsage`), so not at its limit. Only for who may spend
+ * that, the plan owner's own agents: `mayPay` false where the plan is lent, or only its windows matter.
  */
 export function planState(
   usage: PlanMeterUsage,
   now = Date.now(),
-): { state: PlanState; until: string | null; used: number } {
+  mayPay = true,
+): { state: PlanState; until: string | null; used: number; paid?: PaidUsage } {
   const rows = planWindows(usage, now).filter(planOwn);
   const full = rows.filter((w) => w.used >= 100);
   const refused = usage.limited === true && !usage.windows.some((w) => planOwn(w) && w.usedPercent >= 100);
   const used = rows[0]?.used ?? 0;
   if (full.length === 0 && !refused) return { state: used >= PLAN_ALMOST ? "almost" : "ok", until: null, used };
+  const paid = mayPay && usage.limited !== true ? paidUsage(usage) : null;
+  if (paid) return { state: "almost", until: null, used, paid };
   const resets = full.flatMap((w) => (w.resetsAt ? [w.resetsAt] : []));
   const until = full.length > 0 && resets.length === full.length ? (resets.sort().at(-1) ?? null) : null;
   return { state: "limited", until, used };
@@ -205,13 +241,14 @@ const LINE_WINDOWS = 2;
  */
 export function planAttention(
   usage: PlanMeterUsage,
-  text: Pick<PlanMeterText, "almost" | "limited">,
+  text: Pick<PlanMeterText, "almost" | "limited" | "paid">,
   now = Date.now(),
 ): { word: string; level: Exclude<PlanLevel, "ok"> } | null {
-  const { state, used } = planState(usage, now);
+  const { state, used, paid } = planState(usage, now);
   if (state === "ok") return null;
-  const level = planLevel(used, state === "limited");
-  return { word: state === "limited" ? text.limited(null) : text.almost, level: level === "ok" ? "almost" : level };
+  const level = paid ? "almost" : planLevel(used, state === "limited");
+  const word = state === "limited" ? text.limited(null) : paid ? text.paid(paid) : text.almost;
+  return { word, level: level === "ok" ? "almost" : level };
 }
 
 /**
@@ -242,7 +279,8 @@ export const PLAN_STALE_MS = 6 * 3_600_000;
 
 /** Whether a meter says how old its numbers are: from `PLAN_AGE_SHOWN_MS`, and always at the limit. */
 export const planAgeShown = (usage: PlanMeterUsage, now = Date.now()) =>
-  planState(usage, now).state === "limited" || now - Date.parse(planCheckedAt(usage) ?? usage.at) >= PLAN_AGE_SHOWN_MS;
+  planState(usage, now, false).state === "limited" ||
+  now - Date.parse(planCheckedAt(usage) ?? usage.at) >= PLAN_AGE_SHOWN_MS;
 
 /**
  * The compact meter's words: the tightest windows by their short names ("semana 40% · 5h 12%"), every window
@@ -255,7 +293,8 @@ export const planAgeShown = (usage: PlanMeterUsage, now = Date.now()) =>
 export function planLine(usage: PlanMeterUsage, text: PlanMeterText, now = Date.now()) {
   const rows = planWindows(usage, now);
   const top = rows[0] && !rows[0].stale ? rows[0] : undefined;
-  const { state, until } = planState(usage, now);
+  const { state, until, paid } = planState(usage, now);
+  const credits = usage.credits ? text.credits(usage.credits) : null;
   if (!rows[0] && state !== "limited") return null;
   const reset = (w?: PlanMeterWindow) => (w?.resetsAt && !passed(w.resetsAt, now) ? text.resets(w.resetsAt) : null);
   const join = (parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
@@ -263,7 +302,7 @@ export function planLine(usage: PlanMeterUsage, text: PlanMeterText, now = Date.
   const at = planCheckedAt(usage) ?? usage.at;
   const old = now - Date.parse(at);
   const shown = rows.slice(0, LINE_WINDOWS);
-  // Windows read too long ago say only that, once, after the known ones: "5h 12% · semana atualizado há 2 d".
+  // Windows read too long ago say only that, once, after the known ones: "5h 12% · semana: última leitura há 2 d".
   const unsure = shown.filter((w) => w.stale);
   const oldest = unsure.map((w) => windowReadAt(usage, w) ?? at).sort()[0];
   const stale = old > PLAN_STALE_MS || unsure.length > 0;
@@ -276,15 +315,33 @@ export function planLine(usage: PlanMeterUsage, text: PlanMeterText, now = Date.
         : null;
   return {
     state,
+    /** What its bar and alert are colored by: going on into paid usage is no limit. */
+    level: paid ? ("almost" as const) : planLevel(top?.used ?? 0, state === "limited"),
     top,
     stale,
     age,
     line: join([
       ...shown.filter((w) => !w.stale).map((w) => `${text.short(w)} ${w.used}%`),
-      oldest ? `${unsure.map((w) => text.short(w)).join(", ")} ${text.ago(oldest)}` : null,
+      oldest ? text.lastRead(unsure.map((w) => text.short(w)).join(", "), oldest) : null,
     ]),
-    title: rows.map((w) => join([`${text.window(w)} ${windowAmount(usage, w, text)}`, reset(w)])).join("\n"),
-    alert: state === "limited" ? text.limited(until) : state === "almost" ? join([text.almost, reset(top)]) : null,
+    title: [
+      ...rows.map((w) =>
+        w.stale
+          ? text.lastRead(text.window(w), windowReadAt(usage, w) ?? at)
+          : join([`${text.window(w)} ${windowAmount(usage, w, text)}`, reset(w)]),
+      ),
+      ...(credits ? [`${credits.name} ${credits.amount}`] : []),
+    ].join("\n"),
+    alert:
+      state === "limited"
+        ? text.limited(until)
+        : state === "almost"
+          ? join([
+              paid ? text.paid(paid) : text.almost,
+              paid === "credits" ? (credits?.amount ?? null) : null,
+              reset(top),
+            ])
+          : null,
   };
 }
 
@@ -359,7 +416,7 @@ export function aroundOwnSignIn<A extends { usage?: PlanMeterUsage | null }>(
   now = Date.now(),
 ): [before: A[], after: A[]] {
   if (kind !== "opencode") return [[], [...accounts]];
-  const atLimit = (a: A) => (a.usage ? planState(a.usage, now).state === "limited" : false);
+  const atLimit = (a: A) => (a.usage ? planState(a.usage, now, false).state === "limited" : false);
   return [accounts.filter((a) => !atLimit(a)), accounts.filter(atLimit)];
 }
 
@@ -379,10 +436,22 @@ const WINDOW_MS: Partial<Record<string, number>> = {
   other: 7 * 86_400_000,
 };
 
-/** Extra usage that is on and still has room under its own cap: what long work may go on into. */
-export const extraUsageLeft = (usage: { windows: readonly PlanMeterWindow[] } | null | undefined) =>
-  usage?.windows.some((w) => w.kind === "other" && w.label === EXTRA_USAGE_LABEL && w.usedPercent < PLAN_PAUSE) ??
-  false;
+/**
+ * What the plan goes on into once its windows are full, paid by its owner and turned on at its maker: a ChatGPT plan's
+ * credits while some are left and its owner turned them on here (`creditsOn`), or Claude's extra usage with room under
+ * its own cap. Null: neither.
+ */
+export function paidUsage(
+  usage: Pick<PlanMeterUsage, "windows" | "credits" | "creditsOn"> | null | undefined,
+): PaidUsage | null {
+  if (usage?.credits?.left && usage.creditsOn) return "credits";
+  return usage?.windows.some((w) => w.kind === "other" && w.label === EXTRA_USAGE_LABEL && w.usedPercent < PLAN_PAUSE)
+    ? "extra"
+    : null;
+}
+
+/** Paid usage the plan's owner's agents may go on into (`paidUsage`). */
+export const extraUsageLeft = (usage: Parameters<typeof paidUsage>[0]) => paidUsage(usage) !== null;
 
 /**
  * The window that binds long work on a run with `model`: the most used of the windows that apply to it and still
@@ -443,7 +512,7 @@ export interface HaveRank {
  */
 export function sortHave<T extends HaveRank>(items: readonly T[], now = Date.now()): T[] {
   const rank = (i: HaveRank) => {
-    const s = i.usage ? planState(i.usage, now) : null;
+    const s = i.usage ? planState(i.usage, now, false) : null;
     return (
       (i.off ? 8000 : 0) +
       (s?.state === "limited" ? 4000 : 0) +

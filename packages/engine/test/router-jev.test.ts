@@ -691,32 +691,6 @@ describe("the agent a person last talked to", () => {
     expect(tasks.selected).toEqual([t.theo.id]);
   });
 
-  test("a message the team's coordinator took (before ADR 0137) isn't a talk with it", async () => {
-    const t = await privateRoom();
-    // Theo took Ana's question as the coordinator and handed it to Ada, who did the work.
-    const handedOver = await t.talk(
-      [
-        [null, "alguém consegue ver se o PR do checkout subiu?", 15, [t.theo], { strategy: "rule:coordinator" }],
-        [t.theo, "@ada pode olhar o PR do checkout?", 14.6],
-        [t.ada, "Subiu sim, está verde.", 14],
-      ],
-      "e os testes de integração passaram?",
-      () => ({ nouls: { "@theo": 0.55, "@ada": 0.72 }, needs: 0.8, best: "ada" }),
-    );
-    expect(handedOver.selected).toEqual([t.ada.id]);
-    expect(handedOver.decision?.reason).toBe("jev: best @ada (confidence 0.80)");
-    // A greeting the coordinator answered doesn't keep the next request with it.
-    const greeted = await t.talk(
-      [
-        [null, "bom dia", 12.4, [t.theo], { strategy: "rule:coordinator" }],
-        [t.theo, "Bom dia, Ana!", 12],
-      ],
-      "o checkout está dando 500",
-      () => ({ nouls: { "@theo": 0.5, "@ada": 0.75 }, needs: 0.9, best: "ada" }),
-    );
-    expect(greeted.selected).toEqual([t.ada.id]);
-  });
-
   test("a message nobody picked goes to the agent last talked to", async () => {
     const t = await privateRoom();
     // Nobody picked, 23 minutes after a talk with Ada: she gets it (R5), addressed.
@@ -913,7 +887,7 @@ describe("Jev strategy end to end", () => {
 
     const req = jev.requests[0];
     expect(req?.headers.get("authorization")).toBe("Bearer ts_secret");
-    expect(req?.body).toMatchObject({ model: "jev-latest" });
+    expect(req?.body).toMatchObject({ model: "jev-1.14.0" });
     expect(Object.keys((req?.body.questions as object) ?? {}).sort()).toEqual([
       "addressee",
       "agent_0",
@@ -947,6 +921,22 @@ describe("Jev strategy end to end", () => {
     expect(jevCostOf({ input_tokens: 1000, cost: 0.0000000016 })).toBe(2);
     expect(jevCostOf({ input_tokens: 1000 })).toBe(42_000);
     expect(jevCostOf({ input_tokens: 1000, cost: -1 })).toBe(42_000);
+  });
+
+  test("the router's own release (JEV_ROUTER_MODEL) goes to Jev", async () => {
+    f = await setup({ reply: () => ({ chunks: ["ok"] }) });
+    const jev = fakeJev(() => ({ nouls: { "@dev": 0.81 }, needs: 0.9, best: "dev" }));
+    const handlers = createJobHandlers({
+      ...f.jobDeps,
+      router: {
+        enabled: true,
+        model: "claude-haiku-5-5",
+        jev: { key: "ts_secret", model: "jev-9.0.0", fetch: jev.fetcher },
+      },
+    });
+    await post(f, "is the deploy green?");
+    await drainOutbox(f.db, handlers);
+    expect(jev.requests[0]?.body.model).toBe("jev-9.0.0");
   });
 
   test("on a Jev error the LLM strategy decides, and the decision says so", async () => {

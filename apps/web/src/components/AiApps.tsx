@@ -8,6 +8,7 @@ import {
   Alert,
   Button,
   Card,
+  CardHeader,
   Chip,
   Dialog,
   DialogBody,
@@ -96,12 +97,17 @@ export function AiAppsSection() {
   return (
     <>
       <Card aria-labelledby="apps-server" className="apps-server">
-        <span className="list-col apps-server__text">
-          <h2 id="apps-server" className="ac-card__title">
-            {t("apps.server")}
-          </h2>
-          <span className="small muted">{t("apps.serverHelp")}</span>
-        </span>
+        {/* The settings cards' one title, its help and the one-workspace rule behind its ⓘ. */}
+        <div className="apps-server__text">
+          <CardHeader
+            id="apps-server"
+            title={t("apps.server")}
+            hint={{
+              name: t("common.about", { label: t("apps.server") }),
+              text: t("common.joinSentences", { a: t("apps.serverHelp"), b: t("apps.footer") }),
+            }}
+          />
+        </div>
         <div className="apps-server__address">
           {data ? <CommandBlock command={data.serverUrl} copied={t("apps.serverCopied")} /> : <LoadingList count={1} />}
         </div>
@@ -129,7 +135,7 @@ export function AiAppsSection() {
         body
       )}
       <p className="page__note">
-        {t("apps.footer")} <HelpLink slug="apps-de-ia">{t("apps.help")}</HelpLink>
+        <HelpLink slug="apps-de-ia">{t("apps.help")}</HelpLink>
       </p>
       {connecting && data && (
         <ConnectAppDialog
@@ -193,9 +199,7 @@ function AppsBody({
       ) : (
         list.apps.length > 0 && (
           <Card aria-labelledby="apps-connected">
-            <h2 id="apps-connected" className="ac-card__title">
-              {t("apps.connected")}
-            </h2>
+            <CardHeader id="apps-connected" title={t("apps.connected")} />
             <List aria-label={t("apps.connected")}>
               {list.apps.map((app) => (
                 <AppRow key={app.id} app={own(app)} onDisconnect={() => onConfirm({ kind: "app", item: own(app) })} />
@@ -205,19 +209,18 @@ function AppsBody({
         )
       )}
       <Card aria-labelledby="apps-tokens">
-        <div className="apps-server__head">
-          <span className="list-col">
-            <h2 id="apps-tokens" className="ac-card__title">
-              {t("apps.tokens.title")}
-            </h2>
-            <span className="small muted">{t("apps.tokens.text")}</span>
-          </span>
-          {!whole && (
-            <Button icon="key" onClick={onCreate}>
-              {t("apps.tokens.create")}
-            </Button>
-          )}
-        </div>
+        <CardHeader
+          id="apps-tokens"
+          title={t("apps.tokens.title")}
+          hint={{ name: t("common.about", { label: t("apps.tokens.title") }), text: t("apps.tokens.text") }}
+          action={
+            !whole && (
+              <Button size="sm" icon="key" onClick={onCreate}>
+                {t("apps.tokens.create")}
+              </Button>
+            )
+          }
+        />
         {list.tokens.length > 0 ? (
           <List aria-label={t("apps.tokens.title")}>
             {list.tokens.map((token) => (
@@ -423,14 +426,15 @@ export function ConnectAppDialog({
                       <span className="ac-mediarow__face">
                         <ClientMark mark={c.mark} />
                       </span>
+                      {/* Where it runs follows the name: on its line on a phone, under it two to a row (ai-apps.css). */}
                       <span className="ac-mediarow__head">
-                        <b className="apps-client__name">{nameOf(c)}</b>
+                        <b className="apps-client__name">{nameOf(c)}</b>{" "}
+                        <span className="small muted">
+                          {c.site ?? t(`apps.dialog.clientText.${c.kind ?? "other"}`)}
+                        </span>
                       </span>
                       <span className="ac-mediarow__end">
                         <Icon name="chevronRight" size={16} className="apps-client__go" />
-                      </span>
-                      <span className="ac-mediarow__body small muted">
-                        {c.site ?? t(`apps.dialog.clientText.${c.kind ?? "other"}`)}
                       </span>
                     </button>
                   ))}
@@ -689,13 +693,7 @@ export function TokenDialog({ onClose }: { onClose: () => void }) {
   }
   const clean = name.trim();
   return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={t("apps.tokens.create")}
-      description={t("apps.tokens.text")}
-      closeLabel={t("common.close")}
-    >
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("apps.tokens.create")} closeLabel={t("common.close")}>
       <form
         onSubmit={(e) => {
           e.preventDefault();

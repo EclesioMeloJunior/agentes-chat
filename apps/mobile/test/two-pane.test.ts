@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { activeFold, foldInside, LIST_MAX, LIST_MIN, LIST_SHARE, paneFrames, WIDE_MIN } from "../src/ui/two-pane";
 
@@ -80,12 +80,11 @@ describe("two panes on a wide window (ADR 0212)", () => {
 });
 
 describe("the native module (ADR 0212)", () => {
-  test("a local Expo module for iOS alone, one view sending one event; Android has none", () => {
+  test("a local Expo module for iOS alone, one view sending one event", () => {
     expect(JSON.parse(src(`${MODULE}/expo-module.config.json`))).toEqual({
       platforms: ["apple"],
       apple: { modules: ["DuoLayoutModule"] },
     });
-    expect(existsSync(join(ROOT, MODULE, "android"))).toBe(false);
     const podspec = src(`${MODULE}/ios/DuoLayout.podspec`);
     expect(podspec).toContain("s.name           = 'DuoLayout'");
     expect(podspec).toContain("s.license        = 'AGPL-3.0-only'");

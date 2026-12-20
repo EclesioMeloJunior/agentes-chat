@@ -5,17 +5,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GroupedFooter, GroupedList, GroupedRow, SearchField, Text, useTheme } from "@/ui";
-import { ConnectorIcon } from "../connectors/ConnectorIcon";
-import { useConnectedById } from "../settings/hooks";
+import { GROUPED_ROW, GroupedFooter, GroupedList, GroupedRow, SearchField, Text, useTheme } from "@/ui";
 import { AgentFace } from "../shared/Face";
+import { NoResults } from "../shared/FirstUse";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { goBack, PushedHeader } from "../shared/parts";
 import { chooseAgent, useAgentPick } from "./agent-pick";
 import { AGENT_SEARCH_FROM, agentsMatching } from "./logic";
-
-/** Logos shown on a row before "+N". */
-const LOGOS_SHOWN = 4;
 
 /**
  * An agent to pick, pushed from a form (ADR 0135; screens, never sheets): New widget's "Who looks after it", a
@@ -74,47 +70,41 @@ export function AgentPickScreen() {
           </GroupedList>
         ) : null}
         {pick && shown.length === 0 && !dir.loading ? (
-          <Text variant="footnote" tone="faint" style={styles.empty}>
-            {agents.length === 0 ? t("dashboards.newWidget.noAgents") : t("mobile.dashboards.agentPick.noMatch")}
-          </Text>
+          agents.length === 0 ? (
+            <Text variant="footnote" tone="faint" style={styles.empty}>
+              {t("dashboards.newWidget.noAgents")}
+            </Text>
+          ) : (
+            <NoResults
+              title={t("mobile.dashboards.agentPick.noMatch")}
+              label={t("filters.clearSearch")}
+              onPress={() => setQuery("")}
+            />
+          )
         ) : null}
-        {pick && agents.length > 0 && note ? <GroupedFooter>{note}</GroupedFooter> : null}
+        {pick && shown.length > 0 && note ? <GroupedFooter>{note}</GroupedFooter> : null}
       </ScrollView>
     </View>
   );
 }
 
-/** An agent: face, name, role, and under them the apps it reads (their logos, then their names in one line). */
+/**
+ * An agent: its face, its name, and under the name its role and the apps it reads on one line (a face beside four
+ * lines owned the row and squeezed the words; under the radio they lost the name's edge), the apps named in words.
+ */
 function AgentRow({ agent, checked, onPress }: { agent: Agent; checked: boolean; onPress: () => void }) {
   const { t } = useTranslation();
   const apps = useAgentApps(agent.id);
-  const names = apps.map((a) => a.label);
+  const reads =
+    apps.length > 0
+      ? t("mobile.dashboards.agentPick.reads", { apps: apps.map((a) => a.label).join(", ") })
+      : t("mobile.dashboards.agentPick.noApps");
   return (
     <GroupedRow
-      leading={
-        <View style={styles.faceTop}>
-          <AgentFace agentId={agent.id} size={36} live={false} />
-        </View>
-      }
+      leading={<AgentFace agentId={agent.id} size={GROUPED_ROW.lead} live={false} />}
       label={agent.name}
-      {...(agent.role ? { sub: agent.role } : {})}
-      below={
-        apps.length > 0 ? (
-          <View style={styles.apps}>
-            {apps.slice(0, LOGOS_SHOWN).map((a) => (
-              <ConnectorIcon key={a.key} def={a.def} image={a.image} label={a.label} size={20} />
-            ))}
-            {apps.length > LOGOS_SHOWN ? (
-              <Text variant="caption" tone="faint">{`+${apps.length - LOGOS_SHOWN}`}</Text>
-            ) : null}
-          </View>
-        ) : null
-      }
-      belowText={
-        apps.length > 0
-          ? t("mobile.dashboards.agentPick.reads", { apps: names.join(", ") })
-          : t("mobile.dashboards.agentPick.noApps")
-      }
+      sub={[agent.role.trim(), reads].filter(Boolean).join(" · ")}
+      subLines={2}
       checked={checked}
       onPress={onPress}
     />
@@ -125,23 +115,17 @@ function AgentRow({ agent, checked, onPress }: { agent: Agent; checked: boolean;
 function useAgentApps(agentId: string) {
   const orgId = useOrgId();
   const access = useAgentAccess(orgId, agentId);
-  const connected = useConnectedById();
   return useMemo(() => {
     if (!access.data) return [];
     return resourcesOf(access.data)
       .filter((r) => r.kind === "connector" && levelOf(r) !== "none")
-      .map((r) => {
-        const item = r.connectionId ? connected.get(r.connectionId) : undefined;
-        return { key: r.id, label: r.label, def: item?.def ?? null, image: item?.image ?? null };
-      });
-  }, [access.data, connected]);
+      .map((r) => ({ key: r.id, label: r.label }));
+  }, [access.data]);
 }
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   in: { paddingHorizontal: 16, paddingTop: 4 },
   search: { paddingBottom: 12 },
-  faceTop: { alignSelf: "flex-start", paddingTop: 2 },
-  apps: { flexDirection: "row", alignItems: "center", gap: 4, paddingTop: 6, paddingBottom: 2 },
   empty: { textAlign: "center", paddingVertical: 24 },
 });

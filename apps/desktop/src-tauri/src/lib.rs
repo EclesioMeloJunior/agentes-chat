@@ -14,6 +14,8 @@ mod app_icon;
 mod app_layer;
 mod background;
 mod bench;
+mod call_float;
+mod cache;
 mod cookies;
 mod cover;
 mod deep_link;
@@ -26,11 +28,18 @@ mod local_server;
 mod main_window;
 mod menus;
 mod notch;
+mod oauth_relay;
 mod prepare;
 mod problem_report;
+mod programs;
 mod runners;
+#[cfg(target_os = "windows")]
+mod seen;
 mod servers;
+#[cfg(target_os = "windows")]
+mod snap;
 mod tailscale;
+mod title_bar;
 mod tray;
 mod vitals;
 mod window_state;
@@ -58,6 +67,15 @@ use runners::{RunnerInfo, Runners};
 /// else is the main window's app layer (ADR 0265).
 const WINDOWS: &[&str] = &["popover"];
 
+/// Send a shared update once. The local views listen with their web view label (host/tauri.ts).
+fn emit_to_views<S: Serialize + Clone>(app: &AppHandle, labels: &[&str], event: &str, payload: S) {
+    let _ = app.emit_filter(
+        event,
+        payload,
+        |target| matches!(target, tauri::EventTarget::Webview { label } if labels.contains(&label.as_str())),
+    );
+}
+
 /// When the popover last hid because it lost focus: a click on the tray icon blurs it first,
 /// and that same click must not open it again.
 struct PopoverClock(Mutex<Option<Instant>>);
@@ -69,6 +87,7 @@ struct AppInfo {
     arch: &'static str,
     /// The system's own version where it is read (macOS: `15.1`).
     system: Option<String>,
+    renderer: &'static str,
     /// The line people copy: versions, and on Linux how it draws (graphics.rs).
     details: String,
 }
@@ -87,6 +106,15 @@ fn is_sign_in_url(url: &str) -> bool {
 /// The app's own builds ("Download version …" in Updates), whichever server it opens.
 fn is_app_download(url: &str) -> bool {
     url.starts_with("https://app.agentes.chat/api/desktop/download/")
+}
+
+/// The phone app's pages in the stores (Settings › Server on this computer › Use on another device, packages/client
+/// lib/phone-apps.ts `phoneStores`): Google Play's page of the app, and an invitation to the iPhone app's beta.
+fn is_phone_store(url: &str) -> bool {
+    url == "https://play.google.com/store/apps/details?id=chat.agentes.app"
+        || url
+            .strip_prefix("https://testflight.apple.com/join/")
+            .is_some_and(|code| (4..=16).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 /// The help pages on the docs site ("Which one to choose?", "How folders work"), whichever server it opens:
@@ -174,6 +202,8 @@ fn stop_children(app: &AppHandle) {
         std::thread::spawn(move || local_server::shutdown(&app))
     };
     app.state::<Runners>().shutdown_all();
+    cache::flush_on_quit();
+    window_state::flush_on_quit();
     let _ = server.join();
 }
 
@@ -379,13 +409,17 @@ fn relaunch_args(args: impl Iterator<Item = String>, reopened: bool) -> Vec<Stri
 }
 
 #[tauri::command]
-fn runners_list(runners: tauri::State<'_, Runners>) -> Vec<RunnerInfo> {
-    runners.list()
+async fn runners_list(app: AppHandle) -> Result<Vec<RunnerInfo>, String> {
+    // Spawning a child and writing its stdin can briefly hold the map lock. Never wait for it on the UI thread.
+    tauri::async_runtime::spawn_blocking(move || app.state::<Runners>().list()).await.map_err(|e| e.to_string())
 }
 
+/// Off the main thread: writing to a busy runner's stdin pipe must never stall the UI thread.
 #[tauri::command]
-fn runner_send(runners: tauri::State<'_, Runners>, home_id: String, line: String) -> Result<(), String> {
-    runners.send(&home_id, &line)
+async fn runner_send(app: AppHandle, home_id: String, line: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Runners>().send(&home_id, &line))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Off the main thread: it makes the home's folders and starts its runner.
@@ -417,7 +451,12 @@ pub(crate) fn open_link(app: &AppHandle, url: &str) -> Result<(), String> {
     if url.len() > 4096 || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err("not a link the app opens".into());
     }
-    if is_sign_in_url(url) || is_app_download(url) || is_help_page(url) {
+    if is_sign_in_url(url)
+        || is_app_download(url)
+        || is_help_page(url)
+        || is_phone_store(url)
+        || programs::is_program_page(url)
+    {
         return app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string());
     }
     let page: Url = url.parse().map_err(|_| "not a URL")?;
@@ -560,6 +599,7 @@ async fn app_info(app: AppHandle) -> Result<AppInfo, String> {
         os: std::env::consts::OS,
         arch: std::env::consts::ARCH,
         system: prepare::system_version(),
+        renderer: graphics::renderer(),
         details: graphics::details(&app),
     })
     .await
@@ -748,20 +788,6 @@ async fn notch_place(app: AppHandle, width: f64, height: f64) -> Result<Option<n
     notch::place(&app, width, height)
 }
 
-/// The app was "agentes" before it became "agentes.chat", and the login item is named after the app: the old
-/// one goes and, if it was on, the new one takes its place.
-fn migrate_login_item(app: &AppHandle) {
-    #[cfg(target_os = "macos")]
-    if let Ok(home) = app.path().home_dir() {
-        let old = home.join("Library/LaunchAgents/agentes.plist");
-        if old.exists() && std::fs::remove_file(&old).is_ok() {
-            let _ = app.autolaunch().enable();
-        }
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = app;
-}
-
 pub fn run() {
     // The opening's start (vitals.rs).
     vitals::started();
@@ -811,9 +837,11 @@ pub fn run() {
         .manage(main_window::HealthPublished::default())
         .manage(menus::Zoom::default())
         .manage(cover::Cover::default())
+        .manage(title_bar::Frame::default())
         .manage(dock::Dock::default())
         .manage(menus::MenuParts::default())
         .manage(window_state::LastSaved::default())
+        .manage(call_float::Floating::default())
         .manage(prepare::Resumed::default())
         .manage(UpdateDownload::default())
         // Each command is marked as it starts: a main thread that stops answering is logged with it (health.rs).
@@ -850,6 +878,7 @@ pub fn run() {
             deep_link::link_take,
             deep_link::pair_link_info,
             local_server::local_server_status,
+            programs::app_programs,
             local_server::local_server_install,
             local_server::local_server_cancel,
             local_server::local_server_start,
@@ -901,6 +930,7 @@ pub fn run() {
             cover::cover_hold,
             cover::cover_server,
             cover::cover_details,
+            title_bar::window_button,
             prepare::screen_access,
             prepare::screen_request,
             prepare::disk_access,
@@ -927,25 +957,23 @@ pub fn run() {
             if let Some(ns) = handle.get_webview_window("popover").and_then(|w| w.ns_window().ok()) {
                 keep_out_of_window_list(ns);
             }
-            migrate_login_item(&handle);
-            // Start at login written before the flag existed: write it again, now with the flag.
-            let launcher = handle.autolaunch();
-            if launcher.is_enabled().unwrap_or(false) {
-                let _ = launcher.enable();
-            }
-            // The server here first (its own homes start with the rest); nothing starts without homes (no
-            // workspace lets its agents work on this computer yet).
+            // The server here first (reads one small JSON file; migrates its address before the window opens and
+            // starts the local server early if configured).
             local_server::load(&handle);
-            app.state::<Runners>().start_all(&handle);
-            host_sync::start(&handle);
-            // Every server's workspaces, for the site's menu and Preferences (ADR 0154).
-            workspaces::start(&handle);
-            main_window::stop_from_notices(&handle);
+            // Start at login written before the flag existed: migrate off the main thread so startup isn't blocked
+            // on LaunchAgent/Registry/.desktop disk I/O.
+            {
+                let handle = handle.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let launcher = handle.autolaunch();
+                    if launcher.is_enabled().unwrap_or(false) {
+                        let _ = launcher.enable();
+                    }
+                });
+            }
             deep_link::setup(&handle);
-            // Started at login: in the background (the popover, the tray). Opened by hand: the main window on
-            // the server open now, or the first run while there is none. Opened again by macOS in the middle of a
-            // setup (the "Quit & Reopen" after a permission): the main window on the page it showed, and the setup's
-            // screen over it (the app layer, ADR 0265).
+            // Started at login: in the background (the popover, the tray). Opened by hand: the main window opens
+            // immediately BEFORE sidecar runners and background loops start so the site begins loading on frame 0.
             let at_login = started_at_login(std::env::args(), reopened);
             let resume = prepare::resume(&handle, at_login);
             if servers::current(&handle).is_none() {
@@ -963,10 +991,23 @@ pub fn run() {
             if graphics::fall_back(&handle) && !at_login {
                 let _ = app_layer::show(&handle, app_layer::Route::settings(Some(app_layer::Section::App), None));
             }
-            // The app icon picked on this computer (ADR 0179).
-            app_icon::show(&handle);
+            // The app icon picked on this computer (ADR 0179); `main_window::build` already applied it when opened.
+            if handle.get_window(main_window::LABEL).is_none() {
+                app_icon::show(&handle);
+            }
             // A start at login: on a Mac out of the Dock, in the menu bar.
             background::settle(&handle, None);
+            // Spawn sidecar runners off the main thread so process startup never delays the main window's first paint.
+            {
+                let handle = handle.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    handle.state::<Runners>().rescan(&handle);
+                    host_sync::start(&handle);
+                });
+            }
+            // Every server's workspaces, for the site's menu and Preferences (ADR 0154).
+            workspaces::start(&handle);
+            main_window::stop_from_notices(&handle);
             bench::setup_done(&handle);
             Ok(())
         });
@@ -1038,18 +1079,23 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             }
         }
         WindowEvent::Focused(true) if window.label() == main_window::LABEL => {
+            health::set_active(true);
             main_window::focused(window.app_handle());
             // The window came back (maybe from System Settings): this computer's essentials again (ADR 0265 §7).
             always_on::on_front(window.app_handle());
+            title_bar::focused(window.app_handle(), true);
         }
         WindowEvent::Focused(false) if window.label() == main_window::LABEL => {
+            health::set_active(false);
             main_window::keep_lights(window.app_handle());
+            title_bar::focused(window.app_handle(), false);
         }
         WindowEvent::CloseRequested { api, .. } => {
             // The windows are made once and only hidden; quitting goes through "Quit". The main window goes to the
             // background (background.rs).
             api.prevent_close();
             if window.label() == main_window::LABEL {
+                health::set_active(false);
                 window_state::remember(window, false);
                 // Settings and sheets end with the window (a setup on screen too, `prepare.rs`); the first run stays
                 // in it, its setup going on (Cancel stops it), and opening the app brings it back.
@@ -1084,6 +1130,10 @@ fn on_window_event(window: &tauri::Window, event: &WindowEvent) {
             window_state::remember(window, true);
             // Full screen in or out: the page's title bar keeps or drops the room for the buttons.
             main_window::fit_page(window.app_handle());
+        }
+        // Only macOS reports the scale change after the stale resize; on Windows it comes first, before the new size.
+        WindowEvent::ScaleFactorChanged { .. } if cfg!(target_os = "macos") && window.label() == main_window::LABEL => {
+            main_window::refit(window)
         }
         WindowEvent::ThemeChanged(theme) if window.label() == main_window::LABEL => {
             let color = main_window::backdrop(*theme);
@@ -1152,6 +1202,12 @@ mod tests {
         assert!(!is_help_page("https://agentes.chat/docsx"));
         assert!(!is_help_page("https://agentes.chat/pricing"));
         assert!(!is_help_page("https://agentes.chat/a/b/docs/x"));
+        assert!(is_phone_store("https://play.google.com/store/apps/details?id=chat.agentes.app"));
+        assert!(is_phone_store("https://testflight.apple.com/join/f5QtGMkg"));
+        assert!(!is_phone_store("https://play.google.com/store/apps/details?id=chat.agentes.app.evil"));
+        assert!(!is_phone_store("https://play.google.com/store/apps/details?id=com.example.other"));
+        assert!(!is_phone_store("https://testflight.apple.com/join/f5QtGMkg/../x"));
+        assert!(!is_phone_store("https://testflight.apple.com.evil.com/join/f5QtGMkg"));
     }
 
     #[cfg(unix)]

@@ -23,6 +23,16 @@ export const NOTIFICATION_FILTERS = ["all", "mentions", "waiting", "unread", "re
   "done"
 >[];
 
+/** The two histories have their own queries. Neither is a notification count or a target for bulk actions. */
+export const INBOX_FILTERS = [...NOTIFICATION_FILTERS, "requests", "proposals", "done"] as const;
+export type InboxFilter = (typeof INBOX_FILTERS)[number];
+export const isHistoryFilter = (filter: InboxFilter): filter is "requests" | "proposals" =>
+  filter === "requests" || filter === "proposals";
+/** History views keep the default notifications query warm while they show their own lists. */
+export const inboxListFilter = (filter: InboxFilter): NotificationFilter => (isHistoryFilter(filter) ? "all" : filter);
+export const inboxFilterKey = (filter: InboxFilter) =>
+  filter === "proposals" ? "proposals.title" : (`notifications.filter.${filter}` as const);
+
 /** Kinds counted under "Menções": someone talks to me. */
 const MENTION_KINDS: NotificationKind[] = ["mention", "dm", "agent_question"];
 
@@ -124,10 +134,9 @@ const findIn = (data: NotificationPages, id: string) => {
 };
 
 /**
- * One item changed (a live event, or my own action): it leaves every page,
- * comes back in place on the first page when it still matches the filter,
- * and the counts move. `before` is the item as known anywhere (another
- * filter's list) when this list doesn't have it.
+ * Keep an existing row in place when only its read state changes. Moving it behind
+ * others with the same timestamp would make keyboard navigation skip the next row.
+ * New or reordered items enter on the first page. `before` may come from another filter.
  */
 export function upsertInPages(
   data: NotificationPages,
@@ -136,15 +145,27 @@ export function upsertInPages(
   before?: AppNotification,
   now = Date.now(),
 ): NotificationPages {
-  const old = findIn(data, item.id) ?? before;
-  const [first, ...rest] = data.pages.map((p) => ({ ...p, items: p.items.filter((n) => n.id !== item.id) }));
+  const compare = filter === "done" ? compareDone : compareNotifications;
+  const visible = matchesFilter(item, filter, now);
+  let current: AppNotification | undefined;
+  let placed = false;
+  const [first, ...rest] = data.pages.map((p) => {
+    const items: AppNotification[] = [];
+    for (const n of p.items) {
+      if (n.id !== item.id) items.push(n);
+      else if (!current) {
+        current = n;
+        placed = visible && compare(n, item) === 0;
+        if (placed) items.push(item);
+      }
+    }
+    return { ...p, items };
+  });
   if (!first) return data;
-  const items = matchesFilter(item, filter, now)
-    ? [...first.items, item].sort(filter === "done" ? compareDone : compareNotifications)
-    : first.items;
+  const items = visible && !placed ? [...first.items, item].sort(compare) : first.items;
   return {
     ...data,
-    pages: [{ ...first, items, counts: countsDelta(first.counts, old, item, now) }, ...rest],
+    pages: [{ ...first, items, counts: countsDelta(first.counts, current ?? before, item, now) }, ...rest],
   };
 }
 
@@ -215,8 +236,13 @@ export const askersOf = (n: Pick<AppNotification, "count" | "latest">) => ({
 export function workspaceHeadline(n: Pick<AppNotification, "kind" | "latest">) {
   if (n.kind === "computer_ready") return "computerSetup.notification.ready" as const;
   if (n.kind === "composio_limit") return "connectors.composio.limitNotice" as const;
+  if (n.kind === "platform_ai_refused") return "billing.platformAiRefused" as const;
   if (n.kind === "computer_disk_full") return "machines.shared.diskFullNotice" as const;
   if (n.kind === "computer_no_chrome") return "machines.chromeMissingNotice" as const;
+  if (n.kind === "agents_no_internet")
+    return n.latest.reason === "lent_offline" || n.latest.reason === "lent_stalled"
+      ? (`machines.noInternetNotice.${n.latest.reason}` as const)
+      : ("machines.noInternetNotice.own" as const);
   if (n.kind === "computer_down") return "machines.outage.down" as const;
   if (n.kind === "computer_back") return "machines.outage.back" as const;
   if (n.kind === "skill_update") {
@@ -268,6 +294,11 @@ export const TEAM_WATCH_CAUSES = [
   "budget_out",
   "budget_low",
   "computer",
+  // Where the team trips over itself (`team-friction.ts`).
+  "access_gap",
+  "always_candidate",
+  "routines_orphaned",
+  "plan_limit",
 ] as const;
 export type TeamWatchCause = (typeof TEAM_WATCH_CAUSES)[number];
 
@@ -282,6 +313,10 @@ const TEAM_WATCH_ACT = {
   budget_out: "budget",
   budget_low: "budget",
   computer: "computer",
+  access_gap: "access",
+  always_candidate: "approvals",
+  routines_orphaned: "routines",
+  plan_limit: "plan",
 } as const satisfies Record<TeamWatchCause, string>;
 
 /**
@@ -412,7 +447,7 @@ export type OpenTarget =
   | { to: "/org/$orgId/drive/$fileId"; params: { fileId: string }; search?: { m: string } }
   | { to: "/org/$orgId/code/$sessionId"; params: { sessionId: string } }
   | { to: "/org/$orgId/approvals"; search?: { open: string } }
-  | { to: "/org/$orgId/proposals" }
+  | { to: "/org/$orgId/notifications"; search: { filter: "proposals" } }
   | { to: "/org/$orgId/routines"; search?: { open: string } }
   | { to: "/org/$orgId/threads"; search: { tab: "missions" } }
   | { to: "/org/$orgId/settings/computers/$machineId"; params: { machineId: string } }
@@ -429,6 +464,7 @@ export type OpenTarget =
           | "billing"
           | "approvals"
           | "right_hand"
+          | "storage"
           | "voice";
       };
     }
@@ -467,7 +503,8 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // A change someone sent to whoever decides (ADR 0137) is decided on its card in the row: the DM it came from is theirs.
   if (n.kind === "change_request") return null;
   // What agents applied themselves (ADR 0219) is in their history, with Undo.
-  if (n.kind === "proposal_waiting" || n.kind === "proposal_applied") return { to: "/org/$orgId/proposals" };
+  if (n.kind === "proposal_waiting" || n.kind === "proposal_applied")
+    return { to: "/org/$orgId/notifications", search: { filter: "proposals" } };
   // A sign-in on another device: Your account, where a new password ends every other session.
   if (n.kind === "new_sign_in") return { to: "/org/$orgId/settings/$section", params: { section: "account" } };
   // Who approves for whom (ADR 0139) is set, seen and declined in Configurações › Sua conta › Aprovações.
@@ -481,8 +518,22 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // budget it is, the computer.
   const found = teamWatchOf(n);
   if (found) {
-    if (found.cause === "sign_in" || found.cause === "sign_in_soon" || found.cause === "sign_in_hold")
+    if (
+      found.cause === "sign_in" ||
+      found.cause === "sign_in_soon" ||
+      found.cause === "sign_in_hold" ||
+      found.cause === "plan_limit"
+    )
       return { to: "/org/$orgId/settings/$section", params: { section: "usage" } };
+    // The team rubbing: one agent's opens its page (access, approvals); a dashboard's stopped routines, the routines;
+    // a wall several agents hit, the connections.
+    if (found.cause === "routines_orphaned") return { to: "/org/$orgId/routines" };
+    if (found.cause === "access_gap" || found.cause === "always_candidate") {
+      if (s.agentId) return { to: "/org/$orgId/agents/$agentId", params: { agentId: s.agentId } };
+      return found.cause === "access_gap"
+        ? { to: "/org/$orgId/settings/$section", params: { section: "connectors" } }
+        : { to: "/org/$orgId/approvals" };
+    }
     if (found.cause === "budget_out" || found.cause === "budget_low")
       return s.agentId
         ? { to: "/org/$orgId/agents/$agentId", params: { agentId: s.agentId } }
@@ -529,6 +580,8 @@ export function openTarget(n: AppNotification): OpenTarget | null {
         : null;
   // The month's Composio calls are counted in Uso.
   if (n.kind === "composio_limit") return { to: "/org/$orgId/settings/$section", params: { section: "usage" } };
+  // Small decisions refused past the platform AI (ADR 0079): Plano e cobrança, where it is raised.
+  if (n.kind === "platform_ai_refused") return { to: "/org/$orgId/settings/$section", params: { section: "billing" } };
   // A person's limit (ADR 0141): who decides opens that person's month in Uso › Pessoas; the person, Seu uso.
   if (n.kind === "usage_limit") {
     const theirs = n.latest.statusTo === "reached" || n.latest.statusTo === "request";
@@ -555,13 +608,17 @@ export function openTarget(n: AppNotification): OpenTarget | null {
       params: { section: "skills" },
       ...(s.skillId ? { search: { skill: s.skillId } } : {}),
     };
+  // The workspace's own Cloud computer's disk is almost full: Storage, where its disk and the way to clear it show.
+  if (n.kind === "computer_disk_full" && n.latest.storage)
+    return { to: "/org/$orgId/settings/$section", params: { section: "storage" } };
   if (
     n.kind === "machine_connected" ||
     n.kind === "computer_ready" ||
     n.kind === "computer_disk_full" ||
     n.kind === "computer_no_chrome" ||
     n.kind === "computer_down" ||
-    n.kind === "computer_back"
+    n.kind === "computer_back" ||
+    n.kind === "agents_no_internet"
   )
     return s.machineId
       ? { to: "/org/$orgId/settings/computers/$machineId", params: { machineId: s.machineId } }
@@ -584,8 +641,13 @@ export function openTarget(n: AppNotification): OpenTarget | null {
   // One in a code session's conversation (ADR 0215) opens the session on the Code page.
   if (s.codeSessionId) return { to: "/org/$orgId/code/$sessionId", params: { sessionId: s.codeSessionId } };
   // A routine that failed, paused or waits for its computer: the routine in Rotinas (its state and fix).
-  // What a routine found opens the agent's message in its conversation (below); without one, the routine.
-  if (ROUTINE_TROUBLE.has(n.kind) || (n.kind === "routine_finished" && !s.messageId && !s.threadId))
+  // What a routine found opens the agent's message in its conversation (below); without one, the routine. A routine
+  // that now runs as a script (ADR 0317) opens too, where its page says it with "Voltar ao agente".
+  if (
+    ROUTINE_TROUBLE.has(n.kind) ||
+    n.kind === "routine_script" ||
+    (n.kind === "routine_finished" && !s.messageId && !s.threadId)
+  )
     return s.routineId ? { to: "/org/$orgId/routines", search: { open: s.routineId } } : { to: "/org/$orgId/routines" };
   // An agent's answer or request in a DM opens the DM it was posted in, by its channel (that page opens the DM's own):
   // the agent that wrote it may not be the DM's, as with a delegated agent's report in the right hand's DM. One in a

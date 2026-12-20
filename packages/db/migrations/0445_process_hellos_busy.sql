@@ -1,0 +1,1 @@
+ALTER TABLE "server_processes" ADD COLUMN "machine_hellos_busy" integer;

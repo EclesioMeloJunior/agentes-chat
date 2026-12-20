@@ -1,4 +1,4 @@
-import type { AppNotification, PersonLimitCard, UsagePlace } from "@agenteschat/client";
+import type { Agent, AppNotification, PersonLimitCard, UsagePlace } from "@agenteschat/client";
 import {
   keys,
   useApi,
@@ -7,22 +7,41 @@ import {
   useRaisePersonLimit,
   useRefuseMoreUsage,
 } from "@agenteschat/client";
+import { mayAsk } from "@agenteschat/client/lib/audience";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { formatDecimal, formatShortDate, formatUsd, relativeTime } from "@agenteschat/client/lib/format";
+import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { type PersonRow, personAmount } from "@agenteschat/client/lib/person-usage";
+import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
-import { Button, EventPillAction, EventPillText, InfoHint, SkeletonList, Text, useToast } from "@/ui";
+import {
+  Button,
+  Disclosure,
+  EmptyState,
+  EventPillAction,
+  EventPillText,
+  InfoHint,
+  MEDIA_ROW,
+  MediaRow,
+  RowPressable,
+  SkeletonList,
+  Text,
+  useToast,
+} from "@/ui";
 import { router } from "@/ui/navigation";
 import { AskDone, AskWaiting } from "../chat/asks";
+import { useOpenDm } from "../new/useOpenDm";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId } from "../shared/hooks";
-import { peopleMonthLine } from "./logic";
+import { agentLook } from "../shared/logic";
+import { hasPeopleUsage, peopleMonthLine } from "./logic";
+import { PersonDays } from "./PersonUsageScreen";
 import { Meter, UsageCard } from "./parts";
 
 /*
@@ -46,6 +65,30 @@ function nowLine(t: TFunction, locale: string, agentName: (id: string) => string
     : t("peopleUsage.now.never");
 }
 
+function FirstRequest({ agent }: { agent: Agent | undefined }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const openDm = useOpenDm();
+  return (
+    <EmptyState
+      size="page"
+      agent={agent ? agentLook(agent) : true}
+      title={t("peopleUsage.emptyTitle")}
+      subtitle={t("peopleUsage.empty")}
+      action={
+        agent && mayAsk(org, agent) ? (
+          <Button
+            variant="primary"
+            wrap
+            label={t("common.askAgent", agentGrammar(agent.name))}
+            onPress={() => openDm({ agentId: agent.id }, { compose: true })}
+          />
+        ) : null
+      }
+    />
+  );
+}
+
 /** Who sees money: each person, their month against the limit, and "Agora" as the second line. */
 export function PeopleList() {
   const { t, i18n } = useTranslation();
@@ -56,6 +99,7 @@ export function PeopleList() {
   if (usage.isLoading) return <SkeletonList rows={4} />;
   if (!usage.data) return <LoadFailed onRetry={() => void usage.refetch()} />;
   const data = usage.data;
+  if (!hasPeopleUsage(data.people)) return <FirstRequest agent={rightHandOf(dir.agents)} />;
   const agentName = (id: string) => dir.nameOf({ type: "agent", id });
   const tone = (p: PersonRow) => (p.state === "at" ? c.danger : p.state === "near" ? c.warn : undefined);
   const month = (
@@ -77,31 +121,39 @@ export function PeopleList() {
       ) : (
         month
       )}
-      {data.people.map((p, i) => (
-        <View
-          key={p.userId}
-          style={[styles.row, i > 0 && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }]}
-        >
-          <Face who={{ type: "person", id: p.userId }} size={36} live={false} />
-          <View style={styles.grow}>
-            <View style={styles.line}>
-              <Text variant="subhead" tone="ink" numberOfLines={1} style={[styles.grow, styles.bold]}>
-                {p.name}
+      {data.people.map((p, i) => {
+        const amount = personAmount(t, i18n.language, p.estimated, p.monthUsd);
+        const limit =
+          p.limitUsd === null
+            ? t("peopleUsage.meter.noLimit")
+            : t("peopleUsage.meter.of", { limit: formatDecimal(i18n.language, p.limitUsd) });
+        const now = nowLine(t, i18n.language, agentName, p);
+        return (
+          <RowPressable
+            key={p.userId}
+            hold
+            accessibilityRole="button"
+            accessibilityLabel={`${p.name}, ${amount} ${limit}, ${now}, ${t("peopleUsage.drawer.days")}`}
+            onPress={() => router.push({ pathname: "/person-usage/[id]", params: { id: p.userId } })}
+            style={[styles.row, i > 0 && { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth }]}
+          >
+            <MediaRow
+              size="row"
+              face={<Face who={{ type: "person", id: p.userId }} size={MEDIA_ROW.row.face} live={false} />}
+              name={p.name}
+              end={<Disclosure />}
+            >
+              <Text variant="footnote" tone="ink2" style={styles.tabular}>{`${amount} ${limit}`}</Text>
+              {p.limitUsd !== null ? (
+                <Meter value={Math.min(100, p.percent ?? 0)} label={p.name} mark={80} color={tone(p)} />
+              ) : null}
+              <Text variant="footnote" tone={p.now ? "ink" : "muted"}>
+                {now}
               </Text>
-              <Text variant="footnote" tone="ink2" style={styles.tabular}>
-                {personAmount(t, i18n.language, p.estimated, p.monthUsd)}
-                {p.limitUsd === null
-                  ? ` ${t("peopleUsage.meter.noLimit")}`
-                  : ` ${t("peopleUsage.meter.of", { limit: formatDecimal(i18n.language, p.limitUsd) })}`}
-              </Text>
-            </View>
-            {p.limitUsd !== null ? <Meter value={p.percent ?? 0} label={p.name} mark={80} color={tone(p)} /> : null}
-            <Text variant="footnote" tone={p.now ? "ink" : "muted"} numberOfLines={2}>
-              {nowLine(t, i18n.language, agentName, p)}
-            </Text>
-          </View>
-        </View>
-      ))}
+            </MediaRow>
+          </RowPressable>
+        );
+      })}
     </UsageCard>
   );
 }
@@ -111,7 +163,6 @@ export function MyUsageCard() {
   const { t, i18n } = useTranslation();
   const { orgId } = useOrg();
   const c = useColors();
-  const dir = useDirectory();
   const usage = usePersonUsage(orgId, useMeId());
   const data = usage.data;
   if (!data) return usage.isLoading ? <SkeletonList rows={2} /> : <LoadFailed onRetry={() => void usage.refetch()} />;
@@ -125,22 +176,12 @@ export function MyUsageCard() {
           ? t("peopleUsage.mine.noLimit")
           : t("peopleUsage.mine.title", { percent: Math.round(l.percent) })
       }
-      footer={t("peopleUsage.mine.renews", { date: formatShortDate(i18n.language, data.renewsAt) })}
+      footer={t("peopleUsage.mine.renews", { date: formatShortDate(i18n.language, data.renewsAt, false, "UTC") })}
     >
       {l.percent !== null ? (
-        <Meter value={l.percent} label={`${Math.round(l.percent)}%`} mark={80} color={tone} />
+        <Meter value={Math.min(100, l.percent)} label={`${Math.round(l.percent)}%`} mark={80} color={tone} />
       ) : null}
-      {data.agents.map((a) => (
-        <View key={a.agentId} style={styles.line}>
-          <Face who={{ type: "agent", id: a.agentId }} size={22} live={false} />
-          <Text variant="subhead" tone="ink" numberOfLines={1} style={styles.grow}>
-            {dir.nameOf({ type: "agent", id: a.agentId })}
-          </Text>
-          <Text variant="footnote" tone="muted" style={styles.tabular}>
-            {t("peopleUsage.mine.ofLimit", { percent: Math.round(a.amount) })}
-          </Text>
-        </View>
-      ))}
+      {!data.money ? <PersonDays data={data} /> : null}
     </UsageCard>
   );
 }
@@ -261,10 +302,7 @@ export function UsageLimitActions({ n }: { n: AppNotification }) {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "flex-start", gap: 12, paddingVertical: 12 },
-  line: { flexDirection: "row", alignItems: "center", gap: 10 },
-  grow: { flex: 1, minWidth: 0, gap: 6 },
-  bold: { fontWeight: "600" },
+  row: { paddingVertical: 12 },
   tabular: { fontVariant: ["tabular-nums"] },
   acts: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
 });

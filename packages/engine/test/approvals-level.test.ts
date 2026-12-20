@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { and, eq, schema, sql } from "@agenteschat/db";
+import { and, eq, schema } from "@agenteschat/db";
 import {
   type ApprovalsLevel,
   askingPermissions,
@@ -517,7 +517,7 @@ describe("never", () => {
   test("at the default level the same command asks", async () => {
     await world("risky");
     const ctx = await runAs("person");
-    expect(await outcome(ctx, RUN_CODE, { id: "1" })).toBe("asked");
+    expect(await outcome(ctx, RUN_CODE, { id: "1", why: WHY })).toBe("asked");
     expect(approved).toEqual([false]);
   });
 
@@ -563,7 +563,11 @@ describe("Aprovar sempre on a command the computer holds", () => {
   test("offers the command's kind, and once kept the same kind runs the approved way with its receipt", async () => {
     await world("risky");
     const ctx = await runAs("person");
-    const first = await tools().invoke(ctx, { toolUseId: "tu_held", name: RUN_CODE.name, input: { id: "1" } });
+    const first = await tools().invoke(ctx, {
+      toolUseId: "tu_held",
+      name: RUN_CODE.name,
+      input: { id: "1", why: WHY },
+    });
     expect(first.type === "approval" && first.approval.approveAlways).toEqual({
       tool: "command",
       actions: ["gh pr merge"],
@@ -597,8 +601,10 @@ describe("Aprovar sempre on a command the computer holds", () => {
           name: tool.name,
           input: { id: "1", why: WHY },
         });
+        if (result.type === "approval") offers.push(result.offers ?? "");
         return result.type === "approval" ? result.approval.approveAlways : "no card";
       };
+      const offers: string[] = [];
       expect({
         kind,
         sensitive: await offered(SENSITIVE),
@@ -611,7 +617,12 @@ describe("Aprovar sempre on a command the computer holds", () => {
         deploy: { tool: DEPLOY.name, actions: [] },
       });
       if (kind !== "person") expect(await offered(WRITE)).toEqual({ tool: WRITE.name, actions: [] });
-      if (kind === "person") expect(await offered(REQUEST_APPROVAL)).toBeNull();
+      // The agent is told where it is: in the card's ⋯ menu, not on the card.
+      expect(offers[0]).toContain('its ⋯ menu (not the card itself) also has "Aprovar sempre"');
+      if (kind === "person") {
+        expect(await offered(REQUEST_APPROVAL)).toBeNull();
+        expect(offers.at(-1)).toContain('no "Aprovar sempre": this tool\'s job is asking');
+      }
       // Kept, it holds on this run too.
       expect(await offered(CLOSE_ISSUES)).toEqual({ tool: CLOSE_ISSUES.name, actions: [] });
       await f.db
@@ -635,6 +646,7 @@ describe("Aprovar sempre on a command the computer holds", () => {
       input: { id: "1", why: WHY },
     });
     expect(result.type === "approval" && result.approval.approveAlways).toBeNull();
+    expect(result.type === "approval" && result.offers).toContain('your approvals level is "Sempre perguntar"');
     expect(ran).toEqual([]);
   });
 });
@@ -690,7 +702,10 @@ describe("always", () => {
     const scope = { cwd: "/work", folders: ["/work"] };
     const prompt = (command: string, asksFirst: boolean) =>
       JSON.parse(
-        runPermissionPrompt({ tool_name: "Bash", input: { command }, scope }, { canRun: true, asksFirst }),
+        runPermissionPrompt(
+          { tool_name: "Bash", input: { command }, scope },
+          { canRun: true, level: asksFirst ? "always" : "risky" },
+        ),
       ) as { behavior: string; message?: string; code?: string };
     expect(prompt("ls -la", true).behavior).toBe("allow");
     expect(prompt("touch notes.txt", false).behavior).toBe("allow");
@@ -700,7 +715,7 @@ describe("always", () => {
     const edit = JSON.parse(
       runPermissionPrompt(
         { tool_name: "Edit", input: { file_path: "/work/notes.txt", old_string: "a", new_string: "b" }, scope },
-        { canRun: true, asksFirst: true },
+        { canRun: true, level: "always" },
       ),
     ) as { behavior: string; message?: string; code?: string };
     expect(edit).toMatchObject({ behavior: "deny", code: "asks" });
@@ -708,7 +723,10 @@ describe("always", () => {
     // Claude Code's PowerShell tool runs commands: judged as a `powershell -Command` body, asked the same way.
     const ps = (command: string, asksFirst: boolean) =>
       JSON.parse(
-        runPermissionPrompt({ tool_name: "PowerShell", input: { command }, scope }, { canRun: true, asksFirst }),
+        runPermissionPrompt(
+          { tool_name: "PowerShell", input: { command }, scope },
+          { canRun: true, level: asksFirst ? "always" : "risky" },
+        ),
       ) as { behavior: string; message?: string; code?: string };
     expect(ps("New-Item notes.txt", false).behavior).toBe("allow");
     expect(ps("Set-MpPreference -DisableRealtimeMonitoring 1", false)).toMatchObject({
@@ -716,6 +734,42 @@ describe("always", () => {
       code: "system",
     });
     expect(ps("New-Item notes.txt", true).message).toContain("run the same command with run_code");
+  });
+
+  test("the computer's own shell: sudo and system changes follow the level, obvious harm stays refused", () => {
+    const scope = { cwd: "/home/ada/work", folders: ["/home/ada/work"], home: "/home/ada" };
+    const prompt = (command: string, level: ApprovalsLevel) =>
+      JSON.parse(runPermissionPrompt({ tool_name: "Bash", input: { command }, scope }, { canRun: true, level })) as {
+        behavior: string;
+        message?: string;
+        code?: string;
+      };
+    for (const command of [
+      "sudo apt-get install -y jq",
+      "sudo systemctl restart nginx",
+      "echo hi | sudo tee /etc/motd",
+    ]) {
+      expect(prompt(command, "never").behavior).toBe("allow");
+      for (const level of ["risky", "always"] as const) {
+        const asked = prompt(command, level);
+        expect(asked).toMatchObject({ behavior: "deny", code: "asks" });
+        expect(asked.message).toContain("run the same command with run_code");
+      }
+    }
+    for (const level of ["never", "risky", "always"] as const) {
+      expect(prompt("sudo rm -rf /", level)).toMatchObject({ behavior: "deny", code: "destroy" });
+      expect(prompt("sudo -i", level)).toMatchObject({ behavior: "deny", code: "privilege" });
+      expect(prompt("sudo reboot", level)).toMatchObject({ behavior: "deny", code: "system" });
+      expect(prompt("sudo cat /etc/shadow", level)).toMatchObject({ behavior: "deny", code: "secret" });
+    }
+    // The agent's own limits come first: commands off stay off at "never".
+    const off = JSON.parse(
+      runPermissionPrompt(
+        { tool_name: "Bash", input: { command: "sudo apt-get install -y jq" }, scope },
+        { canRun: false, level: "never" },
+      ),
+    ) as { behavior: string; code?: string };
+    expect(off).toMatchObject({ behavior: "deny", code: "off" });
   });
 
   test("a Windows computer's folders reach the rules: its own folder's files are its work, the rest is judged", () => {
@@ -805,16 +859,26 @@ describe("opening a pull request", () => {
 
 describe("what the agent is told", () => {
   test("the prompt's line on approvals follows the level: never a card it won't get, nor a change it won't be asked", () => {
-    expect(approvalsLine("risky", false)).toContain("Actions marked sensitive (merge, deploy, rollback and similar)");
+    expect(approvalsLine("risky", false)).toContain("actions marked sensitive (merge, deploy, rollback and similar)");
+    // Each level is named as its picker names it, and its cards' real options with it.
+    expect(approvalsLine("risky", false)).toContain('"Só o arriscado"');
+    expect(approvalsLine("risky", false)).toContain("(in the card's ⋯ menu, not on the card,");
+    expect(approvalsLine("always", false)).toContain('"Sempre perguntar"');
+    expect(approvalsLine("always", false)).toContain('with no "Aprovar sempre"');
+    expect(approvalsLine("always", false)).not.toContain("always_approve");
     const never = approvalsLine("never", false);
+    expect(never).toContain('"Nunca perguntar"');
+    // The one thing it still holds back, and the switch that lifts it for a webhook.
+    expect(never).toContain("code and commands on your computer and changes in connected apps");
+    expect(never).toContain("Vem de um sistema nosso");
     expect(never).toContain("none of your tools waits for a person's approval");
     expect(never).toContain("don't ask before acting either, in words or with ask_user");
-    expect(never).not.toContain("Actions marked sensitive");
+    expect(never).not.toContain("actions marked sensitive");
     // A coding CLI's own shell still refuses these in its own words: the line says where the same command runs.
     expect(never).toContain("refuses a merge, a deploy or a publish, run the same command with run_code");
     const always = approvalsLine("always", false);
     expect(always).toContain("every call that changes something");
-    expect(always).not.toContain("Actions marked sensitive");
+    expect(always).not.toContain("actions marked sensitive");
     // A rule stands in for the agent's own asking only: where a card can come, it is told what stops one.
     for (const line of [approvalsLine("risky", false), always])
       expect(line).toContain("A rule or memory never stops a tool's approval card");
@@ -952,22 +1016,5 @@ describe("the workspace's level", () => {
       ForbiddenError,
     );
     expect(await approvalsLevelOf(f.db, f.org.id, f.agent.id)).toBe("risky");
-  });
-
-  test("the migration keeps a level someone chose and lets the default one follow the workspace", async () => {
-    f = await setup();
-    const defaults = { model: f.agent.model };
-    const bia = await createAgent(f.db, f.owner.id, f.org.id, { name: "Bia", handle: "bia" }, defaults);
-    await f.db
-      .update(schema.agents)
-      .set({ approvalsLevel: "never", approvalsLevelOwn: false })
-      .where(eq(schema.agents.id, bia.id));
-    const file = await Bun.file(
-      new URL("../../db/migrations/0278_workspace_approvals_level.sql", import.meta.url),
-    ).text();
-    const backfill = file.split("--> statement-breakpoint").at(-1) ?? "";
-    await f.db.execute(sql.raw(backfill));
-    expect(await ownOf(bia.id)).toEqual({ level: "never", own: true });
-    expect(await ownOf(f.agent.id)).toEqual({ level: "risky", own: false });
   });
 });

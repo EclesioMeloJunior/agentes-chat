@@ -10,7 +10,6 @@ import {
 } from "@agenteschat/client";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
 import { knownErrorText } from "@agenteschat/client/lib/errors";
-import { namesText } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import { removalLines } from "@agenteschat/client/lib/removal";
 import { isBelow, leaves, removes } from "@agenteschat/client/lib/roles";
@@ -21,12 +20,13 @@ import { useTranslation } from "react-i18next";
 import { Alert } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
-  GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
   Locked,
   PersonAvatar,
+  type RowMenuItem,
+  rowFace,
   useRevealCount,
   useToast,
 } from "@/ui";
@@ -35,18 +35,18 @@ import { openAgentAi } from "../ai/AgentAiScreen";
 import { Page } from "../me/parts";
 import { useOpenDm } from "../new/useOpenDm";
 import { RowBones, rolesHref } from "../roles/parts";
-import { chooseAction, Gap } from "../settings/parts";
+import { Gap } from "../settings/parts";
 import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useMeId } from "../shared/hooks";
 import { errorHaptic, Loaded, successHaptic, useLatest } from "../shared/parts";
-import { invitersOf, memberActions, memberLine, membersByName, outsideLine, whenWords } from "./logic";
+import { memberActions, memberLine, membersByName, outsideLine, whenWords } from "./logic";
 
 /** What leads each of a person's actions in their row's menu. */
 const ACT_ICON = { roles: "shield", leave: "out", remove: "trash" } as const;
 /**
- * How long a removal's preview (what goes with the person) is reused: it is read as the row's menu opens, so Remove
- * confirms at once, and it is read again for any later removal.
+ * How long a removal's preview (what goes with the person) is reused: it is read as the finger lands on the row's "…",
+ * so Remove confirms at once, and it is read again for any later removal.
  */
 const REMOVAL_FRESH_MS = 30_000;
 
@@ -87,34 +87,16 @@ export function MembersPage() {
     !frozen && can(org, "manage_members") && isBelow(viewer, m, roles) && roles.some((r) => r.givable);
   // Sorted once per list: the page draws again on every change of anyone's presence.
   const sorted = useMemo(() => (list ? membersByName(list, i18n.language) : []), [list, i18n.language]);
-  // While any row opens a menu, a row without one keeps its three dots' room, so the message buttons stand in one
-  // column (`moreRoom`).
-  const anyMenu = sorted.some(
-    (m) => memberActions(m.userId === meId, Boolean(removable(m)), givesCargos(m)).length > 0,
-  );
   // A screenful of people while the page slides in, everyone once it is in (each row has a face to draw).
   const reveal = useRevealCount();
-  // A row's menu, the same function for every row and render (the rows are memoized).
+  // What a row's tap and its menu do, the same functions for every row and render (the rows are memoized).
   const message = useLatest((m: Person) => void openDm({ userId: m.userId }));
-  const openMenu = useLatest((m: Person, acts: MemberAct[]) => {
-    const run = {
-      roles: () => router.push(rolesHref.person(m.userId)),
-      remove: () => void remove(m),
-    };
-    const removes = acts.includes("remove") || acts.includes("leave");
-    // What goes with them is read while the menu opens: Remove asks at once.
-    if (removes) void qc.prefetchQuery(removalQuery(api, orgId, m.userId));
-    chooseAction(
-      m.name,
-      acts.map((a) => ({
-        icon: ACT_ICON[a],
-        label: t(a === "roles" ? "rolesPage.rolesCta" : a === "leave" ? "members.remove.leave" : "members.remove.item"),
-        destructive: a === "remove" || a === "leave",
-        onPress: run[a === "leave" ? "remove" : a],
-      })),
-      t("common.cancel"),
-    );
+  const act = useLatest((m: Person, a: MemberAct) => {
+    if (a === "roles") router.push(rolesHref.person(m.userId));
+    else void remove(m);
   });
+  // What goes with them is read as the finger lands on a "…" that may remove them: Remove asks at once.
+  const willOpen = useLatest((m: Person) => void qc.prefetchQuery(removalQuery(api, orgId, m.userId)));
 
   return (
     <Page
@@ -152,8 +134,8 @@ export function MembersPage() {
                 removable={Boolean(removable(m))}
                 cargos={givesCargos(m)}
                 ring={c.raised}
-                moreRoom={anyMenu}
-                onMenu={openMenu}
+                onAct={act}
+                onOpen={willOpen}
                 onMessage={message}
                 leading
               />
@@ -179,8 +161,9 @@ type MemberAct = ReturnType<typeof memberActions>[number];
 
 /**
  * A person on Members: their face with its presence, their name (marked as you on one's own row), their line and,
- * for an outside collaborator, whom they work for; a message button for anyone else, and a tap opens the actions
- * the viewer has on them, if any. Drawn again only when what it shows changes.
+ * for an outside collaborator, whom they work for. A tap opens the conversation with anyone else; the "…" at the end
+ * opens the system's menu with Chat and the actions the viewer has on them (their roles, removing them, or leaving
+ * on one's own row). Drawn again only when what it shows changes.
  */
 const MemberRow = memo(function MemberRow({
   person: m,
@@ -189,8 +172,8 @@ const MemberRow = memo(function MemberRow({
   removable,
   cargos,
   ring,
-  moreRoom,
-  onMenu,
+  onAct,
+  onOpen,
   onMessage,
 }: {
   person: Person;
@@ -200,28 +183,42 @@ const MemberRow = memo(function MemberRow({
   cargos: boolean;
   /** The surface the face's presence badge is ringed in. */
   ring: string;
-  /** Some row of the list opens a menu: with none of its own, this one keeps the three dots' room. */
-  moreRoom: boolean;
-  onMenu: (m: Person, acts: MemberAct[]) => void;
+  onAct: (m: Person, a: MemberAct) => void;
+  onOpen: (m: Person) => void;
   onMessage: (m: Person) => void;
   /** Always with a face: GroupedList reads it to start the hairline after the face's column, as a GroupedRow's. */
   leading: boolean;
 }) {
   const { t } = useTranslation();
-  const acts = memberActions(mine, removable, cargos);
   const outside = outsideLine(t, m);
+  // Talking first (anyone but oneself), then what the viewer may do to them, in red what takes them out.
+  const items: RowMenuItem[] = [
+    ...(mine
+      ? []
+      : [{ icon: "chat" as const, label: t("members.talk"), onPress: () => onMessage(m), section: "main" }]),
+    ...memberActions(mine, removable, cargos).map((a) => ({
+      icon: ACT_ICON[a],
+      label: t(a === "roles" ? "rolesPage.rolesCta" : a === "leave" ? "members.remove.leave" : "members.remove.item"),
+      destructive: a !== "roles",
+      onPress: () => onAct(m, a),
+      section: a === "roles" ? "main" : "out",
+    })),
+  ];
   return (
     <GroupedRow
-      leading={<Face who={{ type: "person", id: m.userId }} size={30} live={false} presence ring={ring} />}
+      leading={<Face who={{ type: "person", id: m.userId }} size={rowFace(30)} live={false} presence ring={ring} />}
       label={mine ? `${m.name}${t("common.youSuffix")}` : m.name}
+      // A long name wraps: the row is the only place it is read whole.
+      labelLines={2}
       sub={sub}
       {...(outside ? { belowText: outside } : {})}
-      {...(mine
-        ? {}
-        : {
-            buttons: [{ icon: "chat", label: t("profile.messageTo", { name: m.name }), onPress: () => onMessage(m) }],
-          })}
-      {...(acts.length > 0 ? { more: true, onPress: () => onMenu(m, acts) } : moreRoom ? { moreRoom: true } : {})}
+      {...(mine ? {} : { onPress: () => onMessage(m) })}
+      actions={{
+        label: t("members.moreOf", { name: m.name }),
+        title: m.name,
+        items,
+        ...(removable ? { onOpen: () => onOpen(m) } : {}),
+      }}
     />
   );
 });
@@ -248,7 +245,7 @@ export function useRemoveFlow() {
     let lines: string[];
     let preview: RemovalPreview;
     try {
-      // Read as the row's menu opened: the confirmation shows at once, and waits only for a read still on its way.
+      // Read as the finger landed on the "…": the confirmation shows at once, and waits only for a read on its way.
       preview = await qc.fetchQuery(removalQuery(api, orgId, m.userId));
       lines = removalLines(t, preview, { name: m.name, org: orgName, mine, meId: meId ?? "" });
     } catch (e) {
@@ -290,18 +287,15 @@ export function useRemoveFlow() {
 }
 
 /**
- * A member who may not invite (ADR 0090 §7): "Sugerir pessoa", which reaches the people who invite as a request, who
- * they are, and the suggestions still waiting, each to take back.
+ * A member who may not invite (ADR 0090 §7): "Sugerir pessoa", which reaches the people who invite as a request, and
+ * the suggestions still waiting, each to take back.
  */
 function Suggestions() {
   const { t, i18n } = useTranslation();
   const { orgId } = useOrg();
   const toast = useToast();
-  const people = usePeople(orgId).data ?? [];
-  const roles = useRoles(orgId).data?.roles ?? [];
   const waiting = useMySuggestions(orgId).data ?? [];
   const cancel = useCancelSuggestion(orgId);
-  const inviters = invitersOf(people, roles);
 
   const cancelIt = async (id: string) => {
     try {
@@ -324,11 +318,6 @@ function Suggestions() {
       <GroupedList>
         <GroupedRow icon="plus" label={t("members.suggest.button")} onPress={() => router.push("/suggest-person")} />
       </GroupedList>
-      <GroupedFooter>
-        {inviters.length > 0
-          ? t("members.suggest.lead", { count: inviters.length, names: namesText(t, inviters, 2) })
-          : t("members.suggest.leadNoNames")}
-      </GroupedFooter>
       {waiting.length > 0 ? (
         <>
           <GroupedHeader>{t("members.suggest.mine")}</GroupedHeader>
@@ -336,15 +325,26 @@ function Suggestions() {
             {waiting.map((s) => (
               <GroupedRow
                 key={s.id}
-                leading={<PersonAvatar name={s.email} size={30} />}
+                leading={<PersonAvatar name={s.email} size={rowFace(30)} />}
                 label={s.email}
                 labelLines={2}
                 sub={t("members.suggest.waiting", { when: whenWords(t, i18n.language, s.createdAt) })}
                 media
                 {...(s.note ? { belowText: s.note } : {})}
-                more
                 disabled={cancel.isPending}
                 onPress={() => confirmCancel(s.id, s.email)}
+                actions={{
+                  label: t("members.moreOf", { name: s.email }),
+                  title: s.email,
+                  items: [
+                    {
+                      icon: "x",
+                      label: t("members.suggest.cancel"),
+                      destructive: true,
+                      onPress: () => confirmCancel(s.id, s.email),
+                    },
+                  ],
+                }}
               />
             ))}
           </GroupedList>

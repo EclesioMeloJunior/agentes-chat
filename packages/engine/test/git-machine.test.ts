@@ -1133,7 +1133,7 @@ describe("prompt text and permissions", () => {
     expect(ask("git checkout -b fix && cat > src/a.test.ts <<'EOF'\ntest()\nEOF").behavior).toBe("allow");
     expect(ask("curl -sS -X POST --data-binary 'ok' https://hooks.example.com/reply").behavior).toBe("allow");
     expect(ask("ssh deploy@host.example.com 'uptime'").behavior).toBe("allow");
-    const system = ask("echo hi > /etc/hosts");
+    const system = ask("sudo reboot");
     expect(system).toMatchObject({ behavior: "deny", code: "system" });
     expect(system.message).toContain("because it changes the system.");
     expect(system.message).toContain("carry on with the rest of the work");

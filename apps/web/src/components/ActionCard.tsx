@@ -1,4 +1,4 @@
-import type { AgentDraft, AgentProposalCard, Message, SkillSourceUpdate } from "@agenteschat/client";
+import type { AgentDraft, AgentProposalCard, AudienceMode, Message, SkillSourceUpdate } from "@agenteschat/client";
 import {
   proxyTestLine,
   useAgentProxyMutations,
@@ -14,6 +14,7 @@ import {
   useDenyAgentProposal,
   useMailAccounts,
   useMembers,
+  useModelLabel,
   useRoles,
   useSkillAction,
   useSkills,
@@ -35,6 +36,7 @@ import {
   proposalLines,
   proposalStatus,
   routineLeft,
+  settingKey,
   skillUpdateState,
   suggestedAiText,
   type UpdateSkillsCard,
@@ -48,21 +50,24 @@ import { joinNames, whenAt } from "@agenteschat/client/lib/format";
 import { hostOf } from "@agenteschat/client/lib/import/shared";
 import { choiceOf } from "@agenteschat/client/lib/mail";
 import { can } from "@agenteschat/client/lib/permissions";
-import { sentToText } from "@agenteschat/client/lib/proposals";
+import { sentToText, settingLineText } from "@agenteschat/client/lib/proposals";
 import { isRightHand } from "@agenteschat/client/lib/right-hand";
 import { holdersOf } from "@agenteschat/client/lib/roles";
 import { connectorName } from "@agenteschat/client/lib/scopes";
 import { SKILL_UPDATE_TOAST } from "@agenteschat/client/lib/skills";
-import { Button, Disclosure, EventPillAction, Icon } from "@agenteschat/ui";
+import { BrainLogo, Button, EventPillAction, Icon } from "@agenteschat/ui";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useConnectedById } from "@/components/AccessLevels";
 import { AskAdminButton } from "@/components/AdminAsk";
+import { AUDIENCE_ICON } from "@/components/AgentAudience";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { AgentPackageCard } from "@/components/AgentPackageCard";
+import { brainLinkFor, useAgentBrainOpener } from "@/components/agent-brain-opener";
 import { useOpenAgentPanel } from "@/components/agent-panel-context";
 import { ConnectFlow, type FlowState } from "@/components/ConnectFlow";
-import { ConnectorIcon } from "@/components/ConnectorIcon";
+import { ConnectorIcon, hasOwnMark } from "@/components/ConnectorIcon";
 import { CostlyProposalCardView } from "@/components/CostlyProposalCard";
 import { CalendarProposalCardView } from "@/components/calendar/ProposalCard";
 import { useConnectAi } from "@/components/connect-ai-context";
@@ -112,16 +117,18 @@ export function ActionCard({ message }: { message: Message }) {
   const dir = useDirectory(org.id);
   const status = useAiStatus(org.id);
   const connect = useConnectAi();
+  const brainOf = useAgentBrainOpener();
   const card = actionCardOf(message.meta);
   if (!card) return null;
+  if (card.kind === "agent_package") return <AgentPackageCard message={message} card={card} />;
   if (card.kind === "agent_proposal")
     return <AgentProposalCardView messageId={message.id} proposerId={message.author.id} card={card} />;
   if (card.kind === "team_proposal") return <TeamPlanCardView message={message} card={card} />;
-  if (card.kind === "settings_proposal") return <SettingsProposalCardView message={message} card={card} />;
+  if (card.kind === "settings_proposal") return <SettingsProposalCardView card={card} />;
   if (card.kind === "rule_choice") return <RuleChoiceCardView message={message} card={card} />;
   if (card.kind === "approvals") return <ApprovalsCardView message={message} card={card} />;
   if (card.kind === "member_changes") return <MemberChangesCardView message={message} card={card} />;
-  if (card.kind === "open_page") return <OpenPageCardView card={card} />;
+  if (card.kind === "open_page") return <OpenPageCardView message={message} card={card} />;
   if (card.kind === "voice_setup") return <VoiceSetupCardView card={card} />;
   if (card.kind === "workspace_action")
     return (
@@ -159,7 +166,12 @@ export function ActionCard({ message }: { message: Message }) {
       </RequestDone>
     );
   }
-  // The dialog says what each person may connect: Connect is everyone's.
+  // One agent the person may change: its own "Who thinks", on the step asked. A key named for no agent is the
+  // workspace's: "Add account" on its key, as in Settings. Several agents (or any of the person's): Connect, which gives
+  // each one an AI and says what each person may do.
+  const one = card.agentIds.length === 1 ? card.agentIds[0] : undefined;
+  const toBrain = brainOf(one, brainLinkFor(card.what, card.provider));
+  const orgKey = card.agentIds.length === 0 && card.what === "api_key" && can(org, "manage_credentials");
   return (
     <RequestOpen
       morphKey={`act:${message.id}`}
@@ -170,13 +182,19 @@ export function ActionCard({ message }: { message: Message }) {
         connect ? (
           <EventPillAction
             primary
-            onClick={() =>
-              connect.open({
-                intent: card.what,
-                provider: card.provider,
-                agentIds: card.agentIds,
-                agentId: card.agentIds[0],
-              })
+            onClick={
+              toBrain ??
+              (() =>
+                connect.open(
+                  orgKey
+                    ? { account: true, start: "key", ...(card.provider ? { provider: card.provider } : {}) }
+                    : {
+                        intent: card.what,
+                        provider: card.provider,
+                        agentIds: card.agentIds,
+                        agentId: card.agentIds[0],
+                      },
+                ))
             }
           >
             {t("actionCard.connect")}
@@ -561,11 +579,10 @@ function InviteCardView({ card, morphKey }: { card: InviteCard; morphKey: string
 
 /**
  * "Ada propõe um novo agente". While it is open, a request card like every other: the agent's reason, the draft in the
- * well (its face, name, handle and role, and the AI it would think with where the line has room), what it gets a line
- * each, and the fuse to its expiry. Create makes it as it is, in one click, with each line the person may give; Review
- * opens the new agent's dialog filled in with it, the proposal beside the card; Decline says no; all three for who may
- * create agents.
- * Then one line says what was decided, the draft and what it got behind "Ver detalhes"; created, it links to the agent
+ * well (its face, name and role), and under "O que Ada recebe" the AI it would think with and what it gets, a line
+ * each. Create makes it as it is, in one click, with each line the person may give; Review opens the new agent's
+ * dialog filled in with it, the proposal beside the card; Decline says no; all three for who may create agents.
+ * Then one line says what was decided, what it got still under "O que Ada recebe"; created, it links to the agent
  * there.
  *
  * The right hand's (ADR 0137) reads Criar e testar when it comes with a first task (created, the task goes from the
@@ -639,7 +656,7 @@ export function AgentProposalCardView({
         object={{
           logo: <AgentAvatar name={draft.name} appearance={lookOf(draft)} size="md" />,
           title: draft.name,
-          detail: [`@${draft.handle}`, draft.role, suggestedAiText(t, draft.ai)].filter(Boolean).join(" · "),
+          detail: draft.role || `@${draft.handle}`,
         }}
         what={draft.name}
       />
@@ -707,14 +724,15 @@ export function AgentProposalCardView({
       object={{
         logo: <AgentAvatar name={draft.name} appearance={lookOf(draft)} size="md" />,
         title: draft.name,
-        // The AI comes last: where the line runs out, it is what gives way.
-        detail: [`@${draft.handle}`, draft.role, suggestedAiText(t, draft.ai)].filter(Boolean).join(" · "),
+        // One fact at a glance; its AI and what it gets wait under "O que Ada recebe".
+        detail: draft.role || `@${draft.handle}`,
+        more: t("actionCard.agentProposal.lines", { name: draft.name }),
       }}
+      details={<ProposalLines lines={lines} draft={draft} />}
       body={
-        (open && delegated) || lines.length > 0 || after ? (
+        (open && delegated) || after ? (
           <>
             {open && <DelegateNote d={delegate} />}
-            {lines.length > 0 && <ProposalLines lines={lines} draft={draft} />}
             {after}
           </>
         ) : undefined
@@ -805,8 +823,9 @@ export function AgentProposalCardView({
 }
 
 /**
- * What the proposed agent gets, a line each: its channels, its apps and mailboxes at their level, its routine. A line
- * the viewer can't give says who gives it; created in one click, the lines it got take a check.
+ * What the proposed agent gets, a line each: the AI it would think with, its channels, its apps and mailboxes at their
+ * level, its routine and what each run is told. A line the viewer can't give says who gives it; created in one click,
+ * the lines it got take a check.
  */
 function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDraft }) {
   const { t, i18n } = useTranslation();
@@ -815,9 +834,44 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
   const channels = useChannels(org.id);
   const apps = useConnectedById();
   const mail = useMailAccounts(org.id);
+  const modelLabel = useModelLabel();
   const says = (level: "read" | "write" | undefined, name: string) =>
     t(level === "write" ? "newAgent.preview.readsWrites" : "newAgent.preview.reads", { name });
   const shown = (l: ProposalLine): { icon: ReactNode; text: string } => {
+    if (l.kind === "approvals")
+      return {
+        icon: <Icon name="shield" size={14} />,
+        text: `${t("approvalsLevel.title")}: ${t(`approvalsLevel.${draft.approvals ?? "risky"}.when`)}`,
+      };
+    if (l.kind === "setting") {
+      const setting = draft.settings?.find((s) => settingKey(s) === l.id);
+      const words = setting
+        ? settingLineText(
+            t,
+            i18n.language,
+            { ...setting, from: null },
+            {
+              model: (id) => modelLabel(id) ?? id,
+              person: (id) => dir.memberById.get(id)?.name,
+              channel: (id) => channels.data?.find((c) => c.id === id)?.name,
+              role: dir.roleName,
+            },
+          )
+        : null;
+      return {
+        icon: (
+          <Icon
+            name={
+              setting?.field === "audience"
+                ? AUDIENCE_ICON[(setting.to as { mode?: AudienceMode }).mode ?? "everyone"]
+                : "cog"
+            }
+            size={14}
+          />
+        ),
+        text: words ? `${words.field}: ${words.to}` : l.id,
+      };
+    }
     if (l.kind === "channel") {
       const name = channels.data?.find((c) => c.id === l.id)?.name;
       return {
@@ -829,7 +883,12 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
       const item = apps.get(l.id);
       const name = item ? itemName(t, item) : t("actionCard.agentProposal.anApp");
       return {
-        icon: item ? <ConnectorIcon def={item.def} image={item.image} label={name} /> : <Icon name="plug" size={14} />,
+        icon:
+          item && hasOwnMark(item.def, item.image) ? (
+            <ConnectorIcon def={item.def} image={item.image} label={name} size="line" />
+          ) : (
+            <Icon name="plug" size={14} />
+          ),
         text: says(l.level, name),
       };
     }
@@ -837,7 +896,7 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
       const box = draft.mail?.find((m) => m.accountId === l.id);
       const account = mail.data?.find((a) => a.id === l.id);
       return {
-        icon: account ? <MailIcon choice={choiceOf(account)} /> : <Icon name="mail" size={14} />,
+        icon: account ? <MailIcon choice={choiceOf(account)} size="line" /> : <Icon name="mail" size={14} />,
         text: says(l.level, box?.address ?? ""),
       };
     }
@@ -855,8 +914,13 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
         : t("actionCard.agentProposal.needsPerson", {
             name: dir.memberById.get(l.needs.userId)?.name ?? t("actionCard.agentProposal.itsOwner"),
           });
+  const ai = draft.ai;
   return (
     <ul className="waitcard__lines" aria-label={t("actionCard.agentProposal.lines", { name: draft.name })}>
+      <li className="ac-iconline">
+        {ai.kind === "account" ? <BrainLogo kind={ai.brain} size="xs" /> : <Icon name="brainAgent" size={14} />}
+        <span>{suggestedAiText(t, ai)}</span>
+      </li>
       {lines.map((l) => {
         const { icon, text } = shown(l);
         const who = needs(l);
@@ -870,9 +934,7 @@ function ProposalLines({ lines, draft }: { lines: ProposalLine[]; draft: AgentDr
                 <span className="waitcard__needs"> · {t("actionCard.agentProposal.routineNotMade")}</span>
               )}
               {l.kind === "routine" && draft.routine && (
-                <Disclosure summary={t("routines.form.what")} className="waitcard__prompt">
-                  <p className="small">{draft.routine.prompt}</p>
-                </Disclosure>
+                <span className="waitcard__prompt">{draft.routine.prompt}</span>
               )}
             </span>
           </li>

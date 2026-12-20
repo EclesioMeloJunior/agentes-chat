@@ -2,6 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { ACCOUNTS_PROTOCOL, LOCKED_BRAIN_PROTOCOL, MACHINE_PROTOCOL_VERSION } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
+  addRunStep,
+  answerNow,
   type Brain,
   BrainFailure,
   type BrainTurn,
@@ -348,7 +350,53 @@ test("its CLI killed at a tool of its own after a bridge call: nothing of the tu
   );
   expect(said.map((m) => m.meta.bodyCode)).toEqual(["no_ai"]);
   expect(said[0]?.meta.noAi).toMatchObject({ reason: "plan_tools" });
+  expect(said[0]?.body).toBe("I stopped: my plan's AI tried to use a tool outside agentes.chat.");
   expect(said.some((m) => m.body.includes("Looking it up"))).toBe(false);
+  const steps = await fx.db
+    .select()
+    .from(schema.agentRunSteps)
+    .where(eq(schema.agentRunSteps.runId, run?.id ?? ""));
+  // What the CLI reached for stays in the run, for whoever looks into the stop.
+  expect(steps.map((s) => s.data)).toContainEqual({
+    reason: "brain_unavailable",
+    code: "tools_not_locked",
+    message: "Codex used a tool of its own",
+  });
+  // Whom it worked for and whose plan it took, for another agent's conversation.
+  expect(steps.map((s) => s.data.thoughtWith).find(Boolean)).toEqual({
+    person: fx.owner.id,
+    brain: "claude_code",
+    account: ANAS,
+  });
+  // The turn was thrown away whole: "Tentar de novo" starts it over though it had looked things up.
+  const card = said[0];
+  if (!card || !run) throw new Error("no card");
+  const answer = () =>
+    answerNow(
+      { db: fx.db, pubsub: fx.pubsub, gateway: fx.gateway, machines: { status: async (id) => statusOf(id) } },
+      fx.owner.id,
+      fx.org.id,
+      card.id,
+    );
+  await addRunStep(fx.db, run, "tool_call", { toolUseId: "l1", name: "web_fetch", input: {}, builtIn: true });
+  await addRunStep(fx.db, run, "tool_call", { toolUseId: "l2", name: "find_tools", input: {}, builtIn: true });
+  // What may have changed something would happen twice.
+  const wrote: [Parameters<typeof addRunStep>[2], Record<string, unknown>][] = [
+    ["message", { messageId: "m1" }],
+    ["approval", { approvalId: "a1" }],
+    ["tool_call", { toolUseId: "w1", name: "create_issue", input: {}, builtIn: true }],
+    ["tool_call", { toolUseId: "w2", name: "list_issues", input: {}, connector: "Linear" }],
+  ];
+  for (const [kind, data] of wrote) {
+    await addRunStep(fx.db, run, kind, data);
+    expect(await answer().catch((e) => e)).toMatchObject({ code: "run.not_restartable" });
+    await fx.db
+      .delete(schema.agentRunSteps)
+      .where(and(eq(schema.agentRunSteps.runId, run.id), eq(schema.agentRunSteps.kind, kind)));
+    if (kind === "tool_call")
+      await addRunStep(fx.db, run, "tool_call", { toolUseId: "l1", name: "web_fetch", input: {}, builtIn: true });
+  }
+  expect((await answer()).runs).toHaveLength(1);
 });
 
 test("its locked turn is never told of a computer's own tools: it has only ours, and no computer", async () => {

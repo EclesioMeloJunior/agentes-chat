@@ -1,6 +1,6 @@
 import { and, type Database, desc, eq, gt, lt, schema, sql } from "@agenteschat/db";
 
-const { serverProcesses, agentRuns } = schema;
+const { serverProcesses, agentRuns, agentRunSteps } = schema;
 
 export type ProcessVitals = typeof serverProcesses.$inferInsert;
 
@@ -40,8 +40,12 @@ export async function runClaimWaits(db: Database, now = new Date()) {
     .from(agentRuns)
     .where(
       // Background runs (routines) wait behind people's by design (ADR 0053 §10), minutes at a busy hour: left out.
+      // A run that waited in a computer's line for room (a `busy` step) has its start moved to when it left the line
+      // (`leaveLine`): a worker claimed it long before, so its wait is the computer's, not the workers'. Left out.
       sql`${agentRuns.createdAt} > ${horizon.toISOString()}::timestamptz and not ${agentRuns.background} and (${agentRuns.startedAt} > ${windowStart.toISOString()}::timestamptz
-        or (${agentRuns.status} = 'queued' and ${agentRuns.startedAt} is null))`,
+        or (${agentRuns.status} = 'queued' and ${agentRuns.startedAt} is null))
+        and not exists (select 1 from ${agentRunSteps} s where s.run_id = ${agentRuns.id}
+          and s.kind = 'error' and s.data->>'reason' = 'brain_unavailable' and s.data->>'code' = 'busy')`,
     );
   const round = (ms: number | null | undefined) => (ms === null || ms === undefined ? null : Math.round(Number(ms)));
   return {

@@ -3,9 +3,11 @@
  * `rules.js` on them. No dev server. Fails on an offender that isn't in `baseline.json`.
  *
  *   GEOMETRY_OUT=<states dir> bun test --preload ./scripts/geometry/capture.ts apps/web packages/ui
- *   bun run check:geometry <states dir> [--report <file>] [--update] [--text-size xs,xl] [--shard 2/4]
+ *   bun run check:geometry <states dir> [--report <file>] [--update | --prune] [--text-size xs,xl] [--shard 2/4]
  *
- * `--update` rewrites the baseline: after fixing offenders, or to accept one the rules got wrong. `--text-size` lays a
+ * `--update` rewrites the baseline: after fixing offenders, or to accept one the rules got wrong. `--prune`, on a whole
+ * run only, drops the entries nothing hits any more and fails when there were any (the weekly geometry-baseline
+ * workflow): the pull requests' slices can't tell an entry is gone, so without it the baseline never shrinks. `--text-size` lays a
  * screen with messages out again at those steps of Tamanho do texto (`html[data-text-size]`), the only screens it
  * changes. `--shard` lays out one slice of the screens coverage picks, so CI splits the check over runners at once:
  * each runner reads every screen, picks the same ones, and measures its slice. Chromium comes from CHROME_BIN, or a Chrome found on the machine, over plain DevTools Protocol: the check
@@ -19,7 +21,7 @@ const HERE = import.meta.dir;
 const ROOT = join(HERE, "../..");
 const WEB = join(ROOT, "apps/web");
 const BASELINE = join(HERE, "baseline.json");
-const USAGE = "<states dir> [--report <file>] [--update] [--text-size xs,xl] [--shard 2/4]";
+const USAGE = "<states dir> [--report <file>] [--update | --prune] [--text-size xs,xl] [--shard 2/4]";
 /** A desktop, the narrowest phone, and the common one: a row can fit at 320 and still squeeze its words at 390. */
 const WIDTHS = [1280, 320, 390];
 /**
@@ -67,7 +69,13 @@ export function compare(found: Iterable<string>, baseline: string[]) {
 
 const VOID = /^(area|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/;
 
-/** Every parent and child pair of tags with their classes: what CSS selectors and flex and grid rows act on. */
+/** An icon's tones: only its color, so left out of pairs here as `sig` in rules.js leaves them out of a finding's name. */
+const ICON_TONE = /^ac-icon--(faint|muted|ink|ink2|ok|warn|danger)$/;
+
+/**
+ * Every parent and child pair of tags with their classes: what CSS selectors and flex and grid rows act on. A screen
+ * that asks the kit for an icon's tone makes no new pair, so it picks no screen main skipped.
+ */
 export function edgesOf(html: string) {
   const edges = new Set<string>();
   const stack = ["root"];
@@ -76,7 +84,11 @@ export function edgesOf(html: string) {
       stack.pop();
       continue;
     }
-    const me = `${tag}.${attrs?.match(/class="([^"]*)"/)?.[1] ?? ""}`;
+    const classes = (attrs?.match(/class="([^"]*)"/)?.[1] ?? "")
+      .split(" ")
+      .filter((c) => !ICON_TONE.test(c))
+      .join(" ");
+    const me = `${tag}.${classes}`;
     edges.add(`${stack.at(-1)}>${me}`);
     if (!VOID.test(tag as string) && !attrs?.endsWith("/")) stack.push(me);
   }
@@ -117,7 +129,7 @@ export function sliceOf<T>(items: T[], shard: { index: number; count: number } |
 }
 
 /** A Chromium Playwright installed, newest first: a Mac without Chrome may still have one. */
-export function playwrightChromes() {
+function playwrightChromes() {
   const home = process.env.HOME ?? "";
   return [join(home, "Library/Caches/ms-playwright"), join(home, ".cache/ms-playwright")].flatMap((dir) => {
     try {
@@ -198,17 +210,43 @@ export function writeFrame(out: string, css: string, reverse: string) {
   return { url: `file://${join(out, "frame.html")}`, reverse: `file://${join(out, "frame-rev.html")}` };
 }
 
-export async function launch(bin: string, profile: string) {
+/**
+ * What a page is told points at it, as Blink's settings (web_preferences.mojom: pointer none 1, coarse 2, fine 4; hover
+ * none 1, hover 2). Left to itself, headless Chrome on Linux finds no pointing device, and every width matches
+ * `(hover: none)`. Chrome lays these over its own on each new page and each time it sends a page its preferences again
+ * (a picture past the window's edge does), over a touch emulation too: one browser keeps one of them for good. Touch
+ * emulation turned off gives a live page Chrome's own pointer back, until it navigates.
+ */
+const POINTER = {
+  mouse: "primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2",
+  touch: "primaryPointerType=2,availablePointerTypes=2,primaryHoverType=1,availableHoverTypes=1",
+};
+
+/**
+ * Headless Chrome with a mouse, or with a finger (`touch`): a phone's, whose tabs also turn touch emulation on for its
+ * touch events and `navigator.maxTouchPoints`.
+ */
+export async function launch(bin: string, profile: string, touch = false) {
   const chrome = Bun.spawn(
     [
       bin,
       "--headless=new",
+      `--blink-settings=${touch ? POINTER.touch : POINTER.mouse}`,
       "--remote-debugging-port=0",
       `--user-data-dir=${profile}`,
       "--allow-file-access-from-files",
       // Text advances as on every machine, not hinted to this one's pixels.
       "--font-render-hinting=none",
       "--hide-scrollbars",
+      // Every frame rastered whole, on one thread, before it is shown (headless Chrome's deterministic switches).
+      // Without them the anti-aliased pixels of a rounded corner or an icon's edge came out a level or two apart from
+      // a fast take of a page to a take on a slowed CPU.
+      "--run-all-compositor-stages-before-draw",
+      "--disable-partial-raster",
+      "--disable-checker-imaging",
+      "--disable-threaded-animation",
+      "--disable-threaded-scrolling",
+      "--num-raster-threads=1",
       "--no-first-run",
       "--no-sandbox",
       "about:blank",
@@ -236,10 +274,10 @@ export async function launch(bin: string, profile: string) {
   });
   let id = 0;
   const waiting = new Map<number, { ok: (v: never) => void; fail: (e: Error) => void }>();
-  const listeners = new Map<string, ((params: Record<string, unknown>) => void)[]>();
+  const listeners = new Map<string, ((params: Record<string, unknown>, sessionId?: string) => void)[]>();
   ws.onmessage = (e) => {
     const m = JSON.parse(String(e.data));
-    if (m.method) for (const fn of listeners.get(m.method) ?? []) fn(m.params);
+    if (m.method) for (const fn of listeners.get(m.method) ?? []) fn(m.params, m.sessionId);
     const call = waiting.get(m.id);
     if (!call) return;
     waiting.delete(m.id);
@@ -252,10 +290,10 @@ export async function launch(bin: string, profile: string) {
       waiting.set(id, { ok: ok as (v: never) => void, fail });
       ws.send(JSON.stringify({ id, method, params, sessionId }));
     });
-  /** A DevTools event, from any tab (`shifts.ts` counts the requests in flight). */
-  const on = (method: string, fn: (params: Record<string, unknown>) => void) =>
+  /** A DevTools event, from any tab, with the tab's session (`shifts.ts` counts each tab's requests in flight). */
+  const on = (method: string, fn: (params: Record<string, unknown>, sessionId?: string) => void) =>
     listeners.set(method, [...(listeners.get(method) ?? []), fn]);
-  return { send, on, close: () => chrome.kill() };
+  return { send, on, close: (signal?: number) => chrome.kill(signal), exited: chrome.exited };
 }
 
 type Send = Awaited<ReturnType<typeof launch>>["send"];
@@ -263,6 +301,8 @@ type Send = Awaited<ReturnType<typeof launch>>["send"];
 export async function openTab(send: Send, url: string) {
   const { targetId } = await send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+  // Each tab as the window's own: a page in a tab behind another matches no :focus, so `focusring` saw no ring.
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true }, sessionId);
   await send("Page.navigate", { url }, sessionId);
   const run = async <T>(expression: string): Promise<T> => {
     const r = await send<{ result: { value: T }; exceptionDetails?: { exception?: { description?: string } } }>(
@@ -278,7 +318,8 @@ export async function openTab(send: Send, url: string) {
   }
   const resize = async (width: number, height = HEIGHT) => {
     await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
-    // Below the desktop width a screen is on a phone, whose touch sizes the kit grows controls to.
+    // Below the desktop width a screen is on a phone, whose touch sizes the kit grows controls to. Turned off in this
+    // live page, it leaves Chrome's own pointer, not `launch`'s mouse: on Linux's headless one, none and no hover.
     await send("Emulation.setTouchEmulationEnabled", { enabled: width < 640, maxTouchPoints: 1 }, sessionId);
   };
   return { run, resize, send: (method: string, params: object = {}) => send(method, params, sessionId) };
@@ -287,6 +328,7 @@ export async function openTab(send: Send, url: string) {
 /** What `rules.js` reports, each with a `bad-` offender and a `good-` twin in `fixture.html`. */
 export const SELF_TESTED = [
   "edge",
+  "titlecount",
   "pad",
   "clipped",
   "overlap",
@@ -308,6 +350,7 @@ export const SELF_TESTED = [
   "squarecol",
   "rim",
   "inlinebase",
+  "actbase",
   "iconmid",
   "fieldwidth",
   "corner",
@@ -318,6 +361,7 @@ export const SELF_TESTED = [
   "groupedge",
   "menuitem",
   "rowpad",
+  "settingcols",
   "emptyselect",
   "toolorder",
   "toolrow",
@@ -326,6 +370,7 @@ export const SELF_TESTED = [
   "panefill",
   "squeeze",
   "loneprimary",
+  "noticeact",
   "btngap",
   "btnsplit",
   "toolheight",
@@ -333,25 +378,52 @@ export const SELF_TESTED = [
   "undoinline",
   "barend",
   "countfill",
+  "iconmark",
+  "treetrunk",
   "calstack",
   "bleed",
   "stampout",
+  "msgcard",
+  "tailface",
   "stampover",
   "msgaside",
+  "plateover",
+  "rowbadge",
+  "pillstart",
+  "pilljoin",
   "strayend",
   "formfill",
   "imgsize",
   "nowrapmeta",
   "platein",
   "closebtn",
+  "headplate",
+  "headglyph",
   "cardbleed",
   "dialogshell",
+  "pagebox",
+  "pieceout",
+  "textclip",
+  "stripcut",
+  "collapse",
+  "headbase",
+  "ratio",
+  "tileface",
+  "ghostedge",
+  "focusring",
+  "covered",
+  "band",
+  "optheight",
+  "tilefill",
 ];
 
 /** Rules about a desktop layout only (panes floating beside the conversation, a toolbar's one row): a phone has none. */
-export const DESKTOP_ONLY = ["floating", "toolorder"];
-/** Rules about a phone's layout only (a lone main button as wide as its card): a desktop keeps its own width. */
-export const PHONE_ONLY = ["loneprimary"];
+export const DESKTOP_ONLY = ["floating", "toolorder", "ghostedge"];
+/**
+ * Rules about a phone's layout only (a lone main button as wide as its card, a notice's action under its words): a
+ * desktop keeps its own width and puts the action beside one line of words.
+ */
+export const PHONE_ONLY = ["loneprimary", "noticeact"];
 
 type Tab = Awaited<ReturnType<typeof openTab>>;
 
@@ -484,7 +556,8 @@ async function main() {
   const textSizes = value("--text-size")?.split(",").filter(Boolean) ?? [];
   const shard = parseShard(value("--shard"));
   // The baseline is every screen's: one slice would drop what the others find.
-  if (shard && flag("--update")) throw new Error("--update needs every screen: run it without --shard");
+  if (shard && (flag("--update") || flag("--prune")))
+    throw new Error("--update and --prune need every screen: run them without --shard");
 
   const out = mkdtempSync(join(tmpdir(), "geometry-"));
   const browsers = await Promise.all(
@@ -547,12 +620,19 @@ async function main() {
         ? `${captured.length} screens captured, ${measured} laid out (slice ${shard.index} of ${shard.count}), ${found.size} offenders, ${fresh.length} new`
         : `${captured.length} screens captured, ${measured} laid out, ${found.size} offenders, ${fresh.length} new, ${gone.length} gone from the baseline`,
     );
-    if (!shard) for (const key of gone) console.log(`  fixed, drop with --update: ${key}`);
+    if (!shard) for (const key of gone) console.log(`  fixed, drop with --prune: ${key}`);
+    const prune = flag("--prune");
+    if (prune && gone.length) {
+      const fixed = new Set(gone);
+      const kept = baseline.filter((key) => !fixed.has(key));
+      writeFileSync(BASELINE, `${JSON.stringify(kept, null, 2)}\n`);
+      console.error(`Baseline: ${gone.length} fixed entries dropped, ${kept.length} left`);
+    }
     for (const key of fresh) {
       const h = hits.find((x) => keyOf(x.finding, x.width) === key) as Hit;
       console.error(`NEW ${key}\n    on "${h.screen}": ${JSON.stringify(h.finding)}`);
     }
-    process.exitCode = fresh.length ? 1 : 0;
+    process.exitCode = fresh.length || (prune && gone.length) ? 1 : 0;
   } finally {
     for (const b of browsers) b.close();
     rmSync(out, { recursive: true, force: true });

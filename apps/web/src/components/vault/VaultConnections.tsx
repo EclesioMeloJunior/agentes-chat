@@ -28,7 +28,6 @@ import {
   MoreMenu,
   Segmented,
   Select,
-  SettingNote,
 } from "@agenteschat/ui";
 import type { TFunction } from "i18next";
 import { useState } from "react";
@@ -231,7 +230,6 @@ function ConnectForm({
           {t("common.cancel")}
         </Button>
       </span>
-      <SettingNote icon="lock">{t("vault.connections.sealed")}</SettingNote>
     </form>
   );
 }
@@ -338,7 +336,8 @@ function ConnectionRow({
               </Button>
             )}
             <Button
-              variant="link"
+              size="sm"
+              variant="ghost"
               aria-label={t("vault.connections.accessTitle", { label: c.label })}
               onClick={onAccess}
             >
@@ -435,6 +434,7 @@ function SourceCard({
         id={id}
         icon="plug"
         title={source.name}
+        hint={{ name: t("common.about", { label: source.name }), text: t("vault.connections.note") }}
         subtitle={t("vault.connections.lead", { name: source.name, kinds })}
         action={
           // Secondary: the page's primary is New item, and every password manager has this button.
@@ -523,7 +523,6 @@ export function VaultConnections({ overview }: { overview: VaultOverview }) {
           canManageTeam={overview.canManageTeam}
         />
       ))}
-      <p className="small muted vlt-sources__note">{t("vault.connections.note")}</p>
     </div>
   );
 }

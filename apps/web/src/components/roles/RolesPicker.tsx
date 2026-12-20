@@ -72,10 +72,10 @@ export function RolesPicker({
 
 /**
  * The roles the viewer may give, as checkable items of a menu that stays open (the kit's checkbox at each one's end),
- * and the note about everyone's base role and the cargos above theirs: the picker's own list, and a person's "Cargos"
- * in their row's menu. `disabled`: every item, while a change saves. `invite`: what an invitation or a link gives, not
- * what someone holds, so a cargo picked there that the viewer can't give (someone higher's choice) shows too, checked
- * and marked, to take out and never to tick again.
+ * and a note when the list leaves something out (cargos above theirs, none to give): the picker's own list, and a
+ * person's "Cargos" in their row's menu. `disabled`: every item, while a change saves. `invite`: what an invitation or a
+ * link gives, not what someone holds, so a cargo picked there that the viewer can't give (someone higher's choice)
+ * shows too, checked and marked, to take out and never to tick again.
  */
 export function RoleChoices({
   roles,
@@ -101,6 +101,14 @@ export function RoleChoices({
   const helper = isPersonal(org) ? personalHelperRole(roles) : null;
   const toggle = (id: string, on: boolean) =>
     onChange(on ? [...new Set([...value, id])] : value.filter((v) => v !== id));
+  // Only what the list can't say itself: no note about Everyone, a role the list never shows.
+  const note = !givable.length
+    ? t("members.noRolesToGive")
+    : helper
+      ? t("members.everyoneNotePersonal", { role: helper.name })
+      : above
+        ? t("members.rolesAbove")
+        : null;
   return (
     <>
       {listed.map((r) => (
@@ -115,16 +123,8 @@ export function RoleChoices({
           {r.name}
         </MenuCheckboxItem>
       ))}
-      {listed.length > 0 && <MenuSeparator />}
-      <MenuNote>
-        {!givable.length
-          ? t("members.noRolesToGive")
-          : helper
-            ? t("members.everyoneNotePersonal", { role: helper.name })
-            : above
-              ? t("common.joinSentences", { a: t("members.everyoneNote"), b: t("members.rolesAbove") })
-              : t("members.everyoneNote")}
-      </MenuNote>
+      {note && listed.length > 0 && <MenuSeparator />}
+      {note && <MenuNote>{note}</MenuNote>}
     </>
   );
 }

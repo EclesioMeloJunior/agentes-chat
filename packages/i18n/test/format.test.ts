@@ -7,6 +7,9 @@ import {
   formatSpan,
   formatTime,
   joinList,
+  type ListPart,
+  listParts,
+  maskEmail,
   maskPhone,
   plural,
   relativeTime,
@@ -21,14 +24,20 @@ describe("Intl formatting", () => {
   });
 
   test("without Intl.ListFormat (the phone's Hermes), each language's own list words, as Intl.ListFormat says them", () => {
+    const cases: [string, string, "conjunction" | "disjunction", string[], ListPart[]][] = [];
     for (const { code, intl } of LOCALES)
       for (const type of ["conjunction", "disjunction"] as const)
-        for (const items of [[], ["Ada"], ["Ada", "Bruno"], ["Ada", "Bruno", "Theo"], ["Ada", "Bruno", "Theo", "Zoe"]])
-          expect([code, type, joinList(intl, items, type)]).toEqual([
-            code,
-            type,
-            new Intl.ListFormat(intl, { type, style: "long" }).format(items),
-          ]);
+        for (const items of [
+          [],
+          ["Ada"],
+          ["Ada", "Bruno"],
+          ["Ada", "Bruno", "Theo"],
+          ["Ada", "Bruno", "Theo", "Zoe"],
+        ]) {
+          const native = new Intl.ListFormat(intl, { type, style: "long" });
+          expect([code, type, joinList(intl, items, type)]).toEqual([code, type, native.format(items)]);
+          cases.push([code, intl, type, items, native.formatToParts(items)]);
+        }
     const listFormat = Object.getOwnPropertyDescriptor(Intl, "ListFormat") as PropertyDescriptor;
     Reflect.deleteProperty(Intl, "ListFormat");
     try {
@@ -36,6 +45,13 @@ describe("Intl formatting", () => {
       expect(formatList("pt-BR", ["Ada", "Theo"], "disjunction")).toBe("Ada ou Theo");
       expect(formatList("ja", ["a", "b", "c"])).toBe("a、b、c");
       expect(formatList("xx", ["a", "b"])).toBe("a and b");
+      for (const [code, intl, type, items, parts] of cases)
+        expect([code, type, listParts(intl, items, type)]).toEqual([code, type, parts]);
+      expect(listParts("xx", ["a", "b"])).toEqual([
+        { type: "element", value: "a" },
+        { type: "literal", value: " and " },
+        { type: "element", value: "b" },
+      ]);
     } finally {
       Object.defineProperty(Intl, "ListFormat", listFormat);
     }
@@ -128,6 +144,14 @@ describe("phone numbers", () => {
     expect(maskPhone("447700900123")).toBe("+44 •••• ••0123");
     expect(maskPhone("ana.example")).toBe("ana.example");
   });
+});
+
+test("maskEmail: the first character, dots and the domain", () => {
+  expect(maskEmail("ana@example.com")).toBe("a•••@example.com");
+  expect(maskEmail("b@example.com")).toBe("b•••@example.com");
+  expect(maskEmail("ünal.k@mail.example.com")).toBe("ü•••@mail.example.com");
+  expect(maskEmail("@example.com")).toBe("•••");
+  expect(maskEmail("not an address")).toBe("•••");
 });
 
 test("formatSpan: how long something lasted, to the minute, in the language's own units", () => {

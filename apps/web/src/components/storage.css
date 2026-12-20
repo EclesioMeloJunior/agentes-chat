@@ -18,7 +18,8 @@
   mask: var(--connector-icon) center / contain no-repeat;
 }
 
-/* Numbered steps, flat: the number on the title's line, what to do under the title, the step's fields under that. */
+/* Numbered steps, flat: the number on the title's line, what to do and the step's fields under them at the dialog's
+   full width (beside the number they lost a column of it, and a phone's fields a sixth of their width). */
 .storage-steps {
   display: flex;
   flex-direction: column;
@@ -30,7 +31,14 @@
 .storage-step {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr);
-  column-gap: 12px;
+  gap: 10px 12px;
+  align-items: start;
+}
+.storage-step__main {
+  display: contents;
+}
+.storage-step__main > :not(.storage-step__title) {
+  grid-column: 1 / -1;
 }
 .storage-step__n {
   display: grid;
@@ -44,12 +52,6 @@
   font-weight: 650;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-}
-.storage-step__main {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
 }
 .storage-step__title {
   margin: 0;

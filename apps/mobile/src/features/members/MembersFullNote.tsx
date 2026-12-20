@@ -10,12 +10,12 @@ import { GroupedFooter } from "@/ui";
  */
 export function MembersFullNote() {
   const { t } = useTranslation();
-  const { orgId } = useOrg();
+  const { org, orgId } = useOrg();
   const limits = useWorkspaceLimits(orgId).data;
   const full = membersFull(limits);
   const billingService = Boolean(useAuthConfig().data?.billingUrl);
   if (!full) return null;
   return (
-    <GroupedFooter>{`${membersFullText(t, full.members, full.limit)} ${membersFullWhoPhone(t, limits, billingService)}`}</GroupedFooter>
+    <GroupedFooter>{`${membersFullText(t, full.members, full.limit)} ${membersFullWhoPhone(t, limits, billingService, org?.standing)}`}</GroupedFooter>
   );
 }

@@ -2,7 +2,7 @@ import type { AccountOrderGroup } from "@agenteschat/client";
 import { useMoveAccountInOrder } from "@agenteschat/client";
 import { orderAccounts, orderDrop, orderMover, orderPlaces, orderStep } from "@agenteschat/client/lib/ai-accounts";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { HintLine, Icon, ProviderLogo } from "@agenteschat/ui";
+import { Icon } from "@agenteschat/ui";
 import { type DragEvent, type HTMLAttributes, type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openContextMenu } from "@/lib/context-menu";
@@ -15,31 +15,6 @@ import { useToast } from "@/lib/toast";
  */
 
 const ACCOUNT_DRAG = "application/x-agentes-account";
-
-/** The group's heading: its plan's order with what happens at a limit behind the ⓘ, and the plan's terms on a quiet line. */
-export function OrderHead({ group, computer }: { group: AccountOrderGroup; computer: string | null }) {
-  const { t } = useTranslation();
-  const plan = t(`aiAccounts.connect.${group.kind}`);
-  const title = t("usageViews.order.title", { plan });
-  return (
-    <div className="plan-order__head">
-      {/* The plan's mark leads its heading: its rows start with their places instead. */}
-      <div className="plan-order__title ac-iconline">
-        <ProviderLogo id={group.kind} size="xs" />
-        <HintLine name={t("common.about", { label: title })} hint={t("usageViews.order.hint")}>
-          {computer ? `${title} ${t("aiAccounts.page.on", { computer })}` : title}
-        </HintLine>
-      </div>
-      <HintLine
-        className="plan-order__terms"
-        name={t("common.about", { label: t("usageViews.order.termsLabel", { plan }) })}
-        hint={t("usageViews.order.termsHint", { plan })}
-      >
-        {t("usageViews.order.terms", { plan })}
-      </HintLine>
-    </div>
-  );
-}
 
 /**
  * Moving the accounts of `group`: `place` is a row's number (a grip for whoever may move it), blank for an account a

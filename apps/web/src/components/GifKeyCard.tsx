@@ -92,7 +92,7 @@ function GifKeySteps({
               // The steps open in place of the button pressed: the field takes the focus.
               autoFocus
               invalid={Boolean(error)}
-              aria-describedby={below}
+              aria-describedby={error ? below : undefined}
               onChange={(e) => onChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key !== "Enter") return;
@@ -108,9 +108,11 @@ function GifKeySteps({
             {t("common.cancel")}
           </Button>
         </span>
-        <p id={below} className={error ? "jev-steps__below ac-field__error" : "jev-steps__below ac-field__example"}>
-          {error ?? t("settings.media.giphy.steps.sealed")}
-        </p>
+        {error && (
+          <p id={below} className="jev-steps__below ac-field__error">
+            {error}
+          </p>
+        )}
       </Step>
     </div>
   );
@@ -238,6 +240,7 @@ export function GifKeyCard({ jevMissing }: { jevMissing: boolean }) {
             className="ac-link"
             to="/org/$orgId/settings/$section"
             params={{ orgId: org.id, section: "usage" }}
+            search={{ tab: "accounts" }}
             hash="jev"
           >
             {t("settings.media.giphy.jevLink")}

@@ -143,7 +143,7 @@ function skyOf(cols: number, rows: number) {
   for (let y = 0; y < rows; y++)
     for (let x = 0; x < cols; x++)
       buf[y * cols + x] = tones[ditherIndex(options.base(x / cols, y / rows, 0), levels, x, y)] ?? 0;
-  options.after?.({ buf, w: cols, h: rows, t: 0, tones });
+  options.after?.({ buf, w: cols, h: rows, t: 0, tones, still: true });
   g.putImageData(img, 0, 0);
   return c;
 }

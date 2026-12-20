@@ -111,7 +111,6 @@ export function VaultNewDialog({
       size="lg"
       title={t("vault.new.title")}
       icon={<VaultTile kind={kind} size="lg" />}
-      subtitle={t("vault.new.text")}
       footer={
         <>
           <Button onClick={onClose}>{t("common.cancel")}</Button>

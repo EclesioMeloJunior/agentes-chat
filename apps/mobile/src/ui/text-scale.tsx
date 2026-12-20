@@ -1,6 +1,6 @@
 import { createContext, type ReactNode, useContext } from "react";
 import { useWindowDimensions } from "react-native";
-import { APP_TEXT_SCALE, type AppTextSize } from "./type-scale";
+import { APP_TEXT_SCALE, type AppTextSize, fullWidthRowText } from "./type-scale";
 
 /**
  * The person's text size for the whole app (`APP_TEXT_SCALE`): `Text` grows its variant by it, and whatever lines an
@@ -18,4 +18,11 @@ export const useTextScale = () => useContext(TextScaleContext);
 /** The system's text size times the app's: what a line of `Text` grows by, for `textLineOf`. */
 export function useFontScale(): number {
   return useWindowDimensions().fontScale * useTextScale();
+}
+
+/** Use the same effective size for the item's line boxes and the space beside them. */
+export function useRowType() {
+  const screen = useWindowDimensions();
+  const fontScale = screen.fontScale * useTextScale();
+  return { fontScale, fullWidth: fullWidthRowText(screen.width, fontScale) };
 }

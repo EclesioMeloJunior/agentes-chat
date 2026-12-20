@@ -1,0 +1,12 @@
+/* The catalog's preview loads the web app's base sheet, whose layer has `h1, h2, p { overflow-wrap: anywhere }`. The
+   desktop app has no such rule: a word that overflows in the app must overflow in its picture too. Unlayered, this
+   beats that layer; at an element's specificity, every class rule of the app and the kit still beats it. */
+:where(html[data-desktop-story]) :is(h1, h2, p) {
+  overflow-wrap: normal;
+}
+
+/* The notch's island alone, trimmed to it: the dev frame's wallpaper and shadow are no part of the app. */
+html[data-desktop-story] .dk-dev__window[data-window="notch"] {
+  background: transparent;
+  box-shadow: none;
+}

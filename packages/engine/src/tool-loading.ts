@@ -5,6 +5,7 @@ import { isConfidentialRun } from "./confidential";
 import { cutText } from "./format";
 import { JevOffError } from "./jev-key";
 import type { Judge, JudgeGroup } from "./judge";
+import { isPlatformCapError, PLATFORM_CAP } from "./platform-cap";
 import { inChannelRun } from "./run-scope";
 import { replyThreadOf } from "./runs";
 import { deferrableGroups, type ToolGroup, toolGroupKey } from "./tools/directory";
@@ -28,6 +29,8 @@ export const TOOL_GROUPS_TIMEOUT_MS = 1000;
 /** Tool names per group shown to the judge. */
 const NAMES_PER_GROUP = 20;
 
+export const TOOL_GROUP_SOURCES = ["judge", "timeout", "error", "none"] as const;
+
 /** Why a run loaded what it did, for its `context` step. */
 export interface ToolGroupChoice {
   groups: string[];
@@ -38,7 +41,7 @@ export interface ToolGroupChoice {
    * tools and `keep` ("none", and "error" on a server with no Jev key); to every group ("error" otherwise: the judge
    * refused or failed).
    */
-  source: "judge" | "timeout" | "error" | "none";
+  source: (typeof TOOL_GROUP_SOURCES)[number];
   /** Groups loaded without asking (`keptToolGroups`). */
   kept: string[];
   /** "error": what the judge said (`platform_cap`: the workspace's platform AI for the month is used up). */
@@ -183,7 +186,10 @@ async function askToolGroups(
   } catch (error) {
     // A confidential thread's run is never judged (ADR 0190): its refusal is no outage.
     if (error instanceof JevOffError || isConfidentialRun(input.runId)) return none("error");
-    const reason = cutText(error instanceof Error ? error.message : String(error), 200);
+    // Past the platform AI, the workspace's own key refusing the small model is the cap too (ADR 0079).
+    const reason = isPlatformCapError(error)
+      ? PLATFORM_CAP
+      : cutText(error instanceof Error ? error.message : String(error), 200);
     // Another agent's words name the task, and every group would be most of a wake's prompt (each note pays it).
     if (input.lean) return { ...none("error"), reason };
     return { groups: [...kept, ...groups.map((g) => g.key)], scores: {}, source: "error", kept, reason };
@@ -261,7 +267,7 @@ export interface PreviousRun {
   /** The groups it listed (`Transcript.toolGroups`). */
   toolGroups: string[] | null;
   /** Its "Automático" choice (`Transcript.autoModel`). */
-  autoModel: { tier?: unknown; effort?: unknown } | null;
+  autoModel: { tier?: unknown; effort?: unknown; source?: unknown; chosenAt?: unknown } | null;
   /** The tools it called (at most 200 names). */
   calledTools: string[];
 }

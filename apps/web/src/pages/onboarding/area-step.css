@@ -111,14 +111,14 @@ html:not([data-pointer]) .onb-start:focus-visible {
 .onb-askdlg .ac-dialog__lead {
   translate: 0 calc(var(--control-h-sm) / 2 - var(--cap-mid) - 50%);
 }
-/* The dialog's two groups, each a heading over its flat rows; one mark column on every row, as wide as a stack. */
+/* The dialog's two groups, each a heading over its flat rows; one mark column on every row, as wide as a deck. */
 .onb-start-list {
   display: flex;
   flex-direction: column;
   gap: 20px;
 }
 .onb-start-opts.ac-optlinks--flat {
-  --optlinks-lead: 56px;
+  --optlinks-lead: var(--optlinks-deck);
 }
 .onb-start-opts.ac-optlinks--flat > .ac-optrow--link > .ac-optrow__lead {
   color: var(--ink);
@@ -131,33 +131,4 @@ html:not([data-pointer]) .onb-start:focus-visible {
 }
 .onb-start-opts .ac-optrow__lead > img {
   object-fit: contain;
-}
-.onb-area__apps {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-/* The bare marks, as small as a line's icons. */
-.onb-area__apps .connector-icon {
-  width: 16px;
-  height: 16px;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-.onb-area__apps .connector-icon__mark {
-  width: 16px;
-  height: 16px;
-}
-/* The workspace and its time zone, as the old name step's zone line: faint, its link muted (over the note's own color,
-   whatever order the sheets load in); a long name wraps, never cut. */
-.onbx__note.onb-place-line {
-  min-width: 0;
-  color: var(--faint);
-  overflow-wrap: anywhere;
-}
-.onb-place-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--form-gap, 16px);
 }

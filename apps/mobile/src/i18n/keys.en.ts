@@ -9,8 +9,13 @@ export const mobileEn = {
     continue: "Continue",
     done: "Done",
     retry: "Try again",
+    /** A list that didn't load, over its Try again: short enough for one line on a phone. */
+    loadFailed: "Couldn't load this. Check your connection.",
     /** Opens this app's page in the phone's Settings, where a permission it was refused is given. */
     openSettings: "Open Settings",
+    /** A page whose whole body didn't load (`LoadFailed size="page"`): its title, over the hint and Try again. */
+    loadFailedTitle: "Couldn't load this",
+    loadFailedHint: "Check your connection.",
     loading: "Loading",
     or: "or",
   },
@@ -19,6 +24,8 @@ export const mobileEn = {
     social: {
       failed: "Couldn't sign you in right now. Try again.",
       unfinished: "Sign-in didn't finish. Try again or use your email.",
+      scanLead:
+        "On a computer where you're signed in, click your name and choose Open on another device\u00a0›\u00a0Phone.",
     },
     errors: {
       network: "No connection. Check the internet and try again.",
@@ -28,10 +35,24 @@ export const mobileEn = {
     },
     flow: {
       /** The first question, alone: the keyboard is open under it from the start. */
-      email: "What's your e-mail?",
-      emailLead: "To sign in or create your account.",
+      email: "What's your email?",
+      /** Under "What's your email?" on a server the app runs (owner key): its owner's way in, the QR its computer shows. */
+      ownerElsewhere:
+        "Set up this server on your computer? There, click your name and choose Open on another device\u00a0›\u00a0Phone, then scan the code.",
+      /** An account with no password on a server that sends no email: the QR another device of theirs shows. */
+      noPasswordScan:
+        "On a computer where you're signed in, click your name and choose Open on another device\u00a0›\u00a0Phone, then scan the code.",
+      /** Criar conta: the same question, for a new account. */
+      emailUp: "Create your account",
+      emailUpLead: "Start with your email.",
       /** New here: the name and the password on one screen. */
-      signUp: "Nice to meet you. What does the team call you?",
+      signUp: "What does the team call you?",
+    },
+    /** The first screen before signing in: the team on the sky, the ways in under it (create an account, or sign in). */
+    cover: {
+      title: "Work with agents",
+      lead: "People and AI agents, working together.",
+      email: "Sign in with email",
     },
     server: {
       line: "Server: {{host}} ·",
@@ -45,15 +66,17 @@ export const mobileEn = {
       checking: "Checking…",
       scan: "Scan QR code",
       backTo: "Back to {{host}}",
-      /** The sign-in's quiet line ends in "Change", which offers the server or the language in the system's list. */
-      footChange: "Change",
-      footChoose: "Server and language",
-      footServer: "Another server",
-      footLanguage: "Language",
       /** The quiet line under the sign-in: where it goes (the Cloud or a server), and the way to another. */
       footCloud: "Signing in to agentes.chat Cloud",
       footOn: "Signing in on {{host}}",
-      footSwitch: "Change",
+      /** The first screen's bar button: where the sign-in goes (agentes.chat, or a server's address), its menu the others. */
+      menuCloud: "agentes.chat",
+      menuTitle: "Where is your workspace?",
+      menuCloudRow: "agentes.chat Cloud",
+      menuOwn: "My server",
+      menuOwnSub: "Type its address",
+      menuGet: "Get your own server",
+      menuGetSub: "On your computer or on a server",
       now: "Now on {{host}}",
       invalid: "Check the address, something like agentes.example.com.",
       unreachable: "We can't reach {{host}}. Check the address and your connection, and try again.",
@@ -96,12 +119,12 @@ export const mobileEn = {
       cameraText: "It's only used to read the QR code.",
       allow: "Allow camera",
       settings: "Open Settings",
+      /** Refused for good: the system won't ask again, the way back is its Settings (or typing the address). */
+      deniedTitle: "The camera is off for this app.",
+      deniedText: "Turn it on in Settings to scan the code.",
     },
   },
   org: {
-    noneTitle: "You're not in a workspace yet",
-    noneSubtitle: "Ask someone on your team for an invitation, or create the workspace on the website.",
-    openSite: "Open the website",
     signOut: "Sign out",
   },
   account: {
@@ -124,7 +147,6 @@ export const mobileEn = {
     },
     ask: {
       title: "Know when an agent needs you",
-      text: "They work while you do something else. We'll tell you when they need your ok, finish what you asked or call you.",
       on: "Turn on notifications",
       later: "Not now",
       done: "Notifications on",
@@ -145,7 +167,6 @@ export const mobileEn = {
     person: "{{name}}",
     loading: "Loading",
     grabber: "Drag down to close",
-    closeSheet: "Close",
     send: "Send",
     attach: "Attach and more",
     hold: "Hold to confirm",

@@ -208,7 +208,7 @@ describe("file artifacts", () => {
     ).rejects.toThrow(ValidationError);
   });
 
-  test("at most 50 MB; a name is required", async () => {
+  test("at most 256 MB; a name is required", async () => {
     f = await setup();
     const big = new Uint8Array(ARTIFACT_LIMITS.fileBytes + 1);
     const error = await createFileArtifact(f.artifactDeps, person(), f.org.id, {

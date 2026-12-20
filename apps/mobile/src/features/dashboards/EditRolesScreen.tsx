@@ -41,11 +41,12 @@ export function EditRolesScreen() {
           <>
             <GroupedHeader
               hint={{
-                name: t("common.about", { label: t("dashboards.edit.roles") }),
+                name: t("common.about", { label: t("dashboards.edit.someRoles") }),
                 text: t("dashboards.edit.rolesNote"),
               }}
             >
-              {t("dashboards.edit.roles")}
+              {/* The web's "Or people with these roles" follows its other choices; alone here it opened on an "Or". */}
+              {t("dashboards.edit.someRoles")}
             </GroupedHeader>
             <GroupedList>
               {roles.map((r) => {
@@ -57,6 +58,7 @@ export function EditRolesScreen() {
                     label={r.name}
                     {...(sees ? {} : { sub: t("dashboards.edit.cantSee") })}
                     checked={pick.editRoleIds.includes(r.id)}
+                    many
                     faint={!sees}
                     disabled={!sees}
                     onPress={() => updateEditRoles(toggledEditRoles(pick.editRoleIds, r.id))}

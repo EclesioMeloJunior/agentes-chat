@@ -3,12 +3,12 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import type { ApiClient, Artifact } from "@agenteschat/client";
+import { type ApiClient, ApiError, type Artifact } from "@agenteschat/client";
 import { onlyItsConversation } from "@agenteschat/client/lib/drive";
 import { filePath, parseFileLink } from "@agenteschat/client/lib/message-links";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { ADA_ID, ATLAS_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, screen, settle } from "./render";
+import { moreItems, renderApp, screen, settle } from "./render";
 
 const copied: string[] = [];
 beforeAll(() => {
@@ -65,21 +65,26 @@ async function drive() {
   return { ...r, api, state, report, manual, minutes };
 }
 
-/** The Drive's details of a file, then its "…" › an item. */
+/** A Drive file in the viewer, then its name's menu › an item (Compartilhar first). */
 async function fromDetails(title: string, item: string) {
   await click(screen().getByRole("button", { name: title }));
   await settle(4);
   const panel = screen().getByRole("dialog", { name: title });
-  await pick(panel, /^Mais ações: /, item);
+  await pick(panel, title, item);
   await settle(3);
   return panel;
 }
 
-const shareDialog = (title: string) => screen().getByRole("dialog", { name: `Compartilhar ${title}` });
+const shareDialog = (title: string) => screen().getByRole("dialog", { name: `Compartilhar “${title}”` });
 const names = (dialog: HTMLElement) => [...dialog.querySelectorAll(".ac-access__name")].map((n) => n.textContent);
 const levelBox = (dialog: HTMLElement, name: string) =>
   within(dialog).getByRole("combobox", { name: `O que ${name} pode fazer` });
 const levelOf = (dialog: HTMLElement, name: string) => levelBox(dialog, name).textContent;
+/** A level shown to who may only look: its words, no list to open. */
+const levelWords = (dialog: HTMLElement, name: string) =>
+  [...dialog.querySelectorAll(".ac-access__row")]
+    .find((row) => row.querySelector(".ac-access__name")?.textContent === name)
+    ?.querySelector(".ac-access__level")?.textContent;
 const setAccessCalls = (state: ReturnType<typeof seedState>) =>
   state.calls.filter((c) => c.method === "artifacts.setAccess").map((c) => c.args.slice(1));
 
@@ -118,10 +123,136 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
     expect(levelOf(dialog, "Todos no workspace")).toBe("Sem acesso");
     expect(levelOf(dialog, "Agentes desta conversa")).toBe("Editar");
     expect(dialog.textContent).toContain("Quem não está nesta conversa não vai abrir o link.");
-    await click(within(dialog).getByRole("button", { name: "Copiar link" }));
+    await click(within(dialog).getByRole("button", { name: "Copiar link interno" }));
     await settle(2);
     expect(copied).toEqual([`http://localhost:3000${filePath(ORG_ID, report.id)}`]);
     expect(copied[0]).not.toContain("/api/");
+  });
+
+  test("the owner sees no public sharing action on the Drive or inside a folder", async () => {
+    const api = createFakeApi(seedState());
+    await api.artifacts.createFolder(ORG_ID, { name: "Relatórios", parentId: null });
+    await renderApp(`/org/${ORG_ID}/drive`, { api });
+    await settle(8);
+    const checkHeader = async (title: string) => {
+      const header = document.querySelector(".ac-pagehead") as HTMLElement;
+      expect(within(header).getByRole("heading", { name: title })).toBeTruthy();
+      expect(within(header).queryByRole("button", { name: "Compartilhar" })).toBeNull();
+      const actions = (await moreItems(header)).map((item) => item.name);
+      expect(actions).toContain("Lixeira");
+      expect(actions).not.toContain("Compartilhar");
+    };
+    await checkHeader("Drive");
+    await click(screen().getByRole("button", { name: "Relatórios" }));
+    await settle(6);
+    await checkHeader("Relatórios");
+  });
+
+  test("a file whose link could not be checked offers a retry without publishing", async () => {
+    const { api, state } = await drive();
+    const inspect = api.artifacts.inspectLink;
+    api.artifacts.inspectLink = async () => {
+      throw new ApiError(500, "internal", "Server fallback");
+    };
+    await fromDetails("Manual do time", "Compartilhar");
+    const dialog = within(shareDialog("Manual do time"));
+    const alert = dialog.getByRole("alert");
+    expect(alert.textContent).toContain("Não foi possível verificar o link");
+    expect(alert.textContent).not.toContain("Server fallback");
+    expect(dialog.queryByRole("button", { name: /Criar link/ })).toBeNull();
+    api.artifacts.inspectLink = inspect;
+    await click(within(alert).getByRole("button"));
+    await settle(4);
+    expect(dialog.queryByRole("alert")).toBeNull();
+    expect(state.calls.some((call) => call.method === "artifacts.publishLink")).toBe(false);
+  });
+
+  test("publishing and renewing use 24 hours and keep the same public viewer, separate from workspace access", async () => {
+    const { state, manual } = await drive();
+    await fromDetails("Manual do time", "Compartilhar");
+    const dialog = shareDialog("Manual do time");
+    const button = (name: string) => within(dialog).getByRole("button", { name });
+    expect(within(dialog).queryByRole("button", { name: "Copiar link público" })).toBeNull();
+    const lifetime = within(dialog).getByRole("switch", { name: "Sem expiração" });
+    expect(lifetime.getAttribute("aria-checked")).toBe("false");
+    expect(dialog.querySelector(".public-link [role=combobox]")).toBeNull();
+    await click(button("Criar link por 24 h"));
+    await settle(5);
+    expect(state.calls.find((c) => c.method === "artifacts.publishLink")?.args.at(-1)).toEqual({
+      artifactId: manual.id,
+      snapshot: "reviewed",
+      minutes: 1440,
+    });
+    await click(button("Copiar link público"));
+    expect(copied[0]).toMatch(/^https:\/\/example\.com\/api\/public-drive\/[A-Za-z0-9_-]{22}\/view$/);
+    expect(within(dialog).getByRole("status").textContent).toBe("Link público copiado");
+    const address = within(dialog).getByRole("textbox", { name: "Link público" });
+    expect(address).toHaveProperty("readOnly", true);
+    expect(address).toHaveProperty("value", copied[0]);
+    await click(button("Renovar por 24 h"));
+    await settle(4);
+    expect(state.calls.find((c) => c.method === "artifacts.changeLink")?.args.at(-1)).toBe(1440);
+    await click(lifetime);
+    await settle(4);
+    expect(state.calls.findLast((c) => c.method === "artifacts.changeLink")?.args.at(-1)).toBe("never");
+    expect(within(dialog).queryByRole("button", { name: /Renovar/ })).toBeNull();
+    expect(dialog.textContent).not.toContain("Expira em");
+    expect(address).toHaveProperty("value", copied[0]);
+    await click(lifetime);
+    await settle(4);
+    expect(state.calls.findLast((c) => c.method === "artifacts.changeLink")?.args.at(-1)).toBe(1440);
+    expect(dialog.textContent).toContain("Expira em");
+    expect(address).toHaveProperty("value", copied[0]);
+    await click(button("Revogar link"));
+    await settle(4);
+    expect(button("Criar link por 24 h")).toBeTruthy();
+    expect(setAccessCalls(state)).toHaveLength(0);
+  });
+
+  test("a link without expiration is opt-in, survives reopening Share, and revocation resets the default", async () => {
+    const { state } = await drive();
+    const viewer = await fromDetails("Manual do time", "Compartilhar");
+    const dialog = () => within(shareDialog("Manual do time"));
+    const lifetime = () => dialog().getByRole("switch", { name: "Sem expiração" });
+    await click(lifetime());
+    expect(state.calls.some((c) => c.method === "artifacts.publishLink")).toBe(false);
+    await click(dialog().getByRole("button", { name: "Criar link público" }));
+    await settle(5);
+    expect(state.calls.find((c) => c.method === "artifacts.publishLink")?.args.at(-1)).toMatchObject({
+      minutes: "never",
+    });
+    await click(dialog().getByRole("button", { name: "Cancelar" }));
+    await settle(3);
+    await pick(viewer, "Manual do time", "Compartilhar");
+    await settle(4);
+    expect(lifetime().getAttribute("aria-checked")).toBe("true");
+    expect(dialog().queryByRole("button", { name: /Renovar/ })).toBeNull();
+    await click(dialog().getByRole("button", { name: "Revogar link" }));
+    await settle(4);
+    expect(lifetime().getAttribute("aria-checked")).toBe("false");
+    expect(dialog().queryByRole("button", { name: "Copiar link público" })).toBeNull();
+  });
+
+  test("a refused clipboard selects the public URL for manual copying and never claims success", async () => {
+    await drive();
+    await fromDetails("Manual do time", "Compartilhar");
+    const dialog = within(shareDialog("Manual do time"));
+    await click(dialog.getByRole("button", { name: "Criar link por 24 h" }));
+    await settle(5);
+    const clipboard = navigator.clipboard;
+    try {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+      await click(dialog.getByRole("button", { name: "Copiar link público" }));
+      await settle(2);
+      const address = dialog.getByRole("textbox", { name: "Link público" }) as HTMLInputElement;
+      expect(document.activeElement).toBe(address);
+      expect(address.selectionStart).toBe(0);
+      expect(address.selectionEnd).toBe(address.value.length);
+      expect(document.body.textContent).toContain("Copie o link selecionado manualmente.");
+      expect(document.body.textContent).not.toContain("Link público copiado");
+    } finally {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
+    }
   });
 
   test("everyone views, João edits, one agent only views and the others nothing: Salvar keeps it", async () => {
@@ -154,7 +285,7 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
       ],
     ]);
     expect(screen().getByText("Acesso salvo.")).toBeTruthy();
-    expect(screen().queryByRole("dialog", { name: "Compartilhar Relatório de visitas" })).toBeNull();
+    expect(screen().queryByRole("dialog", { name: "Compartilhar “Relatório de visitas”" })).toBeNull();
   });
 
   test("Tirar takes a row out, and Cancelar keeps nothing", async () => {
@@ -229,7 +360,7 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
     cleanup();
     await renderApp(`/org/${ORG_ID}/drive`, { api });
     await settle(8);
-    await fromDetails("Manual do time", "Copiar link");
+    await fromDetails("Manual do time", "Copiar link interno");
     expect(copied).toEqual([]);
     expect(shareDialog("Manual do time").textContent).toContain("Só você abre este link.");
   });
@@ -275,38 +406,56 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
     await fromDetails("Plano de férias", "Compartilhar");
     const dialog = shareDialog("Plano de férias");
     expect(names(dialog)).toEqual(["João", "Todos no workspace", "Todos os agentes", "Walter (você)"]);
-    expect(levelOf(dialog, "Walter (você)")).toBe("Ver");
+    expect(levelWords(dialog, "Walter (você)")).toBe("Ver");
     expect(dialog.textContent).toContain("Só quem criou o arquivo e os administradores mudam quem vê.");
-    const boxes = within(dialog).getAllByRole("combobox");
-    expect(boxes.length).toBe(4);
-    expect(boxes.every((b) => b.hasAttribute("disabled"))).toBe(true);
+    expect(dialog.querySelectorAll(".ac-access__level").length).toBe(4);
+    expect(within(dialog).queryAllByRole("combobox")).toEqual([]);
     expect(within(dialog).queryByRole("button", { name: /^Tirar/ })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Salvar" })).toBeNull();
   });
 
   test("Copiar link of a file only its conversation sees opens the dialog; of an open one, copies the app's address", async () => {
     await drive();
-    await fromDetails("Relatório de visitas", "Copiar link");
+    await fromDetails("Relatório de visitas", "Copiar link interno");
     expect(copied).toEqual([]);
     expect(shareDialog("Relatório de visitas").textContent).toContain("não vai abrir o link");
     cleanup();
     const again = await drive();
-    await fromDetails("Manual do time", "Copiar link");
+    await fromDetails("Manual do time", "Copiar link interno");
     expect(copied).toEqual([`http://localhost:3000${filePath(ORG_ID, again.manual.id)}`]);
   });
 
-  test("the viewer's header has Compartilhar beside Baixar", async () => {
+  test("the viewer's name opens its menu, Compartilhar first; Baixar stays on the head", async () => {
     const { report } = await drive();
     await click(screen().getByRole("button", { name: "Relatório de visitas" }));
     await settle(6);
     const viewer = screen().getByRole("dialog", { name: "Relatório de visitas" });
-    const share = within(viewer).getByRole("button", { name: "Compartilhar" });
-    const download = within(viewer).getByRole("button", { name: "Baixar" });
-    expect(download.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await click(share);
+    expect(within(viewer).getByRole("button", { name: "Baixar" })).toBeTruthy();
+    expect(within(viewer).queryByRole("button", { name: "Compartilhar" })).toBeNull();
+    await pick(viewer, "Relatório de visitas", "Compartilhar");
     await settle(3);
     expect(shareDialog("Relatório de visitas")).toBeTruthy();
     expect(report.id).toBeTruthy();
+  });
+
+  test("opening and closing Share repeatedly keeps the same picture and a single comments panel", async () => {
+    const api = createFakeApi(seedState());
+    const name = "banner.png";
+    const picture = await api.artifacts.upload(ORG_ID, new File(["picture"], name, { type: "image/png" }));
+    await renderApp(`/org/${ORG_ID}/drive?artifact=${picture.id}`, { api });
+    await settle(8);
+    const viewer = screen().getByRole("dialog", { name });
+    const stage = viewer.querySelector(".izoom__stage");
+    expect(stage).toBeTruthy();
+    for (let i = 0; i < 3; i++) {
+      await pick(viewer, name, "Compartilhar");
+      await settle(3);
+      await click(within(shareDialog(name)).getByRole("button", { name: "Cancelar" }));
+      await settle(3);
+      expect(viewer.querySelectorAll(".izoom__stage")).toHaveLength(1);
+      expect(viewer.querySelector(".izoom__stage")).toBe(stage);
+      expect(viewer.querySelectorAll(".viewer-talk")).toHaveLength(1);
+    }
   });
 
   test("shared with me from a DM I'm not in: whose DM it is, no way into it, and the sharing isn't mine to change", async () => {
@@ -357,9 +506,10 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
     await settle(8);
     await click(screen().getByRole("button", { name: "Relatório de visitas" }));
     await settle(6);
-    // The file opens in the viewer; who sees it is in its "Compartilhar".
+    // The file opens in the viewer; who sees it is in its name's "Compartilhar".
     const panel = screen().getByRole("dialog", { name: "Relatório de visitas" });
-    await pick(panel, /^Mais ações: /, "Compartilhar");
+    await pick(panel, "Relatório de visitas", "Compartilhar");
+    await settle(3);
     const dialog = shareDialog("Relatório de visitas");
     expect(names(dialog)).toEqual([
       "A DM entre João e Atlas",
@@ -368,17 +518,13 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
       "Walter (você)",
     ]);
     expect(dialog.textContent).toContain("Só quem está na conversa muda quem vê.");
-    expect(
-      within(dialog)
-        .getAllByRole("combobox")
-        .every((b) => b.hasAttribute("disabled")),
-    ).toBe(true);
+    expect(within(dialog).queryAllByRole("combobox")).toEqual([]);
     // Who may only look closes it: Fechar is the footer's only button.
     const close = within(dialog).getAllByRole("button", { name: "Fechar" });
     await click(close[close.length - 1] as HTMLElement);
     await settle(2);
-    // Its "…" has no way into a DM I'm not in (neither mine with Atlas nor mine with João).
-    const more = within(panel).getByRole("button", { name: /^Mais ações: / });
+    // Its name's menu has no way into a DM I'm not in (neither mine with Atlas nor mine with João).
+    const more = within(panel).getByRole("button", { name: "Relatório de visitas" });
     more.focus();
     await act(async () => {
       fireEvent.keyDown(more, { key: "Enter" });
@@ -386,7 +532,7 @@ describe("Compartilhar (ADR 0157, 0202)", () => {
     });
     await act(() => new Promise((r) => setTimeout(r, 0)));
     const menu = screen().getByRole("menu");
-    expect(within(menu).queryByRole("menuitem", { name: "Compartilhar" })).toBeTruthy();
+    expect(within(menu).queryByRole("menuitem", { name: "Copiar link interno" })).toBeTruthy();
     expect(within(menu).queryByRole("menuitem", { name: "Abrir a conversa" })).toBeNull();
   });
 });

@@ -79,3 +79,10 @@ holds for all the agent's work when its giver decides the agent's approvals, so 
 what a computer brain keeps in its own files. Those rest on the prompt line. A preference kept "everywhere" from a DM
 still reads in that person's own runs in a channel, where everyone reads the reply, and in the memory list of who holds
 `review_memory`.
+
+## Addendum (2026-12-06): everyone who may read here
+
+"Everyone here" is read through `everyReaderSql` (`peopleAllIn`, the recent-work block): in a public channel that is
+the whole workspace, which may open it, so nothing from a DM or a private channel is repeated in a public channel of a
+workspace with more than one person; and an agent's code session counts here only when everyone here also reads it
+(ADR 0215 §19).

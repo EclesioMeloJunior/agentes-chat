@@ -126,7 +126,7 @@ describe("Pessoas", () => {
   test("the owner's ⋯: only what an admin does (roles, the password link, removing). Their own row: the roles", async () => {
     await open();
     // This server sends no email, so its owner also makes a member's new-password link.
-    const link = "Gerar link de senha novaPara quando a pessoa esqueceu a senha";
+    const link = "Gerar link de senha nova";
     expect(await menuOf(personRow("Bia"))).toEqual(["Mensagem direta", "Cargos", link, "Remover do workspace"]);
     expect(await menuOf(personRow(LONG_NAME))).toEqual(["Mensagem direta", "Cargos", link, "Remover do workspace"]);
     expect(await menuOf(personRow("Walter"))).toEqual(["Cargos"]);

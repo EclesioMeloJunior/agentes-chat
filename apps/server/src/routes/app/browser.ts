@@ -294,6 +294,9 @@ export function browserRoutes(deps: AppDeps) {
       const { orgId, agentId } = c.req.valid("param");
       const to = pageTarget(c.req.valid("json"));
       await openPageInControl(handoffDeps, deps.extras?.sandbox?.machines?.hub, c.get("user").id, orgId, agentId, to);
+      // A site the person typed: its icon is kept (ADR 0278 §9).
+      const typed = typeof to === "string" ? URL.parse(/^https?:\/\//i.test(to) ? to : `https://${to}`) : null;
+      if (typed) void deps.extras?.siteIcons?.name([typed.hostname]);
       return c.body(null, 204);
     },
   );

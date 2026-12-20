@@ -212,7 +212,7 @@ export function AndroidSetupScreen({ machineId }: { machineId?: string }) {
               {...fold("devOptions")}
               side={
                 shown("devOptions") ? (
-                  <>
+                  <View style={styles.pair}>
                     <Button
                       size="sm"
                       variant="secondary"
@@ -221,7 +221,7 @@ export function AndroidSetupScreen({ machineId }: { machineId?: string }) {
                       onPress={() => open("about")}
                     />
                     {mark("devOptions")}
-                  </>
+                  </View>
                 ) : undefined
               }
             >
@@ -234,7 +234,7 @@ export function AndroidSetupScreen({ machineId }: { machineId?: string }) {
               {...fold("usbDebugging")}
               side={
                 shown("usbDebugging") ? (
-                  <>
+                  <View style={styles.pair}>
                     <Button
                       size="sm"
                       variant="secondary"
@@ -243,7 +243,7 @@ export function AndroidSetupScreen({ machineId }: { machineId?: string }) {
                       onPress={() => open("usb")}
                     />
                     {mark("usbDebugging")}
-                  </>
+                  </View>
                 ) : undefined
               }
             />
@@ -294,6 +294,7 @@ export function AndroidSetupScreen({ machineId }: { machineId?: string }) {
                   size="sm"
                   variant="secondary"
                   icon="out"
+                  wide
                   label={t("mobile.devices.android.openDev")}
                   onPress={() => open("wifi")}
                 />
@@ -555,6 +556,8 @@ function AndroidDone({ phone: p, hostName }: { phone: PhoneDevice; hostName: str
 const styles = StyleSheet.create({
   block: { paddingHorizontal: 4, paddingTop: 16, gap: 12, alignItems: "flex-start" },
   links: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
+  // A step's two buttons stay side by side (a step's actions are a column).
+  pair: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   help: { marginTop: 8, gap: 6 },
   helpTitle: { fontWeight: "600" },
   helpItem: { gap: 4 },

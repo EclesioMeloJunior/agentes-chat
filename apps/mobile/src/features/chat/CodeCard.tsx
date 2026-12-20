@@ -24,10 +24,12 @@ import {
   useToast,
 } from "@/ui";
 import { router } from "@/ui/navigation";
+import { os } from "@/ui/Text";
+import { weightOn, weights } from "@/ui/type-scale";
 import { useColors } from "../shared/hooks";
 import { copyText, MONO } from "../shared/parts";
 import { CHAT_TEXT_MAX_SCALE, chatCodeOf } from "./logic";
-import { useRowLook } from "./look";
+import { useRowLook, useWordsCard } from "./look";
 import { useRowEnv } from "./row-env";
 
 /** Lines a card shows in the conversation; the rest open in full screen. */
@@ -104,14 +106,14 @@ function openFull(lang: string, text: string) {
  */
 export const CodeCard = memo(function CodeCard({ lang, text }: { lang: string; text: string }) {
   const { t } = useRowEnv();
-  const c = useColors();
   const formatted = useMemo(() => (isJsonLang(lang) ? formattedJson(text) : null), [lang, text]);
   const [raw, setRaw] = useState(false);
   const pretty = formatted !== null && !raw;
   const code = pretty ? formatted : text;
   const { shown, count } = useMemo(() => shownLines(code, lang), [code, lang]);
+  const frame = useWordsCard();
   return (
-    <View style={[styles.card, { backgroundColor: c.sunken, borderColor: c.line }]}>
+    <View style={[styles.card, { backgroundColor: frame.fill, borderColor: frame.edge }]}>
       <View style={styles.top}>
         <Text variant="label" tone="faint" style={styles.lang} numberOfLines={1}>
           {codeLabel(lang) || t("mobile.code.label")}
@@ -145,8 +147,11 @@ export const CodeCard = memo(function CodeCard({ lang, text }: { lang: string; t
   );
 });
 
-/** Full screen, in a card's head (a code card's, a table's). */
-export function FullScreenButton({ onPress }: { onPress: () => void }) {
+/**
+ * Full screen, in a card's head (a code card's, a table's, a chart's). `plate`: on a quiet round plate, for a head
+ * with no card around it (a table or chart lying flat on a message's words).
+ */
+export function FullScreenButton({ onPress, plate = false }: { onPress: () => void; plate?: boolean }) {
   const { t } = useRowEnv();
   const c = useColors();
   return (
@@ -155,8 +160,9 @@ export function FullScreenButton({ onPress }: { onPress: () => void }) {
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={t("mobile.code.fullScreen")}
-      hitSlop={6}
-      style={styles.tool}
+      // The system's finger target round its 32 points: 44 on iOS, Material's 48 on Android.
+      hitSlop={(TOUCH - TOOL_H) / 2}
+      style={[styles.tool, plate ? { backgroundColor: c.plate } : null]}
       contentStyle={styles.toolIn}
     >
       <Icon name="expand" size={18} color={c.muted} />
@@ -164,19 +170,24 @@ export function FullScreenButton({ onPress }: { onPress: () => void }) {
   );
 }
 
-/** A card's last row ("See all N lines", "See all N rows"): what it leaves out, opened in full screen. */
-export function CardMore({ label, onPress }: { label: string; onPress: () => void }) {
+/**
+ * A card's last row ("See all N lines", "See all N rows"): what it leaves out, opened in full screen. `flat`: the foot
+ * of a block lying flat on a message's words (a table), a little apart from its last row, said as an action (semibold,
+ * in ink, with a chevron).
+ */
+export function CardMore({ label, onPress, flat = false }: { label: string; onPress: () => void; flat?: boolean }) {
   const c = useColors();
   return (
     <PressScale
       onPress={onPress}
       accessibilityRole="button"
-      style={[styles.more, { borderTopColor: c.line }]}
-      contentStyle={[styles.center, styles.moreIn]}
+      style={[styles.more, flat && styles.moreFlat, { borderTopColor: flat ? c.line2 : c.line }]}
+      contentStyle={[styles.center, styles.moreIn, flat && styles.moreAction]}
     >
-      <Text variant="footnote" tone="muted">
+      <Text variant={flat ? "subhead" : "footnote"} tone={flat ? "ink" : "muted"} style={flat && styles.strong}>
         {label}
       </Text>
+      {flat ? <Icon name="right" size={14} color={c.faint} /> : null}
     </PressScale>
   );
 }
@@ -287,7 +298,8 @@ export function CopyButton({ text, plate = false, label }: { text: string; plate
       onPress={copy}
       accessibilityRole="button"
       accessibilityLabel={done ? t("mobile.code.copied") : (label ?? t("mobile.code.copy"))}
-      hitSlop={6}
+      // The system's finger target round its 32 points: 44 on iOS, Material's 48 on Android.
+      hitSlop={(TOUCH - TOOL_H) / 2}
       style={[styles.tool, done ? styles.toolDone : null, plate ? { backgroundColor: c.plate } : null]}
       contentStyle={styles.toolIn}
     >
@@ -380,8 +392,8 @@ const styles = StyleSheet.create({
   lang: { flex: 1 },
   // Round while it holds the icon alone (its least width centers it), a pill once "Copied" shows.
   tool: {
-    height: 32,
-    minWidth: 32,
+    height: TOOL_H,
+    minWidth: TOOL_H,
     paddingHorizontal: 6,
     borderRadius: 16,
   },
@@ -392,6 +404,10 @@ const styles = StyleSheet.create({
   // "Ver as N linhas": the card's last row, as tall as a finger's target.
   more: { borderTopWidth: StyleSheet.hairlineWidth },
   moreIn: { minHeight: TOUCH },
+  moreFlat: { marginTop: 4 },
+  moreAction: { flexDirection: "row", gap: 4 },
+  // Semibold on iOS, Material's medium on Android (which has no semibold).
+  strong: { fontWeight: weightOn(os, weights.semibold) },
   mono: { fontFamily: MONO, fontSize: 13, lineHeight: 20 },
   wrap: { flexShrink: 1 },
   italic: { fontStyle: "italic" },

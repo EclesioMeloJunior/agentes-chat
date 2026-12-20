@@ -205,22 +205,28 @@ export function ReplyChips({ message: m }: { message: Message }) {
  * its face, name and role on one line, what it does, its channel and "Ajustar" under them at the card's width.
  * `reviewer`: the right hand's name, which keeps the weekly check (the onboarding has no workspace open to read it from).
  * `personal` (ADR 0159): each agent is someone to talk to, not a place, so its channel shows only in a team's workspace
- * and when it has one.
+ * and when it has one. `folded` (the card): the agents at a glance, the routines, the skills and what waits under
+ * "Ver detalhes", as on the web.
  */
 export function TeamRows({
   plan,
   reviewer,
   personal = false,
   onAdjust,
+  folded = false,
 }: {
   plan: TeamPlan;
   reviewer: string;
   personal?: boolean;
   onAdjust?: (a: TeamAgentDraft) => void;
+  folded?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const c = useColors();
+  const [open, setOpen] = useState(false);
   const channelOf = (a: TeamAgentDraft) => (personal ? "" : a.channel);
+  const more = teamRoutines(plan).length > 0 || plan.skills.length > 0 || Boolean(plan.approvals);
+  const shown = !folded || open;
   return (
     <View style={styles.rows}>
       {plan.agents.map((a, i) => (
@@ -262,7 +268,12 @@ export function TeamRows({
           </MediaRow>
         </View>
       ))}
-      {teamRoutines(plan).length > 0 ? (
+      {folded && more ? (
+        <View style={styles.moreRow}>
+          <Button variant="text" size="sm" muted label={t("approval.seeDetails")} onPress={() => setOpen((o) => !o)} />
+        </View>
+      ) : null}
+      {shown && teamRoutines(plan).length > 0 ? (
         <View style={styles.section}>
           <Text variant="footnote" tone="muted" style={styles.bold}>
             {t("teamPlan.card.routines")}
@@ -283,7 +294,7 @@ export function TeamRows({
           ))}
         </View>
       ) : null}
-      {plan.skills.length > 0 ? (
+      {shown && plan.skills.length > 0 ? (
         <View style={styles.section}>
           <Text variant="footnote" tone="muted" style={styles.bold}>
             {t("teamPlan.card.skills")}
@@ -301,7 +312,7 @@ export function TeamRows({
           ))}
         </View>
       ) : null}
-      {plan.approvals ? (
+      {shown && plan.approvals ? (
         <View style={[styles.line, styles.note]}>
           <LineIcon name="shield" size={15} color={c.muted} variant="small" />
           <Text variant="small" style={styles.fill}>
@@ -382,7 +393,7 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
           time: decidedAt,
           actions: teamUndoable(card, { userId: meId ?? "", admin: managesTeam }) ? (
             <Button
-              variant="ghost"
+              variant="text"
               size="card"
               label={t("agentActions.undo")}
               loading={team.undo.isPending}
@@ -438,6 +449,7 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
               onAdjust={
                 decides ? (agent) => openTeamAdjust({ channelId: m.channelId, messageId: m.id, agent }) : undefined
               }
+              folded
             />
             {open && card.error ? (
               <Text variant="small" tone="danger" accessibilityRole="alert">
@@ -448,9 +460,6 @@ function TeamCardView({ message: m, card }: { message: Message; card: TeamPropos
         }
         foot={
           <AskFoot>
-            <Text variant="caption" tone="muted">
-              {countsText(t, plan, personal)}
-            </Text>
             {decides ? (
               <Button
                 variant="primary"
@@ -736,6 +745,8 @@ const styles = StyleSheet.create({
   // Under the agent's words, at the row's width.
   agentFoot: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   section: { gap: 6, marginTop: 4 },
+  // "Ver detalhes" at its words' width, on the rows' start.
+  moreRow: { flexDirection: "row" },
   // An icon on the first line of its words, as the conversation's event lines.
   line: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
   note: { marginTop: 4 },

@@ -1,6 +1,7 @@
 import { useApi, useFileFonts, useLivePeers, useLiveSelector, useRetryImages } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
+import { CLICK_SLOP } from "@agenteschat/client/lib/zoom";
 import { type FontWeight, groupMembersOf, LOCAL, outermostGroup } from "@agenteschat/live";
 import type { Peer, PeerUser } from "@agenteschat/live/awareness";
 import {
@@ -32,7 +33,7 @@ import {
   union,
   updateShape,
 } from "@agenteschat/live/canvas";
-import { DetailsDialog, EmptyState, isApple, transferFiles } from "@agenteschat/ui";
+import { Button, DetailsDialog, EmptyState, isApple, PHONE_QUERY, transferFiles, useMatchMedia } from "@agenteschat/ui";
 import {
   type ClipboardEvent,
   type CSSProperties,
@@ -168,8 +169,6 @@ export function CanvasSkeleton() {
   );
 }
 
-/** A press that moves less than this (screen pixels) is a click. */
-const CLICK_SLOP = 4;
 /** Snapping reaches this far (screen pixels). */
 const SNAP_PX = 6;
 /** The arrows nudge this far (world units); with Shift, ten times as far. */
@@ -301,6 +300,7 @@ function CanvasEditor({
   const peers = useLivePeers(room);
   const bg = useLiveSelector(room, canvasBackground) ?? "dots";
   const fileAgent = useFileAgentHere();
+  const phone = useMatchMedia(PHONE_QUERY);
   const retry = useRetryImages(orgId, fileId);
   // Who adds what this person draws (ADR 0196 §6): the app's own edits carry no author, so each new shape says it.
   const { me: account } = useOrg();
@@ -2371,30 +2371,22 @@ function CanvasEditor({
               )}
               {empty && (
                 <div className="cnv__empty">
+                  {/* The dock under it holds the picture and the agent to ask: on a phone they sit past its edge, so
+                      they show here too. */}
                   <EmptyState
                     size="panel"
                     title={t("live.canvas.empty.title")}
                     actions={
-                      readOnly ? undefined : (
+                      phone &&
+                      !readOnly && (
                         <>
-                          <button
-                            type="button"
-                            className="ac-btn ac-btn--sm"
-                            onClick={() => createAt("note", viewCenter())}
-                          >
-                            {t("live.canvas.empty.note")}
-                          </button>
-                          <button
-                            type="button"
-                            className="ac-btn ac-btn--sm"
-                            onClick={() => fileInput.current?.click()}
-                          >
-                            {t("live.canvas.empty.upload")}
-                          </button>
+                          <Button size="sm" icon="image" onClick={() => fileInput.current?.click()}>
+                            {t("live.canvas.tools.image")}
+                          </Button>
                           {onAsk && fileAgent && (
-                            <button type="button" className="ac-btn ac-btn--agent ac-btn--sm" onClick={() => onAsk()}>
+                            <Button size="sm" variant="agent" onClick={() => onAsk()}>
                               {t("live.conversation.ask", agentGrammar(fileAgent.name))}
-                            </button>
+                            </Button>
                           )}
                         </>
                       )

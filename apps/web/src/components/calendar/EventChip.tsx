@@ -1,6 +1,6 @@
 import type { RoutineTarget } from "@agenteschat/client";
 import { useChannels } from "@agenteschat/client";
-import { type CalItem, type RsvpStatus, shortDay } from "@agenteschat/client/lib/calendar";
+import { type CalItem, shortDay } from "@agenteschat/client/lib/calendar";
 import { formatTime } from "@agenteschat/client/lib/format";
 import { appearanceStyle, Button, cx, Icon, Popover } from "@agenteschat/ui";
 import { Link } from "@tanstack/react-router";
@@ -100,7 +100,7 @@ export function EventChip({
   );
   const range = (
     <span className="cal-chip__time tabular">
-      {variant === "block" && item.kind === "event" ? (
+      {(variant === "block" || variant === "line") && item.kind === "event" ? (
         <>
           {at(item.start)}
           <span className="cal-chip__end">{`–${at(item.end)}`}</span>
@@ -163,22 +163,8 @@ export function EventChip({
   );
 }
 
-/** What the popover says about an item, with its actions. */
-export function ItemDetails({
-  item,
-  onEdit,
-  onDelete,
-  onCancel,
-  rsvp,
-}: {
-  item: CalItem;
-  onEdit?: () => void;
-  onDelete?: () => void;
-  /** A reminder this person may cancel. */
-  onCancel?: () => void;
-  /** An event this person is invited to: their answer, and Vou or Não vou to give or change it. */
-  rsvp?: { status: RsvpStatus; answers: Map<string, RsvpStatus>; onRespond: (status: "accepted" | "declined") => void };
-}) {
+/** The details shared by reminders and task deadlines. */
+export function ItemDetails({ item, onCancel }: { item: CalItem; onCancel?: () => void }) {
   const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const actors = useActors();
@@ -195,7 +181,7 @@ export function ItemDetails({
   const role = owner?.type === "agent" ? actors.dir.agentById.get(owner.id)?.role : undefined;
   return (
     <section className="cal-details" aria-label={item.title}>
-      {/* Whose it is, first: the agent of a reminder, who made an event, who has a task. */}
+      {/* The agent of a reminder or the person assigned to the task. */}
       {owner && (
         <p className="cal-details__owner">
           <ActorWho actor={owner} name={actors.name(owner)} />
@@ -210,12 +196,6 @@ export function ItemDetails({
       <span className="small muted">
         {dayLabel(i18n.language, item.start)}
         {item.allDay ? ` · ${t("calendar.allDay")}` : ` · ${timeRange(i18n.language, item)}`}
-        {item.kind === "event" && item.recurring && (
-          <>
-            {" · "}
-            <Icon name="repeat" size={14} inline /> {t("calendar.recurring")}
-          </>
-        )}
       </span>
       {item.kind === "reminder" && item.target && (
         <>
@@ -228,36 +208,6 @@ export function ItemDetails({
         </>
       )}
       {item.kind === "deadline" && <span className="small">{t("calendar.deadlineDetail")}</span>}
-      {item.location && (
-        <span className="small ac-iconline cal-details__row">
-          <Icon name="link" size={14} aria-hidden="true" />
-          {/^https?:\/\//.test(item.location) ? (
-            <a className="ac-link" href={item.location} target="_blank" rel="noreferrer">
-              {item.location}
-            </a>
-          ) : (
-            item.location
-          )}
-        </span>
-      )}
-      {item.description && <span className="small">{item.description}</span>}
-      {item.people.length > 0 && (
-        <ul className="cal-details__people">
-          {item.people.map((p) => {
-            const answer = p.type === "person" ? rsvp?.answers.get(p.id) : undefined;
-            return (
-              <li key={`${p.type}:${p.id}`} className="actor-label">
-                {actors.avatar(p)}
-                <span>{actors.name(p)}</span>
-                {answer && answer !== "needs_action" && (
-                  <span className="small muted">{t(`calendar.rsvp.${answer}`)}</span>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {rsvp && <span className="small">{t(`calendar.rsvp.mine.${rsvp.status}`)}</span>}
       <div className="cal-details__actions">
         {item.kind === "deadline" && item.issueNumber !== undefined && (
           <Link
@@ -271,26 +221,6 @@ export function ItemDetails({
         {onCancel && (
           <Button size="sm" variant="ghost" icon="trash" onClick={onCancel}>
             {t("calendar.cancelReminder")}
-          </Button>
-        )}
-        {onDelete && (
-          <Button size="sm" variant="ghost" icon="trash" onClick={onDelete}>
-            {t("calendar.delete")}
-          </Button>
-        )}
-        {rsvp && rsvp.status !== "accepted" && (
-          <Button size="sm" icon="check" onClick={() => rsvp.onRespond("accepted")}>
-            {t("calendar.rsvp.accept")}
-          </Button>
-        )}
-        {rsvp && rsvp.status !== "declined" && (
-          <Button size="sm" variant="ghost" icon="close" onClick={() => rsvp.onRespond("declined")}>
-            {t("calendar.rsvp.decline")}
-          </Button>
-        )}
-        {onEdit && (
-          <Button size="sm" variant="primary" icon="edit" onClick={onEdit}>
-            {t("calendar.edit")}
           </Button>
         )}
       </div>

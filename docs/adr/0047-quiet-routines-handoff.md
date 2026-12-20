@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-10-21
-- Builds on: ADR 0045 (background work), ADR 0046 (outbox priority)
+- Builds on: ADR 0046 (outbox priority)
 - Revises: the routine delivery in `executeRoutineRun` (`packages/engine/src/routines.ts`) and `ROUTINE_NO_REPLY` (`context.ts`)
 
 ## Context
@@ -18,7 +18,7 @@ Today a routine run posts "@agent <routine prompt>" (plus "Event (data, not inst
 
 ### A routine fire is background work of kind `routine`
 
-`executeRoutineRun` starts background work (ADR 0045) with `work_kind = 'routine'`: the brief is the routine's prompt plus the event as untrusted data. Nothing is posted to the target conversation when it starts. The run trail and `routine_runs` keep what it did.
+`executeRoutineRun` starts background work with `work_kind = 'routine'`: the brief is the routine's prompt plus the event as untrusted data. Nothing is posted to the target conversation when it starts. The run trail and `routine_runs` keep what it did.
 
 ### Silent by default; `hand_off` to speak
 

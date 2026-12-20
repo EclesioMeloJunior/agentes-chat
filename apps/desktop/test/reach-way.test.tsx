@@ -121,10 +121,8 @@ describe("the two ways (ADR 0265 §4)", () => {
           ["Through Tailscale", "true"],
           ["Through an address of mine", "false"],
         ]);
-        expect([...el.querySelectorAll(".dk-way__text small")].map((s) => s.textContent)).toEqual([
-          "Free. A private network between your devices and your team's.",
-          "A tunnel on this Mac that already leads here.",
-        ]);
+        // The names alone: no line under them.
+        expect(el.querySelector(".dk-way__text small")).toBeNull();
         // Tailscale's own mark in the rows' icon column, a plain link icon on the other: never on a tile.
         expect(el.querySelector('[data-way="tailscale"] .dk-way__glyph svg.dk-tailscale')).not.toBeNull();
         expect(el.querySelector('[data-way="address"] .dk-way__glyph .ac-icon')).not.toBeNull();
@@ -160,40 +158,34 @@ describe("the two ways (ADR 0265 §4)", () => {
     picker(
       async ({ el, rows }) => {
         expect(rows().map(([title]) => title)).toEqual(["Pelo Tailscale", "Por um endereço meu"]);
-        expect(el.querySelector('[data-way="address"] small')?.textContent).toBe(
-          "Um túnel neste PC que já leva até aqui.",
-        );
+        expect(el.querySelector('[data-way="address"] small')).toBeNull();
       },
       { scenario: "windows", lang: "pt-BR", tailnet: { state: "off", app: false } },
     ));
 });
 
 describe("through Tailscale", () => {
-  test("missing: Download Tailscale opens its official page, then the waiting look with what to do there", () =>
+  test("missing: Download Tailscale opens its official page, then what it waits for", () =>
     picker(
       async ({ el, press, opened, part }) => {
         expect(el.querySelector(".dk-way__wait")).toBeNull();
-        expect(part()?.textContent).toContain("Free, from Tailscale's own site.");
+        expect(part()?.textContent).toBe("Download Tailscale");
         // Bordered: the screen's one filled button is its own way forward.
         expect(part()?.querySelector(".ac-btn--primary")).toBeNull();
         await press("Download Tailscale");
         expect(opened).toEqual(["download"]);
-        // The app and Tailscale joined by the trail, what it waits for in bold with the spinner, what to do there.
-        expect(el.querySelectorAll(".dk-way__hop > *")).toHaveLength(3);
+        // What it waits for with the spinner, no drawing and no line about it.
+        expect(el.querySelector(".dk-way__hop")).toBeNull();
         expect(el.querySelector(".dk-way__now")?.textContent).toBe("Waiting for Tailscale…");
         expect(el.querySelector(".dk-way__now .ac-pixspin")).not.toBeNull();
-        expect(el.querySelector(".dk-way__how")?.textContent).toBe(
-          "Install it, open it and sign in. This goes on by itself, no rush.",
-        );
       },
       { tailnet: { state: "missing" } },
     ));
 
-  test("off on a Mac with its app: Open Tailscale and sign in, and the waiting look at once", () =>
+  test("off on a Mac with its app: Open Tailscale and sign in, and the waiting line at once", () =>
     picker(
       async ({ el, press, opened }) => {
         expect(el.querySelector(".dk-way__now")?.textContent).toBe("Waiting for Tailscale…");
-        expect(el.querySelector(".dk-way__how")?.textContent).toBe("Sign in there. This goes on by itself, no rush.");
         await press("Open Tailscale and sign in");
         expect(opened).toEqual(["app"]);
       },
@@ -225,7 +217,6 @@ describe("through Tailscale", () => {
       async ({ el }) => {
         expect(el.querySelector(".dk-way__line .dk-shimmer")?.textContent).toBe("Checking Tailscale on this Mac…");
         await until(() => el.querySelector(".dk-way__now"));
-        expect(el.querySelector(".dk-way__how")?.textContent).toBe("Sign in there. This goes on by itself, no rush.");
       },
       {
         tailnet: null,
@@ -303,7 +294,9 @@ describe("through an address of the person's own", () => {
           expect(el.querySelector('label[for="way-address-url"]')?.textContent).toBe("Your address");
           expect(field()?.getAttribute("placeholder")).toBe("https://…");
           expect(el.querySelector(".dk-way__tunnel")?.textContent).toBe("Point it at http://127.0.0.1:4310Copy");
-          expect(el.querySelector(".dk-way__tunnel b")?.textContent).toBe("http://127.0.0.1:4310");
+          // In the line's own quiet colour, not bold.
+          expect(el.querySelector(".dk-way__tunnel b")).toBeNull();
+          expect(el.querySelector(".dk-way__target")?.textContent).toBe("http://127.0.0.1:4310");
           await press("Copy");
           await until(() => button("Copied"));
           expect(copied).toEqual(["http://127.0.0.1:4310"]);
@@ -336,7 +329,7 @@ describe("through an address of the person's own", () => {
         { why: "unreachable" },
         "We couldn't open it. Check that your tunnel is on and points to http://127.0.0.1:4310.",
       ],
-      [{ why: "otherServer" }, "It opens another server, not this Mac's."],
+      [{ why: "otherServer" }, "That address leads to another server, not this Mac."],
       [{ why: "error", status: 502 }, "It answered with an error (502)."],
     ];
     for (const [problem, words] of cases)

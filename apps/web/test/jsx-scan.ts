@@ -4,7 +4,12 @@
  * a ratchet only needs to read the same way every time.
  */
 export function jsxProps(source: string, tag: string): string[] {
-  const out: string[] = [];
+  return jsxTags(source, tag).map((t) => t.props);
+}
+
+/** Each `<Tag …>` with where it starts in the source, and its props as `jsxProps` reads them. */
+export function jsxTags(source: string, tag: string) {
+  const out: { index: number; props: string }[] = [];
   const open = new RegExp(`<${tag}(?=[\\s/>])`, "g");
   for (const m of source.matchAll(open)) {
     let depth = 0;
@@ -15,7 +20,7 @@ export function jsxProps(source: string, tag: string): string[] {
       else if (c === "}") depth--;
       else if (c === ">" && depth === 0) break;
     }
-    out.push(source.slice(m.index + m[0].length, i));
+    out.push({ index: m.index, props: source.slice(m.index + m[0].length, i) });
   }
   return out;
 }

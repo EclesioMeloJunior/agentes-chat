@@ -206,7 +206,6 @@ export function RolePeople({
                     gives && (
                       <Button
                         size="sm"
-                        variant="ghost"
                         disabled={set.isPending && set.variables?.userId === p.userId}
                         aria-label={t("rolesPage.removeOf", { person: p.name, name })}
                         onClick={() => (mine ? setSelf(true) : take(p))}

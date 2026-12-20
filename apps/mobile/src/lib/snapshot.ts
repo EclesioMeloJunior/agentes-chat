@@ -1,4 +1,4 @@
-import { readSnapshot, type SavedSnapshot, type SnapshotStorage } from "@agenteschat/client";
+import { readSnapshot, type SavedSnapshot, type SnapshotController, type SnapshotStorage } from "@agenteschat/client";
 import { File, Paths } from "expo-file-system";
 import { afterLaunch } from "./after-launch";
 import { perServer, placeKey, signedInServers } from "./server";
@@ -11,6 +11,29 @@ import { readCached, writeCached } from "./storage";
  * system may clear it (the app then loads from the server).
  */
 const nameFor = (place: string) => perServer("chats-snapshot", place);
+const chatNameFor = (place: string, chat: string) => perServer(`chat-snap:${chat}`, place);
+
+/** Active place's snapshot controller: lets tap/open paths hydrate a tier-2 chat synchronously before a push. */
+let activeSnapshot: SnapshotController | null = null;
+
+/** Binds the active place's snapshot controller (called when `AppProviders` sets up its place scope). */
+export function setActiveSnapshot(snapshot: SnapshotController | null): void {
+  activeSnapshot = snapshot;
+}
+
+/**
+ * Synchronously hydrates one chat's tier-2 snapshot (messages, threads, consultations, roster, cards) into the active
+ * QueryClient in <1 ms. No-op when already hydrated, absent, or loaded from the server.
+ */
+export function hydrateSavedChat(orgId: string | null | undefined, channelId: string | null | undefined): boolean {
+  if (!orgId || !channelId || !activeSnapshot) return false;
+  return activeSnapshot.hydrateChat(orgId, channelId);
+}
+
+/** Chat keys (`<orgId>/<channelId>`) persisted in tier-2 storage for the active place, most recent first. */
+export function storedSnapshotChats(): string[] {
+  return activeSnapshot ? activeSnapshot.storedChats() : [];
+}
 
 /** Where earlier versions kept it: a file in the cache folder. */
 const oldFile = (place: string) => new File(Paths.cache, `${nameFor(place)}.json`);
@@ -98,13 +121,13 @@ export function savedSnapshotFor(place: string): SavedSnapshot | null {
   return readFor(place, readCached(nameFor(place)));
 }
 
-/** Whether the launch found a snapshot to draw from (for the splash: the home can show at once). */
-export const snapshotFound = (): boolean => boot.stats.hit;
-
 /** The launch's snapshot read, for the vitals. */
 export const snapshotStats = (): SnapshotStats => ({ ...boot.stats });
 
-/** A place's snapshot store for `createSnapshot`: synchronous reads, and writes that only ever replace it whole. */
+/**
+ * A place's snapshot store for `createSnapshot`: lightweight shell key for cold start + per-chat tier-2 keys so
+ * opening any recent conversation hydrates synchronously on demand without paying JSON.parse on launch.
+ */
 export const snapshotStoreFor = (server: string): SnapshotStorage => ({
   readNow: () => readCached(nameFor(server)),
   read: async () => readCached(nameFor(server)),
@@ -112,5 +135,10 @@ export const snapshotStoreFor = (server: string): SnapshotStorage => ({
   remove: async () => {
     writeCached(nameFor(server), null);
     dropOldFile(server);
+  },
+  chats: {
+    readNow: (chat) => readCached(chatNameFor(server, chat)),
+    write: async (chat, value) => writeCached(chatNameFor(server, chat), value),
+    remove: async (chat) => writeCached(chatNameFor(server, chat), null),
   },
 });

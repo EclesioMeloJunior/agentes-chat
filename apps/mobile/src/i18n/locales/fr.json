@@ -6,7 +6,10 @@
     "continue": "Continuer",
     "done": "OK",
     "retry": "Réessayer",
+    "loadFailed": "Impossible de charger. Vérifiez votre connexion.",
     "openSettings": "Ouvrir les Réglages",
+    "loadFailedTitle": "Impossible de charger",
+    "loadFailedHint": "Vérifiez votre connexion.",
     "loading": "Chargement",
     "or": "ou"
   },
@@ -14,7 +17,8 @@
     "skyLabel": "Ciel avec des agents",
     "social": {
       "failed": "Connexion impossible pour le moment. Réessayez.",
-      "unfinished": "La connexion n'a pas abouti. Réessayez ou utilisez votre e-mail."
+      "unfinished": "La connexion n'a pas abouti. Réessayez ou utilisez votre e-mail.",
+      "scanLead": "Sur un ordinateur où vous êtes connecté, cliquez sur votre nom et choisissez Ouvrir sur un autre appareil › Téléphone."
     },
     "errors": {
       "network": "Pas de connexion. Vérifiez votre accès à Internet et réessayez.",
@@ -23,8 +27,16 @@
     },
     "flow": {
       "email": "Quel est votre e-mail ?",
-      "emailLead": "Pour vous connecter ou créer votre compte.",
-      "signUp": "Enchanté. Comment l'équipe vous appelle-t-elle ?"
+      "ownerElsewhere": "Vous avez installé ce serveur sur votre ordinateur ? Là-bas, cliquez sur votre nom, choisissez Ouvrir sur un autre appareil › Téléphone, puis scannez le code.",
+      "noPasswordScan": "Sur un ordinateur où vous êtes connecté, cliquez sur votre nom, choisissez Ouvrir sur un autre appareil › Téléphone, puis scannez le code.",
+      "emailUp": "Créez votre compte",
+      "emailUpLead": "Commencez par votre e-mail.",
+      "signUp": "Comment l'équipe vous appelle-t-elle ?"
+    },
+    "cover": {
+      "title": "Travaillez avec des agents",
+      "lead": "Des personnes et des agents d'IA qui travaillent ensemble.",
+      "email": "Se connecter avec l'e-mail"
     },
     "server": {
       "line": "Serveur : {{host}} ·",
@@ -37,13 +49,15 @@
       "checking": "Vérification…",
       "scan": "Scanner un QR code",
       "backTo": "Revenir à {{host}}",
-      "footChange": "Changer",
-      "footChoose": "Serveur et langue",
-      "footServer": "Un autre serveur",
-      "footLanguage": "Langue",
       "footCloud": "Connexion à agentes.chat Cloud",
       "footOn": "Connexion à {{host}}",
-      "footSwitch": "Changer",
+      "menuCloud": "agentes.chat",
+      "menuTitle": "Où se trouve votre espace de travail ?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Mon serveur",
+      "menuOwnSub": "Saisissez son adresse",
+      "menuGet": "Héberger votre propre serveur",
+      "menuGetSub": "Sur votre ordinateur ou sur un serveur",
       "now": "Maintenant sur {{host}}",
       "invalid": "Vérifiez l'adresse, du type agentes.example.com.",
       "unreachable": "Impossible de joindre {{host}}. Vérifiez l'adresse et votre connexion, puis réessayez.",
@@ -80,13 +94,12 @@
       "cameraTitle": "Utiliser l'appareil photo",
       "cameraText": "Il sert uniquement à lire le QR code.",
       "allow": "Autoriser l'appareil photo",
-      "settings": "Ouvrir les Réglages"
+      "settings": "Ouvrir les Réglages",
+      "deniedTitle": "L'appareil photo est désactivé pour cette app.",
+      "deniedText": "Activez-le dans les Réglages pour lire le code."
     }
   },
   "org": {
-    "noneTitle": "Vous ne faites encore partie d'aucun espace de travail",
-    "noneSubtitle": "Demandez une invitation à quelqu'un de votre équipe ou créez l'espace de travail sur le site.",
-    "openSite": "Ouvrir le site",
     "signOut": "Se déconnecter"
   },
   "account": {
@@ -108,7 +121,6 @@
     },
     "ask": {
       "title": "Sachez quand un agent a besoin de vous",
-      "text": "Ils travaillent pendant que vous faites autre chose. On vous prévient quand ils ont besoin de votre accord, terminent ce que vous avez demandé ou vous appellent.",
       "on": "Activer les notifications",
       "later": "Plus tard",
       "done": "Notifications activées",
@@ -138,7 +150,6 @@
     "person": "{{name}}",
     "loading": "Chargement",
     "grabber": "Faire glisser vers le bas pour fermer",
-    "closeSheet": "Fermer",
     "send": "Envoyer",
     "attach": "Joindre et plus",
     "hold": "Maintenir pour confirmer",

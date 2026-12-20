@@ -4,12 +4,12 @@ import * as WebBrowser from "expo-web-browser";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Button, InfoHint, Text } from "@/ui";
+import { Button, GroupedFooter, GroupedHeader, GroupedList, GroupedRow } from "@/ui";
 import { useOrgId } from "../shared/hooks";
 
 /**
  * The organizations GitHub lets us reach, on Reconectar: its sign-in asks about them only the first time, so more of
- * them are granted on its own page. Back from there, this says what changed.
+ * them are granted on its own page (how, behind the header's ⓘ). Back from there, this says what changed.
  */
 export function GithubOrgs() {
   const { t } = useTranslation();
@@ -19,42 +19,42 @@ export function GithubOrgs() {
   const orgs = access.data?.orgs ?? null;
   const manageUrl = access.data?.manageUrl;
   const change = before && orgs && !access.isFetching ? orgAccessChange(t, before, orgs) : null;
+  const title = t("connectFlow.githubOrgs.title");
   return (
-    <View style={styles.box}>
-      <Text variant="footnote" tone="faint">
-        {t("connectFlow.githubOrgs.title")}
-      </Text>
+    <>
+      <GroupedHeader
+        {...(manageUrl
+          ? { hint: { name: t("common.about", { label: title }), text: t("connectFlow.githubOrgs.lead") } }
+          : {})}
+      >
+        {title}
+      </GroupedHeader>
       {access.isPending ? null : (
-        <Text variant="small">
-          {orgs === null
-            ? t("connectFlow.githubOrgs.failed")
-            : orgs.length > 0
-              ? orgs.join(", ")
-              : t("connectFlow.githubOrgs.none")}
-        </Text>
+        <GroupedList>
+          <GroupedRow
+            label={
+              orgs === null
+                ? t("connectFlow.githubOrgs.failed")
+                : orgs.length > 0
+                  ? orgs.join(", ")
+                  : t("connectFlow.githubOrgs.none")
+            }
+            labelLines={0}
+            {...(orgs === null
+              ? {
+                  action: { label: t("common.retry"), onPress: () => void access.refetch() },
+                  disabled: access.isFetching,
+                }
+              : {})}
+          />
+        </GroupedList>
       )}
-      {!access.isPending && orgs === null ? (
-        <Button
-          variant="secondary"
-          label={t("common.retry")}
-          disabled={access.isFetching}
-          onPress={() => void access.refetch()}
-        />
-      ) : null}
-      {change ? <Text variant="small">{change}</Text> : null}
+      {change ? <GroupedFooter>{change}</GroupedFooter> : null}
       {manageUrl ? (
-        <>
-          <InfoHint
-            name={t("common.about", { label: t("connectFlow.githubOrgs.title") })}
-            text={t("connectFlow.githubOrgs.lead")}
-            variant="small"
-          >
-            <Text variant="small" tone="muted">
-              {t("connectFlow.githubOrgs.short")}
-            </Text>
-          </InfoHint>
+        <View style={styles.open}>
           <Button
             variant="secondary"
+            wide
             label={t("connectFlow.githubOrgs.open")}
             onPress={async () => {
               if (orgs) setBefore(orgs);
@@ -62,10 +62,10 @@ export function GithubOrgs() {
               await access.refetch();
             }}
           />
-        </>
+        </View>
       ) : null}
-    </View>
+    </>
   );
 }
 
-const styles = StyleSheet.create({ box: { gap: 8 } });
+const styles = StyleSheet.create({ open: { paddingTop: 16 } });

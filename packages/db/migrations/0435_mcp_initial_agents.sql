@@ -1,0 +1,1 @@
+ALTER TABLE "oauth_states" ADD COLUMN "initial_agent_ids" uuid[];

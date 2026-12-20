@@ -136,6 +136,9 @@ export async function probeToolchains(opts: ToolchainsProbe = {}): Promise<Runne
     ...apple,
     node: version(nodeV, /^/),
     podman: version(podmanV, /podman version/),
+    // Looking for an IDE must never launch it. On Linux, "orca" is a screen reader.
+    orca: platform === "darwin" && find("orca") ? "present" : undefined,
+    "orca-ide": platform === "linux" && find("orca-ide") ? "present" : undefined,
   });
 }
 

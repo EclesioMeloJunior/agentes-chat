@@ -4,7 +4,10 @@ import { type CSSProperties, type ReactNode, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { type SceneAgent, TeamScene } from "@/components/arrival/TeamScene";
 
-/** The sky over the narrow dialog: who wakes (four drawn, the rest as "+N"), and the AI's mark at the end of a trail. */
+/**
+ * The sky over the narrow dialog: who wakes (four drawn, the rest as "+N"), and the AI's mark at the end of a trail:
+ * walking while it connects, lit once done, broken when the provider refused the key (`failed`).
+ */
 export interface BandScene {
   agents: readonly SceneAgent[];
   lead?: string;
@@ -12,11 +15,21 @@ export interface BandScene {
   day: number;
   more?: number;
   mark?: AiChoice;
-  trail?: "walk" | "done";
+  trail?: "walk" | "done" | "failed" | undefined;
 }
 
 /** How deep each screen of the narrow dialog is: a deeper one comes in from the end, a shallower one from the start. */
-const DEPTH: Record<string, number> = { loading: 0, pick: 0, other: 1, all: 1, agents: 1, steps: 2, used: 3, done: 3 };
+const DEPTH: Record<string, number> = {
+  loading: 0,
+  pick: 0,
+  other: 1,
+  all: 1,
+  agents: 1,
+  steps: 2,
+  used: 3,
+  done: 3,
+  failed: 3,
+};
 
 /**
  * The narrow dialog under the sky (ADR 0160, addendum), for the conversation's Connect and the team's: the sky with
@@ -84,7 +97,7 @@ export function BandDialog({
                   <i key={n} style={{ "--n": n } as CSSProperties} />
                 ))}
               </span>
-              <span className="team-scene__mark">
+              <span className="team-scene__mark" data-state={scene.trail === "failed" ? "failed" : undefined}>
                 {mark === "key" ? <Icon name="key" /> : <ProviderLogo id={planMark(mark)} size="tile" />}
               </span>
             </>

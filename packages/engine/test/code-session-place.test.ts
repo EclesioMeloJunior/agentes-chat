@@ -6,13 +6,11 @@ import {
   codeSessionContext,
   codeSessionFile,
   codeStartOptions,
-  createCodeSuggestionToolSource,
   drainOutbox,
   insertMessage,
   orgOverview,
   postPersonMessage,
   resolveBrain,
-  SUGGEST_CODE_SESSION_TOOL,
   saveCodeSessionFile,
   type ToolContext,
   updateSandboxSettings,
@@ -145,21 +143,28 @@ describe("the session's place", () => {
     await f.db.update(schema.agents).set({ machineId: mac }).where(eq(schema.agents.id, f.agent.id));
     const channelId = await session(mac);
     const here = () => codeSessionContext(f.db, f.org.id, channelId, f.agent.id);
-    expect(await here()).toEqual({ place: { machineId: mac, cwd: WORKTREE } });
+    const [row] = await f.db.select().from(schema.codeSessions).where(eq(schema.codeSessions.channelId, channelId));
+    const id = row?.id;
+    // Its own agent reads the session's id in every state (its phones, ADR 0215 §18).
+    expect(await here()).toEqual({ id, place: { machineId: mac, cwd: WORKTREE } });
     // An agent called in is in the session, with no place: it works in its own folder.
     expect(await codeSessionContext(f.db, f.org.id, channelId, crypto.randomUUID())).toEqual({ place: null });
     // Moved to another computer since: nothing goes to the one it left.
     await f.db.update(schema.agents).set({ machineId: box }).where(eq(schema.agents.id, f.agent.id));
     expect((await here())?.place).toBeNull();
     expect((await here())?.unavailable).toContain("a computer you no longer use");
+    expect((await here())?.id).toBe(id);
     await f.db.update(schema.agents).set({ machineId: mac }).where(eq(schema.agents.id, f.agent.id));
-    // Still being prepared, or gone: no place, and the agent reads why.
+    // Still being prepared, or gone: no place, and the agent reads why (and the session's id, in every state).
     await f.db.update(schema.codeSessions).set({ worktreeState: "preparing" });
     expect((await here())?.unavailable).toContain("still being prepared");
+    expect((await here())?.id).toBe(id);
     await f.db.update(schema.codeSessions).set({ worktreeState: "removed" });
     expect((await here())?.unavailable).toContain("is gone");
+    expect((await here())?.id).toBe(id);
     await f.db.update(schema.codeSessions).set({ worktreeState: "ready", archivedAt: new Date() });
     expect((await here())?.unavailable).toContain("is gone");
+    expect((await here())?.id).toBe(id);
     // Any other conversation: no session at all.
     expect(await codeSessionContext(f.db, f.org.id, f.general.id, f.agent.id)).toBeNull();
   });
@@ -198,21 +203,11 @@ describe("who can have a session", () => {
     expect(await worksInSessions(f.db, { ...agent, brain: "model", machineId: mac })).toBe(false);
   });
 
-  test("an API agent with Run code on a computer: Code offers it, it starts sessions and suggests them", async () => {
+  test("an API agent with Run code on a computer: Code offers it and it starts sessions", async () => {
     f = await setup({ machines: true, reply: () => ({ chunks: ["ok"] }) });
     await connectedComputer(f);
-    const ctx = {
-      db: f.db,
-      orgId: f.org.id,
-      agentId: f.agent.id,
-      runId: "r",
-      channelId: f.general.id,
-      threadRootId: "",
-      background: false,
-    } as ToolContext;
     expect((await orgOverview(f.db, f.owner.id, f.org.id)).code).toBe(true);
     expect((await codeStartOptions(f.db, f.owner.id, f.org.id)).agents.map((a) => a.agentId)).toEqual([f.agent.id]);
-    expect((await createCodeSuggestionToolSource().tools(ctx)).map((t) => t.name)).toEqual([SUGGEST_CODE_SESSION_TOOL]);
 
     // Run code denied: no session.
     await f.db.insert(schema.agentScopes).values({
@@ -222,7 +217,6 @@ describe("who can have a session", () => {
       scope: "deny:run_code",
     });
     expect((await codeStartOptions(f.db, f.owner.id, f.org.id)).agents).toEqual([]);
-    expect((await createCodeSuggestionToolSource().tools(ctx)).map((t) => t.name)).toEqual([]);
   });
 
   test("the workspace's code environment off: no session for an API agent", async () => {

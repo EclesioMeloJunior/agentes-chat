@@ -52,7 +52,7 @@ describe("a sign-in's tab", () => {
     await renderApp("/conectando?kind=claude_code", { api: createFakeApi(state) });
     await settle(6);
     expect(document.body.textContent).toContain("Conectando Claude");
-    expect(document.body.textContent).toContain("Estamos pedindo a página de entrada ao computador.");
+    expect(document.body.textContent).not.toContain("Estamos pedindo");
     expect(screen().getByRole("button", { name: "Fechar" })).toBeTruthy();
   });
 });

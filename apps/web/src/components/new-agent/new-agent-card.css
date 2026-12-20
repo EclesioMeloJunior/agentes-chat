@@ -1,6 +1,6 @@
 /*
- * A new agent's dialog (ADR 0164): the starting points on the left, the agent's card on the right, the same height
- * whatever is picked; its sky is the agent page's cover (AgentCover).
+ * A new agent's dialog (ADR 0164): three steps of one height (how it starts, its AI and apps, its card), each beside
+ * the agent on its stage; an agent's proposal beside its card. Their skies are the agent page's cover (AgentCover).
  */
 .nac__keys {
   display: contents;
@@ -13,20 +13,23 @@
   min-height: 400px;
 }
 
-/* The list: from scratch first, then the starting points. */
+/* How it starts (ADR 0164, addendum of 2026-12-13): a new agent of one's own, the first choice and the whole width,
+   then the ready-made starting points side by side as the width allows. */
 .nac__list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  align-content: start;
+  gap: var(--space-2);
   overflow: auto;
   min-height: 0;
-  margin: 0 -6px;
-  padding: 2px 6px 12px;
+  margin: calc(2px - var(--ring-room)) -6px 0;
+  padding: var(--ring-room) 6px 12px;
 }
 /* The list and the card's body fade at an edge only while there is more to scroll that way (`useScrollEdges` sets the
    flags, as the sidebar's list does); the fade spares our scrollbar (the kit's strip). */
 .nac__list,
-.nac__body {
+.nac__body,
+.nac__form {
   --nac-fade-top: 0px;
   --nac-fade-bottom: 0px;
   -webkit-mask-image:
@@ -48,10 +51,10 @@
     ),
     var(--scroll-strip);
 }
-:is(.nac__list, .nac__body)[data-fade-top="true"] {
+:is(.nac__list, .nac__body, .nac__form)[data-fade-top="true"] {
   --nac-fade-top: 20px;
 }
-:is(.nac__list, .nac__body)[data-fade-bottom="true"] {
+:is(.nac__list, .nac__body, .nac__form)[data-fade-bottom="true"] {
   --nac-fade-bottom: 28px;
 }
 @property --nac-fade-top {
@@ -66,7 +69,8 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .nac__list,
-  .nac__body {
+  .nac__body,
+  .nac__form {
     transition:
       --nac-fade-top 0.2s var(--out),
       --nac-fade-bottom 0.2s var(--out);
@@ -76,9 +80,11 @@
    gallery sets names both classes, so it wins whichever sheet the build links first. */
 .tp-gallery__item.nac__item {
   padding: 8px 12px 8px 8px;
+  /* Its line on its own edge, inside, like the chosen one's ring: every row starts and ends on the same lines. */
+  box-shadow: inset 0 0 0 1px var(--line2);
 }
 .nac__item[aria-selected="true"] {
-  box-shadow: 0 0 0 2px var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink);
 }
 .tp-gallery__faces.nac__face {
   min-width: 0;
@@ -98,7 +104,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 12px 2px 2px;
+  margin: var(--space-3) 0 var(--space-half);
   color: var(--faint);
   font-size: 11px;
   font-weight: 600;
@@ -107,6 +113,399 @@
 }
 .nac__groupbox {
   display: contents;
+}
+.nac__list :is(.nac__item--hero, .nac__or, .nac__group) {
+  grid-column: 1 / -1;
+}
+/* The first choice stands out by its tile and its name, never by its edges: its tile and words start where every
+   face and name below do. */
+.nac__item--hero .nac__blank {
+  background: var(--action);
+  box-shadow: none;
+  color: var(--on-action);
+}
+.nac__item--hero .tp-gallery__text b {
+  font-size: var(--text-h3);
+}
+.nac__go {
+  flex: none;
+  align-self: center;
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+.nac__or {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: var(--text-md);
+}
+
+/* Each step beside the agent on its stage: the list, its AI and apps, then its card, scrolling on their own. */
+.nac__grid--steps {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+/* Walking the steps: the column that comes in slides from the side the person walked to (forward from the right, back
+   from the left; the look's fitting room is a step further) and the step's line under the title rises with it, never
+   as the dialog opens, which comes in by itself. The stage stays: another agent on it lands its plate, and each mark of
+   its AI and apps lands on the plate as it comes. */
+@media (prefers-reduced-motion: no-preference) {
+  .nac__grid--steps > [data-enter] {
+    animation: nac-step-in 0.34s var(--out) both;
+  }
+  .nac__grid--steps > [data-enter="back"] {
+    --nac-step-from: calc(-1 * var(--space-6));
+  }
+  .nac__stepline[data-enter] {
+    display: inline-block;
+    animation: nac-line-in 0.3s var(--out) both;
+  }
+  .nac-stage__plate {
+    animation: nac-plate-in 0.4s var(--spring) both;
+  }
+  .nac-stage__slot {
+    animation: nac-slot-in 0.36s var(--spring) both;
+    animation-delay: calc(0.1s + var(--nac-slot, 0) * 0.05s);
+  }
+}
+@keyframes nac-step-in {
+  from {
+    opacity: 0;
+    translate: var(--nac-step-from, var(--space-6)) 0;
+  }
+}
+@keyframes nac-line-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--space-1);
+  }
+}
+@keyframes nac-plate-in {
+  from {
+    opacity: 0;
+    translate: 0 var(--space-2);
+    scale: 0.96;
+  }
+}
+@keyframes nac-slot-in {
+  from {
+    opacity: 0;
+    scale: 0.5;
+  }
+}
+.nac__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow: auto;
+  /* Room at its sides for what reaches past the column's edge, so it never scrolls sideways: a section's add button,
+     whose words end on the edge (its plate and ring past it), and every field's ring. */
+  margin: 0 calc(-1 * var(--space-4));
+  padding: var(--space-1) var(--space-4) var(--space-3);
+}
+.nac__form:focus {
+  outline: none;
+}
+/* Its name and its role side by side while both fit, each a field that wraps (never cut). */
+.nac__pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 176px), 1fr));
+  align-items: start;
+  gap: var(--form-gap);
+}
+
+/*
+ * The agent on its stage (ADR 0164, addendum of 2026-12-13): its sky the column's height, the agent in the middle
+ * standing on its shadow, its words in a bubble over it, its badge under it with the marks of its AI and its apps.
+ * Night with stars while nothing here can think: the agent asleep, its words a dream (the bubble's tail two dots).
+ */
+.nac-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: var(--radius-xl) var(--radius-xl) var(--radius-xl) var(--radius-cut);
+  background: var(--card-well);
+}
+.nac-stage__scene {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: var(--space-4);
+  min-height: 0;
+  padding: var(--space-8) var(--space-6);
+}
+/* The look's buttons in its top corner: the scene starts under them. */
+.nac-stage:has(> .nac-stage__acts) .nac-stage__scene {
+  padding-top: calc(var(--space-3) + var(--control-h-sm) + var(--space-4));
+}
+.nac-stage__acts {
+  position: absolute;
+  top: var(--space-3);
+  right: var(--space-3);
+  display: flex;
+  gap: var(--space-2);
+}
+.nac-stage__bubble {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-width: min(100%, 340px);
+  margin-bottom: var(--space-6);
+  padding: var(--space-3) var(--space-4);
+  box-sizing: border-box;
+  border-radius: var(--radius-xl);
+  background: var(--raised);
+  box-shadow: var(--e2), var(--top);
+  text-align: center;
+  animation: nac-say 0.42s var(--spring) both;
+}
+@keyframes nac-say {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.94);
+  }
+}
+/* Its tail: three steps of pixels down to the agent's head. */
+.nac-stage__bubble::after {
+  content: "";
+  position: absolute;
+  top: calc(100% - 1px);
+  left: 0;
+  right: 0;
+  width: 16px;
+  height: 13px;
+  margin-inline: auto;
+  background: var(--raised);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 38.5%,
+    81.25% 38.5%,
+    81.25% 69.2%,
+    62.5% 69.2%,
+    62.5% 100%,
+    37.5% 100%,
+    37.5% 69.2%,
+    18.75% 69.2%,
+    18.75% 38.5%,
+    0 38.5%
+  );
+}
+/* Asleep, it dreams them: two dots for a tail. */
+.nac-stage[data-night] .nac-stage__bubble::before,
+.nac-stage[data-night] .nac-stage__bubble::after {
+  content: "";
+  position: absolute;
+  border-radius: var(--radius-full);
+  background: var(--raised);
+  box-shadow: var(--e2);
+  clip-path: none;
+}
+.nac-stage[data-night] .nac-stage__bubble::before {
+  top: calc(100% + 4px);
+  left: calc(50% - 6px);
+  width: 10px;
+  height: 10px;
+}
+.nac-stage[data-night] .nac-stage__bubble::after {
+  top: calc(100% + 16px);
+  right: auto;
+  left: calc(50% + 2px);
+  width: 6px;
+  height: 6px;
+  margin: 0;
+}
+.nac-stage__hi {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-h3);
+  font-weight: 600;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.nac-stage__hi b {
+  font-weight: 700;
+}
+/* What it does (or a tip), as long as a few lines in the picture: the field beside it holds every word. Its lines as
+   even as the centred bubble they sit in. */
+.nac-stage__said {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink2);
+  font-size: var(--text-base);
+  line-height: 21px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+.nac-stage[data-night] .nac-stage__said {
+  color: var(--ink-muted);
+}
+.nac-stage__hero {
+  position: relative;
+  flex: none;
+  width: 128px;
+  height: 128px;
+  transition:
+    width 0.35s var(--out),
+    height 0.35s var(--out);
+}
+/* Its look being tried on: larger, nothing over it. */
+.nac-stage[data-trying] .nac-stage__hero {
+  width: 168px;
+  height: 168px;
+}
+.nac-stage__bob {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* What it stands on: a pixel shadow at its feet, under its face (the face comes after it). */
+.nac-stage__shadow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+  width: 64%;
+  height: 10px;
+  margin-inline: auto;
+  background: color-mix(in srgb, var(--sky-ink) 16%, transparent);
+  clip-path: polygon(
+    12% 0,
+    88% 0,
+    88% 30%,
+    100% 30%,
+    100% 70%,
+    88% 70%,
+    88% 100%,
+    12% 100%,
+    12% 70%,
+    0 70%,
+    0 30%,
+    12% 30%
+  );
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nac-stage:not([data-night]) .nac-stage__bob {
+    animation: nac-float 3.6s ease-in-out infinite;
+  }
+  .nac-stage:not([data-night]) .nac-stage__shadow {
+    animation: nac-float-shadow 3.6s ease-in-out infinite;
+  }
+}
+@keyframes nac-float {
+  50% {
+    transform: translateY(-6px);
+  }
+}
+@keyframes nac-float-shadow {
+  50% {
+    opacity: 0.6;
+    transform: scaleX(0.84);
+  }
+}
+/* Its nameplate, as a game draws one: pixel corners (the house's cut one, bottom left, a single step), its name, its
+   role and @, then the marks of what it works with. The plate's face is a layer under it, so the corners never cut its
+   shadow. */
+.nac-stage__plate {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: min(100%, 208px);
+  max-width: min(100%, 288px);
+  padding: var(--space-3) var(--space-6);
+  box-sizing: border-box;
+  filter: drop-shadow(0 2px 0 color-mix(in srgb, var(--sky-ink) 16%, transparent))
+    drop-shadow(0 8px 16px color-mix(in srgb, var(--sky-ink) 12%, transparent));
+  text-align: center;
+}
+.nac-stage__plate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--raised);
+  clip-path: polygon(
+    0 8px,
+    4px 8px,
+    4px 4px,
+    8px 4px,
+    8px 0,
+    calc(100% - 8px) 0,
+    calc(100% - 8px) 4px,
+    calc(100% - 4px) 4px,
+    calc(100% - 4px) 8px,
+    100% 8px,
+    100% calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 8px),
+    calc(100% - 4px) calc(100% - 4px),
+    calc(100% - 8px) calc(100% - 4px),
+    calc(100% - 8px) 100%,
+    4px 100%,
+    4px calc(100% - 4px),
+    0 calc(100% - 4px)
+  );
+}
+.nac-stage__name {
+  color: var(--ink);
+  font-size: var(--text-h3);
+  font-weight: 700;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+.nac-stage__role {
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.nac-stage__kit {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+/* A mark's tile, as "Quem pensa" draws its AI's: an app's mark the same size. */
+.nac-stage__slot {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  box-sizing: border-box;
+  border-radius: var(--radius-md) var(--radius-md) var(--radius-md) var(--radius-xs);
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line2);
+  color: var(--ink2);
+}
+.nac-stage__slot .connector-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md) var(--radius-md) var(--radius-md) var(--radius-xs);
+}
+/* Its AI's place while it has none: waiting to be filled. */
+.nac-stage__slot[data-empty] {
+  border: 1.5px dashed var(--line2);
+  background: none;
+  box-shadow: none;
+  color: var(--faint);
 }
 
 /* "Edit first" on an agent's proposal: in the list's place, the proposal itself: who proposed it and why (a quote on a
@@ -246,7 +645,7 @@
   width: 112px;
   height: 112px;
 }
-.nac__hero .ac-avatar {
+:is(.nac__hero, .nac-stage__hero) .ac-avatar {
   width: 100%;
   height: 100%;
 }
@@ -274,15 +673,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 5px;
+  gap: 0 var(--space-1);
   margin: 0;
   color: var(--ink);
   font-size: 17px;
   font-weight: 600;
   line-height: 24px;
-}
-.nac__hi > span:last-child {
-  margin-left: -5px;
 }
 .nac__name,
 .nac__what {
@@ -293,11 +689,15 @@
   border-radius: 6px;
   cursor: text;
 }
+/* As wide as its name, up to the bubble's line: a longer name wraps inside it. */
 .nac__name {
   min-width: 3.2ch;
-  margin: 0 -3px;
-  padding: 0 3px;
+  max-width: 100%;
+  padding: 0 2px;
+  overflow: hidden;
   color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--ink) 22%, transparent);
 }
 .nac__name:focus {
@@ -359,7 +759,7 @@
   overflow: auto;
   padding: 14px 18px 18px;
 }
-.nac__handle {
+.nac__body > .nac__handle {
   color: var(--muted);
   font-size: 13.5px;
 }
@@ -394,11 +794,11 @@
 .nac__head > .nac__label {
   min-width: 0;
 }
-/* The ghost's words on the body's edge, and no taller than the label's line. */
+/* The ghost's words on the body's edge (its plate's padding past it), and no taller than the label's line. */
 .nac__plus.ac-btn {
   flex: none;
-  margin-block: -8px;
-  margin-inline-end: -10px;
+  margin-block: calc(-1 * var(--space-2));
+  margin-inline-end: calc(-1 * var(--space-3));
 }
 .nac__chips {
   display: flex;
@@ -439,7 +839,7 @@
   width: 100%;
 }
 /* How it works: its instructions read as text, a field on hover and focus (as the bubble's words), about eight lines
-   before they scroll (`HOW_MAX_HEIGHT`). */
+   before they scroll. */
 .nac__how {
   position: relative;
   display: block;
@@ -484,7 +884,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: 2px 4px;
-  margin-inline-start: -10px;
+  /* The ghosts' words on the field's edge, their plates past it. */
+  margin-inline-start: calc(-1 * var(--space-3));
+}
+/* In the steps' fold: the field and its helpers as a field's parts, a label's distance apart. */
+.nac__how-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--field-gap);
 }
 /* The footer's start: the import, then Connect AI while nothing here can think; it wraps before anything is cut. */
 .nac__foot-left {
@@ -512,28 +919,16 @@
   list-style: none;
 }
 .nac-pick__row {
-  gap: 12px;
-  min-height: 52px;
   padding-block: var(--action-clear);
   border-top: 1px solid var(--line);
 }
 .nac-pick__row:first-child {
   border-top: 0;
 }
-.nac-pick__text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-.nac-pick__text b {
-  font-weight: 600;
-}
-.nac-pick__text small {
-  overflow: hidden;
+/* What the app reaches, whole: under the name's line, never cut. */
+.nac-pick__desc {
   color: var(--ink-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-wrap: pretty;
 }
 .nac-pick__on {
   gap: 6px;
@@ -545,12 +940,9 @@
   flex-direction: column;
   gap: 12px;
 }
-/* What it wears: as many columns as fit, each a comfortable tap (six across on a desktop's card). */
+/* What it wears: as many columns as fit, each a comfortable tap, as narrow as 64px when the names are short. */
 .nac__look .newag__opts--acc {
-  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
-}
-.nac__look .newag__opts--acc .newag__opt {
-  width: auto;
+  --newag-tile-min: 64px;
 }
 
 /* One app's level. */
@@ -605,7 +997,7 @@
 .nac__keys[data-step="card"] .nac__card {
   overflow: visible;
 }
-.nac__keys[data-step="card"] .nac__body {
+.nac__keys[data-step="card"] :is(.nac__body, .nac__form) {
   overflow: visible;
 }
 /* Create on the card's step: the sheet's width, as a phone's main action is. */
@@ -652,8 +1044,49 @@
     padding-inline: 14px;
   }
 }
+/* Narrow, the stage over the step's fields: as tall as what it shows, the agent smaller. */
+.nac__keys[data-steps] .nac-stage {
+  order: -1;
+  flex: none;
+}
+.nac__keys[data-steps] .nac-stage__scene {
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+.nac__keys[data-steps] .nac-stage__bubble {
+  margin-bottom: var(--space-4);
+}
+.nac__keys[data-steps] .nac-stage:has(> .nac-stage__acts) .nac-stage__scene {
+  padding-top: calc(var(--space-3) + var(--control-h-sm) + var(--space-3));
+}
+.nac__keys[data-steps] .nac-stage__hero {
+  width: 96px;
+  height: 96px;
+}
+.nac__keys[data-steps] .nac-stage[data-trying] .nac-stage__hero {
+  width: 128px;
+  height: 128px;
+}
+/*
+ * Where two columns can never fit, one column without waiting for the flags (the script sets them below 960px, a width
+ * the stylesheet has no breakpoint for): a wide window's markup laid out at a phone's width, as the layout check does,
+ * reads the stage over the step instead of two slivers side by side. The flags' rules above outrank these.
+ */
+@media (max-width: 760px) {
+  .nac__grid--steps {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+  .nac__grid--steps > .nac-stage {
+    order: -1;
+  }
+  .nac__grid--steps > .nac__form {
+    overflow: visible;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .nac__bubble {
+  .nac__bubble,
+  .nac-stage__bubble {
     animation: none;
   }
 }
@@ -668,13 +1101,13 @@
   /* Its agent, slots and trails follow the band's own width (a phone's chat, a side panel). */
   container: nac-band / inline-size;
 }
-.nac-band__stars {
+:is(.nac-band__stars, .nac-stage__stars) {
   position: absolute;
   inset: 0;
   pointer-events: none;
   transition: opacity 1.4s ease;
 }
-.nac-band__stars i {
+:is(.nac-band__stars, .nac-stage__stars) i {
   position: absolute;
   width: 3px;
   height: 3px;
@@ -687,7 +1120,8 @@
     opacity: 0.25;
   }
 }
-.nac-band[data-lit] .nac-band__stars {
+.nac-band[data-lit] .nac-band__stars,
+.nac-stage:not([data-night]) .nac-stage__stars {
   opacity: 0;
 }
 .nac-band__agent {
@@ -700,47 +1134,6 @@
 .nac-band__agent .ac-avatar {
   width: 100%;
   height: 100%;
-}
-.nac-band__zz {
-  position: absolute;
-  left: 58px;
-  top: -12px;
-  color: #fff;
-  font-family: "Doto", var(--font-mono);
-  font-weight: 900;
-  pointer-events: none;
-}
-/* The sleeping z is a drawing, not a word: the stylesheet's, never text in the page. */
-.nac-band__zz i::before {
-  content: "z";
-}
-.nac-band__zz i {
-  position: absolute;
-  opacity: 0;
-  font-size: 16px;
-  font-style: normal;
-  animation: nac-z 2.4s linear infinite;
-}
-.nac-band__zz i:nth-child(2) {
-  animation-delay: 0.8s;
-  font-size: 20px;
-}
-.nac-band__zz i:nth-child(3) {
-  animation-delay: 1.6s;
-  font-size: 24px;
-}
-@keyframes nac-z {
-  0% {
-    opacity: 0;
-    transform: translate(0, 10px);
-  }
-  20% {
-    opacity: 0.95;
-  }
-  100% {
-    opacity: 0;
-    transform: translate(16px, -22px);
-  }
 }
 .nac-band__path {
   position: absolute;
@@ -864,10 +1257,6 @@
     width: 56px;
     height: 56px;
   }
-  .nac-band__zz {
-    left: 42px;
-    top: -14px;
-  }
   .nac-band__path {
     left: 74px;
     right: 12px;
@@ -929,9 +1318,6 @@
     width: 48px;
     height: 48px;
   }
-  .nac-band__zz {
-    left: 36px;
-  }
   .nac-band__path {
     left: 64px;
     right: 10px;
@@ -949,73 +1335,25 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .nac-band__zz i,
-  .nac-band__stars i,
+  :is(.nac-band__stars, .nac-stage__stars) i,
   .nac-band__trail[data-fresh] i {
     animation: none;
   }
-  .nac-band__zz i {
-    opacity: 0.8;
-  }
 }
 
-/* From scratch, while it has no name: "Oi, eu sou …" with no closing period, and three ideas with a dice. */
-.nac__name:placeholder-shown + span {
-  display: none;
-}
+/* From scratch, while it has no name: three ideas with a dice, under its name. */
 .nac__names {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  margin: 2px 0 4px;
-  color: var(--muted);
-  font-size: 13px;
+  gap: var(--space-2);
+  margin-top: calc(-1 * var(--space-2));
+  color: var(--ink-muted);
+  font-size: var(--text-sm);
 }
-.nac__idea,
-.nac__dice {
-  all: unset;
-  box-sizing: border-box;
-  cursor: pointer;
-}
-.nac__idea {
-  padding: 2px 9px;
-  border-radius: 9px 9px 9px var(--radius-cut);
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
-  color: var(--ink);
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 20px;
-  transition: background-color 0.12s;
-}
-@media (hover: hover) {
-  .nac__idea:hover {
-    background: color-mix(in srgb, var(--ink) 11%, transparent);
-  }
-}
-.nac__dice {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 8px 8px 8px var(--radius-cut);
-  color: var(--muted);
-}
-@media (hover: hover) {
-  .nac__dice:hover {
-    background: color-mix(in srgb, var(--ink) 7%, transparent);
-    color: var(--ink);
-  }
-}
-/* Touch: a tap picks a name, a color or what it wears, each a 40px target at least. */
+
+/* Touch: a tap picks a color or what it wears, each a 40px target at least. */
 @media (pointer: coarse) {
-  .nac__idea {
-    padding: 10px 12px;
-  }
-  .nac__dice {
-    width: 40px;
-    height: 40px;
-  }
   .nac__look .newag__swatch {
     width: 40px;
     height: 40px;
@@ -1024,10 +1362,6 @@
     min-width: 40px;
     min-height: 40px;
   }
-}
-html:not([data-pointer]) .nac__idea:focus-visible,
-html:not([data-pointer]) .nac__dice:focus-visible {
-  box-shadow: var(--focus-ring);
 }
 
 /* Skills: manuals it opens when needed. */

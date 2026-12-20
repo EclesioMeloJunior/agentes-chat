@@ -138,7 +138,7 @@ export function githubAccess(deps: AppDeps) {
     http: { fetch: deps.extras?.http ?? fetch, apiUrl: "https://api.github.com" },
     connectors: {
       db: deps.db,
-      keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+      keyWrappers: [deps.adapters.keyWrapper],
       oauthApps: connectorOAuthApps(deps.config),
       publicUrl: deps.config.PUBLIC_URL,
       http: deps.extras?.http,
@@ -149,7 +149,7 @@ export function githubAccess(deps: AppDeps) {
 export function githubAppInstallDeps(deps: AppDeps): GitHubAppInstallDeps {
   return {
     db: deps.db,
-    keyWrappers: [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers],
+    keyWrappers: [deps.adapters.keyWrapper],
     get app() {
       return githubAppOf(deps);
     },

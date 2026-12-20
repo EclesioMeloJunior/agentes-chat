@@ -1,45 +1,58 @@
 import type { PubSub } from "@agenteschat/adapters";
 import { and, asc, eq, inArray, isNotNull, isNull, schema, sql } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
 import { recordAgentActions } from "./agent-actions";
 import { sniffModelImage } from "./avatars";
 import { readsOrMayJoin } from "./channels";
 import { cardPlace } from "./consultations";
+import { askedFor, settleRequested } from "./context/asked";
 import { learnTrust, ownWords } from "./context/learn";
 import { changeSkillAsAgent, createSkillAsAgent } from "./context/learned-skills";
-import { reviewAskedSkill } from "./context/proposal-review";
-import { askedWords } from "./context/proposals";
+import { askedWords, proposeSettings } from "./context/proposals";
 import type { ContextDeps } from "./context/summaries";
-import { memoryResult } from "./context/tools";
-import { publishMessageCreated } from "./events";
+import { memoryResult, showRows } from "./context/tools";
+import { ForbiddenError } from "./errors";
+import { publishAgentsChanged, publishMessageCreated } from "./events";
 import { copyToComputer, type StoredFile } from "./file-pulls";
 import { cutText, formatBytes } from "./format";
 import type { Judge } from "./judge";
 import { insertMessage, messageView } from "./messages";
 import { can, getMembership } from "./organizations";
-import { personBehindCall } from "./requester";
+import { personBehindCall, personLocale } from "./requester";
 import { bodyCode } from "./run-tools";
 import { replyThreadOf } from "./runs";
 import { type SandboxDeps, withSandbox } from "./sandbox";
+import { sessionFolder, shownPath } from "./session-paths";
 import { cardsLeft, hopOf, NOBODY_READS, REQUEST_SETTINGS_TOOL, whoActs } from "./setup-tools";
 import { recordSkillUse } from "./skill-library";
+import { changeSkillScope, requireOwnSkill, type SkillScope } from "./skill-scope";
 import { updateSkillFromSource } from "./skill-updates";
 import {
   agentSkillByName,
+  importPickedSkills,
+  importSkillFromUrl,
+  importSkillsFromFile,
   notKeptReason,
   parseGithubUrl,
+  personalSkillsOn,
   SKILL_LIMITS,
+  SKILLS_PER_ARCHIVE,
   type SkillDeps,
+  type SkillDetail,
+  type SkillPick,
   skillFile,
   skillFilesOf,
   skillHolders,
   skillPersonMayChange,
   skillZipOfFile,
 } from "./skills";
+import { notSaidOnSurface, surfaceSetup, undoOnSurface, waitsInApp } from "./surfaces/setup-words";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 
 export const OFFER_INSTALL_SKILL_TOOL = "offer_install_skill";
 /** A skill of the agent's own, made when a person asks (ADR 0120, addendum of 2026-11-14). */
 export const CREATE_SKILL_TOOL = "create_skill";
+export const CHANGE_SKILL_SCOPE_TOOL = "change_skill_scope";
 export const UPDATE_SKILL_FROM_SOURCE_TOOL = "update_skill_from_source";
 /** An install card's `bodyCode` (`chat.body.action_install_skill`), and an update card's (`action_update_skills`). */
 export const INSTALL_SKILL_CARD = "action_install_skill";
@@ -74,8 +87,65 @@ const failed = (error: unknown): ToolOutput => ({
   isError: true,
 });
 
+/** Only this person's answer to this skill's card counts. A later call can't turn "Just me" into "The whole team". */
+async function skillAudience(
+  ctx: ToolContext,
+  person: string,
+  names: string[],
+  tool: string,
+): Promise<{ scope?: SkillScope; askedAt: Date } | undefined> {
+  const { agentQuestions: q, agentRunSteps: step } = schema;
+  const [card] = await ctx.db
+    .select({ status: q.status, answer: q.answer, choices: q.choices, by: q.answeredByUserId, askedAt: q.createdAt })
+    .from(q)
+    .innerJoin(
+      step,
+      and(
+        eq(step.orgId, q.orgId),
+        eq(step.runId, q.runId),
+        eq(step.kind, "tool_call"),
+        sql`${step.data}->>'toolUseId' = ${q.toolUseId}`,
+      ),
+    )
+    .where(
+      and(
+        eq(q.orgId, ctx.orgId),
+        eq(q.runId, ctx.runId),
+        eq(q.agentId, ctx.agentId),
+        sql`${step.data}->>'name' = ${tool}`,
+        inArray(sql<string>`${step.data}->'input'->>'name'`, names),
+      ),
+    )
+    .orderBy(sql`${q.createdAt} desc`)
+    .limit(1);
+  if (card) {
+    if (card.status !== "answered" || card.by !== person || !card.answer)
+      throw new ForbiddenError("The person did not choose an audience. Nothing saved. Do not guess or ask again.");
+    // A choice can carry a note in parentheses.
+    const picked = card.choices?.findIndex(
+      (choice) => card.answer === choice || card.answer?.startsWith(`${choice} (`),
+    );
+    // For a typed answer the agent can pass the scope the person named.
+    return { scope: picked === 0 ? "personal" : picked === 1 ? "team" : undefined, askedAt: card.askedAt };
+  }
+  return undefined;
+}
+
+async function askSkillAudience(ctx: ToolContext, person: string, name: string): Promise<ToolOutput> {
+  const locale = await personLocale(ctx.db, person);
+  return {
+    content: "",
+    waitForAnswer: {
+      kind: "skill",
+      text: serverText(locale, "skills.personal.askScope", { name }),
+      choices: [serverText(locale, "skills.teach.forMe"), serverText(locale, "skills.teach.forTeam")],
+      requestedForUserId: person,
+    },
+  };
+}
+
 /** How an agent asks for a skill installed here that it doesn't have on: its own settings card, never by hand. */
-const ASK_FOR_SKILL = `ask for it with ${REQUEST_SETTINGS_TOOL} (add_skills), a card a person approves.`;
+const ASK_FOR_SKILL = `ask for it with ${REQUEST_SETTINGS_TOOL} (add_skills).`;
 
 /** Why a skill isn't one of the agent's, with the way to get it when it is installed here. */
 async function notYours(ctx: ToolContext, name: string): Promise<ToolOutput> {
@@ -150,15 +220,20 @@ function skillFileList(files: Awaited<ReturnType<typeof skillFilesOf>>) {
 export function createSkillToolSource(
   deps: SkillDeps & { pubsub?: PubSub; judge?: Judge; computer?: SandboxDeps; context?: ContextDeps },
 ): ToolSource {
-  /** Saves a skill's file on the agent's computer: its path there, or why it couldn't be. */
-  const saveOnComputer = async (ctx: ToolContext, path: string, file: StoredFile) => {
+  /**
+   * Saves a skill's file on the agent's computer: its path there, and the code session's folder it went in
+   * (ADR 0215 §3; `pathIn` places it from that folder, null outside a session), or why it couldn't be.
+   */
+  const saveOnComputer = async (ctx: ToolContext, pathIn: (at: string | null) => string, file: StoredFile) => {
     const computer = deps.computer;
     if (!computer) return { why: "There is no computer here to save it on." };
     const pull = { db: ctx.db, blobs: deps.blobs, publicUrl: computer.publicUrl };
-    return withSandbox(computer, ctx, (c) => copyToComputer(pull, ctx, c, path, file)).then(
-      () => ({ saved: path }),
-      (error: unknown) => ({ why: error instanceof Error ? error.message : String(error) }),
-    );
+    return withSandbox(computer, ctx, async (c) => {
+      const at = sessionFolder(ctx, c);
+      const path = pathIn(at);
+      await copyToComputer(pull, ctx, c, path, file);
+      return { saved: path, at };
+    }).catch((error: unknown) => ({ why: error instanceof Error ? error.message : String(error) }));
   };
   /** Posts an install or update card where it goes (`cardPlace`). */
   const postCard = async (
@@ -201,6 +276,75 @@ export function createSkillToolSource(
     return {
       content: `Posted the card to install the skill: a person picks and installs it in the app's dialog.${acts === "person" ? "" : " The person who asked can't install skills: someone who manages agents here does it from the card. Say so."} Installed from the card, it goes on for you too. Don't install it anywhere yourself, and don't say it's installed until it shows in your skills.`,
       data: { actionCard: { messageId: message.id } },
+    };
+  };
+  /**
+   * On a surface turn, at the person's own words: installed at once as them, as the install dialog does (their right to
+   * manage agents, the skill on for this agent), each new skill with a receipt whose Undo removes it. `card`: the
+   * app's install card, for when the check of their words waits on the plan this turn holds.
+   */
+  const installOnSurface = async (
+    ctx: ToolContext,
+    at: { person: string; name: string },
+    from: { url: string } | { fileId: string },
+    paths: string[] | undefined,
+    card: () => Promise<ToolOutput>,
+  ): Promise<ToolOutput> => {
+    if (!can(await getMembership(ctx.db, at.person, ctx.orgId), "manage_agents"))
+      return {
+        content: "Nothing was installed: installing skills is for people who manage agents here. Say so in one line.",
+        isError: true,
+      };
+    const source = "url" in from ? from.url : "the .zip sent here";
+    const asked = await askedFor(
+      deps.context,
+      ctx,
+      at.person,
+      `Install the skill from ${source}`,
+      "url" in from ? from.url : "",
+    );
+    if (asked === "no") return notSaidOnSurface(at.name, "a skill");
+    if (asked === "busy") {
+      const out = await card();
+      return out.isError ? out : { ...out, content: `${out.content}${waitsInApp(at.name)}` };
+    }
+    const options = { forAgentId: ctx.agentId };
+    let got: SkillDetail | SkillPick | SkillDetail[];
+    try {
+      got =
+        "url" in from
+          ? paths
+            ? await importPickedSkills(deps, at.person, ctx.orgId, from.url, paths, options)
+            : await importSkillFromUrl(deps, at.person, ctx.orgId, from.url, options)
+          : await importSkillsFromFile(deps, at.person, ctx.orgId, from.fileId, { ...options, paths });
+    } catch (error) {
+      // Their right to manage agents was checked above: this is the link or the file refusing them.
+      if (!(error instanceof ForbiddenError)) throw error;
+      return { content: `Nothing was installed: ${error.message}. Say so in one line.`, isError: true };
+    }
+    if (!Array.isArray(got) && "choices" in got) {
+      const listed = got.choices.map((c) => `- ${c.name} (path: ${c.path}): ${cutText(c.description, 160)}`);
+      return {
+        content: `Nothing was installed yet: it holds several skills.\n${listed.join("\n")}\nAsk which they want, then call this again with their \`paths\`.`,
+      };
+    }
+    const installed = Array.isArray(got) ? got : [got];
+    // A name already installed became a new version of it: Undo would remove the skill, not bring the old one back.
+    const fresh = installed.filter((k) => k.version === 1);
+    await recordAgentActions(
+      ctx.db,
+      ctx,
+      fresh.map((k) => ({
+        kind: "skill.created" as const,
+        target: { type: "skill" as const, id: k.id, title: k.name },
+        params: { name: k.name, asked: true },
+        before: null,
+        after: { skillId: k.id, noteIds: [] },
+      })),
+    );
+    const replaced = installed.filter((k) => k.version !== 1).map((k) => k.name);
+    return {
+      content: `Installed at once, as they asked, and on for you: ${installed.map((k) => k.name).join(", ")}.${replaced.length ? ` ${replaced.join(", ")} replaced the version installed before, which Undo doesn't bring back: say so.` : ""} ${undoOnSurface()}`,
     };
   };
   /** The install card for a .zip sent in the conversation, read as the agent reads it: only one with a skill in it. */
@@ -304,7 +448,7 @@ export function createSkillToolSource(
     {
       name: "read_skill_file",
       description:
-        "Read a file of one of your skills (references, templates, examples, images): text comes as text, an image as an image you see; other files are saved to .skills/{name}/ on your computer, when you have one. A path ending in / lists that folder.",
+        "Read a file of one of your skills (references, templates, examples, images): text comes as text, an image as an image you see; other files are saved to .skills/{name}/ on your computer (in a code session, under .agentes/skills/ in its folder), when you have one. A path ending in / lists that folder.",
       scope: "skills:read",
       inputSchema: {
         type: "object",
@@ -350,10 +494,16 @@ export function createSkillToolSource(
             image && !ctx.bridge
               ? ` It is too large to show you here (max ${formatBytes(SKILL_LIMITS.imageBytes)}).`
               : "";
-          const result = await saveOnComputer(ctx, `.skills/${skill.name}/${path}`, file.stored);
+          // In a code session it goes under the session's `.agentes/`, which git doesn't track (ADR 0215 §3).
+          const result = await saveOnComputer(
+            ctx,
+            (at) => (at ? `${at}/.agentes/skills/${skill.name}/${path}` : `.skills/${skill.name}/${path}`),
+            file.stored,
+          );
           if ("saved" in result) {
+            const where = result.at ? "in this session's folder" : "in your folder on your computer";
             return {
-              content: `${about}:${tooLarge} saved to ${result.saved} in your folder on your computer: open it there with your own tools${image && ctx.bridge ? ", which show images" : ""}.`,
+              content: `${about}:${tooLarge} saved to ${shownPath(result.saved, result.at)} ${where}: open it there with your own tools${image && ctx.bridge ? ", which show images" : ""}.`,
               data: { path: result.saved },
             };
           }
@@ -407,15 +557,26 @@ export function createSkillToolSource(
             behind && (await readsOrMayJoin(ctx.db, ctx.orgId, behind, [ctx.channelId])).has(ctx.channelId)
               ? behind
               : null;
-          const words = await ownWords(ctx);
-          const decides = !!words && can(await getMembership(ctx.db, words, ctx.orgId), "manage_agents");
+          // Asked for by someone who manages skills: theirs to decide, also after the turn read what others wrote once
+          // the check finds the change in their words. A fix of the agent's own there goes to the review.
+          const text = [str(input.body), ...files.map((f) => `${f.path}:\n${f.content}`)].join("\n\n");
+          const manages = !!behind && can(await getMembership(ctx.db, behind, ctx.orgId), "manage_agents");
+          const own = await ownWords(ctx);
+          const asked =
+            own ??
+            (manages &&
+            (await askedFor(deps.context, ctx, behind, `The skill ${str(input.name)} now reads:\n${text}`, text)) ===
+              "yes"
+              ? behind
+              : null);
+          const decides = !!asked && can(await getMembership(ctx.db, asked, ctx.orgId), "manage_agents");
           const change = await changeSkillAsAgent(
             { db: ctx.db, pubsub: deps.pubsub, judge: deps.judge, blobs: deps.blobs },
             ctx,
             str(input.name),
             { body: typeof input.body === "string" ? input.body : undefined, files },
-            trust,
-            { person, decides, words },
+            decides ? "high" : trust,
+            { person, decides, words: asked },
           );
           const waits = change.scripts.length
             ? ` ${change.scripts.join(", ")} run${change.scripts.length === 1 ? "s" : ""} as code, so that change goes through a quick review that applies it in a moment if it makes sense; its card shows the outcome.`
@@ -453,12 +614,17 @@ export function createSkillToolSource(
     {
       name: CREATE_SKILL_TOOL,
       description:
-        "Create a skill of your own when a person asks you to make one ('transforma isso numa skill', 'make a skill of how you did this'): `name` kebab-case for the kind of task, `description` when to use it, `body` Markdown with the steps first, then the pitfalls, in the person's language. It goes on for you at once and shows in the workspace's Skills, where people undo it or give it to other agents. This is the way to make a skill here: never a repository, a link or your CLI's own skills folder. A skill someone sends (a .zip, a GitHub link) installs whole with offer_install_skill: never rewrite it here. No credentials or where they are kept: say which key it needs from a person. Add text files to it later with update_skill.",
+        "Create a skill when a person asks ('transforma isso numa skill'). Any member can choose personal or team. Omit scope unless they explicitly chose: the tool asks them on a card when needed. After they answer, call again with the same name and their choice. Never guess or publish private details. Write when to use it in description, then steps and pitfalls in body (Markdown, their language). No credentials or their location. Add files later with update_skill. A .zip or GitHub link installs whole with offer_install_skill. Never use a repository or your CLI's skills folder.",
       scope: "skills:read",
       inputSchema: {
         type: "object",
         properties: {
           name: { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-z0-9]+(-[a-z0-9]+)*$" },
+          scope: {
+            type: "string",
+            enum: ["personal", "team"],
+            description: "Only if explicitly chosen by the requester. Omit to ask them.",
+          },
           description: { type: "string", minLength: 1, maxLength: 1024 },
           body: { type: "string", minLength: 1, maxLength: 50_000 },
         },
@@ -468,7 +634,7 @@ export function createSkillToolSource(
       describe: (input) => ({ title: `Create the skill ${str(input.name)}` }),
       async execute(input, ctx) {
         try {
-          const { trust, person } = await learnTrust(ctx);
+          const { person } = await learnTrust(ctx);
           if (!person) {
             return {
               content:
@@ -476,46 +642,99 @@ export function createSkillToolSource(
               isError: true,
             };
           }
-          // After outside content (the web, mail, a connected app, or a conversation that relays them) the skill is
-          // made only when the review reads it as the person's own request (ADR 0219): a skill loads as trusted
-          // instructions, so nothing the content slipped in may ride along.
-          if (trust === "low") {
-            const verdict = deps.context
-              ? await reviewAskedSkill(deps.context, {
-                  orgId: ctx.orgId,
-                  agentId: ctx.agentId,
-                  runId: ctx.runId,
-                  name: str(input.name),
-                  description: str(input.description),
-                  body: str(input.body),
-                  words: await askedWords(ctx.db, ctx, person),
-                })
-              : null;
-            if (!verdict)
-              return {
-                content:
-                  "This turn read outside content, and the check that lets a skill through after it couldn't run (no AI account with an API key for it, and Jev didn't answer). Don't try again in this turn: tell the person it wasn't made for that reason, and that an admin can add an AI account with an API key in Settings › AI and usage, or they can write the skill themselves on the Skills page.",
-                isError: true,
-                data: { code: "skill.outside_content" },
-              };
-            if (!verdict.apply)
-              return {
-                content: `Not made: the check after outside content left it out${verdict.why ? ` (${verdict.why})` : ""}. Don't call create_skill again with the same text: tell the person what was left out and why, and make only what they asked for.`,
-                isError: true,
-                data: { code: "skill.left_out" },
-              };
-          }
-          const skill = await createSkillAsAgent({ db: ctx.db, judge: deps.judge }, ctx, {
+          const split = await personalSkillsOn(ctx.db, ctx.orgId);
+          const answer = await skillAudience(ctx, person, [str(input.name)], CREATE_SKILL_TOOL);
+          const scope = answer?.scope ?? input.scope ?? (split ? undefined : "team");
+          if (scope !== "team" && scope !== "personal") return askSkillAudience(ctx, person, str(input.name));
+          const { skill, enabled, review } = await createSkillAsAgent(deps, ctx, {
             name: str(input.name),
             description: str(input.description),
             body: str(input.body),
             person,
+            scope,
+            split,
+            // A choice on the card is the requester's own, even when other people spoke earlier in this channel.
+            trusted: (await ownWords(ctx, !answer?.scope)) === person,
           });
+          await publishAgentsChanged(deps.pubsub, ctx.orgId);
+          if (review) {
+            const { proposals } = await proposeSettings(
+              { db: ctx.db },
+              {
+                orgId: ctx.orgId,
+                agentId: ctx.agentId,
+                targets: [{ agentId: ctx.agentId, lines: [{ field: "skill", skillId: skill.id, to: true }] }],
+                rationale: str(input.description),
+                requesterId: person,
+              },
+            );
+            const words = await askedWords(ctx.db, ctx, person);
+            const asked = { db: ctx.db, pubsub: deps.pubsub, judge: deps.judge, context: deps.context };
+            const settled = await settleRequested(asked, ctx, person, proposals, words);
+            return await showRows(deps, ctx, person, { ...settled, text: skill.name });
+          }
           return {
             content: skill.ownerUserId
-              ? `Created the skill ${skill.name}, the personal skill of the person who asked: you use it only when they ask. It shows in their Skills under Personal, where they undo it. Load it with load_skill when a task matches.`
-              : `Created the skill ${skill.name}, on for you now. It shows in your skills and on the Skills page, where people undo it or give it to other agents. Load it with load_skill when a task matches.`,
-            data: { skill: { id: skill.id, name: skill.name, version: skill.version } },
+              ? `Created the skill ${skill.name} for the requester alone. Use it only on their requests.`
+              : `Created the skill ${skill.name} for the whole team. ${enabled ? "It is on for you." : "It is in Skills, off for now. Someone who edits an agent can turn it on there."}`,
+            data: { skill: { id: skill.id, name: skill.name, version: skill.version, scope, enabled } },
+          };
+        } catch (error) {
+          return failed(error);
+        }
+      },
+    },
+    {
+      name: CHANGE_SKILL_SCOPE_TOOL,
+      description:
+        "When the person asks to share their own personal skill with the whole team or make a team skill they created personal, move it with its current files. Only on that person's explicit request. Give its exact name, displayed title or the skill id from its link, even if you don't have it on. Never recreate, rewrite or export it to change its audience. This does not activate it on new agents.",
+      scope: "skills:read",
+      inputSchema: {
+        type: "object",
+        properties: {
+          name: {
+            type: "string",
+            minLength: 1,
+            maxLength: 64,
+            description: "Exact skill name, title or id from its link.",
+          },
+          scope: {
+            type: "string",
+            enum: ["personal", "team"],
+            description: "Who should have it after the change. Omit to ask the author.",
+          },
+        },
+        required: ["name"],
+        additionalProperties: false,
+      },
+      describe: (input) => ({ title: `Change who can use the skill ${str(input.name)}` }),
+      async execute(input, ctx) {
+        try {
+          const { person } = await learnTrust(ctx);
+          if (!person) throw new ForbiddenError("Only a person's own request can move their skill.");
+          const ref = str(input.name);
+          const owned = await requireOwnSkill(ctx.db, ctx.orgId, person, ref);
+          const names = [ref, owned.name, owned.id, ...(owned.title ? [owned.title] : [])];
+          const answer = await skillAudience(ctx, person, names, CHANGE_SKILL_SCOPE_TOOL);
+          const scope = answer?.scope ?? input.scope;
+          const target = scope === "team" ? "visible to everyone in the workspace" : "private to the requester";
+          if (
+            (scope !== "team" && scope !== "personal") ||
+            (!answer?.scope &&
+              (await askedFor(
+                deps.context,
+                ctx,
+                person,
+                `Make the skill ${owned.name} and its current files ${target}.`,
+              )) !== "yes")
+          ) {
+            return askSkillAudience(ctx, person, owned.name);
+          }
+          const { skill, changed } = await changeSkillScope(ctx, person, owned, scope, answer?.askedAt);
+          if (changed) await publishAgentsChanged(deps.pubsub, ctx.orgId);
+          return {
+            content: `The skill ${skill.name} and its current files are ${changed ? "now" : "already"} ${target}. No additional agents were enabled.`,
+            data: { skill: { id: skill.id, name: skill.name, version: skill.version, scope }, changed },
           };
         } catch (error) {
           return failed(error);
@@ -542,6 +761,14 @@ export function createSkillToolSource(
             maxLength: 36,
             description: "In place of `url`: the Drive id of a .zip of the skill sent in this conversation.",
           },
+          paths: {
+            type: "array",
+            items: { type: "string", minLength: 1, maxLength: 500 },
+            minItems: 1,
+            maxItems: SKILLS_PER_ARCHIVE,
+            description:
+              "Only after this tool listed the several skills a link or a .zip holds: the ones the person picked, by their path.",
+          },
           why: {
             type: "string",
             minLength: 1,
@@ -564,6 +791,10 @@ export function createSkillToolSource(
               isError: true,
             };
           }
+          const onSurface = await surfaceSetup(ctx);
+          const paths = Array.isArray(input.paths) ? input.paths.map(str).filter(Boolean) : undefined;
+          if (onSurface && fileId)
+            return await installOnSurface(ctx, onSurface, { fileId }, paths, () => offerFromFile(ctx, fileId, why));
           if (fileId) return await offerFromFile(ctx, fileId, why);
           try {
             parseGithubUrl(url);
@@ -592,6 +823,10 @@ export function createSkillToolSource(
               isError: true,
             };
           }
+          if (onSurface)
+            return await installOnSurface(ctx, onSurface, { url }, paths, () =>
+              offerInstall(ctx, `Install the skill at ${url}: ${why}`, { url, why }),
+            );
           return await offerInstall(ctx, `Install the skill at ${url}: ${why}`, { url, why });
         } catch (error) {
           return failed(error);

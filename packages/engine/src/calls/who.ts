@@ -1,0 +1,236 @@
+import type { JudgeAnswer, JudgeQuestion } from "../judge";
+
+/**
+ * Who answers a person's turn in a call (`POST /api/voice/v1/who`), in any language, instead of word lists. Two
+ * deciders read the same rules and examples (`VOICE_WHO_MODEL`): the calls' reply model, asked for a short JSON list
+ * (`whoPrompt`, `parseWho`), or the router's fast judge, as one choice (`whoQuestion`, `whoAnswer`). The voice service
+ * acts on the answer; when it fails or is slow, nobody answers.
+ *
+ * What stays the same through a call comes first and is cached: the instructions, then the agents and the people.
+ * Only the recent lines and the turn change per turn.
+ */
+
+const EVERYONE_KEY = "everyone";
+const NOBODY_KEY = "nobody";
+const ASIDE_KEY = "aside";
+
+const RULES = `How to decide:
+- The lines come from speech recognition: punctuation is missing and names can be misheard. A word that sounds like an agent's name (a near spelling, a nickname, a wrong first letter, an extra or missing letter, the name split in two) is that agent. "Possibly said" (possiblySaid) names the agent whose name was heard in the line: when the line asks or tells something with that sound at its start or end, it is for that agent.
+- Called by name or by role: when the new line asks or tells an agent something, by its name anywhere in the line or by its role ("finance", "infra", "o financeiro", "soporte"), that agent answers. Being called by role counts as being named.
+- To the room, about one agent's job: a question or problem raised to nobody in particular that one agent's role clearly covers goes to that agent.
+- Follow-up: after an agent speaks, the next lines usually carry on with it. A line that names nobody goes to the agent that just spoke when it doubts, corrects, decides, approves or answers what that agent said ("hold on, that one is paid already?", "you mean next week?", "send the email then", "dale, hazlo", "pode sim"), or gives it a detail to act on. A reaction or a conclusion said aloud ("so the bug was ours all along", "ok at least it is fixed"), a bare backchannel ("aham", "ok", "nossa", "kkk") or a remark to another person gets nobody.
+- When a line could be either a reaction or a request to the agent, it is for the agent only when it asks, decides or tells something; otherwise nobody.
+- Pronouns refer back to the names in the recent lines: "ask her", "pergunta pra ele", "dile a él" mean the agent named last that fits.
+- Relay: when the speaker asks agent A to ask or tell agent B something ("A, ask B ...", "A pergunta pro B ..."), both answer, A first: A asks B aloud, then B answers aloud. When the speaker tells a person to ask an agent, that agent answers.
+- About an agent: a line about an agent that calls on its knowledge or action ("X set that up, she knows better", "does he still have the numbers") gets that agent; small talk or jokes about it get nobody.
+- A line that names a person (one of the people) is for that person, even when it holds an approval or a question an agent could answer.
+- A line that calls by name someone who is not one of the agents (a person outside the call, an assistant or a tool that is not in it) is for them: nobody.
+- Everyone: a greeting to the whole room or a roll call gets every agent, in the order they are listed. So does a question each agent must answer for itself.
+- Nobody: opening a standup or a round ("let's go, what did everyone do yesterday") is said to the people, who report in turn. So are people talking among themselves, thinking aloud, jokes to the room, recapping the plan to the people, and wrapping up the meeting ("anything else?", thanks and goodbyes).
+- Keep out: when the line tells the agents to stop talking or stay out ("let's keep this between us", "we'll sort this one out ourselves"), or the people say they are discussing it among themselves, nobody answers and the agents keep out of the talk until someone calls one of them by name.`;
+
+/** Made-up examples, in the three languages calls are heard in most: none taken from a real call. */
+const EXAMPLES: { recent?: string; from: string; line: string; answer: ("Ada" | "Max")[] | "everyone" | "aside" }[] = [
+  {
+    recent: "Max: The backup finished at two, no errors.",
+    from: "Tom",
+    line: "two it usually runs till four",
+    answer: ["Max"],
+  },
+  { from: "Luísa", line: "ada pergunta pro max quanto custou o servidor novo", answer: ["Ada", "Max"] },
+  { from: "Tom", line: "morning all can everyone hear me", answer: "everyone" },
+  { from: "Luísa", line: "bora gente rapidinho cada um fala o que fez ontem", answer: [] },
+  { from: "Inés", line: "tom tú revisaste el contrato del proveedor", answer: [] },
+  { from: "Inés", line: "oye maks se cayó la web otra vez", answer: ["Max"] },
+  { from: "Luísa", line: "hada quanto falta pra fechar o caixa do mês", answer: ["Ada"] },
+  { from: "Tom", line: "a da did the refund go out", answer: ["Ada"] },
+  { from: "Luísa", line: "o pessoal da infra consegue ver por que o site tá lento", answer: ["Max"] },
+  { recent: "Max: Subo a correção agora ou espero o fim do dia?", from: "Luísa", line: "sobe agora", answer: ["Max"] },
+  {
+    recent: "Tom: ada mentioned a refund this morning",
+    from: "Luísa",
+    line: "can she tell us how much",
+    answer: ["Ada"],
+  },
+  {
+    recent: "Ada: Puedo devolver los cuarenta euros. Necesito que alguien lo apruebe.",
+    from: "Inés",
+    line: "tom lo apruebas tú verdad",
+    answer: [],
+  },
+  {
+    recent: "Max: The errors come from the card network, not from us.",
+    from: "Tom",
+    line: "ok so not our bug at least",
+    answer: [],
+  },
+  { from: "Tom", line: "oscar can you water the plants while I'm on this", answer: [] },
+  {
+    recent: "Max: I can look at the logs for you.",
+    from: "Luísa",
+    line: "max essa decisão fica com a gente",
+    answer: "aside",
+  },
+  { from: "Inés", line: "agentes esta parte la resolvemos nosotros", answer: "aside" },
+];
+
+const EXAMPLE_CALL = "agents: a1 = Ada, finance; a2 = Max, infrastructure; people: Luísa, Tom, Inés";
+const exampleLine = (e: (typeof EXAMPLES)[number], answer: string) =>
+  `${e.recent ? `Recent: "${e.recent}" ` : ""}New line from ${e.from}: "${e.line}" → ${answer}`;
+
+/** The calls' reply model's instructions: the same on every turn, the head of the cached prefix. */
+export const WHO_SYSTEM = `You decide which AI agents answer in a live voice call between people and AI agents. Given the call's agents and people, the recent lines and the new line a person just said, return the ids of the agents that should speak now, in the order they should speak, or an empty list when no agent should answer. Answer as JSON: {"answer": [ids]}, with "aside": true added when the agents should keep out.
+
+${RULES}
+
+Examples (${EXAMPLE_CALL}):
+${EXAMPLES.map((e, i) => {
+  if (e.answer === "aside") return `${i + 1}. ${exampleLine(e, JSON.stringify({ answer: [], aside: true }))}`;
+  const ids = e.answer === "everyone" ? ["a1", "a2"] : e.answer.map((n) => (n === "Ada" ? "a1" : "a2"));
+  return `${i + 1}. ${exampleLine(e, JSON.stringify({ answer: ids }))}`;
+}).join("\n")}
+
+Reply with the JSON only.`;
+
+/** The router's judge's instructions: the same rules, answered as one of the question's options. */
+export const WHO_INSTRUCTIONS = `A voice call between people and AI agents. \`turn\` is what \`speaker\` just said, from speech recognition. \`recent\` came before it, oldest first. Which agent should answer \`turn\`? \`everyone\`: every agent answers. \`nobody\`: no agent answers. \`aside\`: no agent answers, and the agents keep out until one is called by name. When two agents answer, pick the first.
+
+${RULES}
+
+Examples (${EXAMPLE_CALL}):
+${EXAMPLES.map((e) =>
+  exampleLine(
+    e,
+    e.answer === "everyone" || e.answer === "aside"
+      ? e.answer
+      : e.answer.length
+        ? e.answer.join(", then ")
+        : NOBODY_KEY,
+  ),
+).join("\n")}`;
+
+/** The judgment's kind on its usage rows (`usage_records.requested_model`) and in fakes. */
+export const WHO_KIND = "call_who";
+
+/** How long core waits for either decider: the voice service stops waiting a little after (1.5 s). */
+export const WHO_TIMEOUT_MS = 1400;
+
+/** The answer is a dozen tokens; room for a stray sentence before the JSON. */
+export const WHO_MAX_TOKENS = 150;
+
+/** Which model decides (`VOICE_WHO_MODEL`): the calls' reply model, or the router's judge. */
+export type WhoModel = "reply" | "router";
+
+/**
+ * Another agent named with about as much weight as the pick ("Lia and Max, did you see it?") answers after it.
+ * ponytail: a fixed bar on the pick's probabilities; a question per agent if two-agent turns turn out common.
+ */
+export const WHO_SECOND_AGENT_P = 0.3;
+
+export interface WhoInput {
+  /** The person who spoke, by name. */
+  speaker: string;
+  turn: string;
+  /** What was said before, oldest first. */
+  recent: { from: string; text: string }[];
+  /** The agents in the call, in the order they joined. */
+  agents: { agentId: string; name: string; role: string }[];
+  /** The people in the call, by name. */
+  people: string[];
+  /** The agent whose name the voice service heard in the turn, misheard or not ("hada" for Ada). */
+  possiblySaid?: string;
+}
+
+/**
+ * The reply model's two message parts: the call (agents by a short id, and the people), cached, then the turn. The
+ * short ids keep the answer a few tokens long; `keys` maps them back to the agents.
+ */
+export function whoPrompt(input: WhoInput) {
+  const keys = new Map<string, string>();
+  const rows = input.agents.map((a, i) => {
+    keys.set(`a${i + 1}`, a.agentId);
+    return `- id: a${i + 1} | name: ${a.name} | role: ${a.role || "none"}`;
+  });
+  const call = `Agents in the call:\n${rows.join("\n")}\nPeople in the call: ${input.people.join(", ") || "none"}`;
+  const recent = input.recent.map((r) => `${r.from}: ${r.text}`).join("\n") || "(nothing yet: this is the first line)";
+  const heard = input.possiblySaid ? `\nPossibly said: ${input.possiblySaid}` : "";
+  const turn = `Recent lines, oldest first:\n${recent}\n\nNew line from ${input.speaker}: "${input.turn}"${heard}\nWhich agents answer the new line?`;
+  return { call, turn, keys };
+}
+
+/** The agents in the reply's first `{...}`, in order, known ids only; anything unreadable is nobody. */
+export function parseWho(text: string, keys: Map<string, string>): string[] {
+  const json = text.match(/\{[^{}]*\}/)?.[0];
+  if (!json) return [];
+  let answer: unknown;
+  try {
+    answer = (JSON.parse(json) as { answer?: unknown }).answer;
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(answer)) return [];
+  const ids = answer.flatMap((key) => {
+    const id = typeof key === "string" ? keys.get(key) : undefined;
+    return id ? [id] : [];
+  });
+  return [...new Set(ids)];
+}
+
+/** Whether the reply's first `{...}` says the agents keep out (`"aside": true`). */
+export function parseAside(text: string): boolean {
+  try {
+    return (JSON.parse(text.match(/\{[^{}]*\}/)?.[0] ?? "{}") as { aside?: unknown }).aside === true;
+  } catch {
+    return false;
+  }
+}
+
+/** The judge's state and question for a turn, and which agent each of the question's options stands for. */
+export function whoQuestion(input: WhoInput) {
+  const keys = new Map<string, string>();
+  const criteria: Record<string, string> = {};
+  for (const a of input.agents) {
+    let key = a.name.trim() || "agent";
+    for (let n = 2; key in criteria || [EVERYONE_KEY, NOBODY_KEY, ASIDE_KEY].includes(key); n++)
+      key = `${a.name.trim()} (${n})`;
+    keys.set(key, a.agentId);
+    criteria[key] = a.role ? `${a.name}, ${a.role}` : a.name;
+  }
+  criteria[EVERYONE_KEY] = "Every agent, each answering for itself.";
+  criteria[NOBODY_KEY] = "No agent answers.";
+  criteria[ASIDE_KEY] = "No agent answers, and the agents keep out of the talk until one is called by name.";
+  const state = {
+    speaker: input.speaker,
+    turn: input.turn,
+    recent: input.recent.map((r) => `${r.from}: ${r.text}`),
+    agents: input.agents.map((a) => ({ name: a.name, role: a.role || null })),
+    people: input.people,
+    ...(input.possiblySaid ? { possiblySaid: input.possiblySaid } : {}),
+  };
+  const question: JudgeQuestion = { type: "choice", instructions: WHO_INSTRUCTIONS, criteria };
+  return { state, questions: { to: question }, keys };
+}
+
+/**
+ * The agents that answer, in order (empty: nobody), and a short reason for logs. `aside`: nobody, and the agents keep
+ * out until one is called by name (the voice service holds that).
+ */
+export function whoAnswer(
+  answer: JudgeAnswer | undefined,
+  keys: Map<string, string>,
+  agentIds: string[],
+): { answer: string[]; reason: string; aside?: boolean } {
+  const pick = answer?.choice;
+  const p = answer?.probabilities ?? {};
+  if (pick === EVERYONE_KEY) return { answer: agentIds, reason: `everyone ${round(p[EVERYONE_KEY])}` };
+  if (pick === ASIDE_KEY) return { answer: [], aside: true, reason: `aside ${round(p[ASIDE_KEY])}` };
+  const first = pick ? keys.get(pick) : undefined;
+  if (!pick || !first) return { answer: [], reason: `nobody ${round(p[NOBODY_KEY])}` };
+  const also = [...keys]
+    .filter(([key, id]) => id !== first && (p[key] ?? 0) >= WHO_SECOND_AGENT_P)
+    .sort(([a], [b]) => (p[b] ?? 0) - (p[a] ?? 0))
+    .map(([, id]) => id);
+  return { answer: [first, ...also], reason: `agent ${round(p[pick])}${also.length ? ` +${also.length}` : ""}` };
+}
+
+const round = (n: number | undefined) => (n ?? 0).toFixed(2);

@@ -11,6 +11,7 @@ import {
 import { COMPUTER_ART, COMPUTER_ROWS } from "@agenteschat/ui/computer/portrait";
 import { initialsOf } from "@agenteschat/ui/names";
 import { mix, opaque } from "@agenteschat/ui/sky/math";
+import { BREAK } from "./inert";
 
 /** The recipient's language: every language of the app (`@agenteschat/i18n/locale`). */
 export type EmailLocale = AppLocale;
@@ -29,12 +30,16 @@ export type Block =
   /** A section title inside the card: a heading, so screen readers can jump to it. */
   | { h2: string }
   | { steps: [title: string, text: string][] }
-  | { facts: [label: string, value: Text][] }
-  | { note: Text; tone?: "warn" }
-  /** A name with a line under it. `agent`: the agent's color (its face); none: a person's initials tile. */
-  | { people: { name: string; detail: Text; agent?: string }[] }
-  /** The primary button, and an optional second action as a link beside it. */
-  | { button: string; url: string; also?: { label: string; url: string; danger?: boolean } }
+  /** `sub`: a quieter line under the label, so the value stays one short word on the right. */
+  | { facts: [label: string, value: Text, sub?: string][] }
+  | { note: Text }
+  /**
+   * A name with a line under it. `agent`: the agent's color (its face); none: a person's initials tile. `time`: on
+   * the name's line, at the right edge, as the app's lists end their times.
+   */
+  | { people: { name: string; detail: Text; agent?: string; time?: string }[] }
+  /** The primary button, and an optional second action as a quiet link beside it (under it on a phone). */
+  | { button: string; url: string; also?: { label: string; url: string } }
   /** For emails whose link is the point: the address to copy when the button doesn't work. */
   | { fallback: string; url: string }
   /** A one-time code to type: large in a well, selectable as one word. */
@@ -81,6 +86,18 @@ export interface EmailArt {
   base: string | null;
   /** The pictures to attach, by file name (attached mode). */
   files: Map<string, Uint8Array> | null;
+  /** How the footer says people reach this server's support; absent: it says nothing. */
+  help?: EmailHelp;
+}
+
+/**
+ * Where an email's reader gets help: the app's support chat (`chat`), a reply that reaches someone (`replies`,
+ * `EMAIL_REPLY_TO`), else the server's address (`email`, `SUPPORT_EMAIL`).
+ */
+export interface EmailHelp {
+  chat: boolean;
+  replies: boolean;
+  email: string | null;
 }
 
 const AGENT_FACES = Object.keys(AGENT_GRADIENTS);
@@ -106,8 +123,11 @@ export const ONBOARDING_CREW = [
   { color: "rose", eyes: "dots", accessory: "flower" },
   { color: "amber", eyes: "round", accessory: "antenna" },
 ] as const satisfies readonly { color: AgentColorName; eyes: EyeStyle; accessory: AccessoryName }[];
-/** The workspace assistant's own look (`RIGHT_HAND_DEFAULTS` in packages/engine/src/right-hand.ts), drawn whole too. */
-export const ASSISTANT_LOOK = { color: "teal", eyes: "happy", accessory: "headset" } as const satisfies {
+/**
+ * The workspace assistant's own look (`RIGHT_HAND_DEFAULTS` in packages/engine/src/right-hand.ts), drawn whole too.
+ * `agent-teal-happy-headset.png`, the look it had before, stays for the emails already sent.
+ */
+export const ASSISTANT_LOOK = { color: "sky", eyes: "round", accessory: "headset" } as const satisfies {
   color: AgentColorName;
   eyes: EyeStyle;
   accessory: AccessoryName;
@@ -164,15 +184,18 @@ const palette = (t: ThemeColors) => ({
   muted: t.muted,
   faint: t.faint,
   action: t.action,
-  /** The top of the primary button's gradient, as the app's `color-mix(in srgb, var(--ink) 82%, var(--bg))`. */
-  actionTop: mix(t.action, t.bg, 0.18),
   onAction: t.onAction,
-  warnSoft: t.warnSoft,
-  warn: t.warn,
-  danger: t.danger,
 });
 const L = palette(light);
 const D = palette(dark);
+/**
+ * The primary button's face, top to foot (`--b1-face` in `packages/ui/src/styles/components.css`): lighter at the top
+ * in both designs, the ink under 11% white in light, the bone over 90% of itself on the page in dark.
+ */
+const FACE = {
+  light: [mix(L.action, "#ffffff", 0.11), L.action],
+  dark: [D.action, mix(D.action, D.page, 0.1)],
+};
 
 /** Japanese, Chinese and Korean fall back to each system's own fonts before the generic one. */
 const SANS =
@@ -181,11 +204,15 @@ const SANS =
 /**
  * The bottom margin of the card's last block, by what its lowest ink is: the room under that ink then matches the
  * room over the headline's, which is the card's padding plus the 4 px of the headline's line above its ink. A line
- * of text keeps about 2 px of its line under its descenders or its link's underline, and the button's shadow shows
- * about 2 px under it in light and none on the dark card (`.end-btn`). Whole pixels: the card's cell rounds its
- * height up, so half a pixel would count as one.
+ * of text keeps about 2 px of its line under its descenders or its link's underline; a box (the code's well, the
+ * button, which has no shadow) ends on its own edge. Whole pixels: the card's cell rounds its height up, so half a
+ * pixel would count as one.
  */
-const END = { text: 2, box: 4, button: 6 };
+const END = { text: 2, box: 4 };
+/** One gap between the logo, the card, the sky band and the footer. */
+const GAP = 24;
+/** The room the footer's 13/19 px line keeps over its capitals, taken off its gap so the eye sees `GAP`. */
+const FOOT_LEAD = 4;
 
 /**
  * The dark design, by class. The media query reaches Apple Mail, the Outlook apps, Samsung and Thunderbird;
@@ -200,44 +227,75 @@ const DARK = [
   `.tx{color:${D.text}!important}`,
   `.mu{color:${D.muted}!important}`,
   `.fa{color:${D.faint}!important}`,
-  `.well{background:${D.well}!important}`,
-  `.wh{border-color:${D.wellHair}!important}`,
+  // A well keeps its shape by a hairline in dark, where its tone is a shade off the card (the app's notice too).
+  `.well{background:${D.well}!important;border:1px solid ${D.wellHair}!important}`,
+  `.wh{border-color:${D.border}!important}`,
   `.num{background:${D.card}!important;border-color:${D.border}!important;color:${D.muted}!important}`,
   `.btn{background:${D.action}!important;color:${D.onAction}!important;border-color:${D.action}!important}`,
   `.btn span{color:${D.onAction}!important}`,
-  `.ln{color:${D.ink}!important;text-decoration-color:${D.border}!important}`,
+  `.ln{color:${D.ink}!important}`,
   `.avp{background:${D.well}!important;color:${D.text}!important;border-color:${D.border}!important}`,
-  `.warn{background:${D.warnSoft}!important}`,
-  `.warn-t{color:${D.warn}!important}`,
-  `.ln-d{color:${D.danger}!important;text-decoration-color:${D.border}!important}`,
-  `.ln-m{color:${D.muted}!important;text-decoration-color:${D.border}!important}`,
-  `.end-btn{margin-bottom:${END.box}px!important}`,
+  `.ln-m{color:${D.muted}!important}`,
   ".logo-ink{display:none!important}",
   ".logo-bone{display:block!important}",
 ];
 
+/**
+ * A phone's: less room around the card, a smaller heading, the band at the card's width, and the card's button across
+ * the card, the app's rule for a phone's primary action, with its second action centred under it.
+ */
 const PHONE = [
   ".px{padding-left:16px!important;padding-right:16px!important}",
   ".card{padding:24px 20px!important}",
   ".h1{font-size:22px!important;line-height:28px!important}",
   ".sky{width:100%!important;height:auto!important}",
+  ".btnt{width:100%!important}",
+  ".btn{display:block!important;text-align:center!important}",
+  ".also-sp{display:none!important}",
+  ".also{display:block!important;text-align:center!important}",
 ];
+
+/** A phone's under 360 px: a long fact label wraps at its spaces (`LABEL_KEPT`). */
+const NARROW = ".kl{white-space:normal!important}";
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 
-/** The muted house link. */
-const LINK_MUTED = `color:${L.muted};text-decoration:underline;text-decoration-color:${L.border};text-underline-offset:3px`;
+/** The muted house link, underlined in its own colour: a mail app has no hover to show a faint one. */
+const LINK_MUTED = `color:${L.muted};text-decoration:underline;text-underline-offset:3px`;
 
 const inlines = (t: Text): Inline[] => (Array.isArray(t) ? t : [t]);
 const nobr = (inner: string) => `<span style="display:inline-block">${inner}</span>`;
 
+/** About how many Latin letters' room `text` takes: Chinese, Japanese and Korean letters take two. */
+const widthOf = (text: string) =>
+  text.length + (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)?.length ?? 0);
+
+/**
+ * How many letters a text's last two words may take and still move down together: half a phone's line of a heading,
+ * of a fact's value, of the card's sentences, of the footer. A longer pair is left free, as holding it would push the
+ * word before it onto a line of its own. Mirrored in the Cloud's mails.
+ */
+const ROOM = { heading: 10, fact: 10, text: 15, footer: 22 };
+/**
+ * A fact's label kept on one line up to `long` letters ("Espacio de trabajo"), a longer one wraps. Past `short`
+ * ("Eingeladen von"), a phone under 360 px wraps it at its spaces (`NARROW`): kept, it would leave its value a word a
+ * line.
+ */
+const LABEL_KEPT = { long: 18, short: 14 };
+/**
+ * About how many letters a 320 px phone's fact row holds, its label and its value's longest word together (a space
+ * or `BREAK` splits words): an 18-letter label beside a 7-letter word, in the system fonts too, which run wider.
+ */
+const FACT_ROW = 25;
+
 /**
  * A text's parts, split before its last two words: those move down together, so a wrapped text never ends on a word
  * alone (held whole, as `{ nobr }` does: a no-break space would still split "e-mail" at its hyphen). Bold words stay
- * bold on both sides. A text of one or two words, or one that ends in a `{ nobr }` of its own, isn't split.
+ * bold on both sides. A text of one or two words, one that ends in a `{ nobr }` of its own, or whose last two words
+ * are longer than `room` or hold an address, isn't split.
  */
-function closing(parts: Inline[]): [head: Inline[], tail: Inline[]] {
+function closing(parts: Inline[], room: number): [head: Inline[], tail: Inline[]] {
   const last = parts.at(-1);
   if (typeof last === "object" && "nobr" in last) return [parts, []];
   let spaces = 0;
@@ -248,26 +306,46 @@ function closing(parts: Inline[]): [head: Inline[], tail: Inline[]] {
     for (let at = text.lastIndexOf(" "); at >= 0; at = at > 0 ? text.lastIndexOf(" ", at - 1) : -1) {
       if (++spaces < 2) continue;
       const piece = (s: string): Inline[] => (!s ? [] : typeof p === "string" ? [s] : [{ b: s }]);
-      return [
-        [...parts.slice(0, i), ...piece(text.slice(0, at + 1))],
-        [...piece(text.slice(at + 1)), ...parts.slice(i + 1)],
-      ];
+      const tail = [...piece(text.slice(at + 1)), ...parts.slice(i + 1)];
+      const said = plain(tail);
+      if (widthOf(said) > room || said.includes("://")) return [parts, []];
+      return [[...parts.slice(0, i), ...piece(text.slice(0, at + 1))], tail];
     }
   }
   return [parts, []];
 }
 
-const html = (t: Text, bold = `font-weight:600;color:${L.ink}`) => {
-  const part = (i: Inline) =>
+/** The longest token held whole: about a phone's line of the card's sentences. */
+const TOKEN_KEPT = 28;
+/** A number kept on the line of the word or sign after it ("10 minutes", "80 %"). */
+const numbered = (s: string) => s.replace(/(\d) (?=[\p{L}%])/gu, "$1\u00a0");
+
+/**
+ * Words as the HTML shows them: a number kept on the line of the word or sign after it (`numbered`), and a word a
+ * line could split held whole: at a hyphen ("e-mail", "#urgent-tickets"), or at the breaks typed text gets for
+ * the mail apps' linkifiers (`BREAK` after a "." or an "@"), so an address or a host never splits at its dots. A
+ * longer one (a hash) can't fit a phone's line anyway: it breaks where it lands. Escaped. `hold`: off inside words
+ * already held together.
+ */
+const shown = (s: string, hold: boolean) =>
+  numbered(s)
+    .split(" ")
+    .map((word) =>
+      hold && (word.includes(BREAK) || word.includes("-")) && widthOf(word) <= TOKEN_KEPT ? nobr(esc(word)) : esc(word),
+    )
+    .join(" ");
+
+const html = (t: Text, room: number, bold = `font-weight:600;color:${L.ink}`) => {
+  const part = (hold: boolean) => (i: Inline) =>
     typeof i === "string"
-      ? esc(i)
+      ? shown(i, hold)
       : "b" in i
-        ? `<b class="ink" style="${bold}">${esc(i.b)}</b>`
+        ? `<b class="ink" style="${bold}">${shown(i.b, hold)}</b>`
         : "mail" in i
           ? `<a class="ln-m" href="mailto:${esc(i.mail)}" style="${LINK_MUTED}">${esc(i.mail)}</a>`
           : nobr(esc(i.nobr));
-  const [head, tail] = closing(inlines(t));
-  return head.map(part).join("") + (tail.length ? nobr(tail.map(part).join("")) : "");
+  const [head, tail] = closing(inlines(t), room);
+  return head.map(part(true)).join("") + (tail.length ? nobr(tail.map(part(false)).join("")) : "");
 };
 const plain = (t: Text) =>
   inlines(t)
@@ -278,21 +356,23 @@ const T = (style: string) =>
   `role="presentation" cellpadding="0" cellspacing="0" border="0"${style ? ` style="${style}"` : ""}`;
 const P = `font-family:${SANS};mso-line-height-rule:exactly`;
 /**
- * `P` where typed text goes: a word too long for the line breaks instead of widening the card, since a
- * table cell grows to its longest word. Not on the facts' labels: there it would let a long value squeeze
- * a label mid-word.
+ * `P` where words wrap: a word too long for the line breaks instead of widening the card, since a table cell grows to
+ * its longest word. `closing` keeps a last line from ending on one word in every client. No `text-wrap:pretty` on top:
+ * it reads the held pair as one word and pulls a third one down, so the line above stops well short of the card's
+ * edge. Not on a short fact label, which keeps its line.
  */
-const PW = `${P};word-break:break-word`;
+const PW = `${P};overflow-wrap:anywhere;word-break:break-word`;
+/**
+ * The app's line breaking by language: Korean between words, never inside one (a particle split from its noun),
+ * Japanese and Chinese by their strict rules. `overflow-wrap` still breaks a word too long for the line.
+ */
+const BREAKS: Partial<Record<EmailLocale, string>> = {
+  ko: ";word-break:keep-all",
+  ja: ";line-break:strict",
+  "zh-Hans": ";line-break:strict",
+};
 /** `P` for a link button: classic Outlook clips a button whose line height is exact. */
 const PB = `font-family:${SANS};mso-line-height-rule:at-least`;
-/**
- * The app's primary button (`.ac-btn--primary` in `packages/ui/src/styles/components.css`): its highlight, bottom
- * edge and shadows. Every client that draws box-shadow reads rgba(). The app's dark highlight is .12, too close to
- * matter on a 1 px line, so one value serves both themes.
- */
-const LIFT =
-  "inset 0 1px 0 rgba(255,255,255,.18),inset 0 -1px 0 rgba(0,0,0,.3),0 1px 2px rgba(0,0,0,.18),0 6px 14px -6px rgba(0,0,0,.45)";
-
 const cidOf = (file: string) => `${file.replace(/\.png$/, "")}@agentes.chat`;
 
 /** The pictures one email shows: linked, or attached (only those its HTML names). */
@@ -310,14 +390,26 @@ function pictures(art: EmailArt) {
   return { src, inline };
 }
 
-function block(b: Block, src: (file: string) => string, last: boolean): string {
+/**
+ * A link's address as the fallback prints it: breakable after each "/", "?", "&" and "=" past its host. Each piece
+ * between is held whole (a line would break it at its hyphens) and breaks inside only when longer than the line. The
+ * link's underline skips a held piece, so each draws its own.
+ */
+function breakable(url: string) {
+  const path = url.indexOf("/", url.indexOf("//") + 2);
+  return (path < 0 ? [url] : [url.slice(0, path), ...url.slice(path).split(/(?<=[/?&=])/)])
+    .map((piece) => `<span style="display:inline-block;text-decoration:underline">${esc(piece)}</span>`)
+    .join("<wbr>");
+}
+
+function block(b: Block, src: (file: string) => string, last: boolean, pw: string): string {
   const gap = (between: number, ink: keyof typeof END = "text") => (last ? END[ink] : between);
   // In a block of rows, the last block's last row keeps no room of its own: the block's margin is the room under it.
   const under = (i: number, rows: unknown[], between: number) => (last && i === rows.length - 1 ? 0 : between);
   if ("p" in b)
-    return `<p class="tx" style="margin:0 0 ${gap(16)}px;${PW};font-size:16px;line-height:24px;color:${L.text}">${html(b.p)}</p>`;
+    return `<p class="tx" style="margin:0 0 ${gap(16)}px;${pw};font-size:16px;line-height:24px;color:${L.text}">${html(b.p, ROOM.text)}</p>`;
   if ("small" in b)
-    return `<p class="mu" style="margin:0 0 ${gap(12)}px;${P};font-size:14px;line-height:20px;color:${L.muted}">${html(b.small)}</p>`;
+    return `<p class="mu" style="margin:0 0 ${gap(12)}px;${pw};font-size:14px;line-height:20px;color:${L.muted}">${html(b.small, ROOM.text)}</p>`;
   if ("h2" in b)
     return `<h2 class="ink" style="margin:24px 0 12px;${P};font-size:16px;line-height:22px;font-weight:600;color:${L.ink}">${esc(b.h2)}</h2>`;
   if ("steps" in b)
@@ -325,41 +417,61 @@ function block(b: Block, src: (file: string) => string, last: boolean): string {
       .map(
         ([title, text], i) => `<tr>
 <td width="36" valign="top" style="width:36px;padding:0 0 ${under(i, b.steps, 14)}px"><table ${T("")}><tr><td class="num" width="22" height="22" align="center" valign="middle" style="width:22px;height:22px;border:1px solid ${L.border};border-radius:7px;background:${L.card};${P};font-size:13px;line-height:22px;font-weight:600;color:${L.muted}">${i + 1}</td></tr></table></td>
-<td valign="top" class="tx" style="padding:0 0 ${under(i, b.steps, 14)}px;${PW};font-size:16px;line-height:24px;color:${L.text}"><b class="ink" style="font-weight:600;color:${L.ink}">${esc(title)}</b> ${html(text)}</td>
+<td valign="top" class="tx" style="padding:0 0 ${under(i, b.steps, 14)}px;${pw};font-size:16px;line-height:24px;color:${L.text}"><b class="ink" style="font-weight:600;color:${L.ink}">${esc(title)}</b> ${html(text, ROOM.text)}</td>
 </tr>`,
       )
       .join("")}</table>`;
-  if ("facts" in b)
-    return `<table width="100%" class="well" ${T(`background:${L.well};border-radius:12px;margin:0 0 ${gap(20, "box")}px`)}><tr><td style="padding:4px 16px">
-<table width="100%" ${T("")}>${b.facts
-      .map(
-        ([label, value], i) => `<tr>
-<td class="mu${i ? " wh" : ""}" valign="top" style="padding:10px 12px 10px 0;${i ? `border-top:1px solid ${L.wellHair};` : ""}${P};font-size:14px;line-height:20px;color:${L.muted}">${esc(label)}</td>
-<td class="ink${i ? " wh" : ""}" valign="top" align="right" style="padding:10px 0;${i ? `border-top:1px solid ${L.wellHair};` : ""}${PW};font-size:14px;line-height:20px;font-weight:600;color:${L.ink};text-align:right">${html(value)}</td>
-</tr>`,
-      )
-      .join("")}</table></td></tr></table>`;
-  if ("note" in b) {
-    const warn = b.tone === "warn";
-    return `<table width="100%" class="${warn ? "warn" : "well"}" ${T(`background:${warn ? L.warnSoft : L.well};border-radius:12px;margin:0 0 ${gap(16, "box")}px`)}><tr>
-<td class="${warn ? "warn-t" : "tx"}" style="padding:14px 16px;${PW};font-size:15px;line-height:22px;color:${warn ? L.warn : L.text}">${html(b.note, warn ? "font-weight:700" : `font-weight:600;color:${L.ink}`)}</td></tr></table>`;
+  if ("facts" in b) {
+    // A label is a few words: it keeps its line, never one word a line beside a long value. A longer one (a report's
+    // measure, a workspace's name) wraps, beside a value of a word or two. With a line under it, the label's cell
+    // wraps: that line ("7-day average 980,413") may be the longer one.
+    const keeps = (label: string, sub?: string) => !sub && widthOf(label) <= LABEL_KEPT.long;
+    // A value breaks inside a word only when its longest piece no line breaks (a word, or words a no-break space
+    // joins: "09:00 GMT-4") may not fit beside the widest label kept on its line. Breakable anywhere, a short value
+    // would give its column the width of one letter beside a long label ("61" as "6", "1"). A label left to wrap
+    // gives way to a piece of up to 20 letters.
+    const widest = Math.max(0, ...b.facts.filter(([l, , sub]) => keeps(l, sub)).map(([l]) => widthOf(l)));
+    const fits = Math.min(20, FACT_ROW - widest);
+    const pieces = (value: Text) => numbered(plain(value)).replaceAll(BREAK, " ").split(" ");
+    // On the card itself, rows apart by a hairline: a well is only for what is copied or read whole (a code).
+    return `<table width="100%" ${T(`margin:0 0 ${gap(16)}px`)}>${b.facts
+      .map(([label, value, sub], i) => {
+        const hair = i ? `border-top:1px solid ${L.border};` : "";
+        const kept = keeps(label, sub) ? `${P};white-space:nowrap` : pw;
+        const wrap = Math.max(...pieces(value).map(widthOf)) >= fits ? pw : P;
+        const note = sub ? `<br><span style="font-size:13px;line-height:19px">${html(sub, ROOM.text)}</span>` : "";
+        return `<tr>
+<td class="mu${i ? " wh" : ""}${keeps(label, sub) && widthOf(label) > LABEL_KEPT.short ? " kl" : ""}" valign="top" style="padding:${i ? 10 : 0}px 12px ${under(i, b.facts, 10)}px 0;${hair}${kept};font-size:14px;line-height:20px;color:${L.muted}">${esc(label)}${note}</td>
+<td class="ink${i ? " wh" : ""}" valign="top" align="right" style="padding:${i ? 10 : 0}px 0 ${under(i, b.facts, 10)}px;${hair}${wrap};font-size:14px;line-height:20px;font-weight:600;color:${L.ink};text-align:right">${html(value, ROOM.fact)}</td>
+</tr>`;
+      })
+      .join("")}</table>`;
   }
+  // A line to heed ("Not you? …"), said as a quieter paragraph: no box around it.
+  if ("note" in b)
+    return `<p class="tx" style="margin:0 0 ${gap(16)}px;${pw};font-size:15px;line-height:22px;color:${L.text}">${html(b.note, ROOM.text)}</p>`;
   if ("people" in b)
     // The face starts 5 px down, where the name's capitals start on its 15/20 px line (4.5 to 5.7 px across Source
     // Sans 3 and the system fonts): beside a name with a line under it, as the app's `.ac-captop`. Padding, not a
     // negative margin, which classic Outlook ignores.
     return `<table width="100%" ${T(`margin:0 0 ${gap(8)}px`)}>${b.people
-      .map(
-        (p, i) => `<tr>
-<td width="44" valign="top" style="width:44px;padding:5px 0 ${under(i, b.people, 12)}px">${
+      .map((p, i) => {
+        const room = under(i, b.people, 12);
+        const name = `<p class="ink" style="margin:0;${pw};font-size:15px;line-height:20px;font-weight:600;color:${L.ink}">${esc(p.name)}</p>`;
+        // The time shares the name's line alone: the line under them keeps the text's whole width.
+        const head = p.time
+          ? `<table width="100%" ${T("")}><tr><td valign="top">${name}</td><td class="mu" valign="top" align="right" style="padding-left:12px;${P};white-space:nowrap;font-size:14px;line-height:20px;color:${L.muted};text-align:right">${esc(p.time)}</td></tr></table>`
+          : name;
+        return `<tr>
+<td width="44" valign="top" style="width:44px;padding:5px 0 ${room}px">${
           p.agent
             ? `<img src="${esc(src(faceOf(p.agent)))}" width="32" height="32" alt="" style="display:block;border:0;outline:none;width:32px;height:32px">`
             : `<table ${T("")}><tr><td class="avp" width="30" height="30" align="center" valign="middle" style="width:30px;height:30px;border:1px solid ${L.border};border-radius:10px;background:${L.well};color:${L.text};${P};font-size:13px;line-height:30px;font-weight:700">${esc(initialsOf(p.name))}</td></tr></table>`
         }</td>
-<td valign="top" style="padding:0 0 ${under(i, b.people, 12)}px">
-<p class="ink" style="margin:0;${PW};font-size:15px;line-height:20px;font-weight:600;color:${L.ink}">${esc(p.name)}</p><p class="mu" style="margin:0;${PW};font-size:14px;line-height:20px;color:${L.muted}">${html(p.detail)}</p></td>
-</tr>`,
-      )
+<td valign="top" style="padding:0 0 ${room}px">
+${head}<p class="mu" style="margin:0;${pw};font-size:14px;line-height:20px;color:${L.muted}">${html(p.detail, ROOM.text)}</p></td>
+</tr>`;
+      })
       .join("")}</table>`;
   if ("code" in b)
     // Letter spacing trails the last digit too: 8 px more on the left keeps the digits centred.
@@ -370,20 +482,21 @@ function block(b: Block, src: (file: string) => string, last: boolean): string {
     // it square and flat. Its gradient comes only from the colour-scheme blocks in the head: the Gmail apps darken a
     // fill and its label but leave a gradient as drawn, which would put a darkened label on the light design's ink.
     // The border in the fill's colour is unseen in light; Gmail for Android lightens it as a line, so the button keeps
-    // an edge on its darkened card. It takes 1 px of the padding: still 48 tall.
-    const btn = `<a class="btn" href="${esc(b.url)}" target="_blank" style="display:inline-block;background-color:${L.action};border:1px solid ${L.action};border-radius:14px;box-shadow:${LIFT};color:${L.onAction};${PB};font-size:15px;line-height:20px;font-weight:600;text-decoration:none;padding:13px 15px;mso-padding-alt:0;text-underline-color:${L.action}"><!--[if mso]><i style="mso-font-width:107%;mso-text-raise:187%" hidden>&emsp;</i><![endif]--><span style="mso-text-raise:93%;color:${L.onAction}">${esc(b.button)}</span><!--[if mso]><i style="mso-font-width:107%" hidden>&emsp;&#8203;</i><![endif]--></a>`;
+    // an edge on its darkened card. It takes 1 px of the padding: still 48 tall. On a phone it spans the card.
+    const btn = `<a class="btn" href="${esc(b.url)}" target="_blank" style="display:inline-block;background-color:${L.action};border:1px solid ${L.action};border-radius:14px;color:${L.onAction};${PB};font-size:15px;line-height:20px;font-weight:600;text-decoration:none;padding:13px 15px;mso-padding-alt:0;text-underline-color:${L.action}"><!--[if mso]><i style="mso-font-width:107%;mso-text-raise:187%" hidden>&emsp;</i><![endif]--><span style="mso-text-raise:93%;color:${L.onAction}">${esc(b.button)}</span><!--[if mso]><i style="mso-font-width:107%" hidden>&emsp;&#8203;</i><![endif]--></a>`;
     // Four spaces too: classic Outlook ignores the span's width. The second label has no colour of its own, so the
-    // dark rules reach it through the link, and classic Outlook raises it like the button's.
+    // dark rules reach it through the link, and classic Outlook raises it like the button's. As tall as the button,
+    // so on a phone, where it goes under it, it is as easy to press.
     const also = b.also
-      ? `<span style="display:inline-block;width:16px;font-size:15px;line-height:20px">&nbsp;&nbsp;&nbsp;&nbsp;</span><a class="${b.also.danger ? "ln-d" : "ln"}" href="${esc(b.also.url)}" target="_blank" style="display:inline-block;padding:14px 0;color:${b.also.danger ? L.danger : L.ink};${PB};font-size:15px;line-height:20px;font-weight:600;text-decoration:underline;text-decoration-color:${L.border};text-underline-offset:3px;text-underline-color:${L.border}"><span style="mso-text-raise:93%">${esc(b.also.label)}</span></a>`
+      ? `<span class="also-sp" style="display:inline-block;width:16px;font-size:15px;line-height:20px">&nbsp;&nbsp;&nbsp;&nbsp;</span><a class="ln also" href="${esc(b.also.url)}" target="_blank" style="display:inline-block;padding:14px 0;color:${L.ink};${PB};font-size:15px;line-height:20px;font-weight:600;text-decoration:underline;text-underline-offset:3px"><span style="mso-text-raise:93%">${esc(b.also.label)}</span></a>`
       : "";
-    return `<table${last ? ' class="end-btn"' : ""} ${T(`margin:8px 0 ${gap(20, "button")}px`)}><tr><td>${btn}${also}</td></tr></table>`;
+    return `<table class="btnt" ${T(`margin:8px 0 ${gap(20, "box")}px`)}><tr><td>${btn}${also}</td></tr></table>`;
   }
-  return `<p class="mu" style="margin:0 0 ${gap(12)}px;${P};font-size:13px;line-height:19px;color:${L.muted}">${html(b.fallback)}<br><a class="ln-m" href="${esc(b.url)}" target="_blank" style="${LINK_MUTED};word-break:break-all">${esc(b.url)}</a></p>`;
+  return `<p class="mu" style="margin:0 0 ${gap(12)}px;${pw};font-size:13px;line-height:19px;color:${L.muted}">${html(b.fallback, ROOM.text)}<br><a class="ln-m" href="${esc(b.url)}" target="_blank" style="${LINK_MUTED}">${breakable(b.url)}</a></p>`;
 }
 
 /**
- * The scene at the card's top. With the computer or a phone, a stage in a well, as the app's onboarding scene: the
+ * The scene at the card's top. With the computer or a phone, a stage on the card, as the app's onboarding scene: the
  * object in the middle whatever the crew's size (two cells split the rest), the faces standing 2 px up so their bodies
  * end where the object's does, above its shadow. Without one, the faces in a row over the headline, the first at the
  * text's edge. With the pictures off, the object's alt says what is missing, set as a caption.
@@ -410,7 +523,7 @@ function scene(s: Scene, src: (file: string) => string): string {
   const half = Math.ceil(s.crew.length / 2);
   const width = (COMPUTER_ART[centre.kind][1] + 2 * COMPUTER.margin) * COMPUTER.cell;
   const height = COMPUTER_ROWS[centre.kind][1] * COMPUTER.cell;
-  return `<table width="100%" class="well" ${T(`background:${L.well};border-radius:14px 14px 14px 3px;margin:0 0 24px`)}><tr><td style="padding:20px 8px 16px">
+  return `<table width="100%" ${T("margin:0 0 24px")}><tr><td style="padding:0 8px">
 <table width="100%" ${T("")}><tr>
 <td width="50%" align="right" valign="bottom">${side(s.crew.slice(0, half))}</td>
 <td valign="bottom" style="padding:0 2px">${img(centre.file, width, height, centre.alt)}</td>
@@ -424,10 +537,12 @@ function text(b: Block): string {
   if ("small" in b) return plain(b.small);
   if ("h2" in b) return b.h2;
   if ("steps" in b) return b.steps.map(([title, x], i) => `${i + 1}. ${title} ${x}`).join("\n");
-  if ("facts" in b) return b.facts.map(([label, v]) => `${label}: ${plain(v)}`).join("\n");
+  if ("facts" in b)
+    return b.facts.map(([label, v, sub]) => `${label}: ${plain(v)}${sub ? ` (${sub})` : ""}`).join("\n");
   if ("note" in b) return plain(b.note);
   // "Theo, Merge pull request #42" would read as an order to Theo.
-  if ("people" in b) return b.people.map((p) => `${p.name} · ${plain(p.detail)}`).join("\n");
+  if ("people" in b)
+    return b.people.map((p) => [p.name, plain(p.detail), ...(p.time ? [p.time] : [])].join(" · ")).join("\n");
   if ("code" in b) return b.code;
   if ("button" in b) return [`${b.button}: ${b.url}`, ...(b.also ? [`${b.also.label}: ${b.also.url}`] : [])].join("\n");
   // The address is already in the button's line.
@@ -453,10 +568,10 @@ export const EMAIL_DARK_HEAD = `<meta name="color-scheme" content="light dark">
 ${DARK.map((r) => `[data-ogsc] ${r}[data-ogsb] ${r}`).join("\n")}
 </style>
 <style>
-@media (prefers-color-scheme:light){.btn{background-image:linear-gradient(180deg,${L.actionTop} 0%,${L.action} 100%)!important}}
+@media (prefers-color-scheme:light){.btn{background-image:linear-gradient(180deg,${FACE.light[0]} 0%,${FACE.light[1]} 100%)!important}}
 </style>
 <style>
-@media (prefers-color-scheme:dark){.btn{background-image:linear-gradient(180deg,${D.actionTop} 0%,${D.action} 100%)!important}}
+@media (prefers-color-scheme:dark){.btn{background-image:linear-gradient(180deg,${FACE.dark[0]} 0%,${FACE.dark[1]} 100%)!important}}
 </style>`;
 
 /** After the preheader, so the body's first words don't trail into the inbox preview (iOS and Yahoo need the last two). */
@@ -474,7 +589,8 @@ export function renderDoc(doc: EmailDoc, art: EmailArt): { html: string; text: s
   // loads no web font, drops this block alone.
   const fonts = art.base;
   const lang = doc.lang;
-  const body = doc.blocks.map((b, i) => block(b, src, i === doc.blocks.length - 1)).join("\n");
+  const pw = `${PW}${BREAKS[lang] ?? ""}`;
+  const body = doc.blocks.map((b, i) => block(b, src, i === doc.blocks.length - 1, pw)).join("\n");
   const logo = (file: string, cls: string, display: string, color: string) =>
     `<img class="${cls}" src="${esc(src(file))}" width="${LOGO.width}" height="${LOGO.height}" alt="${LOGO.alt}" style="display:${display};border:0;outline:none;width:${LOGO.width}px;height:${LOGO.height}px;font-family:${SANS};font-size:20px;font-weight:600;line-height:${LOGO.height}px;color:${color}">`;
   const page = `<!doctype html>
@@ -491,6 +607,7 @@ ${EMAIL_DARK_HEAD}
 body{margin:0!important;padding:0!important;width:100%!important}
 a[x-apple-data-detectors]{color:inherit!important;text-decoration:none!important}
 @media (max-width:620px){${PHONE.join("")}}
+@media (max-width:359px){${NARROW}}
 </style>
 ${fonts ? `<!--[if !mso]><!--><style>@font-face{font-family:'Source Sans 3';font-style:normal;font-weight:200 900;font-display:swap;size-adjust:107%;src:url('${esc(`${fonts}${FONT}`)}') format('woff2')}</style><!--<![endif]-->` : ""}
 </head>
@@ -501,19 +618,19 @@ ${fonts ? `<!--[if !mso]><!--><style>@font-face{font-family:'Source Sans 3';font
 <tr><td align="center" class="px" style="padding:0 24px">
 <!--[if mso]><table role="presentation" width="552" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:552px;margin:0 auto">
-<tr><td style="padding:32px 0 20px">
+<tr><td style="padding:32px 0 ${GAP}px">
 <a href="${esc(art.home)}" target="_blank" style="display:inline-block;text-decoration:none">
 ${logo(LOGO_INK, "logo-ink", "block", L.ink)}
 <!--[if !mso]><!-->${logo("logo-bone.png", "logo-bone", "none", D.ink)}<!--<![endif]-->
 </a>
 </td></tr>
 <tr><td class="card" style="background:${L.card};border:1px solid ${L.border};border-radius:16px;padding:32px">
-${doc.scene ? scene(doc.scene, src) : ""}<h1 class="h1 ink" style="margin:0 0 16px;${P};font-size:24px;line-height:30px;font-weight:600;letter-spacing:-0.01em;color:${L.ink}">${html(doc.headline)}</h1>
+${doc.scene ? scene(doc.scene, src) : ""}<h1 class="h1 ink" style="margin:0 0 16px;${pw};font-size:24px;line-height:30px;font-weight:600;letter-spacing:-0.01em;color:${L.ink};text-wrap:balance">${html(doc.headline, ROOM.heading)}</h1>
 ${body}
 </td></tr>
-<tr><td style="padding:24px 0 0"><img class="sky" src="${esc(src("sky-band.png"))}" width="${SKY.width}" height="${SKY.height}" alt="" style="display:block;border:0;outline:none;width:${SKY.width}px;max-width:100%;height:auto"></td></tr>
-<tr><td style="padding:16px 0 40px">
-${doc.footer.map((f) => `<p class="fa" style="margin:0 0 6px;${PW};font-size:13px;line-height:19px;color:${L.faint}">${html(f)}</p>`).join("\n")}
+<tr><td style="padding:${GAP}px 0 0"><img class="sky" src="${esc(src("sky-band.png"))}" width="${SKY.width}" height="${SKY.height}" alt="" style="display:block;border:0;outline:none;width:${SKY.width}px;max-width:100%;height:auto"></td></tr>
+<tr><td style="padding:${GAP - FOOT_LEAD}px 0 40px">
+${doc.footer.map((f) => `<p class="fa" style="margin:0 0 6px;${pw};font-size:13px;line-height:19px;color:${L.faint}">${html(f, ROOM.footer)}</p>`).join("\n")}
 </td></tr>
 </table>
 <!--[if mso]></td></tr></table><![endif]-->

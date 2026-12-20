@@ -22,17 +22,48 @@ import {
   CHARS_PER_TOKEN,
   compactToolResults,
   contextBudgetTokens,
+  cutOldToolSteps,
+  cutResultIds,
   dropOldImages,
   estimateRequestTokens,
   fitContextWindow,
   MAX_CONTEXT_TOKENS,
   removableToolResults,
   removedPlaceholder,
+  sentToolSteps,
 } from "../src/context-budget";
 import { type Fixture, setup } from "./fixtures";
 
 const system = [{ text: "You are Dev, a developer of Acme." }];
 const big = (label: string, chars: number) => `${label}:${"x".repeat(chars)}`;
+
+test("older page and task reads still show the first 10k, with expand for the rest", () => {
+  const history = conversation(
+    ["list_issues", "read_wiki_page", "search_wiki", ...Array(6).fill("read_file")].map((name, i) => ({
+      id: String(i),
+      name,
+      content: `${"x".repeat(9996)}end${i}${"z".repeat(500)}`,
+    })),
+  );
+  const visible = JSON.stringify(cutOldToolSteps(history, [{ name: "expand" }]));
+  expect(visible).toContain("end0");
+  expect(visible).toContain("end1");
+  expect(visible).not.toContain("end2");
+  expect(visible).toContain("expand 0 reopens it whole");
+});
+
+test("an id that expand cannot resolve never gets a misleading link", () => {
+  const history = conversation(
+    Array.from({ length: 8 }, (_, i) => ({
+      id: i === 0 ? "provider/id" : String(i),
+      name: "read_report",
+      content: big("report", 4000),
+    })),
+  );
+  const view = cutOldToolSteps(history, [{ name: "expand" }]);
+  expect(view[2]).toEqual(history[2]);
+  expect([...cutResultIds(view)]).toEqual(["1", "2", "3"]);
+});
 
 /** A run's messages: the request, then one tool call and its result per entry (the last entry is the latest turn). */
 function conversation(results: { id: string; name: string; content: string }[]): ModelMessage[] {
@@ -58,8 +89,116 @@ const results = (messages: ModelMessage[]) =>
   );
 const removed = (messages: ModelMessage[]) =>
   results(messages)
-    .filter((b) => b.content.startsWith("[Result removed"))
+    .filter((b) => b.content.includes("\n[Removed to save space:"))
     .map((b) => b.toolUseId);
+
+describe("tool history within the actual request budget", () => {
+  const tools = [{ name: "expand", description: "Reopen a call", inputSchema: { type: "object" } }];
+  const model = "gpt-6-sol";
+  const bounds = {
+    system: [{ text: "s".repeat(55_000 * CHARS_PER_TOKEN) }],
+    windowTokens: 1_000_000,
+    maxOutputTokens: 128_000,
+  };
+  const reads = (steps: number, chars: number) =>
+    conversation(
+      Array.from({ length: steps }, (_, i) => ({ id: String(i), name: "query", content: big("rows", chars) })),
+    );
+
+  test("a series of long briefs shortens reversibly when even their 10k excerpts would overflow", async () => {
+    const history = conversation(
+      Array.from({ length: 6 }, (_, i) => ({
+        id: String(i),
+        name: i % 2 ? "list_issues" : "read_wiki_page",
+        content: big("brief", 24_000),
+      })),
+    );
+    const limitTokens = 90_000;
+    const view = sentToolSteps(history, tools, model, limitTokens, bounds);
+    expect([...cutResultIds(view)]).toEqual(["0", "1"]);
+    expect(view.slice(-8)).toEqual(history.slice(-8));
+    expect(
+      await fitContextWindow(null, { orgId: "org", model, tools, ...bounds, messages: view, limitTokens }),
+    ).toBeNull();
+    expect(cutResultIds(history).size).toBe(0);
+  });
+
+  test("a million-token model keeps 80 ordinary CSVs at 55k fixed input, a 120k agent keeps its smaller budget", async () => {
+    const history = reads(80, 12_000);
+    expect(sentToolSteps(history, tools, model, null, bounds)).toEqual(history);
+    const short = history.slice(0, 1 + 2 * 18);
+    const view = sentToolSteps(short, tools, model, 120_000, bounds);
+    expect(cutResultIds(view).size).toBe(12);
+    expect(
+      await fitContextWindow(null, { orgId: "org", model, tools, ...bounds, messages: view, limitTokens: 120_000 }),
+    ).toBeNull();
+    expect(cutResultIds(short).size).toBe(0);
+  });
+
+  test("large inputs and results move at twelve-step boundaries, while short queries and the last 24 stay intact", () => {
+    const history = reads(48, 24_000);
+    for (const m of history) {
+      if (typeof m.content === "string") continue;
+      for (const b of m.content) if (b.type === "tool_use") b.input = { query: "q".repeat(b.id === "0" ? 6000 : 9000) };
+    }
+    const at = (steps: number) => sentToolSteps(history.slice(0, 1 + steps * 2), tools, model, null, bounds);
+    expect(cutResultIds(at(35)).size).toBe(0);
+    const first = at(36);
+    expect(cutResultIds(first).size).toBe(12);
+    expect(first[1]).toEqual(history[1]);
+    expect(JSON.stringify(first[3])).toContain("expand 1 reopens the call");
+    expect(JSON.stringify(at(47).slice(0, first.length))).toBe(JSON.stringify(first));
+    expect(cutResultIds(at(48)).size).toBe(24);
+    expect(at(48).slice(-48)).toEqual(history.slice(-48));
+    expect(cutResultIds(sentToolSteps(history, tools, model, 400_000, bounds)).size).toBe(32);
+    expect(sentToolSteps(history, [], model, null, bounds)).toBe(history);
+    expect(sentToolSteps(history, tools, "claude-sonnet-5-5", null, bounds)).toBe(history);
+  });
+
+  test("pressure from fixed input, tools or output switches to reversible cuts before permanent compaction", async () => {
+    const history = reads(36, 60_000);
+    // 24 results alone take about 480k. The fixed 55k pushes that view over Auto's 500k input budget.
+    const view = sentToolSteps(history, tools, model, null, bounds);
+    expect(cutResultIds(view).size).toBe(24);
+    expect(await fitContextWindow(null, { orgId: "org", model, tools, ...bounds, messages: view })).toBeNull();
+    expect(cutResultIds(sentToolSteps(history, tools, model, 1_000_000, bounds)).size).toBe(12);
+    expect(
+      cutResultIds(sentToolSteps(history, tools, model, 1_000_000, { ...bounds, maxOutputTokens: 450_000 })).size,
+    ).toBe(24);
+    const heavy = [{ name: "expand", inputSchema: {}, description: "s".repeat(430_000 * CHARS_PER_TOKEN) }];
+    const early = reads(12, 10_000);
+    expect(cutResultIds(sentToolSteps(early, heavy, model, null, bounds)).size).toBe(8);
+    expect(cutResultIds(early).size).toBe(0);
+  });
+
+  test("crossing a larger anchor under pressure never reopens evidence cut at a previous turn", () => {
+    const history = reads(60, 50_000);
+    let before = new Set<string>();
+    for (let n = 20; n <= 60; n++) {
+      const view = sentToolSteps(history.slice(0, 1 + n * 2), tools, model, null, bounds);
+      const cut = cutResultIds(view);
+      expect([...before].every((id) => cut.has(id))).toBe(true);
+      expect(estimateRequestTokens({ system: bounds.system, tools, messages: view })).toBeLessThanOrEqual(
+        MAX_CONTEXT_TOKENS,
+      );
+      before = cut;
+    }
+  });
+
+  test("a 120K cap fits between anchors with the smallest additional reversible cut", () => {
+    const request = { ...bounds, system: [{ text: "s".repeat(10_000 * CHARS_PER_TOKEN) }] };
+    const history = reads(15, 48_000);
+    const at = (n: number) => sentToolSteps(history.slice(0, 1 + 2 * n), tools, model, 120_000, request);
+    for (const n of [7, 11, 15]) {
+      const view = at(n);
+      expect(cutResultIds(view).size).toBe(n - 6);
+      expect(estimateRequestTokens({ ...request, tools, messages: view })).toBeLessThanOrEqual(120_000);
+      expect(view.slice(-12)).toEqual(history.slice(1 + 2 * (n - 6), 1 + 2 * n));
+      expect(cutResultIds(at(n - 1)).size).toBe(n - 7);
+    }
+    expect(cutResultIds(history).size).toBe(0);
+  });
+});
 
 /** Three 30k-char results (~10k tokens each) and a window where only about two fit. */
 const three = () =>
@@ -128,7 +267,7 @@ describe("estimate", () => {
     expect(results(compacted)[0]).toEqual({
       type: "tool_result",
       toolUseId: "a",
-      content: removedPlaceholder(IMAGE_CHARS + 11),
+      content: removedPlaceholder("diagram.png", "read_skill_file"),
     });
   });
 
@@ -170,13 +309,28 @@ describe("fitContextWindow", () => {
     expect(await fitContextWindow(null, roomy)).toBeNull();
   });
 
+  test("accounts for the whole removal notice even on a near fit", async () => {
+    const messages = three();
+    const request = input(messages, 200_000);
+    const afterOne = estimateRequestTokens({ ...request, messages: compactToolResults(messages, new Set(["a"])) });
+    const fitted = await fitContextWindow(null, { ...request, limitTokens: afterOne - 1 });
+    expect(fitted?.report).toMatchObject({ fits: true, removed: 2 });
+  });
+
   test("over budget without a judge: the oldest results go first, the latest turn's never", async () => {
     const messages = three();
     const fitted = await fitContextWindow(null, input(messages));
     expect(fitted).not.toBeNull();
     expect(removed(fitted?.messages ?? [])).toEqual(["a"]);
     expect(fitted?.report).toMatchObject({ removed: 1, removedChars: 30_002, source: "none", fits: true });
-    expect(results(fitted?.messages ?? []).find((b) => b.toolUseId === "a")?.content).toBe(removedPlaceholder(30_002));
+    const placeholder = results(fitted?.messages ?? []).find((b) => b.toolUseId === "a")?.content;
+    expect(placeholder).toBe(removedPlaceholder(big("a", 30_000), "read_file"));
+    // Its start and end, the call's name, and that only a new call brings the middle back.
+    expect(placeholder).toStartWith(`a:${"x".repeat(498)}\n[…]\n`);
+    expect(placeholder).toEndWith(
+      "[Removed to save space: 29402 of this read_file result's 30002 characters, in the middle. They can't be reopened: call the tool again only if you need them.]",
+    );
+    expect(placeholder?.length).toBeLessThan(1000);
     // The input is untouched; texts and tool calls are the same objects.
     expect(removed(messages)).toEqual([]);
     expect(fitted?.messages[1]).toBe(messages[1] as ModelMessage);
@@ -221,7 +375,9 @@ describe("fitContextWindow", () => {
     expect(results(fitted?.messages ?? []).at(-1)?.content).toBe(big("c", 30_000));
     // Only the latest turn's result is big: nothing to remove.
     const one = conversation([{ id: "a", name: "read_file", content: big("a", 60_000) }]);
-    expect(await fitContextWindow(judge, input(one, 10_000))).toBeNull();
+    const none = await fitContextWindow(judge, input(one, 10_000));
+    expect(none?.report).toMatchObject({ removed: 0, fits: false });
+    expect(none?.messages).toBe(one);
   });
 });
 
@@ -269,7 +425,7 @@ describe("in a run", () => {
       .filter((c) => c.request.tools?.some((t) => t.name === "read_report"))
       .map((c) => results(c.request.messages));
     expect(sent).toHaveLength(4);
-    const isRemoved = (b: { content: string }) => b.content.startsWith("[Result removed");
+    const isRemoved = (b: { content: string }) => b.content.includes("\n[Removed to save space:");
     // Third call: the first result gave way, the latest is whole.
     expect(sent[2]?.map(isRemoved)).toEqual([true, false]);
     // Fourth: the first two, the latest whole.

@@ -1,5 +1,11 @@
 import { pathToFileURL } from "node:url";
-import { type LiveActivityMessage, PushError, type PushResult, type PushSender } from "@agenteschat/adapters";
+import {
+  type LiveActivityMessage,
+  type Presence,
+  PushError,
+  type PushResult,
+  type PushSender,
+} from "@agenteschat/adapters";
 import { and, asc, type Database, desc, eq, inArray, isNull, notInArray, rowsOf, schema, sql } from "@agenteschat/db";
 import { serverText } from "@agenteschat/i18n";
 import { AGENT_HEARTBEAT_FRESH_MS } from "./agent-status";
@@ -17,7 +23,7 @@ import { listMemberships } from "./organizations";
 import { type PushLocale, pushLocale, pushStrings } from "./push-messages";
 import { accountClosed } from "./standing";
 
-const { agents, liveActivityDevices, notifications, users } = schema;
+const { agents, liveActivityDevices, notifications, organizationMembers, users } = schema;
 
 /**
  * The agents at work for one person, in their iPhone's Dynamic Island and on its Lock Screen (ADR 0210): one Live
@@ -28,6 +34,11 @@ const { agents, liveActivityDevices, notifications, users } = schema;
  * On iOS 18 and later the activity starts on a broadcast channel of its own (`live-activity-channels.ts`), which the
  * server updates and ends with nothing back from the phone; earlier, it gets a push token of its own, which reaches
  * the server through the app.
+ *
+ * It starts only for long work the person isn't watching (ADR 0210, addendum of 2026-12-07): a run of theirs at work
+ * for `LIVE_ACTIVITY_START_AFTER_MS`, while they have no app open. A quick answer is the push's alone, and a request
+ * waiting already rang as one; once an activity is on, it shows all of it. "Done" stays `LIVE_ACTIVITY_LINGER_MS`
+ * before the end, so work that comes back meanwhile updates the same activity instead of starting another.
  */
 
 /** The activity's layout in the app (`expo-widgets`): the content state's `name`. */
@@ -36,8 +47,20 @@ export const LIVE_ACTIVITY_NAME = "AgentsActivity";
 export const LIVE_ACTIVITY_ATTRIBUTES = "LiveActivityAttributes";
 /** Agents shown; the rest are counted (`more`). */
 export const LIVE_ACTIVITY_SHOWN = 3;
-/** One phone gets at most one update this often, unless the tone changed (a request came or went). */
-export const LIVE_ACTIVITY_UPDATE_EVERY_MS = 5000;
+/** One phone gets at most one update this often, unless the tone changed (a request came or went, the work ended). */
+export const LIVE_ACTIVITY_UPDATE_EVERY_MS = 15_000;
+/**
+ * An activity starts only once a run of the person's has been at work this long (ADR 0210, addendum of 2026-12-07):
+ * a quick answer reaches them as its push, with no activity starting and ending around it.
+ */
+export const LIVE_ACTIVITY_START_AFTER_MS = 60_000;
+/** While the person has an app open, no activity starts (they are watching): looked at again this often. */
+export const LIVE_ACTIVITY_LOOKING_RECHECK_MS = 30_000;
+/**
+ * "Done" stays on the activity this long before it ends, unless the person opens an app: work that comes back
+ * meanwhile updates the same activity instead of ending it and starting another, with its alert.
+ */
+export const LIVE_ACTIVITY_LINGER_MS = 2 * 60_000;
 /** A push-to-start whose activity never sent its token back is tried again only after this. */
 export const LIVE_ACTIVITY_RESTART_AFTER_MS = 10 * 60_000;
 /**
@@ -51,8 +74,6 @@ export const LIVE_ACTIVITY_STALE_MS = 30 * 60_000;
 export const LIVE_ACTIVITY_RESEND_MS = 20 * 60_000;
 /** Content sent again (`LIVE_ACTIVITY_RESEND_MS`) is asked once per window this long, however many updates went. */
 const RESEND_WINDOW_MS = 5 * 60_000;
-/** "Done" stays this long on the Lock Screen after the end. */
-export const LIVE_ACTIVITY_DISMISS_MS = 4 * 60_000;
 /** The system ends an activity this long after it started: past it, nothing listens on its channel. */
 export const LIVE_ACTIVITY_MAX_MS = 8 * 3600_000;
 /** Phones kept per person: the oldest go when another registers. */
@@ -414,8 +435,8 @@ export function liveActivityUrl(item: Pick<LiveActivityItem, "orgId" | "channelI
   return `agenteschat://island?${q.toString()}`;
 }
 
-/** One item's line, in `locale`. */
-function stepWords(locale: PushLocale, item: LiveActivityItem): string {
+/** One item's line, in `locale` (the island's, and the Apple Watch's: `watch.ts`). */
+export function liveActivityStepWords(locale: PushLocale, item: LiveActivityItem): string {
   const s = pushStrings(locale);
   const step = item.step;
   switch (step.kind) {
@@ -472,7 +493,7 @@ export function liveActivityProps(
       id: item.agentId,
       name: clip(item.agentName, 40),
       face: liveActivityFace(options.widgetsDir, item.agentId),
-      step: clip(stepWords(options.locale, item), 100),
+      step: clip(liveActivityStepWords(options.locale, item), 100),
       since: item.since,
       state: item.kind === "working" || item.kind === "paused" ? item.kind : "waiting",
       where: clip(item.where, 40),
@@ -658,6 +679,11 @@ export interface LiveActivityDeps {
   db: Database;
   /** The phones' sender: its `sendLiveActivity` reaches Apple (straight or through the push relay). */
   push?: PushSender | null;
+  /**
+   * Who has an app open (a realtime connection, any device): no activity starts for them, and "done" ends at once
+   * (ADR 0210, addendum of 2026-12-07). Absent: nobody counts as looking.
+   */
+  presence?: Pick<Presence, "online"> | null;
   now?: () => Date;
   /** Where a channel Apple wouldn't open is told, for the operator (`LIVE_ACTIVITY_CHANNEL_WARN_MS`). */
   log?: { warn(message: string, data?: Record<string, unknown>): void };
@@ -713,9 +739,11 @@ export async function runLiveActivityJob(
  *   rest), or the same again once `LIVE_ACTIVITY_RESEND_MS` old, so it never goes stale while it is right;
  * - content, none to reach, a push-to-start token and no start in `LIVE_ACTIVITY_RESTART_AFTER_MS`: a `start`, with
  *   the system's alert, on a broadcast channel opened for it when the phone takes one (iOS 18+, the addendum of
- *   2026-12-01), else asking for the activity's own token;
- * - nothing left and an activity to reach: an `update` saying "done", then an `end` that takes it off in
- *   `LIVE_ACTIVITY_DISMISS_MS`; the activity is forgotten and its channel closed `LIVE_ACTIVITY_CHANNEL_GRACE_MS` on.
+ *   2026-12-01), else asking for the activity's own token; only for long work while the person has no app open
+ *   (`liveActivityStartable`, the addendum of 2026-12-07), else looked at again when it may be;
+ * - nothing left and an activity to reach: an `update` saying "done"; `LIVE_ACTIVITY_LINGER_MS` later (at once if the
+ *   person opened an app meanwhile), an `end` that takes it off; the activity is forgotten and its channel closed
+ *   `LIVE_ACTIVITY_CHANNEL_GRACE_MS` on. Work that comes back before the end updates it.
  * A channel's activity past `LIVE_ACTIVITY_MAX_MS` has ended by itself: it is forgotten, its channel closed. A token or
  * channel Apple says is gone is cleared. Each write lands only on the row as read, so two refreshes at once send once;
  * what wasn't taken is written back (and a channel opened for it closed), and a failure that may pass is thrown for
@@ -733,13 +761,16 @@ export async function refreshLiveActivity(deps: LiveActivityDeps, userId: string
   if (devices.length === 0) return null;
   const now = deps.now?.() ?? new Date();
   const state = await liveActivityStateOf(db, userId, now);
+  // Read only when it decides something: a start, or the end of "done".
+  const decides = devices.some(({ device }) => device.pushToStartToken || device.lastSent);
+  const looking = decides ? await lookingNow(db, deps.presence, userId) : false;
   let sent = 0;
   let later: number | null = null;
   const retry: string[] = [];
   for (const { device, userLocale } of devices) {
     // The person's language (ADR 0122), else the one the phone registered.
     const locale = pushLocale(userLocale, device.locale);
-    const plan = planOf(device, state, locale, now);
+    const plan = planOf(device, state, locale, now, looking);
     if (plan.kind === "later") later = Math.min(later ?? plan.at, plan.at);
     if (plan.kind === "later" || plan.kind === "none") continue;
     let { write, messages } = plan;
@@ -815,6 +846,8 @@ export async function refreshLiveActivity(deps: LiveActivityDeps, userId: string
     // Sent again before it goes stale, while there is something to show and an activity to show it with.
     if ((plan.kind === "update" || opened) && last?.ok)
       await queueLiveActivity(db, userId, LIVE_ACTIVITY_RESEND_MS, RESEND_WINDOW_MS);
+    // "Done" shown: the end once it has stayed its while.
+    if (plan.kind === "done" && last?.ok) later = Math.min(later ?? Infinity, now.getTime() + LIVE_ACTIVITY_LINGER_MS);
   }
   if (later !== null) await queueLiveActivity(db, userId, Math.max(later - now.getTime(), LIVE_ACTIVITY_DELAY_MS));
   if (retry.length > 0) throw new PushError(`Live Activity not delivered: ${retry.join("; ")}`, true);
@@ -827,10 +860,41 @@ type Sending = { write: Partial<Device>; messages: LiveActivityMessage[]; releas
 type Plan =
   | { kind: "none" }
   | { kind: "later"; at: number }
-  | ({ kind: "start" | "update" | "end" | "drop" } & Sending);
+  | ({ kind: "start" | "update" | "done" | "end" | "drop" } & Sending);
 
-/** What one phone needs now. */
-function planOf(device: Device, state: LiveActivityState, locale: PushLocale, now: Date): Plan {
+/**
+ * Whether what the person's activity would show may start one now (ADR 0210, addendum of 2026-12-07): a run of theirs
+ * at work (not queued, not paused on its plan, not a request: a request rang as its own push) for
+ * `LIVE_ACTIVITY_START_AFTER_MS`, while they have no app open. True; else when to look again (the first run that will
+ * have worked long enough, or a moment on while they look); null when nothing there ever starts one by itself.
+ */
+export function liveActivityStartable(state: LiveActivityState, t: number, looking: boolean): true | number | null {
+  const work = state.items.filter((i) => i.kind === "working" && i.step.kind !== "queued");
+  if (work.length === 0) return null;
+  const longSince = Math.min(...work.map((i) => i.since + LIVE_ACTIVITY_START_AFTER_MS));
+  if (looking) return Math.max(longSince, t + LIVE_ACTIVITY_LOOKING_RECHECK_MS);
+  return longSince <= t ? true : longSince;
+}
+
+/** Whether the person has an app open in any of their workspaces (a realtime connection): they are watching. */
+async function lookingNow(db: Database, presence: LiveActivityDeps["presence"], userId: string): Promise<boolean> {
+  if (!presence) return false;
+  const orgs = await db
+    .select({ orgId: organizationMembers.orgId })
+    .from(organizationMembers)
+    .where(eq(organizationMembers.userId, userId));
+  for (const { orgId } of orgs) {
+    try {
+      if ((await presence.online(orgId)).includes(userId)) return true;
+    } catch {
+      // Presence that can't answer counts as nobody looking: the activity behaves as it did before.
+    }
+  }
+  return false;
+}
+
+/** What one phone needs now; `looking`: the person has an app open (`lookingNow`). */
+function planOf(device: Device, state: LiveActivityState, locale: PushLocale, now: Date, looking = false): Plan {
   const t = now.getTime();
   const apns = { ...(device.appId ? { topic: device.appId } : {}), ...(device.apnsSandbox ? { sandbox: true } : {}) };
   const content = (props: LiveActivityProps) => ({ name: LIVE_ACTIVITY_NAME, props: JSON.stringify(props) });
@@ -851,15 +915,25 @@ function planOf(device: Device, state: LiveActivityState, locale: PushLocale, no
     : { kind: "none" };
   if (!props) {
     if (!via) return drop;
-    const done = content(liveActivityDoneProps(last, locale));
-    const base = { ...via, contentState: done, timestamp: seconds(t), priority: 10 as const, apns };
+    const doneProps = liveActivityDoneProps(last, locale);
+    const base = { ...via, contentState: content(doneProps), timestamp: seconds(t), priority: 10 as const, apns };
+    // Not "done" yet: it says so and stays a while, so work that comes back updates it (`LIVE_ACTIVITY_LINGER_MS`).
+    if (last && last.tone !== "done" && !looking) {
+      return {
+        kind: "done",
+        write: { lastSent: JSON.stringify(doneProps), lastSentAt: now },
+        messages: [{ ...base, event: "update", staleDate: seconds(t + LIVE_ACTIVITY_STALE_MS) }],
+        release: null,
+      };
+    }
+    // "Done" shown long enough, or the person opened an app (they see it there): it ends and goes at once.
+    const shownAt = device.lastSentAt?.getTime() ?? 0;
+    if (last?.tone === "done" && !looking && t - shownAt < LIVE_ACTIVITY_LINGER_MS)
+      return { kind: "later", at: shownAt + LIVE_ACTIVITY_LINGER_MS };
     return {
       kind: "end",
       write: { ...forgotten, lastSentAt: now },
-      messages: [
-        { ...base, event: "update" },
-        { ...base, event: "end", dismissalDate: seconds(t + LIVE_ACTIVITY_DISMISS_MS) },
-      ],
+      messages: [{ ...base, event: "end", dismissalDate: seconds(t) }],
       release: channel,
     };
   }
@@ -892,6 +966,9 @@ function planOf(device: Device, state: LiveActivityState, locale: PushLocale, no
   // A start whose activity's token never came back: not again for a while.
   if (!lapsed && device.startedAt && t - device.startedAt.getTime() < LIVE_ACTIVITY_RESTART_AFTER_MS)
     return { kind: "none" };
+  // Only long work the person isn't watching starts one; otherwise looked at again when it may.
+  const may = liveActivityStartable(state, t, looking);
+  if (may !== true) return may === null || lapsed ? drop : { kind: "later", at: may };
   const lead = props.agents[0];
   const body = [lead?.step, lead?.where].filter(Boolean).join(" · ");
   return {

@@ -8,6 +8,7 @@ import {
   endedState,
   opensInChat,
   taskPlace,
+  taskProgram,
   taskState,
   taskTime,
   taskTitle,
@@ -27,14 +28,14 @@ import { TaskStepsBlock } from "@/components/ToolCalls";
 import { useDirectory } from "@/hooks/useDirectory";
 import { useEscClose } from "@/hooks/useEscClose";
 import { inlineWords } from "@/lib/markdown";
-import { SayWhy, StopTaskButton, TaskStateChip, UsingNow, useOpenTask } from "./TaskBits";
+import { StopTaskButton, TaskStateChip, UsingNow, useOpenTask } from "./TaskBits";
 import "@/components/threads/threads.css";
 
 /**
  * A task opened from the task manager ("Ver passos", ADR 0128), over the page like a thread beside its channel: the
  * agent and what the task is, what it does now, its state, time and what it uses (no cost), its steps as a reply's
  * block lists them (asked again every 3 s while it works), "Abrir na conversa" and "Parar tarefa". Once stopped it
- * says so, and who stopped it can still say why.
+ * says so, with the reason given with the stop.
  */
 export function TaskPanel({
   runId,
@@ -77,7 +78,6 @@ export function TaskPanel({
     if (wasWorking && !working) void refetch();
     setWasWorking(working);
   }, [working, wasWorking, refetch]);
-  const [sent, setSent] = useState<string | null>(null);
 
   const source = last ?? ended;
   if (!source) return null;
@@ -94,12 +94,10 @@ export function TaskPanel({
   const end = task ? null : ended ? endedState(ended) : stopping ? "stopped" : null;
   const stopper: EndedTask["stoppedBy"] =
     ended?.stoppedBy ?? (stopping ? { userId: me.user.id, name: me.user.name } : null);
-  // The person it was stopped for says why, also when the right hand did it at their word.
-  const byMe = end === "stopped" && stopper?.userId === me.user.id;
   const who = stopper ? stopperOf({ byUserId: stopper.userId, byAgentId: stopper.agentId }, me.user.id) : null;
   const stopSentence =
     stopLine(t, name, who, { agent: nameOf, person: () => stopper?.name }) ?? t("taskManager.state.stopped");
-  const reason = said ?? sent;
+  const reason = said;
   const doing: Activity = task?.now
     ? toolActivity(task.now.tool, task.now.connector, task.now.detail, task.now)
     : { kind: "thinking" };
@@ -115,12 +113,14 @@ export function TaskPanel({
   ) : (
     "—"
   );
-  const using = task ? <UsingNow task={task} /> : "—";
   const facts: [string, ReactNode][] = [
     [t("taskManager.columns.state"), state],
     [t("taskManager.columns.time"), task ? taskTime(t, task, now) : took !== null ? formatDuration(t, took) : "—"],
-    [t("taskManager.columns.using"), using],
   ];
+  // Once it ended it uses nothing. While it works the line above says what it does: Using now names only the program
+  // running it (Claude Code), never that tool or its page again.
+  if (task && (!working || taskProgram(task).kind === "brain"))
+    facts.push([t("taskManager.columns.using"), <UsingNow key="using" task={task} line={working} />]);
   const hasSteps = steps.data?.steps.some((s) => s.kind === "tool_call") ?? false;
 
   return (
@@ -160,7 +160,6 @@ export function TaskPanel({
                 {reason && ` · ${t("taskManager.stopped.reason", { reason })}`}
               </span>
             </p>
-            {byMe && !reason && <SayWhy runId={runId} onSent={setSent} />}
           </div>
         )}
         <dl className="tm-panel__facts">
@@ -191,7 +190,7 @@ export function TaskPanel({
         </section>
       </div>
 
-      <footer className="tm-panel__foot">
+      <footer className="tm-panel__foot ac-acts">
         {task?.delegation && task.canStop && (
           <p className="tm-panel__note">
             {t("taskManager.delegated.stopNote", { name: nameOf(task.delegation.agentId) ?? "" })}

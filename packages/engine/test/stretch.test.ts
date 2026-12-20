@@ -10,6 +10,8 @@ import {
   FOLLOW_UP_TOOL,
   getMessage,
   insertMessage,
+  invokeToolForRun,
+  OWN_STRETCH_REFUSAL,
   openAgentDm,
   postPersonMessage,
   postStretchCard,
@@ -25,7 +27,7 @@ import {
 } from "../src";
 import { deliverNotice } from "../src/delivery";
 import { retryDelayMs } from "../src/outbox";
-import { pauseStretch, refusedAtLimit } from "../src/stretch";
+import { pauseStretch, refusedAtLimit, stretchStop } from "../src/stretch";
 import { addMember, type Fixture, setup } from "./fixtures";
 
 /**
@@ -207,9 +209,11 @@ describe("the fuse: 50 runs agents start on their own, then one card with Contin
         held: [{ agentId: ada.id, messageId: last?.replyMessageId, trigger: "mention" }],
       },
     });
-    // The person behind the work hears of it.
+    // The person behind the work hears of it in a row of its own, so it pushes though Theo's answers sit unread.
     const told = await f.db.select().from(schema.notifications);
-    expect(told.some((n) => n.userId === f.owner.id && n.source.messageId === card.id)).toBe(true);
+    const pause = told.find((n) => n.userId === f.owner.id && n.source.messageId === card.id);
+    expect(pause).toMatchObject({ kind: "agent_reply", groupKey: `stretch_paused:${asked.id}`, count: 1 });
+    expect(told.some((n) => n.userId === f.owner.id && n.groupKey.startsWith("agent_reply:"))).toBe(true);
 
     const deps = { db: f.db, pubsub: f.pubsub, gateway: f.gateway };
     const go = await answerNow(deps, f.owner.id, f.org.id, card.id);
@@ -224,6 +228,12 @@ describe("the fuse: 50 runs agents start on their own, then one card with Contin
       state: "continued",
       continuedByUserId: f.owner.id,
     });
+    // Continuar from the inbox or the card: the row is done.
+    const [after] = await f.db
+      .select()
+      .from(schema.notifications)
+      .where(eq(schema.notifications.id, pause?.id ?? ""));
+    expect(after?.doneAt).not.toBeNull();
     // A second press starts nothing.
     expect(await answerNow(deps, f.owner.id, f.org.id, card.id)).toEqual({ runs: [] });
     expect((await runsOf(f)).length).toBe(STRETCH.runs + 2);
@@ -324,13 +334,27 @@ test("a person's message read mid-run sets hop 1 and a new stretch: the count st
   });
   const { theo, ada } = await team(f);
   const root = await ask(f, "Deploy de hoje");
-  // A stretch 49 runs in, written by Ada at hop 6: Theo's run on it is the 50th agents start on their own.
-  await fillStretch(f, ada.id, root.id, root.id, STRETCH.runs - 1);
+  // A stretch 49 runs in, written by Ada's run for Ana at hop 6: Theo's run on it is the 50th agents start on their own.
+  await fillStretch(f, ada.id, root.id, root.id, STRETCH.runs - 2);
+  const [adaAt] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId: ada.id,
+      channelId: f.general.id,
+      threadRootId: root.id,
+      triggerMessageId: root.id,
+      trigger: "mention",
+      hop: 6,
+      stretchId: root.id,
+      status: "running",
+    })
+    .returning();
   const handBack = await f.db.transaction(async (tx) => {
     const m = await insertMessage(tx, {
       orgId: f.org.id,
       channelId: f.general.id,
-      author: { type: "agent", agentId: ada.id, runId: null, hop: 6, stretchId: root.id },
+      author: { type: "agent", agentId: ada.id, runId: adaAt?.id ?? "", hop: 6 },
       body: "@theo sua vez",
     });
     await startOrJoinRun(tx, m, theo.id, "mention");
@@ -365,7 +389,7 @@ test("follow-up wakes in a row all run, and the last one still acts for Ana 30 l
         ? { chunks: ["Ainda rodando, volto já."] }
         : {
             chunks: [],
-            toolUses: [{ name: FOLLOW_UP_TOOL, input: { minutes: 1, note: "Check CI run 42.", about: "ver o CI" } }],
+            toolUses: [{ name: FOLLOW_UP_TOOL, input: { minutes: 5, note: "Check CI run 42.", about: "ver o CI" } }],
           },
   });
   await ask(f, "@dev acompanha o CI até terminar");
@@ -382,10 +406,265 @@ test("follow-up wakes in a row all run, and the last one still acts for Ana 30 l
   expect(runs.every((r) => r.status === "done")).toBe(true);
   const last = runs.at(-1);
   if (!last) throw new Error("no run");
-  expect(last.hop).toBe(31);
+  // Each wake goes on one past the person's turn and no deeper: no other agent woke it, and no person waits on it.
+  expect(runs.map((r) => r.hop)).toEqual([1, ...Array(30).fill(2)]);
   expect(await runAuthority(f.db, last)).toEqual({ kind: "person", personId: f.owner.id });
   expect(await cardsOf(f)).toEqual([]);
   await expectStretched(f);
+});
+
+test("an agent's own follow-ups in work nobody asked for: past 10 wakes it keeps going, with no pause", async () => {
+  f = await setup({
+    followUps: true,
+    reply: (req) =>
+      JSON.stringify(req.messages.at(-1)?.content).includes("tool_result")
+        ? { chunks: ["PR #7 ainda em revisão, volto a olhar."] }
+        : {
+            chunks: [],
+            toolUses: [{ name: FOLLOW_UP_TOOL, input: { minutes: 5, note: "Check PR #7.", about: "ver o PR" } }],
+          },
+  });
+  const { theo } = await team(f);
+  // Theo hands Dev the tracking: an agent's message opens the stretch, so its run limit is the unattended one.
+  const handed = await f.db.transaction(async (tx) => {
+    const message = await insertMessage(tx, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: theo.id, runId: null, hop: 1, stretchId: null },
+      body: "Dev, acompanha o PR #7 até ser aprovado.",
+    });
+    await startOrJoinRun(tx, message, f.agent.id, "mention");
+    return message;
+  });
+  await drain(f);
+  const wakes = STRETCH.unattendedRuns + 5;
+  for (let i = 0; i < wakes; i++) {
+    await f.db
+      .update(schema.outbox)
+      .set({ nextAttemptAt: new Date() })
+      .where(and(eq(schema.outbox.kind, FOLLOW_UP_JOB), eq(schema.outbox.status, "pending")));
+    await drain(f);
+  }
+  const runs = (await runsOf(f)).filter((r) => r.agentId === f.agent.id);
+  expect(runs.length).toBe(wakes + 1);
+  expect(runs.every((r) => r.status === "done" && r.stretchId === handed.id && r.hop === 2)).toBe(true);
+  expect(f.provider.calls.some((c) => JSON.stringify(c.request.messages).includes(STRETCH_REFUSAL))).toBe(false);
+  expect(await cardsOf(f)).toEqual([]);
+});
+
+test("an agent's own follow-ups: 50 wakes run, then one card in its own inbox row, and Continuar goes on", async () => {
+  const lastText = (req: ModelRequest) => JSON.stringify(req.messages.at(-1)?.content);
+  f = await setup({
+    followUps: true,
+    reply: (req) =>
+      lastText(req).includes("tool_result")
+        ? { chunks: ["PR #7 ainda aberto, volto a olhar."] }
+        : {
+            chunks: [],
+            toolUses: [{ name: FOLLOW_UP_TOOL, input: { minutes: 5, note: "Check PR #7.", about: "ver o PR" } }],
+          },
+  });
+  const nudge = async () => {
+    await f.db
+      .update(schema.outbox)
+      .set({ nextAttemptAt: new Date() })
+      .where(and(eq(schema.outbox.kind, FOLLOW_UP_JOB), eq(schema.outbox.status, "pending")));
+    await drain(f);
+  };
+  const asked = await ask(f, "@dev acompanha o PR #7 até o merge");
+  await drain(f);
+  for (let i = 0; i < STRETCH.selfWakes + 2; i++) await nudge();
+
+  const runs = await runsOf(f);
+  expect(runs.map((r) => r.hop)).toEqual([1, ...Array(STRETCH.selfWakes).fill(2)]);
+  expect(runs.every((r) => r.status === "done" && r.stretchId === asked.id)).toBe(true);
+  // Its own wakes held it, not other agents: the refusal says so.
+  expect(f.provider.calls.some((c) => lastText(c.request).includes(OWN_STRETCH_REFUSAL))).toBe(true);
+  expect(f.provider.calls.some((c) => lastText(c.request).includes(STRETCH_REFUSAL))).toBe(false);
+  const [card, ...more] = await cardsOf(f);
+  expect(more).toEqual([]);
+  if (!card) throw new Error("no card");
+  expect(card.meta).toMatchObject({
+    bodyCode: "stretch_paused_runs",
+    actionCard: {
+      stretchId: asked.id,
+      state: "paused",
+      reason: "runs",
+      limit: STRETCH.selfWakes,
+      forUserId: f.owner.id,
+      agentIds: [f.agent.id],
+      held: [{ agentId: f.agent.id, messageId: null }],
+    },
+  });
+  const told = await f.db.select().from(schema.notifications);
+  const pause = told.find((n) => n.userId === f.owner.id && n.source.messageId === card.id);
+  expect(pause).toMatchObject({ groupKey: `stretch_paused:${asked.id}`, count: 1 });
+  // Only its own timer is capped: another agent may still wake it in this stretch.
+  expect(await stretchStop(f.db, f.org.id, asked.id, f.agent.id)).toBeNull();
+
+  const go = await answerNow({ db: f.db, pubsub: f.pubsub, gateway: f.gateway }, f.owner.id, f.org.id, card.id);
+  expect(go.runs.map((r) => r.agentId)).toEqual([f.agent.id]);
+  await drain(f);
+  await nudge();
+  const fresh = (await runsOf(f)).slice(STRETCH.selfWakes + 1);
+  expect(fresh.map((r) => r.hop)).toEqual([1, 2]);
+  expect(fresh.every((r) => r.status === "done")).toBe(true);
+  expect(new Set(fresh.map((r) => r.stretchId)).size).toBe(1);
+  expect(fresh[0]?.stretchId).not.toBe(asked.id);
+  expect(await cardsOf(f)).toHaveLength(1);
+}, 180_000);
+
+test("an agent's own follow-ups don't count, but another agent's wake-ups in that stretch still stop at the limit", async () => {
+  f = await setup();
+  const { theo, ada } = await team(f);
+  const root = await f.db.transaction((tx) =>
+    insertMessage(tx, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: theo.id, runId: null, hop: 1, stretchId: null },
+      body: "Ada, acompanha o deploy comigo.",
+    }),
+  );
+  // Ten of Ada's own follow-up wakes in the stretch: none counts.
+  for (let i = 0; i < STRETCH.unattendedRuns; i++) {
+    const wake = await f.db.transaction((tx) =>
+      deliverNotice(tx, {
+        orgId: f.org.id,
+        agentId: ada.id,
+        channelId: f.general.id,
+        threadId: root.id,
+        hop: 2,
+        stretchId: root.id,
+        notice: { kind: "follow_up", text: "Check the deploy.", refs: { wake: "1" } },
+      }),
+    );
+    expect(wake.runs.length).toBe(1);
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.agentId, ada.id));
+  }
+  expect(await stretchStop(f.db, f.org.id, root.id, theo.id)).toBeNull();
+  // Theo and Ada waking each other fill it: the next wake-up is held, Ada's own timer included.
+  await fillStretch(f, theo.id, root.id, root.id, STRETCH.unattendedRuns);
+  expect(await stretchStop(f.db, f.org.id, root.id, theo.id)).toEqual({
+    reason: "runs",
+    limit: STRETCH.unattendedRuns,
+  });
+  expect(await stretchStop(f.db, f.org.id, root.id, ada.id)).not.toBeNull();
+});
+
+test("past the limit agents filled, an agent's own check where it answers is set and wakes it at its hop; one that answers an agent is not", async () => {
+  f = await setup({ followUps: true });
+  const { theo } = await team(f);
+  const root = await f.db.transaction((tx) =>
+    insertMessage(tx, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: theo.id, runId: null, hop: 1, stretchId: null },
+      body: "Dev, acompanha o deploy.",
+    }),
+  );
+  // Dev works three links down a chain agents started, and their wake-ups filled the stretch.
+  const runAt = async (channelId: string, triggerMessageId: string) => {
+    const [run] = await f.db
+      .insert(schema.agentRuns)
+      .values({
+        orgId: f.org.id,
+        agentId: f.agent.id,
+        channelId,
+        threadRootId: root.id,
+        triggerMessageId,
+        trigger: "mention",
+        hop: 3,
+        stretchId: root.id,
+        status: "running",
+      })
+      .returning();
+    if (!run) throw new Error("no run");
+    return run;
+  };
+  const here = await runAt(f.general.id, root.id);
+  await fillStretch(f, theo.id, root.id, root.id, STRETCH.unattendedRuns);
+  const deps = { db: f.db, pubsub: f.pubsub, tools: f.tools };
+  const followUp = (runId: string) =>
+    invokeToolForRun(
+      deps,
+      { orgId: f.org.id, agentId: f.agent.id, runId, machineId: "" },
+      {
+        id: `fu-${runId}`,
+        name: FOLLOW_UP_TOOL,
+        input: { minutes: 5, note: "Check the deploy.", about: "ver o deploy" },
+      },
+    );
+  const pauses = async () =>
+    (await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, STRETCH_JOB))).length;
+
+  const set = await followUp(here.id);
+  expect(set.result.isError).toBeUndefined();
+  expect(await pauses()).toBe(0);
+  await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, here.id));
+  await f.db
+    .update(schema.outbox)
+    .set({ nextAttemptAt: new Date() })
+    .where(and(eq(schema.outbox.kind, FOLLOW_UP_JOB), eq(schema.outbox.status, "pending")));
+  await drain(f);
+  // It wakes at the hop of the run that set it, no deeper, and nothing holds it.
+  const woken = (await runsOf(f)).filter((r) => r.agentId === f.agent.id && r.id !== here.id);
+  expect(woken.map((r) => ({ hop: r.hop, stretchId: r.stretchId, status: r.status }))).toEqual([
+    { hop: 3, stretchId: root.id, status: "done" },
+  ]);
+  expect(await cardsOf(f)).toEqual([]);
+  // Agents waking each other there still stop at the limit.
+  expect(await stretchStop(f.db, f.org.id, root.id, theo.id)).not.toBeNull();
+
+  // Another agent spoke where it answers since it set the next one: its wake could answer that agent on and on, so
+  // the limit holds it.
+  const nudged = await f.db.transaction((tx) =>
+    insertMessage(tx, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: theo.id, runId: null, hop: 2, stretchId: root.id },
+      body: "Dev, olha o deploy de novo.",
+    }),
+  );
+  const again = await runAt(f.general.id, nudged.id);
+  expect((await followUp(again.id)).result.isError).toBeUndefined();
+  await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.id, again.id));
+  const [line] = (await f.db.select().from(schema.messages)).filter(
+    (m) =>
+      (m.meta.notice as { kind?: string; refs?: { state?: string } } | undefined)?.refs?.state === "pending" &&
+      m.authorAgentId === f.agent.id,
+  );
+  await f.db.transaction((tx) =>
+    insertMessage(tx, {
+      orgId: f.org.id,
+      channelId: line?.channelId ?? "",
+      ...(line?.threadId ? { threadId: line.threadId } : {}),
+      author: { type: "agent", agentId: theo.id, runId: null, hop: 2, stretchId: root.id },
+      body: "O deploy de staging ainda roda.",
+    }),
+  );
+  await f.db
+    .update(schema.outbox)
+    .set({ nextAttemptAt: new Date() })
+    .where(and(eq(schema.outbox.kind, FOLLOW_UP_JOB), eq(schema.outbox.status, "pending")));
+  await drain(f);
+  expect((await runsOf(f)).filter((r) => r.agentId === f.agent.id)).toHaveLength(3);
+  expect(await pauses()).toBe(1);
+
+  // In the agents' DM what it says then goes to the agent that asked: that loop still stops, and it hears plainly
+  // that the check is not set.
+  const dm = await openAgentDm(f.db, f.org.id, theo.id, f.agent.id);
+  const note = await f.db.transaction((tx) =>
+    insertMessage(tx, {
+      orgId: f.org.id,
+      channelId: dm.id,
+      author: { type: "agent", agentId: theo.id, runId: null, hop: 2, stretchId: root.id },
+      body: "Me avisa quando o deploy terminar.",
+    }),
+  );
+  const between = await followUp((await runAt(dm.id, note.id)).id);
+  expect(between.result).toMatchObject({ isError: true });
+  expect(between.result.content).toStartWith(`Follow-up NOT set: ${STRETCH_REFUSAL}`);
+  expect(await pauses()).toBe(2);
 });
 
 test("a tool refused at the limit: the agent says what is left, and the run Continuar starts reads that it may go on", async () => {

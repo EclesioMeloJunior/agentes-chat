@@ -345,7 +345,7 @@ describe("asking to join through a link", () => {
     const [gilRow] = (await listWaitingJoinRequests(f.db, f.owner.id, f.org.id, NOW)).filter(
       (r) => r.email === "gil@corp.com",
     );
-    expect(gilRow?.confirmed).toBe(false);
+    expect(gilRow?.verified).toBe(false);
   });
 
   test("a link turned off, run out, or of a workspace on hold no longer works, and never says why", async () => {
@@ -388,7 +388,7 @@ describe("answering", () => {
     await signedIn(token, erin);
     const [erinRow] = await rows();
     expect(await listWaitingJoinRequests(f.db, f.owner.id, f.org.id, NOW)).toEqual([
-      expect.objectContaining({ id: erinRow?.id, email: "erin@example.com", confirmed: true }),
+      expect.objectContaining({ id: erinRow?.id, email: "erin@example.com", verified: true }),
     ]);
     expect(await approveJoinRequest(deps(), PUBLIC, f.owner.id, f.org.id, erinRow?.id ?? "", [admin], NOW)).toEqual({
       outcome: "joined",
@@ -567,7 +567,8 @@ describe("answering", () => {
     const rendered = renderEmail(answer?.template as EmailTemplate);
     expect(rendered.subject).toBe("Your request to join wasn't approved");
     expect(rendered.html).toContain(
-      '“Only <span style="display:inline-block">&lt;b&gt;studio&lt;/b&gt; people”</span>',
+      // Its last two words are longer than half a phone's line: left free, not held.
+      "“Only &lt;b&gt;studio&lt;/b&gt; people”</p>",
     );
     expect(rendered.html).not.toContain("<b>studio</b>");
     expect((await notices()).every((n) => n.doneAt !== null)).toBe(true);

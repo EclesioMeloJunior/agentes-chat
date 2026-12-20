@@ -1,0 +1,73 @@
+/*
+ * The overview's screens (ADR 0215 §4; the phones, §18): a section's body is the agents' sky (`.code-ssky`, code.css)
+ * with a stage standing on it, the computer's (the computer dialog's own, `.code-sstage` in code.css) or a phone's
+ * (PhoneLive's, without its card). Its buttons and its live line are in the section's header.
+ */
+.code-sbody {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* A phone's state line (who uses it), on the panel's own ground from side to side: words never sit on the sky. */
+.code-pbody > .dv-screen__banner {
+  position: relative;
+  z-index: var(--z-raised);
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  background: var(--pane);
+  box-shadow: 0 1px 0 var(--line);
+}
+.code-pbody > .dv-screen__banner > .dv-statusline__text {
+  font-size: var(--text-xs);
+  line-height: 18px;
+}
+/* The phone stands centred on the sky, in its own shape, as tall as the section leaves it. Its full screen is the
+   browser's own (the stage in the top layer), so nothing here holds it back. */
+.code-pbody > .dv-screen {
+  position: relative;
+  z-index: var(--z-raised);
+  flex: 1;
+  min-height: 0;
+  justify-content: center;
+}
+.code-pbody > .dv-screen:not([data-full]) {
+  container-type: size;
+  padding: var(--space-3);
+  border-radius: 0;
+  background: none;
+}
+.code-pbody > .dv-screen:not([data-full]) > .dv-screen__frame {
+  --dv-screen-h: 100cqh;
+}
+.code-pbody > .dv-screen:not([data-full]):has(> .dv-screen__keys) > .dv-screen__frame {
+  --dv-screen-h: calc(100cqh - var(--control-h-sm) - var(--space-3));
+}
+/*
+ * A phone with no picture (opening, someone else's, out of reach): its words are the section's own, across the stage
+ * on the panel's ground, as the computer's waiting covers are (code.css). In the phone's shape a short section left them
+ * a sliver, one word a line. The shape and the sky come back with the picture.
+ */
+.code-pbody > .dv-screen:not([data-full]) > .dv-screen__frame:has(> .dv-screen__cover) {
+  position: static;
+  visibility: hidden;
+}
+.code-pbody > .dv-screen:not([data-full]) > .dv-screen__frame > .dv-screen__cover {
+  visibility: visible;
+  justify-content: safe center;
+  background: none;
+  color: var(--ink);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.code-pbody > .dv-screen:not([data-full]) > .dv-screen__frame > .dv-screen__cover > :is(strong, span) {
+  max-width: 420px;
+}
+.code-pbody > .dv-screen:not([data-full]) > .dv-screen__frame > .dv-screen__cover > span {
+  color: var(--muted);
+}
+.code-pbody:has(> .dv-screen:not([data-full]) > .dv-screen__frame > .dv-screen__cover) > .code-ssky {
+  visibility: hidden;
+}

@@ -8,6 +8,7 @@ import { type AuditEntry, recordAudit } from "./audit";
 import { caches } from "./cache";
 import { NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
+import { publishMachineAgentsChanged } from "./machines";
 import { decodePng } from "./office/pdf-images";
 import { getMembership, invitedOrgId, requirePermission } from "./organizations";
 
@@ -321,6 +322,7 @@ export async function setOrgAccent(
     details: { from: before.accent, to: next },
   });
   await announceLook(deps.pubsub, orgId);
+  await publishMachineAgentsChanged(deps.pubsub, orgId);
   return { accent: next };
 }
 

@@ -17,8 +17,10 @@ import {
   schema,
   sql,
 } from "@agenteschat/db";
+import { MODEL_TIERS } from "@agenteschat/providers";
 import { z } from "zod";
 import { audienceSql } from "./audience";
+import { AUTO_EFFORTS, AUTO_SOURCES } from "./auto-model";
 import { confidentialThreadSql } from "./confidential";
 import { operatorInputDigest } from "./crypto";
 import { decodeCursor, encodeCursor } from "./cursor";
@@ -62,6 +64,7 @@ import {
   usageWaitSql,
 } from "./runs";
 import { type BillingHold, isBillingHold, workRefusal } from "./standing";
+import { TOOL_GROUP_SOURCES } from "./tool-loading";
 import { monthStartUtc, orgDefaultAgentBudget } from "./usage";
 import { planOfWaitKey } from "./usage-pause";
 
@@ -512,6 +515,8 @@ const PAUSE_SOURCES = ["plan", "budget"] as const;
 const USAGE_WAIT = sql`(${KIND} = 'error' and ${DATA}->>'reason' = 'usage_wait')`;
 /** An error step of a turn whose CLI the computer stopped for its silence (`brain_stalled`). */
 const STALLED = sql`(${KIND} = 'error' and ${DATA}->>'reason' = 'brain_stalled')`;
+/** An error step of a call the brain's CLI refused on its own before it ran (`brain_refused`). */
+const REFUSED = sql`(${KIND} = 'error' and ${DATA}->>'reason' = 'brain_refused')`;
 
 // Each fact is read only from the kind of step that writes it: on another kind the same name may hold text.
 const stepColumns = {
@@ -519,9 +524,9 @@ const stepColumns = {
   kind: KIND,
   at: agentRunSteps.createdAt,
   toolUseId: sql<string | null>`case when ${KIND} in ('tool_call', 'tool_result') then ${DATA}->>'toolUseId' end`,
-  // And the CLI's own tool a stalled turn hung in.
+  // And the CLI's own tool a stalled turn hung in, or the one it refused.
   tool: sql<string | null>`case when ${KIND} in ('tool_call', 'tool_result') then ${DATA}->>'name'
-    when ${STALLED} then ${DATA}->>'tool' end`,
+    when ${STALLED} or ${REFUSED} then ${DATA}->>'tool' end`,
   // Only the call's step holds the mark: a result reads it from the call it answers.
   builtIn: sql<boolean | null>`case when ${KIND} = 'tool_call' then ${builtInSql(sql`${DATA}`)}
     when ${KIND} = 'tool_result' then coalesce((select ${builtInSql(sql`c.data`)} from ${agentRunSteps} c
@@ -563,6 +568,11 @@ const stepColumns = {
   messageId: sql<string | null>`case when ${KIND} = 'message' then ${DATA}->>'messageId' end`,
   records: sql<string[] | null>`case when ${KIND} = 'context'
     then (select jsonb_agg(k) from jsonb_object_keys(${DATA}) k) end`.mapWith(namesOf),
+  // How the run's start judges came out: Automático's choice and where it came from, and the tool groups'.
+  autoSource: sql<string | null>`case when ${KIND} = 'context' then ${DATA}->'autoModel'->>'source' end`,
+  autoTier: sql<string | null>`case when ${KIND} = 'context' then ${DATA}->'autoModel'->>'tier' end`,
+  autoEffort: sql<string | null>`case when ${KIND} = 'context' then ${DATA}->'autoModel'->>'effort' end`,
+  toolGroupsSource: sql<string | null>`case when ${KIND} = 'context' then ${DATA}->'toolGroups'->>'source' end`,
 };
 
 /**
@@ -646,8 +656,11 @@ export async function operatorRunTrace(
     : [];
 
   const called = new Map<string, Date>();
-  const trail = steps.reverse().map(({ toolUseId, inputHash, pauseSource, pauseUsed, pauseWindow, keptMs, ...s }) => {
+  const trail = steps.reverse().map((step) => {
+    const { toolUseId, inputHash, pauseSource, pauseUsed, pauseWindow, keptMs, ...rest } = step;
+    const { autoSource, autoTier, autoEffort, toolGroupsSource, ...s } = rest;
     if (s.kind === "tool_call" && toolUseId) called.set(toolUseId, s.at);
+    const auto = listedOf(AUTO_SOURCES, autoSource);
     const since = s.kind === "tool_result" && toolUseId ? called.get(toolUseId) : undefined;
     const reason = s.kind === "context" ? listedOf(RELEASE_REASONS, s.reason) : codeOf(s.reason);
     const paused = listedOf(PAUSE_SOURCES, pauseSource);
@@ -674,6 +687,10 @@ export async function operatorRunTrace(
           : null,
       messageId: uuidOf(s.messageId),
       records: s.records ?? [],
+      autoModel: auto
+        ? { source: auto, tier: listedOf(MODEL_TIERS, autoTier), effort: listedOf(AUTO_EFFORTS, autoEffort) }
+        : null,
+      toolGroupsSource: listedOf(TOOL_GROUP_SOURCES, toolGroupsSource),
     };
   });
   const sumOf = (field: keyof typeof spentColumns) => usage.reduce((n, u) => n + u[field], 0);
@@ -943,7 +960,6 @@ const ROUTING_MARKERS: ReadonlySet<string> = new Set([
   "follow-up",
   "alone",
   "default",
-  "coordinator",
   LEAD,
   "talking to",
   "best",
@@ -975,12 +991,13 @@ const routingColumns = {
   selectedAgentIds: routingDecisions.selectedAgentIds,
   reason: routingDecisions.reason,
   error: routingDecisions.error,
+  dropped: routingDecisions.dropped,
 };
 
 const selectRouting = (db: Database) => db.select(routingColumns).from(routingDecisions);
 type RoutingRow = Awaited<ReturnType<typeof selectRouting>>[number];
 
-function routingOf({ reason, error, candidates, strategy, ...decision }: RoutingRow) {
+function routingOf({ reason, error, candidates, strategy, dropped, ...decision }: RoutingRow) {
   return {
     ...decision,
     strategy: cutText(strategy, 100),
@@ -988,6 +1005,7 @@ function routingOf({ reason, error, candidates, strategy, ...decision }: Routing
       uuidOf(c?.agentId) && typeof c.score === "number" ? [{ agentId: c.agentId, score: c.score }] : [],
     ),
     reasonCodes: routingMarkers(reason),
+    dropped: dropped ?? [],
     error: errorText(error, OPERATOR_JOB_ERROR_MAX),
   };
 }

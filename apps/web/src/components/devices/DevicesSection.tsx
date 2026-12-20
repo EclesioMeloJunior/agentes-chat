@@ -2,6 +2,7 @@ import type { ComputerDevice, DeviceJoinRequest, PhoneDevice } from "@agentescha
 import { useComputerSetup } from "@agenteschat/client";
 import { setupView } from "@agenteschat/client/lib/computer";
 import {
+  browserRows,
   computerLine,
   type DeviceFilter,
   type DeviceRow,
@@ -47,9 +48,10 @@ import { MaintenanceHint } from "@/components/machine-bits";
 import { useOrg } from "@/components/org-context";
 import { useComputerEdition, WorkspaceComputerCard } from "@/components/WorkspaceComputer";
 import { useToast } from "@/lib/toast";
+import { BrowserRow } from "./BrowserDevice";
 import { ConnectDialog, type ConnectStart } from "./ConnectDialog";
 import { JoinRequestDialog, RemoveDeviceDialog, RenameDeviceDialog } from "./dialogs";
-import { DevicePortrait, OwnerLine, ownerOf, StatusPill, WhoLine } from "./parts";
+import { DeviceAccess, DevicePortrait, ownerOf, StatusPill } from "./parts";
 import {
   useDenyRequest,
   useDevices,
@@ -75,8 +77,8 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
   const edition = useComputerEdition(org.id);
   const setup = useComputerSetup(org.id);
   const view = setupView(setup.data, setup.dataUpdatedAt);
-  const devices = useDevices(org.id);
-  const [filter, setFilter] = useState<DeviceFilter>("all");
+  const devices = useDevices(org.id, "browsers");
+  const [chosen, setFilter] = useState<DeviceFilter>("all");
   const [query, setQuery] = useState("");
   const [connect, setConnect] = useState<ConnectStart | null>(start ?? null);
   const [joining, setJoining] = useState<DeviceJoinRequest | null>(null);
@@ -87,8 +89,12 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
   const help = useSetDevicesHelp(org.id);
   const toast = useToast();
   const list = devices.data?.devices ?? [];
-  const counts = deviceCounts(list);
+  const counts = deviceCounts(list, devices.data?.browsers?.length);
+  const filter = chosen === "browsers" && !counts.browsers ? "all" : chosen;
+  const browsers = browserRows(devices.data, filter, query);
   const rows = deviceRows(list, filter, query);
+  // No device yet: the empty state and Connect alone; the search, the tabs and the settings over devices come with one.
+  const none = devices.isSuccess && list.length === 0 && counts.browsers === 0;
   const fix = (phone: PhoneDevice, host: ComputerDevice | null) =>
     setConnect({ step: phone.platform === "ios" ? "iphone" : "android", hostId: host?.id ?? null });
 
@@ -99,14 +105,16 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
       <Toolbar
         label={t("devices.filter.label")}
         search={
-          <SearchField
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onClear={() => setQuery("")}
-            clearLabel={t("filters.clearSearch")}
-            placeholder={t("devices.search")}
-            aria-label={t("devices.searchLabel")}
-          />
+          !none && (
+            <SearchField
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onClear={() => setQuery("")}
+              clearLabel={t("filters.clearSearch")}
+              placeholder={t("devices.search")}
+              aria-label={t("devices.searchLabel")}
+            />
+          )
         }
         actions={
           canConnect && (
@@ -116,16 +124,20 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
           )
         }
       >
-        <Segmented
-          label={t("devices.filter.label")}
-          value={filter}
-          onValueChange={setFilter}
-          options={(["all", "computers", "phones"] as const).map((v) => ({
-            value: v,
-            label: t(`devices.filter.${v}`),
-            count: counts[v],
-          }))}
-        />
+        {!none && (
+          <Segmented
+            label={t("devices.filter.label")}
+            value={filter}
+            onValueChange={setFilter}
+            options={(["all", "computers", "phones", "browsers"] as const)
+              .filter((v) => v !== "browsers" || counts.browsers > 0)
+              .map((v) => ({
+                value: v,
+                label: t(`devices.filter.${v}`),
+                count: counts[v],
+              }))}
+          />
+        )}
       </Toolbar>
       {(devices.data?.requests.length ?? 0) > 0 && (
         <List className="dv-list" role="list" aria-label={t("devices.request.list")}>
@@ -137,7 +149,7 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
       {devices.isLoading && <LoadingList count={4} trailing />}
       {devices.isError && !devices.data && <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />}
       {devices.isSuccess &&
-        (rows.length > 0 ? (
+        (rows.length > 0 || browsers.length > 0 ? (
           <List className="dv-list" role="list" aria-label={t("settings.section.devices")}>
             {rows.map((row) => (
               <DeviceRowView
@@ -147,6 +159,9 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
                 onRename={(target) => setRenaming(target)}
                 onRemove={(target) => setRemoving(target)}
               />
+            ))}
+            {browsers.map((browser) => (
+              <BrowserRow key={browser.id} browser={browser} list={devices.data} />
             ))}
           </List>
         ) : (
@@ -177,7 +192,7 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
           </EmptyState>
         ))}
       {/* The workspace's switch over every computer's help: an admin's. */}
-      {admin && devices.isSuccess && (
+      {admin && devices.isSuccess && !none && (
         <Card aria-label={t("devices.helpWorkspace")}>
           <SettingRows>
             <SettingRow id="dv-help" title={t("devices.helpWorkspace")} hint={t("devices.helpWorkspaceHint")}>
@@ -191,7 +206,7 @@ export function DevicesSection({ start }: { start?: ConnectStart | null }) {
         </Card>
       )}
       {/* A proxy for every computer's agents (ADR 0262): who configures the workspace sets it. */}
-      {admin && devices.isSuccess && <AgentProxyCard machineId={null} />}
+      {admin && devices.isSuccess && !none && <AgentProxyCard machineId={null} />}
       {edition === "selfhost" && (
         <>
           <HostComputerCard onlyOff />
@@ -247,7 +262,8 @@ function JoinRow({ request: r, onLetJoin }: { request: DeviceJoinRequest; onLetJ
 }
 
 /**
- * One row: portrait, name over what it is, the state over its detail, whose it is over who can use it, and its menu.
+ * One row: portrait, name over what it is, the state over its detail, who can use it (an icon, its hint says whose it is
+ * too), and its menu.
  * A phone under its host is indented and drawn from it.
  */
 export function DeviceRowView({
@@ -347,8 +363,11 @@ export function DeviceRowView({
         )}
       </span>
       <span className="dv-row__people">
-        <OwnerLine device={{ ownerUserId: row.kind === "computer" ? ownerOf(row.device) : d.ownerUserId }} />
-        <WhoLine device={d} host={host} />
+        <DeviceAccess
+          device={d}
+          ownerUserId={row.kind === "computer" ? ownerOf(row.device) : d.ownerUserId}
+          host={host}
+        />
       </span>
       <span className="dv-row__end">
         {!managed && (d.mayManage || canStop || powers) && (

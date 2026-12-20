@@ -38,6 +38,8 @@ export interface ProcessHealthDeps {
   writeSnapshot?: (path: string) => string;
   /** The routes that took the most time since the last tick (`takeRouteTimes`); absent: a process that serves none. */
   routeTimes?: () => RouteTime[];
+  /** Computers' hellos turned away busy since the last tick (`MachineHub.takeBusyHellos`). */
+  machineHellosBusy?: () => number;
 }
 
 /**
@@ -96,12 +98,15 @@ export function watchProcessHealth(deps: ProcessHealthDeps, everyMs = PROCESS_VI
       rssBytes: memory.rss,
       heapUsedBytes: memory.heapUsed,
       heapTotalBytes: memory.heapTotal,
+      externalBytes: memory.external,
+      arrayBuffersBytes: memory.arrayBuffers,
       eventLoopP99Ms: lag?.p99Ms ?? null,
       eventLoopMaxMs: lag?.maxMs ?? null,
       heapSnapshotAt: snapshot?.at ?? null,
       heapSnapshotFile: snapshot?.file ?? null,
       routes: deps.routeTimes?.() ?? null,
       clientVitals: deps.clientVitals?.() ?? null,
+      machineHellosBusy: deps.machineHellosBusy?.() ?? 0,
     });
   };
   const run = () =>

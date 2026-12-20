@@ -237,15 +237,13 @@ describe("Configurações → Agentes e acesso: the matrix", () => {
     expect(section.getByRole("button", { name: "Atlas em Drive: Ler e escrever" })).toBeTruthy();
   });
 
-  test("how to use it opens the legend; the approval rule is the title's ⓘ", async () => {
+  test("how to use it and the approval rule are the title's ⓘ, no legend under the table", async () => {
     const section = await goAccess();
-    const legend = document.querySelector(".level-legend") as HTMLElement;
-    expect(legend.firstElementChild?.textContent).toBe("Clique numa célula para trocar:");
-    expect(legend.textContent).toBe("Clique numa célula para trocar:Sem acessoLerLer e escreverpede aprovação");
+    expect(document.querySelector(".level-legend")).toBeNull();
     const about = section.getByRole("button", { name: "Sobre Acesso dos agentes" });
     const hint = document.getElementById(about.getAttribute("aria-describedby") ?? "");
     expect(hint?.textContent).toBe(
-      "Por padrão, ações sensíveis (merge, deploy, compartilhar, pagar) pedem aprovação. Para ajustar ferramenta por ferramenta, abra o conector. Abrir Conectores",
+      "Clique numa célula para trocar o nível. Por padrão, ações sensíveis (merge, deploy, compartilhar, pagar) pedem aprovação. Para ajustar ferramenta por ferramenta, abra o app em Aplicativos. Abrir Aplicativos",
     );
     // The way there is a link in the ⓘ, not a path to follow.
     expect(hint?.querySelector("a")?.getAttribute("href")).toBe(`/org/${ORG_ID}/settings/connectors`);
@@ -254,18 +252,16 @@ describe("Configurações → Agentes e acesso: the matrix", () => {
     expect(document.querySelector("#sec-access")?.closest(".ac-card")?.querySelector("p.small")).toBeNull();
   });
 
-  test("with no cells to click, no legend: only the line that says why", async () => {
+  test("with no cells to click, no table: only the line that says why", async () => {
     const state = seedState();
     state.connections = [];
     const section = await goAccess(state);
     expect(section.getByText("Escolha o que cada agente pode usar")).toBeTruthy();
-    expect(document.querySelector(".level-legend")).toBeNull();
-    // The built-in areas are always there: their table brings the legend back.
+    expect(document.querySelector(".level-matrix")).toBeNull();
+    // The built-in areas are always there: their table comes back.
     await click(section.getByRole("radio", { name: "Nativos" }));
     expect(section.getAllByRole("columnheader").length).toBeGreaterThan(1);
-    expect(document.querySelector(".level-legend")?.firstElementChild?.textContent).toBe(
-      "Clique numa célula para trocar:",
-    );
+    expect(document.querySelector(".level-matrix")).not.toBeNull();
   });
 
   test("members don't see it", async () => {
@@ -278,7 +274,7 @@ describe("Configurações → Agentes e acesso: the matrix", () => {
 });
 
 describe("Criar agente → connector levels", () => {
-  /** Opens "Criar agente" as QA (reads GitHub) and goes to "Ferramentas e acesso". */
+  /** Opens "Criar agente" as QA (reads GitHub) and goes to "Aplicativos". */
   const toTools = async (state = seedState()) => {
     const api = createFakeApi(state);
     await renderApp(`/org/${ORG_ID}/agents/new`, { api });
@@ -288,7 +284,7 @@ describe("Criar agente → connector levels", () => {
     return api;
   };
   const githubLevels = () =>
-    within(screen().getByRole("list", { name: "Conectores e níveis" })).getByRole("radiogroup", {
+    within(screen().getByRole("list", { name: "Apps e níveis" })).getByRole("radiogroup", {
       name: "Nível em GitHub",
     });
 

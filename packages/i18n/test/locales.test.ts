@@ -118,6 +118,9 @@ describe("examples in one-line fields", () => {
         expect(leaves.get(key) ?? "").not.toContain(",");
       // The database field holds about 38 characters of its 16px text at 360px.
       expect((leaves.get("database.urlPlaceholder") ?? "").length).toBeLessThanOrEqual(36);
+      // A widget's ask box and the code home's repository search: one line at 16px beside a button or an icon.
+      expect((leaves.get("widgets.panel.askPlaceholder") ?? "").length).toBeLessThanOrEqual(30);
+      expect((leaves.get("codeSessions.home.repoSearch") ?? "").length).toBeLessThanOrEqual(36);
     }
   });
 });

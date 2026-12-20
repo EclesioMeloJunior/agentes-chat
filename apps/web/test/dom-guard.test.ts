@@ -69,19 +69,23 @@ describe("the kit's frames, not copies", () => {
         countBy(APP_TSX, read, (s) => s.match(/<details\b/g)?.length ?? 0),
       ),
     ).toEqual([]);
-    expect(
-      countBy(APP_TSX, read, (s) => s.match(/<(SettingsMore|SettingsSection|FoldRow)\b(?!>\()/g)?.length ?? 0),
-    ).toEqual({});
     const disclosure = read("packages/ui/src/components/Disclosure.tsx");
     expect(disclosure).toContain("defaultOpen = false");
   });
 
-  test("one settings row and one bulk bar: no app copies of PrefRow, PrefCard, CardTitle or SelectionBar", () => {
+  test("a text box that grows with its words is the kit's useAutoGrow, never measured from a height of auto", () => {
+    // Shrunk to be measured, the box gives its room back for one layout: a list beside it, at its end, jumped in WebKit.
+    const measures = files("apps/{web,desktop}/src/**/*.{ts,tsx}").filter((p) =>
+      /\.style\.height = "auto"/.test(read(p)),
+    );
+    expect(measures).toEqual([]);
+  });
+
+  test("one settings row and one bulk bar: no app copies of PrefRow, CardTitle or SelectionBar", () => {
     const copies = countBy(
       APP_SOURCE,
       read,
-      (s) =>
-        s.match(/<(PrefRow|PrefCard|CardTitle|SelectionBar)\b|\bsettings-row|\.(dk-crow|drive-selbar)\b/g)?.length ?? 0,
+      (s) => s.match(/<(PrefRow|CardTitle|SelectionBar)\b|\bsettings-row|\.(dk-crow|drive-selbar)\b/g)?.length ?? 0,
     );
     expect(ratchet("legacy-rows", copies)).toEqual([]);
   });

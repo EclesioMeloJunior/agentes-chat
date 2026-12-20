@@ -129,7 +129,7 @@ describe("'…''s menu", () => {
     const rows = workRows(t, ["search", "tasks", "computer"], words, PRESSES);
     expect(rows.map((r) => [r.label, r.sub ?? null, r.sf, r.section])).toEqual([
       ["Search in this conversation", null, "magnifyingglass", "work"],
-      ["Tasks of Atlas", "1 waits for you", "checklist", "work"],
+      ["Atlas's tasks", "1 waits for you", "checklist", "work"],
       ["Computer", "You're using it", "laptopcomputer", "work"],
     ]);
     // While turns wait for the computer its row is the line, which opens the line's sheet (the way on to it inside),
@@ -148,7 +148,7 @@ describe("'…''s menu", () => {
     // (`STANDING` gives it no line) and the tasks only what waits on the reader.
     const calm = workRows(t, ["tasks", "computer"], { agent: "Atlas", you: 0, computer: null, queue: 0 }, PRESSES);
     expect(calm.map((r) => [r.label, r.sub ?? null])).toEqual([
-      ["Tasks of Atlas", null],
+      ["Atlas's tasks", null],
       ["Computer", null],
     ]);
     const pt = await translator("pt-BR");
@@ -168,7 +168,7 @@ describe("'…''s menu", () => {
       badge: { count: 1, tone: "amber" },
       accessibilityLabel: "Options, 1 waits for you",
     });
-    expect(more.menu?.map((m) => m.label)).toEqual(["Tasks of Atlas"]);
+    expect(more.menu?.map((m) => m.label)).toEqual(["Atlas's tasks"]);
     // Nothing waits: no badge, its own name.
     const calm = moreMenu({ t, label: "Options", work, options: [], waiting: 0, onPress: noop });
     expect(calm.badge).toBeUndefined();

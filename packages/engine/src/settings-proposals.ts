@@ -2,18 +2,30 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, type Executor, eq, isNull, schema } from "@agenteschat/db";
 import { accessInputOf, replaceableGrants, setAgentAccess } from "./access";
 import { moveAgentToGroup } from "./agent-groups";
-import { type Agent, archiveAgent, getAgent, unarchiveAgent, updateAgent, validateAgentFields } from "./agents";
+import {
+  type Agent,
+  archiveAgent,
+  getAgent,
+  HANDLE_PATTERN,
+  takenHandles,
+  unarchiveAgent,
+  updateAgent,
+  validateAgentFields,
+} from "./agents";
 import { accountDisplayName, accountNameColumns } from "./ai-accounts/name";
 import { setAgentAppearance, validateAppearance } from "./appearance";
 import {
+  type AgentEditors,
   agentEditorIds,
   agentManagerIds,
   agentOwnerIds,
   audienceOf,
+  editorsOf,
   editsAgent,
   managesAgent,
   ownsAgent,
   setAgentAudience,
+  setAgentEditors,
 } from "./audience";
 import { brainOfMaker, isBrainEffortSetting, normalizeBrainModel, setAgentBrain } from "./brain-settings";
 import { isComputerBrain } from "./brains/types";
@@ -23,10 +35,11 @@ import { moveLearnedSections, splitLearned } from "./context/learned-sections";
 import { sha256 } from "./crypto";
 import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishAgentsChanged, publishListChanged } from "./events";
-import { setAgentComputerTarget } from "./machines";
+import { getMachine, setAgentComputerTarget } from "./machines";
 import { can, getMembership, requirePermission } from "./organizations";
 import { reportsToRefusal, setReportsTo } from "./reporting";
 import { isRightHand, personalBrain } from "./right-hand";
+import { setAgentLearnsSkills } from "./skill-library";
 import { setAgentSkills } from "./skills";
 import { canonicalJson } from "./tools/json-schema";
 import { agentBudgetState, orgDefaultAgentBudget } from "./usage";
@@ -40,6 +53,7 @@ const {
   channels,
   contextProposals,
   machineAccounts,
+  orgRoles,
   providerCredentials,
   skills,
 } = schema;
@@ -80,6 +94,14 @@ export const SETTING_GROUP: Record<SettingField, "admin" | "editor" | "admin_or_
   group: "admin",
   // Who manages both the agent and its new supervisor sets a line, as on the page (ADR 0148 addendum, `maySettle`).
   reports_to: "admin",
+  // Its handle, a role that answers for it, and whether it follows a reply with a sticker: `updateAgent`'s own rule.
+  handle: "admin",
+  owner_role: "admin",
+  media_replies: "admin",
+  // "Quem pode editar" is set by its owner or who manages it (`setAgentEditors`), as who talks to it.
+  editors: "admin_or_owner",
+  // How it learns is how it works: who edits it (`setAgentLearnsSkills`).
+  learns_skills: "editor",
   ai_account: "account",
 };
 
@@ -90,6 +112,8 @@ const ORDER: SettingField[] = [
   "effort",
   "budget",
   "owner",
+  "owner_role",
+  "editors",
   "audience",
   "channel_add",
   "channel_remove",
@@ -99,6 +123,9 @@ const ORDER: SettingField[] = [
   "look",
   "group",
   "reports_to",
+  "handle",
+  "media_replies",
+  "learns_skills",
   "archive",
   "delete",
 ];
@@ -108,6 +135,12 @@ const same = (a: unknown, b: unknown) => canonicalJson(a ?? null) === canonicalJ
 /** Instructions as Undo compares them: without a "## Learned" section, which every write moves to memory. */
 const held = (field: ReceiptLine["field"], value: unknown) =>
   field === "instructions" ? splitLearned(String(value ?? "")).instructions : value;
+
+/** What `from` and `to` hold for `owner_role`: a role answers for the agent, or else a person (or nobody). */
+interface OwnerValue {
+  userId: string | null;
+  roleId: string | null;
+}
 
 /** What `from` and `to` hold for an AI account: the brain it thinks with and the account (null: the API). */
 interface AccountValue {
@@ -163,6 +196,16 @@ async function valueNow(
       return agent.monthlyBudgetNanoUsd;
     case "owner":
       return agent.ownerUserId;
+    case "owner_role":
+      return { userId: agent.ownerUserId, roleId: agent.ownerRoleId } satisfies OwnerValue;
+    case "handle":
+      return agent.handle;
+    case "editors":
+      return editorsOf(agent);
+    case "media_replies":
+      return agent.mediaReplies;
+    case "learns_skills":
+      return agent.learnsSkills;
     case "archive":
       return agent.archivedAt !== null;
     case "delete":
@@ -190,7 +233,10 @@ async function departmentOf(db: Executor, agent: Agent) {
   return row?.name ?? null;
 }
 
-/** Department names aren't unique: a name two of them share is refused, never resolved to one of them. */
+/**
+ * A workspace made before names were unique may hold two departments of one name: that name is refused, never resolved
+ * to one of them.
+ */
 function departmentsNamed(db: Executor, orgId: string, name: string) {
   return db
     .select({ id: agentGroups.id })
@@ -218,7 +264,7 @@ async function seatOf(db: Executor, agentId: string, channelId: string) {
 }
 
 /** Sets one setting to `value` as `actorId`, through the editor the agent's page uses (it checks their right to). */
-async function setValue(
+export async function setValue(
   deps: { db: Database; pubsub?: PubSub },
   actorId: string,
   orgId: string,
@@ -307,6 +353,25 @@ async function setValue(
       ));
     case "owner":
       return void (await updateAgent(db, actorId, orgId, agentId, { ownerUserId: value as string | null }, { pubsub }));
+    case "owner_role": {
+      const v = value as OwnerValue;
+      return void (await updateAgent(
+        db,
+        actorId,
+        orgId,
+        agentId,
+        v.roleId ? { ownerRoleId: v.roleId } : { ownerUserId: v.userId },
+        { pubsub },
+      ));
+    }
+    case "handle":
+      return void (await updateAgent(db, actorId, orgId, agentId, { handle: String(value) }, { pubsub }));
+    case "media_replies":
+      return void (await updateAgent(db, actorId, orgId, agentId, { mediaReplies: value === true }, { pubsub }));
+    case "editors":
+      return void (await setAgentEditors(db, actorId, orgId, agentId, value as AgentEditors));
+    case "learns_skills":
+      return setAgentLearnsSkills(db, actorId, orgId, agentId, value === true);
     case "archive":
       return value
         ? archiveAgent(db, actorId, orgId, agentId, pubsub)
@@ -487,7 +552,8 @@ export async function settingLines(
       w.field === "model" && !w.person && onAccount?.accountId && isComputerBrain(onAccount.brain)
         ? { ...own, brain: onAccount.brain as Agent["brain"], brainModel: null }
         : own;
-    const why = await refusal(db, orgId, requesterId, thinking, w);
+    const machine = await modelMachine(db, agent, w, thinking === own ? undefined : onAccount);
+    const why = await refusal(db, orgId, requesterId, thinking, w, machine);
     if (why) {
       skipped.push(`${who}: ${why}`);
       continue;
@@ -498,7 +564,7 @@ export async function settingLines(
       w.field === "look"
         ? validateAppearance(w.to as Parameters<typeof validateAppearance>[0])
         : w.field === "model" && isComputerBrain(thinking.brain)
-          ? normalizeBrainModel(thinking.brain, w.to, thinking.brainModel)
+          ? normalizeBrainModel(thinking.brain, w.to, thinking.brainModel, machine)
           : w.to;
     if (same(from, to)) {
       skipped.push(
@@ -561,7 +627,33 @@ async function withAccountForModel(db: Database, agent: Agent, wanted: WantedLin
 }
 
 /** Why a line can't be proposed (null: it can). */
-async function refusal(db: Database, orgId: string, requesterId: string, agent: Agent, w: WantedLine) {
+/**
+ * The computer a model line's CLI runs on, whose list says which names it takes (`normalizeBrainModel`): the AI
+ * account's the same row moves the agent to, the person's own AI's for their conversation, else the agent's.
+ */
+async function modelMachine(db: Database, agent: Agent, w: WantedLine, onAccount?: AccountValue) {
+  if (w.field !== "model") return null;
+  const own = w.person ? await personalBrain(db, agent.orgId, w.person) : null;
+  const accountId = onAccount?.accountId ?? own?.brainAccountId;
+  let machineId = own ? own.machineId : agent.machineId;
+  if (accountId) {
+    const [account] = await db
+      .select({ machineId: machineAccounts.machineId })
+      .from(machineAccounts)
+      .where(and(eq(machineAccounts.orgId, agent.orgId), eq(machineAccounts.id, accountId)));
+    machineId = account?.machineId ?? machineId;
+  }
+  return machineId ? getMachine(db, agent.orgId, machineId) : null;
+}
+
+async function refusal(
+  db: Database,
+  orgId: string,
+  requesterId: string,
+  agent: Agent,
+  w: WantedLine,
+  machine?: Awaited<ReturnType<typeof getMachine>>,
+) {
   switch (w.field) {
     case "name":
       return String(w.to).trim() ? null : "a name can't be empty.";
@@ -576,7 +668,7 @@ async function refusal(db: Database, orgId: string, requesterId: string, agent: 
       try {
         // On a computer any name its CLI may take goes, as under Quem pensa, but another maker's model, which its plan
         // can't run: the refusal says to give it an AI account that runs it first.
-        if (isComputerBrain(agent.brain)) normalizeBrainModel(agent.brain, w.to, agent.brainModel);
+        if (isComputerBrain(agent.brain)) normalizeBrainModel(agent.brain, w.to, agent.brainModel, machine);
         else await validateAgentFields(db, orgId, { model: String(w.to) });
       } catch (error) {
         if (!(error instanceof Error)) return "unknown model";
@@ -616,7 +708,25 @@ async function refusal(db: Database, orgId: string, requesterId: string, agent: 
         ? null
         : "its owner must be a member of the workspace.";
     case "archive":
-      return w.to === true ? null : "only archiving is proposed here.";
+      return typeof w.to === "boolean" ? null : "say whether it is archived (true) or brought back (false).";
+    case "handle": {
+      const handle = String(w.to ?? "");
+      if (!HANDLE_PATTERN.test(handle)) return "a handle is 2–32 lower-case letters, digits, - or _.";
+      return (await takenHandles(db, orgId, agent.id)).has(handle) ? `@${handle} is taken.` : null;
+    }
+    case "owner_role": {
+      const roleId = (w.to as OwnerValue | null)?.roleId;
+      if (!roleId) return "say which role.";
+      const [role] = await db
+        .select({ id: orgRoles.id })
+        .from(orgRoles)
+        .where(and(eq(orgRoles.orgId, orgId), eq(orgRoles.id, roleId), eq(orgRoles.kind, "custom")));
+      return role ? null : "no such role here.";
+    }
+    case "editors":
+    case "media_replies":
+    case "learns_skills":
+      return null;
     case "delete":
       return w.to === true ? null : "only deleting is proposed here.";
     case "ai_account": {

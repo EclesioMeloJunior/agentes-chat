@@ -2,6 +2,7 @@
  * Where an agent browsed, after the run (`meta.browser` on its message): the browser calls the
  * server kept (tool, the site of an open, when), never anything of the page itself (ADR 0040 §7).
  * The same for its desktop (`meta.desktop`, ADR 0062): the app an open started instead of the site.
+ * And for the phones it used (`meta.phone`, ADR 0215 §18): each call with the phone it reached.
  */
 
 import type { ScreenKind } from "../api/types";
@@ -13,6 +14,8 @@ export interface BrowserTrailStep {
   detail: string | null;
   at: string;
   failed: boolean;
+  /** An open its browser ran: not one refused, or waiting for an approval. */
+  opened?: true;
   /** The shared browser profile it ran in, by its name then (ADR 0110); null: the agent's own browser. */
   profileName?: string | null;
 }
@@ -30,24 +33,31 @@ export interface BrowserTrailPage {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
+/** A step as the message keeps it: a tool, and a time that reads as one. */
+type KeptStep = Record<string, unknown> & { tool: string; at: string };
+
+const isStep = (s: unknown): s is KeptStep =>
+  isObject(s) && typeof s.tool === "string" && typeof s.at === "string" && !Number.isNaN(Date.parse(s.at));
+
+/** The steps kept under `meta[key].steps`, checked; empty when the run didn't use that screen. */
+function keptSteps(meta: unknown, key: ScreenKind | "phone"): KeptStep[] {
+  const kept = isObject(meta) ? meta[key] : null;
+  const steps = isObject(kept) ? kept.steps : null;
+  return Array.isArray(steps) ? steps.filter(isStep) : [];
+}
+
+const stepOf = (s: KeptStep): BrowserTrailStep => ({
+  tool: s.tool,
+  detail: typeof s.detail === "string" && s.detail ? s.detail : null,
+  at: s.at,
+  failed: s.failed === true,
+  ...(s.opened === true ? { opened: true as const } : {}),
+  ...(typeof s.profileName === "string" && s.profileName ? { profileName: s.profileName } : {}),
+});
+
 /** The steps on a message (`meta.browser.steps`, `meta.desktop.steps`), checked; empty when it didn't use that screen. */
 export function screenTrailOf(meta: unknown, screen: ScreenKind): BrowserTrailStep[] {
-  const kept = isObject(meta) ? meta[screen] : null;
-  const steps = isObject(kept) ? kept.steps : null;
-  if (!Array.isArray(steps)) return [];
-  return steps.flatMap((s) =>
-    isObject(s) && typeof s.tool === "string" && typeof s.at === "string" && !Number.isNaN(Date.parse(s.at))
-      ? [
-          {
-            tool: s.tool,
-            detail: typeof s.detail === "string" && s.detail ? s.detail : null,
-            at: s.at,
-            failed: s.failed === true,
-            ...(typeof s.profileName === "string" && s.profileName ? { profileName: s.profileName } : {}),
-          },
-        ]
-      : [],
-  );
+  return keptSteps(meta, screen).map(stepOf);
 }
 
 export const browserTrailOf = (meta: unknown) => screenTrailOf(meta, "browser");
@@ -55,6 +65,18 @@ export const browserTrailOf = (meta: unknown) => screenTrailOf(meta, "browser");
 /** The profile a trail ended in (the card's chip); null for the agent's own browser. */
 export const trailProfile = (steps: BrowserTrailStep[]) => steps.at(-1)?.profileName ?? null;
 export const desktopTrailOf = (meta: unknown) => screenTrailOf(meta, "desktop");
+
+/** One call to a phone (ADR 0215 §18), with the phone it reached when the step says. */
+export interface PhoneTrailStep extends BrowserTrailStep {
+  phoneId?: string;
+}
+
+/** The phone calls on a message (`meta.phone.steps`), checked; empty when it used no phone. */
+export const phoneTrailOf = (meta: unknown): PhoneTrailStep[] =>
+  keptSteps(meta, "phone").map((s) => ({
+    ...stepOf(s),
+    ...(typeof s.phoneId === "string" && s.phoneId ? { phoneId: s.phoneId } : {}),
+  }));
 
 /** The opens that start a new page in the trail, and whether what they open is a web address. */
 const OPENS: Record<string, { link: boolean }> = {

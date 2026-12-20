@@ -15,7 +15,7 @@ export interface UploadItem {
 }
 
 /**
- * Sends files to the Drive one at a time: the 50 MB limit is checked here
+ * Sends files to the Drive one at a time: the 256 MB limit is checked here
  * first (a translated message, nothing sent), then the server checks again.
  * `artifactId`: a new version of that file instead of a new file. `queue`:
  * the batch being sent, file by file (empty once it's over).
@@ -55,15 +55,20 @@ export function useDriveUpload(onUploaded?: (saved: ArtifactDetail, file: File) 
   return { upload, busy: current !== null, current, queue };
 }
 
-/** The system's file picker on demand (a button, a menu entry): `input` goes on the page, hidden; `open` shows it. */
+/**
+ * The system's file picker on demand (a button, a menu entry): `input` goes on the page, hidden; `open` shows it.
+ * `accept` narrows what it offers (a key file's extensions).
+ */
 export function useFilePicker({
   label,
   onFiles,
   multiple,
+  accept,
 }: {
   label: string;
   onFiles: (files: File[]) => void;
   multiple?: boolean | undefined;
+  accept?: string | undefined;
 }) {
   const ref = useRef<HTMLInputElement>(null);
   const input = (
@@ -73,6 +78,7 @@ export function useFilePicker({
       hidden
       tabIndex={-1}
       multiple={multiple}
+      accept={accept}
       aria-label={label}
       data-upload-input=""
       onChange={(e) => {

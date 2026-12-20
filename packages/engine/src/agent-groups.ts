@@ -15,7 +15,7 @@ import {
 import { listsAgentSql, listsAllAgents, managesAgent, REACH_COLUMNS } from "./audience";
 import { channelsInSector, writeChannelOrder } from "./channel-sectors";
 import { channelAudienceSql, managesChannel } from "./channels";
-import { ForbiddenError, NotFoundError, ValidationError } from "./errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishOrgEvent } from "./events";
 import { getMembership, type Membership, requirePermission } from "./organizations";
 import { ROLE_COLORS, ROLE_ICONS } from "./permissions";
@@ -60,6 +60,20 @@ const cleanName = (name: string) => {
   const n = name.trim().slice(0, 80);
   if (!n) throw new ValidationError("name is required");
   return n;
+};
+
+/**
+ * Refuses a name another sector already has, ignoring case: two sectors of one name can't be told apart in a select,
+ * nor by an agent that names one.
+ */
+const requireNameFree = (groups: { id: string; name: string }[], name: string, self?: string) => {
+  const key = name.toLowerCase();
+  const taken = groups.find((g) => g.id !== self && g.name.trim().toLowerCase() === key);
+  if (taken)
+    throw new ConflictError(`There is already a sector called ${taken.name}`, "agent_group.name_taken", {
+      name: taken.name,
+      id: taken.id,
+    });
 };
 
 /** `item` at `index` among `others` (clamped to the ends). */
@@ -245,6 +259,7 @@ export async function createAgentGroup(
         max: MAX_GROUPS,
       });
     }
+    requireNameFree(groups, name);
     if (ids.length) await requireAgents(tx, orgId, ids, { userId, membership });
     const [group] = await tx
       .insert(agentGroups)
@@ -272,6 +287,7 @@ export async function updateAgentGroup(
   const group = groups.find((g) => g.id === groupId);
   if (!group) throw groupNotFound();
   const name = patch.name === undefined ? undefined : cleanName(patch.name);
+  if (name !== undefined) requireNameFree(groups, name, group.id);
   const set = { ...(await lookOf(deps.db, orgId, patch)), ...(name === undefined ? {} : { name }) };
   const index = patch.index;
   await deps.db.transaction(async (tx) => {
@@ -320,6 +336,64 @@ export async function deleteAgentGroup(
     if (moving.length)
       await writeChannelOrder(tx, orgId, null, [...(await channelsInSector(tx, orgId, null)), ...moving]);
     await tx.delete(agentGroups).where(eq(agentGroups.id, group.id));
+  });
+  return announce(deps, userId, orgId);
+}
+
+/**
+ * Merges sector `fromId` into `intoId`: its agents and channels go to the end of `intoId`'s, in their order, `intoId`
+ * takes its lead and backup where it has none, and `fromId` is deleted. Who may delete `fromId` (`deleteAgentGroup`).
+ */
+export async function mergeAgentGroups(
+  deps: AgentGroupDeps,
+  userId: string,
+  orgId: string,
+  fromId: string,
+  intoId: string,
+): Promise<AgentGroupView[]> {
+  const membership = await requirePermission(deps.db, userId, orgId, "manage_agents");
+  if (fromId === intoId) throw new ValidationError("A sector can't merge into itself", "agent_group.merge_self");
+  await deps.db.transaction(async (tx) => {
+    const rows = await tx
+      .select()
+      .from(agentGroups)
+      .where(and(eq(agentGroups.orgId, orgId), inArray(agentGroups.id, [fromId, intoId])))
+      .for("update");
+    const from = rows.find((g) => g.id === fromId);
+    const into = rows.find((g) => g.id === intoId);
+    if (!from || !into) throw groupNotFound();
+    const inFrom = await tx
+      .select({ id: agents.id, archivedAt: agents.archivedAt, ...REACH_COLUMNS })
+      .from(agents)
+      .where(and(eq(agents.orgId, orgId), eq(agents.groupId, from.id)))
+      .orderBy(asc(agents.groupPosition), asc(agents.createdAt));
+    if (inFrom.some((a) => !managesAgent(a, userId, membership)))
+      throw new ForbiddenError("Only who manages every agent in a group merges it");
+    const inInto = await tx
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.orgId, orgId), eq(agents.groupId, into.id), isNull(agents.archivedAt)))
+      .orderBy(asc(agents.groupPosition), asc(agents.createdAt));
+    const active = inFrom.filter((a) => !a.archivedAt).map((a) => a.id);
+    await placeAgents(tx, orgId, into.id, [...inInto.map((a) => a.id), ...active]);
+    // Archived agents and channels keep a sector too: they come back in the merged one.
+    await tx
+      .update(agents)
+      .set({ groupId: into.id })
+      .where(and(eq(agents.orgId, orgId), eq(agents.groupId, from.id)));
+    const moving = await channelsInSector(tx, orgId, from.id);
+    if (moving.length)
+      await writeChannelOrder(tx, orgId, into.id, [...(await channelsInSector(tx, orgId, into.id)), ...moving]);
+    await tx
+      .update(channels)
+      .set({ groupId: into.id })
+      .where(and(eq(channels.orgId, orgId), eq(channels.groupId, from.id)));
+    const people = {
+      ...(into.leadUserId ? {} : { leadUserId: from.leadUserId }),
+      ...(into.backupUserId ? {} : { backupUserId: from.backupUserId }),
+    };
+    if (Object.keys(people).length) await tx.update(agentGroups).set(people).where(eq(agentGroups.id, into.id));
+    await tx.delete(agentGroups).where(eq(agentGroups.id, from.id));
   });
   return announce(deps, userId, orgId);
 }

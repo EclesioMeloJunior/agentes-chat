@@ -861,6 +861,7 @@
     10px / 15px var(--font-mono),
     ui-monospace,
     monospace;
+  font-variant-ligatures: none;
 }
 .isc-term__bar {
   height: 22px;
@@ -1171,20 +1172,21 @@
   padding: 0;
   list-style: none;
 }
+/* A step starts at its drawing's top: its words never float in the middle of a tall picture's row. */
 .ist__step {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 400px);
   gap: 32px;
-  align-items: center;
+  align-items: start;
   padding: 14px 0;
 }
-/* The line joining the numbers, from one step to the next. */
+/* The line joining the numbers, from under this one (14 + 32 + 6) to 6 above the next (its 14 less 6). */
 .ist__step:not(:last-child)::before {
   content: "";
   position: absolute;
-  top: calc(50% + 22px);
-  bottom: calc(-50% + 22px);
+  top: 52px;
+  bottom: -8px;
   left: 15px;
   width: 2px;
   background: var(--line);
@@ -1286,19 +1288,27 @@
 }
 .dlp__bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--space-3) var(--space-4);
   padding: 24px 28px 0;
 }
+/* The logo is the way home: a mark, never an underlined word. */
 .dlp__bar > a {
   display: inline-flex;
   border-radius: 6px;
+  text-decoration: none;
 }
 .dlp__bar-end {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  /* Wrapped under the logo on a narrow phone, it keeps to the right. */
+  margin-inline-start: auto;
 }
 .dlp__main {
   display: flex;
@@ -1308,11 +1318,12 @@
   margin: 0 auto;
   padding: 56px 28px 72px;
 }
+/* Top-aligned: the title stays put when another system's button has a line more or less under it. */
 .dlp__hero {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 20px;
-  align-items: center;
+  align-items: start;
 }
 .dlp__icon {
   width: 76px;
@@ -1321,10 +1332,20 @@
   box-shadow: 0 10px 24px -10px #0007;
 }
 .dlp__hero h1 {
-  margin: 0 0 6px;
+  --title-line: 36px;
+  margin-block-end: var(--space-1h);
   font-size: 30px;
-  line-height: 36px;
+  line-height: var(--title-line);
   letter-spacing: -0.015em;
+  /* On a phone the title takes two lines: never "app" and Beta alone on the second. */
+  text-wrap: balance;
+}
+/* Beside the app's icon, the title's capitals start at the icon's top (as `.ac-captop`, from half its line), on a
+   computer only: on a phone the icon has a line of its own. */
+@media (min-width: 761px) {
+  .dlp__title {
+    margin-block-start: calc(var(--cap-top) - var(--title-line) / 2);
+  }
 }
 .dlp__beta {
   display: inline-flex;
@@ -1365,25 +1386,14 @@
   line-height: 20px;
   text-align: right;
 }
+/* A question and its answer between two rules, at the column's width: no tile beside words that run three lines. */
 .dlp__why {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  gap: 16px;
   padding: 20px 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
-.dlp__why > .ac-icon {
-  box-sizing: border-box;
-  width: 40px;
-  height: 40px;
-  padding: 10px;
-  border-radius: 12px 12px 12px 4px;
-  box-shadow: inset 0 0 0 1px var(--line);
-  color: var(--ink2);
-}
 .dlp__why h2 {
-  margin: 2px 0 6px;
+  margin: 0 0 var(--space-1h);
   font-size: 16px;
   line-height: 22px;
 }
@@ -1405,31 +1415,14 @@
   gap: 8px;
   margin-top: 12px;
 }
-.dlp__marks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 22px;
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-  color: var(--ink2);
-  font-size: 14px;
-}
-.dlp__marks li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.dlp__marks .ac-icon {
-  color: var(--faint);
-}
+/* A list's heading, 8 over its list. */
 .dlp__guide-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-2);
 }
 .dlp__guide-head h2 {
   margin: 0;
@@ -1437,15 +1430,29 @@
   letter-spacing: -0.01em;
 }
 @media (max-width: 760px) {
+  .dlp__bar {
+    padding-inline: var(--space-4);
+  }
   .dlp__main {
     padding: 32px 16px 56px;
   }
+  /* The icon on a line of its own above the title, so the words take the whole width, both smaller on a phone. */
   .dlp__hero {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
+  .dlp__icon {
+    width: 56px;
+    height: 56px;
+    border-radius: var(--radius-lg);
+  }
+  .dlp__hero h1 {
+    font-size: var(--text-h1);
+    line-height: 34px;
+  }
+  /* The lone download button takes the width (rule 23), its version and the other build's link under it. */
   .dlp__get {
     grid-column: 1 / -1;
-    align-items: flex-start;
+    align-items: stretch;
   }
   .dlp__get-note {
     text-align: left;

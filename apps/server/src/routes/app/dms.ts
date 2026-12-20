@@ -1,4 +1,4 @@
-import { dmReads, listDms, markChannelRead, openDm, setChannelMuted } from "@agenteschat/engine";
+import { dmReads, listDms, markChannelRead, markChannelUnread, openDm, setChannelMuted } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
 import {
   type AppDeps,
@@ -121,6 +121,25 @@ export function dmRoutes(deps: AppDeps) {
     async (c) => {
       const { orgId, channelId } = c.req.valid("param");
       await markChannelRead(db, c.get("user").id, orgId, channelId, new Date(), adapters.pubsub);
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "delete",
+      path: "/organizations/{orgId}/channels/{channelId}/read",
+      tags,
+      security,
+      summary: "Mark a channel or DM unread from its newest message by someone else",
+      description:
+        "Members only. With nothing someone else wrote there, nothing changes. Your other devices hear `channel.read` with the new mark on your own topic.",
+      request: { params: OrgParams.extend({ channelId: z.uuid() }) },
+      responses: { 204: noContent[204], ...errors },
+    }),
+    async (c) => {
+      const { orgId, channelId } = c.req.valid("param");
+      await markChannelUnread(db, c.get("user").id, orgId, channelId, adapters.pubsub);
       return c.body(null, 204);
     },
   );

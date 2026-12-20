@@ -159,14 +159,16 @@ export function actionTextValues(
       return { name: str(p.name) || title };
     case "thread.closed":
       return { title };
+    case "skill.scope_changed":
     case "skill.created":
-      // Made when a person asked (`create_skill`), not from its how-tos.
+      if (p.scope === "team" || p.scope === "personal") return { name: str(p.name) || title, context: p.scope };
+      // Older receipts and skills promoted from how-tos carry no audience.
       return p.asked === true ? { name: str(p.name) || title, context: "asked" } : { name: str(p.name) || title };
     case "skill.updated":
       return { name: str(p.name) || title };
     case "agent.settings_changed": {
       const [only] = fields;
-      const applied = fields.length === 1 && (only === "instructions" || only === "role" || only === "apps");
+      const applied = fields.length === 1 && ["instructions", "role", "apps", "context"].includes(only ?? "");
       return { agentName: str(p.agentName) || title, ...(applied ? { context: only } : {}) };
     }
     case "pr.merged":
@@ -211,8 +213,8 @@ export function workspaceActionWords(action: string, words: Record<string, strin
       ...words,
       level: t(`approvalsLevel.${words.level}.title` as never, { defaultValue: words.level }) as string,
     };
-  // `approve_always`: what "Aprovar sempre" keeps, as its approval card's button words it.
-  if (action === "approve_always" && words.tool)
+  // `approve_always` (and `_off`, taking it back): what "Aprovar sempre" keeps, as its approval card's button words it.
+  if ((action === "approve_always" || action === "approve_always_off") && words.tool)
     return { ...words, actions: approveAlwaysWords(t, { approveAlways: alwaysKindOfWords(words) }) };
   if (action === "set_notifications" && words.category)
     return {
@@ -257,11 +259,15 @@ interface Blend {
   slot?: string;
 }
 
+/** Workspace changes several of which one reply says once: Drive files deleted or restored (`delete_files`). */
+const DRIVE_FILES = ["drive_file_delete", "drive_file_restore"];
+
 /**
  * The kinds whose changes blend into one row (`receiptRows`). The row says `agentActions.several.<kind>`, or the kind's
  * own sentence for a `slot`.
- * ponytail: a workspace change, a renamed conversation, a channel's responsible agent, a branch merge and a restricted
- * page stay one row each, their sentences saying more than a name. Give them `several` sentences once agents make many of them in one reply.
+ * An agent's changed settings stay one row each: each has its own "See the change" and Undo.
+ * ponytail: any other workspace change, a renamed conversation, a channel's responsible agent, a branch merge and a
+ * restricted page stay one row each, their sentences saying more than a name. Give them `several` sentences once agents make many of them in one reply.
  */
 const BLENDS: Partial<Record<AgentActionKind, Blend>> = {
   "issue.created": { ref: hashed("number") },
@@ -290,17 +296,21 @@ const BLENDS: Partial<Record<AgentActionKind, Blend>> = {
   "wiki.page_created": { ref: named("title") },
   "wiki.page_edited": { ref: named("title") },
   "thread.closed": { ref: named("title") },
-  "skill.created": { ref: named("name"), contexts: ["asked"] },
+  "skill.created": { ref: named("name"), contexts: ["asked", "team", "personal"] },
+  "skill.scope_changed": { ref: named("name"), contexts: ["team", "personal"] },
   "skill.updated": { ref: named("name") },
-  "agent.settings_changed": { ref: named("agentName") },
   "pr.merged": { ref: hashed("number"), same: (_a, v) => v.repo },
+  "workspace.changed": {
+    ref: (v) => (DRIVE_FILES.includes(v.context ?? "") ? (v.title ?? "") : ""),
+    contexts: DRIVE_FILES,
+  },
 };
 
 /**
- * A sentence that says what changed (a status, a priority, paused or resumed, an agent's instructions, role or apps): a
+ * A sentence that says what changed (a status, a priority, paused or resumed): a
  * row of several would drop it, so each such change keeps its row.
  */
-const SAYS_WHAT = new Set(["status", "priority", "paused", "resumed", "instructions", "role", "apps"]);
+const SAYS_WHAT = new Set(["status", "priority", "paused", "resumed"]);
 /** Fields whose words are one routine's ("o que pode fazer sozinha", "quando posta"): never said of several. */
 const OWN_FIELDS = new Set(["access", "report"]);
 
@@ -393,6 +403,22 @@ const say = (t: TFunction, key: string, values: Record<string, string>, context?
     context ? { ...values, context } : values,
   );
 
+/** How many things a row names before "and N more": its tip, and the list a tap opens, say every one. */
+const REFS_SHOWN = 3;
+
+/**
+ * A row's references as its sentence lists them: every one up to one more than `REFS_SHOWN`, else the first ones and
+ * how many more ("**#58**, **#59**, **#60** e mais 37"), so a folder of 40 files is one line, not a wall of names.
+ */
+function refsText(refs: NonNullable<ReceiptRow["refs"]>, t: TFunction) {
+  const slots = refs.map((_, i) => slot(i));
+  if (slots.length <= REFS_SHOWN + 1) return joinNames(slots, t);
+  return joinNames(
+    [...slots.slice(0, REFS_SHOWN), t("agentActions.several.more", { count: slots.length - REFS_SHOWN })],
+    t,
+  );
+}
+
 /**
  * A row's sentence in parts: a change on its own says its sentence with its target in bold ("Criei a tarefa **#58** ·
  * …"), several say one with each reference in bold, opening that one ("Criei as tarefas **#58**, **#59** e **#60**"),
@@ -410,24 +436,17 @@ export function receiptPieces(
   const refs = row.refs;
   const how = BLENDS[first.kind];
   if (!refs || how?.slot) {
-    // What a memory keeps is words: all of them in the kind's own sentence, each opening its own memory.
-    const all =
-      refs && how?.slot
-        ? {
-            [how.slot]: joinNames(
-              refs.map((_, i) => slot(i)),
-              t,
-            ),
-          }
-        : {};
+    // What a memory keeps is words: in the kind's own sentence (the first ones), each opening its own memory.
+    const all = refs && how?.slot ? { [how.slot]: refsText(refs, t) } : {};
     return parts(say(t, actionTextKey(first), { ...values, ...all }, context), refs, first, false);
   }
   const own = context && how?.contexts?.includes(context) ? context : undefined;
-  const refsText = joinNames(
-    refs.map((_, i) => slot(i)),
-    t,
+  return parts(
+    say(t, `agentActions.several.${first.kind}`, { ...values, refs: refsText(refs, t) }, own),
+    refs,
+    null,
+    true,
   );
-  return parts(say(t, `agentActions.several.${first.kind}`, { ...values, refs: refsText }, own), refs, null, true);
 }
 
 /**

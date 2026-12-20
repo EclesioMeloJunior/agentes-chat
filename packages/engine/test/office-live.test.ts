@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   documentSource,
+  frozenOf,
   readDeck,
   readDocument,
   SheetEngine,
@@ -13,6 +14,7 @@ import {
 import {
   addFileVersion,
   artifactFile,
+  createArtifact,
   createChannel,
   createFileArtifact,
   exportLive,
@@ -140,6 +142,37 @@ describe("opening an Office file as a live file", () => {
     doc.destroy();
     // The upload stays as it was.
     expect((await getArtifact(f.artifactDeps, owner(), f.org.id, file.id)).kind).toBe("file");
+  });
+
+  test("an old table becomes a spreadsheet beside it: numbers as numbers, its header bold and frozen", async () => {
+    const table = await createArtifact(f.artifactDeps, owner(), f.org.id, {
+      title: "Metas",
+      content: {
+        kind: "table",
+        columns: ["Mês", "Meta"],
+        rows: [
+          ["jan", "10"],
+          ["fev", "=1+1"],
+        ],
+      },
+      channelId: f.general.id,
+    });
+    const made = await openAsLive(f.artifactDeps, owner(), f.org.id, table.id);
+    expect(made).toMatchObject({ kind: "spreadsheet", title: "Metas", channelId: f.general.id, version: 1 });
+    const versions = await listArtifactVersions(f.artifactDeps, owner(), f.org.id, made.id);
+    expect(versions[0]?.note).toMatch(/^(Made from|Feito a partir de) Metas$/);
+    const head = await loadHeadDoc(f.db, f.org.id, made.id);
+    const doc = head?.doc;
+    if (!doc) throw new Error("no live document");
+    const engine = new SheetEngine(doc);
+    const sheet = sheetIds(doc)[0] as string;
+    expect(engine.valueAt(sheet, 1, 1)).toBe(10);
+    // A cell that reads like a formula stays the text it was.
+    expect(engine.valueAt(sheet, 2, 1)).toBe("=1+1");
+    expect(frozenOf(doc, sheet)).toEqual({ rows: 1, cols: 0 });
+    engine.destroy();
+    doc.destroy();
+    expect((await getArtifact(f.artifactDeps, owner(), f.org.id, table.id)).kind).toBe("table");
   });
 
   test("a deck becomes a presentation with its pictures stored in it from its first version", async () => {

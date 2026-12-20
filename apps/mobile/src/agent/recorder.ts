@@ -74,6 +74,21 @@ export function cornerRadii(radii: unknown, w: number, h: number): [number, numb
 
 const colorOf = (style: unknown) => (typeof style === "string" ? style : "#000000");
 
+/** `color` drawn at `alpha` (canvas `globalAlpha`), as one color string: "#rgb", "#rrggbb" or "rgba(…)". */
+export function withAlpha(color: string, alpha: number): string {
+  if (alpha >= 1) return color;
+  const a = Math.max(0, alpha);
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color)?.[1];
+  if (hex) {
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+    const n = Number.parseInt(full, 16);
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Number(a.toFixed(3))})`;
+  }
+  const rgba = /^rgba?\(([^,]+),([^,]+),([^,)]+)(?:,([^)]+))?\)$/.exec(color.replace(/\s/g, ""));
+  if (rgba) return `rgba(${rgba[1]},${rgba[2]},${rgba[3]},${Number((a * Number(rgba[4] ?? 1)).toFixed(3))})`;
+  return color;
+}
+
 /** A recording 2D context: hand it to `drawAgent`/`drawAccessory`, then read `commands`. */
 export class RecordingContext {
   readonly commands: DrawCmd[] = [];
@@ -82,6 +97,8 @@ export class RecordingContext {
   lineWidth = 1;
   lineCap: CanvasLineCap = "butt";
   lineJoin: CanvasLineJoin = "miter";
+  /** Baked into each fill's color (the camera rooms fade their light and weather with it). */
+  globalAlpha = 1;
   private path: PathCmd[] = [];
   private readonly stack: {
     fillStyle: RecordingContext["fillStyle"];
@@ -89,6 +106,7 @@ export class RecordingContext {
     lineWidth: number;
     lineCap: CanvasLineCap;
     lineJoin: CanvasLineJoin;
+    globalAlpha: number;
   }[] = [];
 
   save(): void {
@@ -98,6 +116,7 @@ export class RecordingContext {
       lineWidth: this.lineWidth,
       lineCap: this.lineCap,
       lineJoin: this.lineJoin,
+      globalAlpha: this.globalAlpha,
     });
     this.commands.push({ op: "save" });
   }
@@ -110,6 +129,7 @@ export class RecordingContext {
       this.lineWidth = s.lineWidth;
       this.lineCap = s.lineCap;
       this.lineJoin = s.lineJoin;
+      this.globalAlpha = s.globalAlpha;
     }
     this.commands.push({ op: "restore" });
   }
@@ -155,6 +175,14 @@ export class RecordingContext {
     this.path.push({ k: "RR", x, y, w, h, r: cornerRadii(radii, w, h) });
   }
 
+  rect(x: number, y: number, w: number, h: number): void {
+    this.path.push({ k: "RR", x, y, w, h, r: [0, 0, 0, 0] });
+  }
+
+  arc(cx: number, cy: number, r: number, start: number, end: number, anticlockwise?: boolean): void {
+    this.ellipse(cx, cy, r, r, 0, start, end, anticlockwise);
+  }
+
   ellipse(
     cx: number,
     cy: number,
@@ -170,11 +198,15 @@ export class RecordingContext {
   }
 
   fillRect(x: number, y: number, w: number, h: number): void {
-    this.commands.push({ op: "fillRect", x, y, w, h, color: colorOf(this.fillStyle) });
+    this.commands.push({ op: "fillRect", x, y, w, h, color: withAlpha(colorOf(this.fillStyle), this.globalAlpha) });
   }
 
   fill(..._args: unknown[]): void {
-    this.commands.push({ op: "fill", path: [...this.path], color: colorOf(this.fillStyle) });
+    this.commands.push({
+      op: "fill",
+      path: [...this.path],
+      color: withAlpha(colorOf(this.fillStyle), this.globalAlpha),
+    });
   }
 
   stroke(..._args: unknown[]): void {

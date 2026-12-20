@@ -24,6 +24,8 @@ const BRAND_COLORS: Record<string, string[]> = {
   linear: ["#5E6AD2", "#8B93FF"],
   slack: ["#4A154B", "#36C5F0", "#2EB67D", "#ECB22E", "#E01E5A"],
   github: ["#8957E5", "#2DA44E", "#0969DA"],
+  t3: ["#9454BD", "#D35C94", "#7140A8"],
+  orca: ["#196D99", "#269B9B", "#365CB2"],
   hubspot: ["#FF7A59", "#FF5C35", "#00BDA5"],
   googledrive: ["#4285F4", "#0F9D58", "#F4B400"],
   stripe: ["#635BFF", "#00D4FF", "#0A2540"],

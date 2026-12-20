@@ -2,7 +2,7 @@ import type { AccountLoginStart, MachineAccount, MachineAccountKind } from "@age
 import { keys, useAccountLogin, useAiAccounts, useApi, useMachines } from "@agenteschat/client";
 import { accountInLine, reusableAccount, signInOf } from "@agenteschat/client/lib/ai-accounts";
 import { useStalled } from "@agenteschat/client/lib/devices";
-import { errorText, knownErrorText } from "@agenteschat/client/lib/errors";
+import { errorText, loginStartErrorText } from "@agenteschat/client/lib/errors";
 import {
   beginLogin,
   freeDuplicate,
@@ -210,8 +210,7 @@ function AddAccountFlow({
       setLogin(l);
       return l;
     } catch (error) {
-      if (!gone.current)
-        setStartFailed(knownErrorText(t, error) ?? t("agentPage.work.brain.add.startFailed", { computer }));
+      if (!gone.current) setStartFailed(loginStartErrorText(t, error, computer));
       return null;
     } finally {
       if (!gone.current) setStarting(false);
@@ -435,7 +434,7 @@ function AddAccountFlow({
     if (l) openPage(l.url);
   };
   const openAgain = (url: string) => (
-    <OpenPage href={url} label={t("agentPage.work.brain.add.openAgain")} onOpened={() => setOpened(true)} />
+    <OpenPage href={url} label={t("agentPage.work.brain.add.openAgain")} wide onOpened={() => setOpened(true)} />
   );
   // The computer starting the sign-in, or the page still asking about it: the button's own spinner.
   const startButton = (label: string, disabled: boolean) => (
@@ -443,6 +442,7 @@ function AddAccountFlow({
       size="sm"
       variant="primary"
       icon="out"
+      wide
       label={label}
       loading={starting || loading}
       disabled={disabled}
@@ -483,6 +483,7 @@ function AddAccountFlow({
             <OpenPage
               href={plan.site}
               primary={!opened}
+              wide
               label={t("aiAccounts.add.openKeys", { site: site.host })}
               onOpened={() => setOpened(true)}
             />
@@ -496,7 +497,6 @@ function AddAccountFlow({
             ? busyLine
             : pasteRow(t("aiAccounts.add.keyLabel", { plan: plan.label }), plan.placeholder, true, keyOk)}
           {key && !keyOk ? <Note icon="x">{t("aiAccounts.add.keyShape", { plan: plan.label })}</Note> : null}
-          <StepText>{t("aiAccounts.add.keySafe", { computer })}</StepText>
         </Step>
       </>
     );
@@ -639,7 +639,7 @@ function AddAccountFlow({
         <Step
           n={1}
           title={t("connectAi.chatgptCode.title")}
-          side={<OpenPage href={CHATGPT_SECURITY} label={t("connectAi.chatgptCode.open")} />}
+          side={<OpenPage href={CHATGPT_SECURITY} label={t("connectAi.chatgptCode.open")} wide />}
         >
           <StepText>{t("connectAi.chatgptCode.text")}</StepText>
         </Step>

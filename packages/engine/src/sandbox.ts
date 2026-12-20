@@ -36,6 +36,7 @@ import {
 } from "./machines";
 import { missionOfRun } from "./mission-context";
 import { requirePermission } from "./organizations";
+import { place, placeName } from "./places";
 import { isRightHand } from "./right-hand";
 import { machineScope, NO_HOME_MESSAGE, type RunRef, type ScopeContext, toolMachineId } from "./right-hand-seats";
 import { runnerUpdateWay } from "./runner-update";
@@ -54,6 +55,8 @@ export const SANDBOX_LIMITS = {
   machineMaxTimeoutSeconds: 3600,
   stdoutChars: 20_000,
   stderrChars: 8_000,
+  /** What a computer sends back per stream of a command whose result is cut to the two above (head and tail). */
+  outputBytes: 128 * 1024,
   fileReadChars: 40_000,
   maxFileBytes: 5 * 1024 * 1024,
   codeChars: 100_000,
@@ -78,8 +81,7 @@ export interface SandboxDeps {
 }
 
 /** Told when the agent has no computer. */
-export const NO_COMPUTER_MESSAGE =
-  "You have no computer: no connected computer was chosen for you. Ask an admin or your owner to connect one (Settings › Devices).";
+export const NO_COMPUTER_MESSAGE = `You have no computer: no connected computer was chosen for you. Ask an admin or your owner to connect one (${place("devices")}).`;
 
 /** Told instead while the workspace's own computer is still being prepared (ADR 0056 §10). */
 export const PREPARING_COMPUTER_MESSAGE =
@@ -235,7 +237,14 @@ async function withTargetComputer<T>(
   deps: SandboxDeps,
   ctx: ToolContext,
   asked: string,
-  agent: { handle: string; name: string; machineId?: string | null } | null,
+  agent: {
+    id?: string;
+    orgId: string;
+    handle: string;
+    name: string;
+    machineId: string | null;
+    builtin?: string | null;
+  } | null,
   fn: (computer: ComputerHandle) => Promise<T>,
   options: { allowPaused?: boolean; label?: string },
 ): Promise<T> {
@@ -259,7 +268,7 @@ async function withTargetComputer<T>(
         machineId: computer.id,
         handle: agent?.handle ?? "agent",
         ...(agent?.name ? { name: agent.name } : {}),
-        device: computer.id !== agent?.machineId,
+        device: computer.id !== (await toolMachineId(deps.db, agent, ctx)),
       },
       async (handle) => {
         entered = true;
@@ -705,7 +714,7 @@ export async function setAgentOwnMcp(
       const unshared = added.find((k) => !keys.includes(k));
       if (unshared) {
         throw new ValidationError(
-          `No Vault key named ${unshared} is shared with this agent. Share it in Settings, Vault, then pick it.`,
+          `No Vault key named ${unshared} is shared with this agent. Share it in ${placeName("vault")}, then pick it.`,
           "machine.own_mcp_vault_key",
         );
       }

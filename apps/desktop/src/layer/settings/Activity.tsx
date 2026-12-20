@@ -1,5 +1,17 @@
 import type { ActivityEntry } from "@agenteschat/adapters/runner-control";
-import { Avatar, Button, Icon, PixelSpinner, Refreshing, Segmented } from "@agenteschat/ui";
+import {
+  Avatar,
+  Button,
+  GroupHeading,
+  Icon,
+  MenuItem,
+  MoreMenu,
+  PixelSpinner,
+  Refreshing,
+  Segmented,
+  SettingRow,
+  SkeletonList,
+} from "@agenteschat/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useHost, useSnapshot, useStore } from "../../app";
@@ -16,7 +28,7 @@ import {
 } from "../../control/activity";
 import { orgName, pairedHomes } from "../../control/store";
 import { agentOf, useAppInfo } from "../../hooks";
-import { desktopStrings, systemLocale } from "../../i18n";
+import type { DesktopTranslations } from "../../i18n/keys.en";
 import { mountReportPanel } from "../../report/panel";
 import { computerReport } from "../../report/report";
 import { AgentFace, OrgTile } from "../../ui/bits";
@@ -36,12 +48,14 @@ export function Activity() {
   const [filter, setFilter] = useState<string>("all");
   const [entries, setEntries] = useState<HomeEntry[]>([]);
   const [cursor, setCursor] = useState<ActivityCursor>({});
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [incomplete, setIncomplete] = useState(false);
   // Another organization's first page: the lines shown stay, dimmed, until it comes.
   const [replacing, setReplacing] = useState(false);
   const generation = useRef(0);
 
-  const scope = filter === "all" ? homes.map((h) => h.homeId) : homes.some((h) => h.homeId === filter) ? [filter] : [];
+  const selected = homes.some((h) => h.homeId === filter) ? filter : "all";
+  const scope = selected === "all" ? homes.map((h) => h.homeId) : [selected];
   const scopeKey = scope.join(",");
 
   const loadPage = useCallback(
@@ -50,17 +64,21 @@ export function Activity() {
       setLoading(true);
       setReplacing(!append);
       const ids = homesToFetch(from);
+      let failed = false;
       const pages: HomePage[] = await Promise.all(
         ids.map(async (homeId) => {
           try {
             const res = await store.request(homeId, { type: "activity", before: from[homeId]?.before, limit: PAGE });
             return { homeId, entries: res.entries, more: res.more };
           } catch {
+            failed = true;
             return { homeId, entries: [], more: false };
           }
         }),
       );
       if (gen !== generation.current) return;
+      // Keep the other workspaces’ entries, but never present a failed read as an empty history.
+      setIncomplete((previous) => failed || (append && previous));
       const merged = mergePages(pages, from, PAGE);
       setEntries((prev) => (append ? [...prev, ...merged.entries] : merged.entries));
       setCursor(merged.cursor);
@@ -125,15 +143,16 @@ export function Activity() {
   return (
     <>
       <PageHead
+        // Rarely needed: behind the head's ⋯.
         action={
-          <>
-            <Button size="sm" onClick={() => void copyDiagnostics()} disabled={scope.length === 0}>
+          <MoreMenu>
+            <MenuItem icon="copy" disabled={scope.length === 0} onSelect={() => void copyDiagnostics()}>
               {t("desktop.prefs.activity.copyDiag")}
-            </Button>
-            <Button size="sm" onClick={() => setReporting(true)} disabled={scope.length === 0}>
+            </MenuItem>
+            <MenuItem icon="flag" disabled={scope.length === 0} onSelect={() => setReporting(true)}>
               {t("desktop.report.button")}
-            </Button>
-          </>
+            </MenuItem>
+          </MoreMenu>
         }
       />
       {homes.length > 1 && (
@@ -141,37 +160,59 @@ export function Activity() {
           <Segmented
             size="sm"
             label={t("desktop.prefs.activity.org")}
-            value={filter}
+            value={selected}
             onValueChange={setFilter}
             options={options}
           />
         </div>
       )}
+      {incomplete && (
+        <SettingRow fit title={t("desktop.prefs.activity.incomplete")}>
+          <Button
+            size="sm"
+            loading={loading && replacing}
+            disabled={loading}
+            onClick={() => void loadPage(startCursor(scope), false)}
+          >
+            {t("desktop.common.retry")}
+          </Button>
+        </SettingRow>
+      )}
       <div>
-        {entries.length === 0 && !loading && <p className="dk-help">{t("desktop.prefs.activity.empty")}</p>}
+        {entries.length === 0 &&
+          !incomplete &&
+          (loading ? (
+            <SkeletonList count={5} label={t("common.loading")} />
+          ) : (
+            <p className="dk-help">{t("desktop.prefs.activity.empty")}</p>
+          ))}
         <Refreshing busy={kept} label={t("common.loading")}>
           <div className="dk-act">
             {groups.map((g) => (
               <div key={g.key}>
-                <div className="dk-act__day">
-                  {g.kind === "today"
-                    ? t("desktop.prefs.activity.today")
-                    : g.kind === "yesterday"
-                      ? t("desktop.prefs.activity.yesterday")
-                      : dayLabel(g.day, i18n.language)}
-                </div>
+                <GroupHeading
+                  className="dk-act__day"
+                  level={3}
+                  title={
+                    g.kind === "today"
+                      ? t("desktop.prefs.activity.today")
+                      : g.kind === "yesterday"
+                        ? t("desktop.prefs.activity.yesterday")
+                        : dayLabel(g.day, i18n.language)
+                  }
+                />
                 {g.entries.map((e) => (
                   <EntryRow
                     key={`${e.homeId}-${e.at}-${e.summary}`}
                     entry={e}
-                    showOrg={filter === "all" && homes.length > 1}
+                    showOrg={selected === "all" && homes.length > 1}
                   />
                 ))}
               </div>
             ))}
           </div>
         </Refreshing>
-        {((loading && !kept) || hasMore(cursor)) && (
+        {entries.length > 0 && ((loading && !kept) || hasMore(cursor)) && (
           <div className="dk-act__more">
             {loading && !kept ? (
               <PixelSpinner size={16} />
@@ -198,14 +239,22 @@ function ComputerReport({ homeId, onClose }: { homeId: string; onClose: () => vo
   const app = useHost();
   const info = useAppInfo();
   const { i18n } = useTranslation();
-  const host = useRef<HTMLDivElement>(null);
+  const anchor = useRef<HTMLSpanElement>(null);
   // Live activity redraws the page: the panel stays as it is (with what was typed) until it closes.
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
-    const el = host.current;
-    if (!el || !info) return;
-    const words = desktopStrings(systemLocale()).report;
+    // In the dialog itself, beside its page, not in it: the page's scroll fade would clip the scrim and the panel.
+    const dialog = anchor.current?.closest(".ac-dialog");
+    if (!dialog || !info) return;
+    const el = document.createElement("div");
+    el.className = "dk-report-scrim";
+    dialog.append(el);
+    // The panel interpolates the raw templates itself. Both dictionaries are already in this window.
+    const words: DesktopTranslations["report"] = {
+      ...i18n.getResource("en", "translation", "desktop.report"),
+      ...i18n.getResource(i18n.language, "translation", "desktop.report"),
+    };
     let unmount = () => {};
     let live = true;
     // This computer's system and size come too; an app whose Rust is older than its page goes without them.
@@ -214,7 +263,7 @@ function ComputerReport({ homeId, onClose }: { homeId: string; onClose: () => vo
         if (!live) return;
         unmount = mountReportPanel(el, {
           words,
-          lead: words.computerLead,
+          kitButtons: true,
           report: computerReport(parts, info, about, [], i18n.language),
           onClose: () => close.current(),
         });
@@ -223,7 +272,7 @@ function ComputerReport({ homeId, onClose }: { homeId: string; onClose: () => vo
         if (live)
           unmount = mountReportPanel(el, {
             words,
-            lead: words.computerLead,
+            kitButtons: true,
             report: null,
             notes: [words.oldApp],
             onClose: () => close.current(),
@@ -233,9 +282,10 @@ function ComputerReport({ homeId, onClose }: { homeId: string; onClose: () => vo
     return () => {
       live = false;
       unmount();
+      el.remove();
     };
-  }, [store, app, homeId, info, i18n.language]);
-  return <div className="dk-report-scrim" ref={host} />;
+  }, [store, app, homeId, info, i18n, i18n.language]);
+  return <span ref={anchor} hidden />;
 }
 
 function EntryRow({ entry, showOrg }: { entry: HomeEntry; showOrg: boolean }) {
@@ -280,7 +330,8 @@ function ResultMark({ result, faced = false }: { result: ActivityEntry["result"]
   if (result === "running" && faced)
     return <span className="ac-visually-hidden">{t("desktop.prefs.activity.resultRunning")}</span>;
   if (result === "running") return <PixelSpinner size={14} label={t("desktop.prefs.activity.resultRunning")} />;
-  if (result === "ok") return <Icon name="check" size={14} label={t("desktop.prefs.activity.resultOk")} />;
+  // Done is what most lines are: only what failed or was refused gets a mark.
+  if (result === "ok") return <span className="ac-visually-hidden">{t("desktop.prefs.activity.resultOk")}</span>;
   if (result === "failed")
     return <Icon name="close" size={14} className="dk-danger-text" label={t("desktop.prefs.activity.resultFailed")} />;
   if (result === "refused")

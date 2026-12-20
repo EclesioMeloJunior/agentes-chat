@@ -197,21 +197,39 @@ export function overlayEntries(
   win.addEventListener("popstate", onPop);
 
   const watch = new MutationObserver(settle);
-  watch.observe(doc.documentElement, {
+  const observeOpts: MutationObserverInit = {
     childList: true,
     subtree: true,
     attributes: true,
     attributeFilter: ["data-state", "data-open", "open"],
-  });
+  };
+  let observing = false;
+  const syncWatch = () => {
+    // On wide desktop viewports with a pointer, overlays don't push history entries: skip observing the whole DOM tree
+    // so conversation switches don't construct thousands of mutation records for nothing.
+    const needed = entries !== overlayEntriesHere || entries() || depth > 0;
+    if (needed && !observing) {
+      watch.observe(doc.documentElement, observeOpts);
+      observing = true;
+    } else if (!needed && observing) {
+      watch.disconnect();
+      observing = false;
+    }
+  };
+  syncWatch();
+  const mq = entries === overlayEntriesHere && typeof window.matchMedia === "function" ? entryQuery : undefined;
+  mq?.addEventListener?.("change", syncWatch);
 
   // Reloaded on an overlay's entry: the overlay is gone, so its entry goes too.
   if (markOf() > 0) {
     pageKey = state().__TSR_key;
     depth = markOf();
+    syncWatch();
     settle();
   }
 
   return () => {
+    mq?.removeEventListener?.("change", syncWatch);
     watch.disconnect();
     win.removeEventListener("popstate", onPop);
     h.pushState = ownPush;

@@ -4,7 +4,6 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -23,11 +22,12 @@ export interface VoicePlayerLabels {
   /** The speed button's name, for "1.5". */
   speed: (speed: number) => string;
   expired: string;
-  showText: string;
-  hideText: string;
   /** Under it when it couldn't play ("Não deu para tocar o áudio."), before `retry`. */
   cantPlay: string;
   retry: string;
+  /** Under words longer than their fold ("Ver mais"), and once opened ("Mostrar menos"). */
+  more: string;
+  less: string;
 }
 
 export interface VoicePlayerProps {
@@ -42,7 +42,10 @@ export interface VoicePlayerProps {
   expired?: boolean;
   /** Asked when it fails to play: true when the recording is gone. */
   isGone?: () => Promise<boolean>;
-  /** Its words, opened on demand; null or empty: there are none to open. */
+  /**
+   * What it says, under the wave as the message's words: its first lines, and the rest behind "Ver mais" when there is
+   * more at this width. Null or empty: there are none.
+   */
   words?: string | null;
   /** Under the player ("Vai assim que a conexão voltar"). */
   note?: ReactNode;
@@ -52,6 +55,13 @@ export interface VoicePlayerProps {
   onSpeed?: (speed: number) => void;
   /** Given: a sound that can't play hands its place back (a file's tile) instead of offering to try again. */
   onFailed?: () => void;
+  /** `lg`: a sound file on its own (a file's viewer), the same player on a larger card, a bigger play and wave. */
+  size?: "md" | "lg";
+  /**
+   * In its message's bubble (`MessageText`): the bubble is its card, its words the bubble's, so the bubble is as wide
+   * as the player or its words, whichever is wider.
+   */
+  bubble?: boolean;
   className?: string;
 }
 
@@ -66,8 +76,9 @@ const clock = (ms: number) => {
 export const stopVoicePlayback = stopPlayback;
 
 /**
- * A voice message: play, wave, time and speed, a click or a drag on the wave moves through it. The words stay closed on
- * every load and open only from the small button at its end. An expired one shows its wave dimmed, and doesn't play.
+ * A voice message: play, wave, time and speed, a click or a drag on the wave moves through it. What it says is under
+ * the wave, as the message's words (ADR 0100, addendum of 2026-12-14), folded to its first three lines with "Ver mais"
+ * when it runs longer. An expired one shows its wave dimmed, and doesn't play.
  */
 export function VoicePlayer({
   src,
@@ -80,6 +91,8 @@ export function VoicePlayer({
   speed: shared,
   onSpeed,
   onFailed,
+  size = "md",
+  bubble = false,
   className,
   durationMs: givenMs,
 }: VoicePlayerProps) {
@@ -96,9 +109,22 @@ export function VoicePlayer({
   const [loadedMs, setLoadedMs] = useState(0);
   const durationMs = givenMs > 0 ? givenMs : loadedMs;
   const speed = shared ?? own;
-  const [open, setOpen] = useState(false);
-  const wordsId = useId();
   const dead = Boolean(expired) || gone;
+  const hasWords = Boolean(words?.trim());
+  const wordsBox = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  // Whether the fold hides any of them at this width, again when they change; kept while open, so "Mostrar menos" stays.
+  useLayoutEffect(() => {
+    const el = wordsBox.current;
+    if (!el || !words?.trim() || open) return;
+    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const size = new ResizeObserver(measure);
+    size.observe(el);
+    return () => size.disconnect();
+  }, [open, words]);
 
   const paint = useCallback(
     () => drawVoiceWave(canvas.current, peaks, { progress: pos.current, handle: !dead }),
@@ -245,10 +271,12 @@ export function VoicePlayer({
     seek(pos.current + (step * 5000) / durationMs);
   };
 
-  const hasWords = Boolean(words?.trim());
   return (
-    <div className={cx("ac-voice", className)} data-expired={dead || undefined} data-open={open || undefined}>
-      <div className="ac-voice__card">
+    <div
+      className={cx("ac-voice", size === "lg" && "ac-voice--lg", bubble && "ac-voice--bubble", className)}
+      data-expired={dead || undefined}
+    >
+      <div className={cx("ac-voice__card", !bubble && "ac-msgcard")}>
         <div className="ac-voice__bar">
           {dead ? (
             <span className="ac-voice__play" aria-hidden="true">
@@ -303,26 +331,17 @@ export function VoicePlayer({
             </>
           )}
         </div>
-        {hasWords &&
-          (open ? (
-            <div className="ac-voice__words" id={wordsId}>
-              <p>{words}</p>
-              <button type="button" className="ac-voice__words-close" aria-expanded onClick={() => setOpen(false)}>
-                {labels.hideText}
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="ac-voice__preview"
-              aria-label={labels.showText}
-              aria-expanded={false}
-              title={labels.showText}
-              onClick={() => setOpen(true)}
-            >
-              {words}
-            </button>
-          ))}
+        {hasWords && (
+          <p ref={wordsBox} className="ac-voice__words" data-open={open || undefined}>
+            {words}
+          </p>
+        )}
+        {hasWords && cut && (
+          <button type="button" className="ac-link ac-voice__more" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? labels.less : labels.more}
+            <Icon name={open ? "chevronUp" : "chevronDown"} size={16} inline />
+          </button>
+        )}
       </div>
       {broken && (
         <div className="ac-msg__unsent" role="alert">

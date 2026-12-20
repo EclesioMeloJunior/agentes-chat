@@ -8,6 +8,9 @@
 export const OPEN_DRAW_DISTANCE = 100;
 /** The list's last reach step (`reachOf`): a screen's height. */
 export const REACH_LAST = 2;
+/** The last step requests the outer rows. Their measurements arrive after that render.
+ * One more idle turn releases the opening position without increasing the draw distance. */
+export const REACH_SETTLED = REACH_LAST + 1;
 /** A step started from `whenIdle` waits at least this long (a few frames), then for an idle moment (ms). */
 const IDLE_GAP_MS = 50;
 /** How long that idle moment is waited for before the step runs anyway (ms). */
@@ -20,6 +23,41 @@ export const reachOf = (step: number, windowHeight: number) =>
     : step < REACH_LAST
       ? Math.max(OPEN_DRAW_DISTANCE, Math.round(windowHeight / 2))
       : Math.round(windowHeight);
+
+/** Only the unchanged tail of the opening page needs silent corrections. A drag settles
+ * the reach at once, and a send or the jump button starts its own glide immediately. */
+export function placingEnd(step: number, first: string | undefined, last: string | undefined, glide: number) {
+  return step < REACH_SETTLED && first !== undefined && first === last && glide === 0;
+}
+
+/** The room the list will fill. A pinned card or a preview can take some of it, so those measure for themselves. */
+export interface ListBox {
+  width: number;
+  height: number;
+}
+
+interface OpeningLayout {
+  listUp: boolean;
+  size: ListBox | null;
+}
+
+/** A plain iPhone push can mount the visible rows with the screen. A jump, preview or pane
+ * waits for layout. Android always mounts the list with the screen and measures it itself. */
+export function initialListFrame(ios: boolean, fullPush: boolean, windowSize: () => ListBox): OpeningLayout {
+  if (!ios) return { listUp: true, size: null };
+  const waiting = { listUp: false, size: null };
+  return fullPush ? firstListFrame(waiting, windowSize()) : waiting;
+}
+
+/**
+ * Give the list the first usable viewport from the full-screen window or the screen's layout, so the rows can
+ * start measuring without a second trip through native layout. A zero-size pass during navigation is provisional.
+ * A missed layout (null) releases the list without a hint. Later resizes belong to the mounted list.
+ */
+export function firstListFrame(opening: OpeningLayout, size: ListBox | null): OpeningLayout {
+  if (opening.listUp || (size && !(size.width > 0 && size.height > 0))) return opening;
+  return { listUp: true, size };
+}
 
 /**
  * `run` at an idle moment, at least `IDLE_GAP_MS` from now (`requestIdleCallback` where the platform has one, else

@@ -82,11 +82,8 @@ export function channelOptions<C extends { name: string; isMember: boolean }>(
   );
 }
 
-/** A channel card's line of facts (web hover card and phone sheet): "2 pessoas · 1 agente · você participa". */
-export function channelCardFacts(t: TFunction, card: Pick<ChannelCard, "people" | "agents" | "isMember">): string {
-  return [
-    t("channelRefs.people", { count: card.people }),
-    t("channelRefs.agents", { count: card.agents }),
-    card.isMember ? t("channelRefs.member") : t("channelRefs.notMember"),
-  ].join(" · ");
+/** A channel card's line of facts (web hover card and phone sheet): "2 pessoas · 1 agente". Its Join button says
+ * whether I'm in it. */
+export function channelCardFacts(t: TFunction, card: Pick<ChannelCard, "people" | "agents">): string {
+  return [t("channelRefs.people", { count: card.people }), t("channelRefs.agents", { count: card.agents })].join(" · ");
 }

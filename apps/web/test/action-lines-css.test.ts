@@ -19,10 +19,10 @@ test("words and their actions are action lines: the actions under the words when
   expect(rule(layout, ".machine-page__agents")).toContain("container-type: inline-size");
   const blocks = await sheet("components/blocks/blocks.css");
   expect(rule(blocks, ".live-block__head")).toContain("gap: var(--space-2) var(--space-4)");
+  // A search result's "Ir para" ends its name's line: no column of its own beside the words, at any width.
   const search = await sheet("components/search/search.css");
-  expect(search).toContain(
-    "@media (max-width: 640px) {\n  .search-result {\n    grid-template-columns: minmax(0, 1fr);",
-  );
+  expect(rule(search, ".search-result .ac-msg__head > .ac-msg__aside")).toContain("margin-inline-start");
+  expect(rule(search, ".search-result")).not.toContain("grid-template-columns");
   const review = await sheet("pages/new-agent.css");
   expect(rule(review, ".newag__rv")).toBeTruthy();
   expect(review).toContain('grid-template-areas: "k end" "v v";');
@@ -46,13 +46,14 @@ test("buttons side by side stand 8 apart: header glyph boxes 32, bulk pairs, a r
   expect(rule(approvals, ".ap-group__head")).toContain("padding: 0");
   expect(rule(approvals, ".ap-group__acts")).toContain("gap: var(--space-2)");
   const card = await sheet("components/request-card.css");
-  // A lone button with nothing else to press fills the footer; one main button beside ghosts (Depois, or a waiting
-  // card's Lembrar depois and Concluído) grows into their row; two main buttons keep their widths.
-  expect(rule(card, ".rq__foot:not(:has(> .ac-btn ~ .ac-btn)):not(:has(.ac-btn--ghost)) > .ac-btn")).toContain(
-    "flex: 1 1 100%",
+  // A lone button with nothing else to press fills the footer; one main button beside ghosts (a waiting card's
+  // Remind me later and Done) grows into their row; two main buttons keep their widths. An agent asking a person keeps
+  // its buttons at their words' width (ADR 0277).
+  expect(card.replace(/\s+/g, " ")).toContain(
+    ".rq:not(.rq--ask) .rq__foot:not(:has(> .ac-btn ~ .ac-btn)):not(:has(.ac-btn--ghost)) > .ac-btn { flex: 1 1 100%; }",
   );
   expect(card.replace(/\s+/g, " ")).toContain(
-    ".rq__foot:has(.ac-btn--ghost):not(:has(> .ac-btn:not(.ac-btn--ghost) ~ .ac-btn:not(.ac-btn--ghost))) > .ac-btn:not(.ac-btn--ghost) { flex: 1 1 auto; }",
+    ".rq:not(.rq--ask) .rq__foot:has(.ac-btn--ghost):not(:has(> .ac-btn:not(.ac-btn--ghost) ~ .ac-btn:not(.ac-btn--ghost))) > .ac-btn:not(.ac-btn--ghost) { flex: 1 1 auto; }",
   );
   for (const [path, selector] of [
     ["components/members/members.css", ".members-sheet__acts"],

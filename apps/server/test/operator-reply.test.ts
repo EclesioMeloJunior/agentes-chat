@@ -298,9 +298,10 @@ test("each sentence and a free text reach the outbox for the account's address a
     expect(sent.map((m) => [m.to, m.subject])).toEqual([[["bia@example.com"], "Uma resposta ao seu pedido de ajuda"]]);
     expect(sent[0]?.text).toContain(`\n\n${IN_PORTUGUESE[template]}\n\n`);
     expect(sent[0]?.html).toContain('<html lang="pt-BR"');
-    // Who answers and how to answer back, and no word of an AI assistant when none wrote it.
-    expect(sent[0]?.text).toContain("\n\nRespondido por quem cuida do servidor do agentes.chat em localhost:3000.\n\n");
-    expect(sent[0]?.text).toContain(`\n\nPara responder, escreva para ${SUPPORT}.\n\n`);
+    // Who answers and how to answer back, in one line, and no word of an AI assistant when none wrote it.
+    expect(sent[0]?.text).toContain(
+      `\n\nRespondido por quem cuida do servidor do agentes.chat em localhost:3000. Para responder, escreva para ${SUPPORT}.\n\n`,
+    );
     expect(sent[0]?.text).not.toContain("assistente de IA");
   }
 
@@ -333,16 +334,14 @@ test("each sentence and a free text reach the outbox for the account's address a
       SUBJECT,
       "The export stopped at the size limit.",
       "It works again since this morning.",
-      "Answered by the people who run the agentes.chat server at localhost:3000.",
-      "An AI assistant wrote this answer.",
-      `To answer, write to ${SUPPORT}.`,
+      `An AI assistant wrote this answer for the people who run the agentes.chat server at localhost:3000. To answer, write to ${SUPPORT}.`,
       "You got this email because you asked for help on agentes.chat.\nSent by the agentes.chat server at localhost:3000.\n",
     ].join("\n\n"),
   );
   expect(mail?.html).toContain(`<a class="ln-m" href="mailto:${SUPPORT}"`);
   // On agentes.chat's own server the same job names agentes.chat.
   const onCloud = renderEmail(job?.payload.template as EmailTemplate, emailArtAt("https://agentes.chat"));
-  expect(onCloud.text).toContain("\n\nAnswered by agentes.chat.\n\n");
+  expect(onCloud.text).toContain("\n\nAn AI assistant at agentes.chat wrote this answer.");
 
   // A server with no address to write to names none.
   await forget();

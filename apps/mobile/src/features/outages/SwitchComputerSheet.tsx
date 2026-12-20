@@ -28,7 +28,7 @@ import { AgentFace } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { SheetTitle } from "../shared/PromptForm";
 import { successHaptic, tapHaptic } from "../shared/parts";
-import { computerIcon, type MachineOutage, moveToast, sheetDesc, targetText, waitingText } from "./logic";
+import { computerIcon, type MachineOutage, moveToast, targetText, waitingText } from "./logic";
 import { useMachineOutages, useMoveAgents } from "./queries";
 
 /**
@@ -140,10 +140,6 @@ function SwitchForm({
 
   return (
     <>
-      <Text variant="body" tone="muted">
-        {sheetDesc(t, o, chosen)}
-      </Text>
-
       {/* Settings' groups: each header on its group and each note under it, at the groups' own spacing. */}
       <Locked when={move.isPending}>
         <GroupedHeader>{t("mobile.outage.sheet.where")}</GroupedHeader>
@@ -174,7 +170,14 @@ function SwitchForm({
         </GroupedList>
         {!options.some((x) => x.enabled) ? <GroupedFooter>{t("mobile.outage.sheet.none")}</GroupedFooter> : null}
 
-        <GroupedHeader>{t("mobile.outage.sheet.who")}</GroupedHeader>
+        <GroupedHeader
+          hint={{
+            name: t("common.about", { label: t("mobile.outage.sheet.who") }),
+            text: t("mobile.outage.sheet.hint", { computer: o.name }),
+          }}
+        >
+          {t("mobile.outage.sheet.who")}
+        </GroupedHeader>
         <GroupedList>
           {o.agents.map((a) => (
             <GroupedRow
@@ -187,7 +190,6 @@ function SwitchForm({
             />
           ))}
         </GroupedList>
-        <GroupedFooter>{t("mobile.outage.sheet.hint", { computer: o.name })}</GroupedFooter>
       </Locked>
 
       <View style={styles.acts}>
@@ -224,6 +226,7 @@ function BrainsLine({ brains, text }: { brains: TargetOption["brains"]; text: st
 const styles = StyleSheet.create({
   // The marks stay on the first of its two lines.
   descLine: { flexDirection: "row", alignItems: "flex-start", gap: 6, minWidth: 0 },
-  acts: { gap: 8, marginTop: 4 },
+  // A form's step from the note above to its buttons: 4 jammed the note against the main one.
+  acts: { gap: 8, marginTop: 16 },
   shrink: { flexShrink: 1 },
 });

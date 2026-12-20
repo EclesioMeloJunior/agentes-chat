@@ -4,32 +4,37 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { usePulse, useReducedMotion, useTheme } from "@/ui";
-import { MSG_AVATAR, MSG_GAP, MSG_INSET, rowBodyInset } from "./logic";
+import { BUBBLE_RADIUS } from "../shared/bubble-part";
+import { BUBBLE_PAD_V } from "./bubble-cap";
+import { BUBBLES_EDGE, MSG_AVATAR, MSG_GAP, MSG_INSET, rowBodyInset } from "./logic";
 import type { RowLook } from "./look";
 
 /** A conversation that is ready sooner than this never shows its skeleton (no flash on one already loaded). */
 export const SKELETON_AFTER_MS = 150;
 
-/**
- * A conversation while its messages load: the shape of its last messages, sitting at the end as they will, in this
- * conversation's own look (bubbles on both sides, or a face with a name and lines), pulsing softly together. It
- * stays until the list is placed at its end and leaves as the messages fade in, so the screen never goes blank
- * between the two. Only past `SKELETON_AFTER_MS`: a conversation the app already holds opens straight on its messages.
- */
-export function ChatSkeleton({ look, top, bottom }: { look: RowLook; top: number; bottom: number }) {
+interface SkeletonProps {
+  look: RowLook;
+  top: number;
+  bottom: number;
+  sliding?: boolean;
+}
+
+/** Only a slow opening shows the shapes of the last messages, in this conversation's own look.
+ * They stay until the list reaches its reading position. */
+export function ChatSkeleton(props: SkeletonProps) {
   const [late, setLate] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setLate(true), SKELETON_AFTER_MS);
     return () => clearTimeout(timer);
   }, []);
-  return late ? <Bones look={look} top={top} bottom={bottom} /> : null;
+  return late ? <Bones {...props} /> : null;
 }
 
 /**
  * The skeleton's shapes and their pulse, mounted only once it shows: a conversation opens with it waiting, and its
  * pulse started in the opening's first frame for a skeleton that a conversation already held never shows.
  */
-function Bones({ look, top, bottom }: { look: RowLook; top: number; bottom: number }) {
+function Bones({ look, top, bottom, sliding }: SkeletonProps) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const reduced = useReducedMotion();
@@ -40,7 +45,8 @@ function Bones({ look, top, bottom }: { look: RowLook; top: number; bottom: numb
   return (
     <Animated.View
       entering={reduced ? undefined : FadeIn.duration(160)}
-      exiting={reduced ? undefined : FadeOut.duration(140)}
+      // During the slide the list appears at full contrast. Don't leave a ghost of the skeleton over it.
+      exiting={reduced || sliding ? undefined : FadeOut.duration(140)}
       pointerEvents="none"
       accessible
       accessibilityRole="progressbar"
@@ -56,9 +62,9 @@ function Bones({ look, top, bottom }: { look: RowLook; top: number; bottom: numb
                 style={[
                   styles.bubble,
                   bone,
-                  { width: `${b.width}%`, height: b.lines * LINE + (b.mine ? 20 : 14) },
+                  { width: `${b.width}%`, height: b.lines * (look.text?.lineHeight ?? LINE) + 2 * BUBBLE_PAD_V },
                   b.mine
-                    ? { alignSelf: "flex-end", marginRight: 16, borderRadius: 20 }
+                    ? { alignSelf: "flex-end", marginRight: BUBBLES_EDGE }
                     : { alignSelf: "flex-start", marginLeft: inset.left },
                 ]}
               />
@@ -104,7 +110,7 @@ const TURNS: { name: number; lines: number[] }[] = [
 const styles = StyleSheet.create({
   // At the end, as the messages sit; what doesn't fit is cut at the top, under the bar.
   frame: { justifyContent: "flex-end", overflow: "hidden" },
-  bubble: { borderRadius: 18 },
+  bubble: { borderRadius: BUBBLE_RADIUS },
   turn: { flexDirection: "row", gap: MSG_GAP, paddingRight: 16 },
   face: { width: MSG_AVATAR, height: MSG_AVATAR, borderRadius: Math.round(MSG_AVATAR * 0.3) },
   body: { flex: 1, minWidth: 0, gap: 10, paddingTop: 3 },

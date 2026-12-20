@@ -290,7 +290,12 @@ export function Rail(props: RailProps) {
                   {index + 1}
                   {slide.hidden && <Icon name="eyeOff" size={14} className="sl-rail__hidden" />}
                 </span>
-                <MoreMenu label={t("live.slides.rail.more", { n: index + 1 })} className="sl-rail__more" tabIndex={-1}>
+                <MoreMenu
+                  label={t("live.slides.rail.more", { n: index + 1 })}
+                  className="sl-rail__more"
+                  tabIndex={-1}
+                  align="start"
+                >
                   {entries(slide.id, index, !!slide.hidden).map((entry, i) =>
                     entry.kind === "separator" ? (
                       // biome-ignore lint/suspicious/noArrayIndexKey: separators of one fixed menu

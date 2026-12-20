@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { RateLimiter } from "@agenteschat/adapters";
-import { type Database, type Executor, eq, schema, sql } from "@agenteschat/db";
+import { type Database, type Executor, eq, rowsOf, schema, sql } from "@agenteschat/db";
 import { sha256 } from "./crypto";
 import { type EmailLocale, type EmailTemplate, emailLocale, queueEmail } from "./email";
 import { ConflictError, ForbiddenError, TooManyError, ValidationError } from "./errors";
@@ -59,11 +59,24 @@ export const codeWait = (flow: CodeFlow, ms: number) =>
 export const codeLimit = (flow: CodeFlow) =>
   new TooManyError("Too many codes for this email. Try again later.", `${flow}.code_limit`);
 
+/**
+ * Takes `key`'s transaction lock, or refuses with a 429 while another send or check holds it. Never waits: these
+ * endpoints are public, and a waiter holds a pooled connection, so enough of them at once would drain the pool.
+ */
+export async function lockCodeOrBusy(tx: Executor, key: string) {
+  const [lock] = rowsOf<{ ok: boolean }>(
+    await tx.execute(sql`select pg_try_advisory_xact_lock(hashtext(${key})) as ok`),
+  );
+  if (!lock?.ok) throw new TooManyError("A code for this email is being handled. Try again in a moment.");
+}
+
 /** The emails that hold a code, by template kind, with the start of their outbox key (`queueEmail`'s `key`). */
 export const CODE_EMAILS: Readonly<Record<string, string>> = {
   join_code: "join-code",
   deletion_code: "deletion-code",
   email_change_code: "email-code",
+  surface_code: "surface-code",
+  sign_in_code: "sign-in-code",
 };
 
 /** A code's email holds the code and the address: its job's row goes once it can't be sent again. */
@@ -78,19 +91,32 @@ const DAY_MS = 86_400_000;
 
 /**
  * What a code emailed to a person's own address proves (ADR 0088 §2): deleting a workspace (`workspace:<id>`) or the
- * account, resetting a workspace (`reset:<id>`), or a new address for it. One waits per person and purpose, in Better Auth's `verifications`, so a code proves
+ * account, resetting a workspace (`reset:<id>`), a new address for it, or a sign-in with no password. One waits per person and purpose, in Better Auth's `verifications`, so a code proves
  * only its own purpose.
  */
-export type ProofPurpose = `workspace:${string}` | `reset:${string}` | "account" | "email";
+export type ProofPurpose = `workspace:${string}` | `reset:${string}` | "account" | "email" | "sign-in";
 
 /** Every purpose's rows start with `deletion-code:`, the first purpose's (`pruneDeletionCodes` clears them all). */
 const proofCodeId = (userId: string, purpose: ProofPurpose) => `deletion-code:${userId}:${purpose}`;
 /** `bound`: what else the code is for (the new address), so the same digits typed for anything else are wrong. */
+const proofCodeInput = (id: string, code: string, bound: string) =>
+  bound ? `${id}:${bound}:${code}` : `${id}:${code}`;
+/**
+ * A sign-in code stands in for a password, and its six digits would fall to a fast hash in seconds: it is kept with a
+ * slow, salted one, so a copy of `verifications` can't be searched for it before it expires.
+ */
 const proofCodeHash = (id: string, code: string, bound: string) =>
-  sha256(bound ? `${id}:${bound}:${code}` : `${id}:${code}`);
+  Bun.password.hash(proofCodeInput(id, code, bound), { algorithm: "argon2id" });
+const proofCodeMatches = (hash: string, id: string, code: string, bound: string) =>
+  Bun.password.verify(proofCodeInput(id, code, bound), hash);
+/**
+ * A sign-in code is asked for by whoever types the address, so its caps are its own and its wrong tries aren't counted
+ * by the day: a stranger can't lock the account out of its only way in, nor use up the codes a signed-in person asks
+ * for. Its guesses stay bounded by its codes a day times `CODE_TRIES`.
+ */
+const signedOut = (purpose: ProofPurpose) => purpose === "sign-in";
 /** A person's codes are sent and checked one at a time, whatever they prove: their wrong tries are counted together. */
-const lockProofCodes = (tx: Executor, userId: string) =>
-  tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`deletion-code:${userId}`}))`);
+const lockProofCodes = (tx: Executor, userId: string) => lockCodeOrBusy(tx, `deletion-code:${userId}`);
 /** The account's wrong tries in its day (`CODE_LIMITS.wrongDay`): one `verifications` row, the count till the day ends. */
 const wrongTriesId = (userId: string) => `deletion-code:${userId}:wrong`;
 async function wrongTries(tx: Executor, userId: string, now: Date) {
@@ -131,9 +157,9 @@ const waitingCode = (value: string): WaitingCode | null => {
 /**
  * Emails `userId`'s own address a code for `purpose` (ADR 0088 §2), the email `mail.template` makes in their language,
  * with the rules of every emailed code: it works for 10 minutes, a new one replaces it after 60 s at the soonest, and
- * an account gets `CODE_LIMITS` an hour and a day across every purpose, and none once its wrong tries for the day are
- * spent, since no code would be taken then. `mail.bound`: what else it is for (`spendProofCode` takes the same). Only
- * where the server sends email: the routes check it.
+ * an account gets `CODE_LIMITS` an hour and a day across every purpose (sign-in apart, `signedOut`), and none once its
+ * wrong tries for the day are spent, since no code would be taken then. `mail.bound`: what else it is for
+ * (`spendProofCode` takes the same). Only where the server sends email: the routes check it.
  */
 export async function sendProofCode(
   deps: { db: Database; rateLimiter: RateLimiter },
@@ -152,31 +178,40 @@ export async function sendProofCode(
     .where(eq(users.id, userId));
   if (!account || account.blockedAt) throw new ForbiddenError();
   const id = proofCodeId(userId, purpose);
-  return db.transaction(async (tx) => {
+  // ponytail: counted in the rate limiter (in memory on a self-hosted server), so a restart resets them; count them
+  // in the database, as asking to join does, if that ever matters.
+  // Spent before the transaction and given back when it refuses: the Postgres limiter takes a pooled connection of
+  // its own, and taking it while the transaction holds one can deadlock a full pool.
+  const caps = [
+    ["hour", CODE_LIMITS.hour, HOUR_MS],
+    ["day", CODE_LIMITS.day, DAY_MS],
+  ] as const;
+  const spentKeys: string[] = [];
+  const giveBack = () => Promise.all(spentKeys.map((key) => deps.rateLimiter.release(key)));
+  for (const [span, limit, windowMs] of caps) {
+    const key = `${signedOut(purpose) ? "sign-in-code" : "deletion-code"}:${span}:${userId}`;
+    const spent = await deps.rateLimiter.consume(key, { limit, windowMs });
+    spentKeys.push(key);
+    if (!spent.allowed) {
+      await giveBack();
+      throw codeLimit("reauth");
+    }
+  }
+  const sent = db.transaction(async (tx) => {
     await lockProofCodes(tx, userId);
-    if (await triesSpent(tx, userId, now)) throw codeLimit("reauth");
+    if (!signedOut(purpose) && (await triesSpent(tx, userId, now))) throw codeLimit("reauth");
     const [row] = await tx
       .select({ sentAt: verifications.createdAt })
       .from(verifications)
       .where(eq(verifications.identifier, id));
     const wait = codeWaitMs(row?.sentAt, now);
     if (wait > 0) throw codeWait("reauth", wait);
-    // ponytail: counted in the rate limiter (in memory on a self-hosted server), so a restart resets them; count them
-    // in the database, as asking to join does, if that ever matters.
-    const caps = [
-      ["hour", CODE_LIMITS.hour, HOUR_MS],
-      ["day", CODE_LIMITS.day, DAY_MS],
-    ] as const;
-    for (const [span, limit, windowMs] of caps) {
-      const spent = await deps.rateLimiter.consume(`deletion-code:${span}:${userId}`, { limit, windowMs });
-      if (!spent.allowed) throw codeLimit("reauth");
-    }
     const code = newCode();
     await tx.delete(verifications).where(eq(verifications.identifier, id));
     await tx.insert(verifications).values({
       id: randomUUID(),
       identifier: id,
-      value: JSON.stringify({ hash: proofCodeHash(id, code, mail.bound ?? ""), tries: 0 } satisfies WaitingCode),
+      value: JSON.stringify({ hash: await proofCodeHash(id, code, mail.bound ?? ""), tries: 0 } satisfies WaitingCode),
       expiresAt: new Date(now.getTime() + CODE_TTL_MS),
       createdAt: now,
       updatedAt: now,
@@ -191,6 +226,10 @@ export async function sendProofCode(
       runAt: now,
     });
     return { email: account.email, resendIn: CODE_RESEND_SECONDS };
+  });
+  return sent.catch(async (error: unknown) => {
+    await giveBack();
+    throw error;
   });
 }
 
@@ -212,14 +251,14 @@ export async function spendProofCode(
   const id = proofCodeId(userId, purpose);
   const refused = await deps.db.transaction(async (tx) => {
     await lockProofCodes(tx, userId);
-    if (await triesSpent(tx, userId, now)) return "limit";
+    if (!signedOut(purpose) && (await triesSpent(tx, userId, now))) return "limit";
     const [row] = await tx.select().from(verifications).where(eq(verifications.identifier, id));
     const waiting = row ? waitingCode(row.value) : null;
-    const verdict = codeVerdict(
-      waiting && row ? { ...waiting, expiresAt: row.expiresAt } : null,
-      proofCodeHash(id, code, bound),
-      now,
-    );
+    // An empty typed hash never matches, so this refuses what is gone, spent or expired, else says "miss" before
+    // the slow comparison runs: a refused code costs no hashing.
+    const checked = codeVerdict(waiting && row ? { ...waiting, expiresAt: row.expiresAt } : null, "", now);
+    const verdict =
+      checked === "miss" && waiting && (await proofCodeMatches(waiting.hash, id, code, bound)) ? "right" : checked;
     if (verdict === "right") {
       await tx.delete(verifications).where(eq(verifications.identifier, id));
       return null;
@@ -231,7 +270,7 @@ export async function spendProofCode(
       .update(verifications)
       .set({ value: JSON.stringify({ ...waiting, tries } satisfies WaitingCode), updatedAt: now })
       .where(eq(verifications.identifier, id));
-    await countWrongTry(tx, userId, now);
+    if (!signedOut(purpose)) await countWrongTry(tx, userId, now);
     return tries >= CODE_TRIES ? "tries" : "wrong";
   });
   if (refused === "limit") throw codeLimit("reauth");

@@ -48,6 +48,12 @@ describe("words true in every setup", () => {
     expect(misplaced([["machines.download.text", "Download the app for Mac"]], "en")).toHaveLength(1);
     expect(misplaced([["machines.download.text", "Baixar o app para Mac"]], "pt-BR")).toHaveLength(1);
     expect(misplaced([["machines.download.step1", "Download the app for Mac"]], "en")).toEqual([]);
+    // The Mac's Applications folder, never Settings › Apps, which Portuguese also calls Aplicativos.
+    expect(misplaced([["machines.download.text", "Arraste o app para Aplicativos."]], "pt-BR")).toHaveLength(1);
+    expect(misplaced([["machines.download.text", "Apague o app da pasta Aplicativos."]], "pt-BR")).toHaveLength(1);
+    expect(misplaced([["machines.download.text", "Drag agentes.chat to Applications."]], "en")).toHaveLength(1);
+    expect(misplaced([["connectors.title", "Aplicativos"]], "pt-BR")).toEqual([]);
+    expect(misplaced([["oauthReturn.used", "Comece de novo em Aplicativos."]], "pt-BR")).toEqual([]);
     expect(misplaced([["onboarding.done.sent", "We emailed 2 invitations."]], "en")).toHaveLength(1);
     expect(misplaced([["onboarding.done.sent", "We'll email you."]], "en")).toHaveLength(1);
     expect(misplaced([["onboarding.done.invited_other", "We emailed 2 invitations."]], "en")).toEqual([]);

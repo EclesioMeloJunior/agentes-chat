@@ -197,7 +197,7 @@ describe("the author's own plan", () => {
     const m = await post(bruna.id, "alguém sabe se o deploy de ontem saiu?");
     await drain(handlers);
     expect(hub.calls).toHaveLength(0);
-    expect(await decisionOf(m.id)).toMatchObject({ strategy: "none", selectedAgentIds: [] });
+    expect(await decisionOf(m.id)).toMatchObject({ strategy: "rule:default", selectedAgentIds: [f.agent.id] });
   });
 
   test("a coding plan's key, a runner too old for routes, the Cloud: no call", async () => {
@@ -218,7 +218,7 @@ describe("the author's own plan", () => {
     const m = await post(f.owner.id, "alguém viu o relatório?");
     await drain(cloud.handlers);
     expect(cloud.hub.calls).toHaveLength(0);
-    expect(await decisionOf(m.id)).toMatchObject({ strategy: "none" });
+    expect(await decisionOf(m.id)).toMatchObject({ strategy: "rule:default", error: null });
   });
 
   test("a computer that won't route, on Windows or with Claude Code switched off: no call, no 'picking'", async () => {
@@ -227,7 +227,7 @@ describe("the author's own plan", () => {
       const events = f.listen(f.general.id);
       const m = await post(f.owner.id, "alguém viu o relatório?");
       await drain(handlers);
-      expect(await decisionOf(m.id)).toMatchObject({ strategy: "none", error: null });
+      expect(await decisionOf(m.id)).toMatchObject({ strategy: "rule:default", error: null });
       return [hub.calls.length, events.filter((e) => e.type === "message.routing").length];
     };
     expect(await tried({ os: "windows" })).toEqual([0, 0]);
@@ -360,7 +360,7 @@ describe("the author's own plan", () => {
 });
 
 describe("rules, when nothing can read the message", () => {
-  test("R1 in a thread: for the agent it is under, only while no other agent spoke there", async () => {
+  test("R1 in a thread: for the agent it is under, only while no other agent spoke there; then the talk goes on", async () => {
     const { handlers } = await plansOnly(fakeHub({ protocol: ROUTE_PROTOCOL - 1 }));
     const ops = await createAgent(f.db, f.owner.id, f.org.id, { name: "Ops", handle: "ops" }, { model: "auto" });
     await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, agentId: ops.id });
@@ -379,7 +379,7 @@ describe("rules, when nothing can read the message", () => {
     });
     const miss = await post(f.owner.id, "e agora?", { threadId: backup.id });
     await drain(handlers);
-    expect(await decisionOf(miss.id)).toMatchObject({ strategy: "none", selectedAgentIds: [] });
+    expect(await decisionOf(miss.id)).toMatchObject({ strategy: "rule:follow_up", selectedAgentIds: [ops.id] });
   });
 
   test("R2: a person alone in the channel with its one agent; not with someone else there", async () => {
@@ -412,17 +412,17 @@ describe("rules, when nothing can read the message", () => {
     expect(await decisionOf(greeting.id)).toMatchObject({ strategy: "none", selectedAgentIds: [] });
   });
 
-  test("R3 trusts only the author's own talk: Dev answered Ana, so Bruna's lunch call goes to nobody", async () => {
+  test("R3 trusts only the author's own talk: Dev answered Ana, so Bruna's lunch call is only the room's default pick", async () => {
     const { handlers, bruna } = await plansOnly(fakeHub({ protocol: ROUTE_PROTOCOL - 1 }));
     await post(f.owner.id, "@dev como está o deploy?");
     await drain(handlers);
     await byAgent(f.agent.id, "Verde.");
     const lunch = await post(bruna.id, "vamos almoçar?");
     await drain(handlers);
-    expect(await decisionOf(lunch.id)).toMatchObject({ strategy: "none", selectedAgentIds: [] });
+    expect(await decisionOf(lunch.id)).toMatchObject({ strategy: "rule:default", reason: "default; best" });
   });
 
-  test("R3 outside its 10 minutes: nobody", async () => {
+  test("R3 outside its 10 minutes: no follow-up, only the room's default pick", async () => {
     const { handlers } = await plansOnly(fakeHub({ protocol: ROUTE_PROTOCOL - 1 }));
     await insertMessage(f.db, {
       orgId: f.org.id,
@@ -434,13 +434,13 @@ describe("rules, when nothing can read the message", () => {
     await byAgent(f.agent.id, "Olhei: está verde.", 29);
     const late = await post(f.owner.id, "e os testes?");
     await drain(handlers);
-    expect(await decisionOf(late.id)).toMatchObject({ strategy: "none" });
+    expect(await decisionOf(late.id)).toMatchObject({ strategy: "rule:default", reason: "default; best" });
   });
 
   test("nobody keeps its candidates, and the receipt says why after a reload", async () => {
     const { handlers } = await plansOnly(fakeHub({ protocol: ROUTE_PROTOCOL - 1 }));
     const events = f.listen(f.general.id);
-    const m = await post(f.owner.id, "alguém viu o relatório?");
+    const m = await post(f.owner.id, "Bruna, você viu o relatório?");
     await drain(handlers);
     expect(routedOf(events, m.id)).toMatchObject({ seenBy: [f.agent.id], pickedBy: [], reason: "mention_needed" });
     expect(routedOf(events, m.id)).not.toHaveProperty("decidedBy");

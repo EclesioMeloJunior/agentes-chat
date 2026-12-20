@@ -71,7 +71,7 @@ describe("the thread in the URL", () => {
     await renderApp(URL_OF("?thread=m-1&tm=t-2"), { api: createFakeApi(seeded()) });
     await settle(10);
     expect(panel().textContent).toContain("e o refresh?");
-    expect(row("t-2").className).toContain("ac-msg--focus");
+    expect(row("t-2").hasAttribute("data-message-focus")).toBe(true);
   });
 
   test("a thread that isn't there closes calmly and leaves no way back to it", async () => {
@@ -181,9 +181,9 @@ describe("Responder inside a thread", () => {
       },
     };
     await open(seeded([inThread("t-3", "quanto tempo?", 20, { type: "person", id: "u-walter" }, quoted)]));
-    expect(row("t-1").className).not.toContain("ac-msg--focus");
+    expect(row("t-1").hasAttribute("data-message-focus")).toBe(false);
     await click(within(row("t-3")).getByRole("button", { name: /Resposta a Ada/ }));
-    expect(row("t-1").className).toContain("ac-msg--focus");
+    expect(row("t-1").hasAttribute("data-message-focus")).toBe(true);
   });
 
   test("an original this view doesn't hold says it isn't available, and the person stays where they were", async () => {
@@ -232,7 +232,7 @@ describe("Responder inside a thread", () => {
     await click(screen().getByRole("button", { name: /Resposta a Ada/ }));
     await settle(8);
     expect(searchOf(r)).toMatchObject({ thread: "m-1", tm: "t-1" });
-    expect(row("t-1").className).toContain("ac-msg--focus");
+    expect(row("t-1").hasAttribute("data-message-focus")).toBe(true);
   });
 
   test("a reply never groups under the row before it: its face stands under the quote", async () => {

@@ -127,7 +127,8 @@ describe("Entrar no servidor que o app roda neste computador", () => {
     await act(async () => fireEvent.click(screen().getByRole("button", { name: /^Continuar(?! neste| com)/ })));
     await settle(6);
     expect(continueHere()).toBeTruthy();
-    expect(screen().queryByText(/abra o app e escolha Adicionar uma senha/)).toBeNull();
+    expect(screen().queryByText(/Abrir em outro dispositivo/)).toBeNull();
+    expect(screen().queryByRole("button", { name: "Tem um código?" })).toBeNull();
   });
 
   test("no Google or GitHub on the server here, even with their keys set; another server keeps them", async () => {

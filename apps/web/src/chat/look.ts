@@ -6,7 +6,6 @@ import {
   wallpaperFor,
   wallpaperHueOf,
 } from "@agenteschat/client/lib/wallpaper";
-import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import { type AgentColor, agentGradient, MessageLookContext, useDarkTheme } from "@agenteschat/ui";
 import { wallpaperStrength } from "@agenteschat/ui/sky/wallpaper";
 import { useContext, useLayoutEffect, useMemo } from "react";
@@ -18,14 +17,13 @@ const deepOf = (color: AgentColor) => agentGradient(color)[1];
 
 /**
  * How this conversation looks to me (`chatLookOf`). A thread opened inside a DM is that DM's: it keeps its bubbles'
- * color from the view around it. My bubbles take the color of the agent I talk to, and the workspace's sky elsewhere.
- * In a personal workspace every conversation opens in bubbles (ADR 0159) until I choose otherwise.
+ * color from the view around it. The optional color follows the agent I talk to or the workspace’s sky.
  */
 export function useConversationLook(dm: boolean, agentColor?: AgentColor) {
   const { org } = useOrg();
   const around = useContext(MessageLookContext);
   const inDm = dm || (around !== null && !around.names);
-  const { style, tone } = chatLookOf(org.chatPrefs, inDm, isPersonal(org));
+  const { style, tone } = chatLookOf(org.chatPrefs, inDm);
   const mine = agentColor ? deepOf(agentColor) : inDm && around ? around.mine : deepOf("sky");
   return useMemo(
     () => ({ style, tone, mine, names: !inDm, faces: facesShown(style, inDm) }),
@@ -44,7 +42,7 @@ export function useConversationWallpaper(dm: boolean, channelId: string | null, 
   const around = useContext(MessageLookContext);
   const dark = useDarkTheme();
   const inDm = dm || (around !== null && !around.names);
-  const { style } = chatLookOf(org.chatPrefs, inDm, isPersonal(org));
+  const { style } = chatLookOf(org.chatPrefs, inDm);
   const chosen = channelId ? wallpaperFor(org.chatPrefs, channelId) : NO_WALLPAPER;
   const hue = wallpaperHueOf(agentColor);
   return useMemo(

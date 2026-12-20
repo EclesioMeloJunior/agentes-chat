@@ -77,7 +77,10 @@ describe("the tools block", () => {
     expect(style(tools, "why")).toContain("marginTop: 6 - (TOUCH - LOGO) / 2");
     expect(tools).toContain("minHeight: TOUCH,");
     expect(tools).toContain("paddingVertical: (TOUCH - LOGO) / 2,");
-    expect(tools.match(/unstable_pressDelay=\{ROW_PRESS_DELAY\}/g)).toHaveLength(2);
+    expect(tools.match(/unstable_pressDelay=\{ROW_PRESS_DELAY\}/g)).toHaveLength(3);
+    // A done reply's quiet line too, from its 16 to 20 points of words.
+    expect(tools).toContain("const VIA_SLOP = { top: 14, bottom: 14, left: 6, right: 6 };");
+    expect(fn(tools, "WorkViaLine")).toContain("hitSlop={VIA_SLOP}");
   });
 });
 
@@ -123,16 +126,31 @@ describe("code and charts in a message", () => {
 describe("the kit's press, not one of its own", () => {
   test("a question's choices and a thread's link ease down with the kit's press", () => {
     const cards = src("chat/cards.tsx");
-    const question = fn(cards, "QuestionCard");
-    expect(question).not.toContain("optPressed");
-    expect(question.match(/<PressScale/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(question).toContain("contentStyle={styles.opt}");
+    const question = cards.slice(
+      cards.indexOf("export function QuestionCard("),
+      cards.indexOf("export interface AskOption"),
+    );
+    // Its choices are the request cards' option rows (a choice card's too), each the kit's press.
+    expect(question).toContain("<AskChoices");
+    expect(question).not.toContain("<PressScale");
+    // "Another answer" is the choices' last line, as the web's, and "Skip" the kit's button under them.
+    expect(question).toContain('other={{ label: t("ask.otherAnswer"), onPress: write }}');
+    expect(question).toContain('label={t("question.skip")}');
+    const rows = cards.slice(cards.indexOf("export function AskChoices("), cards.indexOf("// ── Thread link"));
+    expect(rows).not.toContain("optPressed");
+    // One press for the options, one for that last line.
+    expect(rows.match(/<PressScale/g)?.length).toBe(2);
+    expect(rows).toContain("contentStyle={styles.opt}");
     // The press gives the one haptic: the answer adds none.
-    expect(question).not.toContain("tapHaptic()");
+    expect(rows).not.toContain("tapHaptic()");
+    expect(src("blocks/ChoicesCard.tsx")).toContain("<AskChoices");
     const link = fn(cards, "ThreadLink");
     expect(link).toContain("<PressScale");
     expect(link).toContain("fill={false}");
     expect(link).toContain("hitSlop={{ top: (TOUCH - THREAD_LINK) / 2, bottom: (TOUCH - THREAD_LINK) / 2 }}");
+    // Closed: a check and "Fechada" where a state shows, its last reply's time after, as the web's line.
+    expect(link).toContain('<Icon name="check" size={14} color={c.faint} />');
+    expect(link).toContain('t("threads.status.closed")');
   });
 
   test("a task's card and a handed task's chip: the kit's press, the cards' padding, a 44 chip whose words shrink", () => {
@@ -160,7 +178,8 @@ describe("a channel's card from its #name", () => {
     const ref = src("chat/ChannelRefText.tsx");
     expect(ref).not.toContain("ActivityIndicator");
     const sheet = fn(ref, "ChannelCardSheet");
-    expect(sheet).toContain("title={`#${name}`}");
+    // The hash is its mark: the name alone beside it, never "# #name".
+    expect(sheet).toContain("title={name}");
     expect(sheet).toContain('<Button variant="secondary" wide label={t("channelRefs.open")} onPress={openIt} />');
   });
 });

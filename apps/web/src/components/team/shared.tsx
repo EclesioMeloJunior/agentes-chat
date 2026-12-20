@@ -1,6 +1,7 @@
-import type { AgentGroup, TeamAgent } from "@agenteschat/client";
-import { useAiStatus, useChannels } from "@agenteschat/client";
+import type { AgentGroup, Member, TeamAgent } from "@agenteschat/client";
+import { useAiStatus, useChannels, useRoles } from "@agenteschat/client";
 import { groupOf } from "@agenteschat/client/lib/agent-groups";
+import { topRole } from "@agenteschat/client/lib/member-groups";
 import { aiStateOf } from "@agenteschat/client/lib/no-ai";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
 import { noSectorsCopy } from "@agenteschat/client/lib/team-views";
@@ -42,6 +43,25 @@ export function useTeamLookups(groups: readonly AgentGroup[]) {
 /** A setor's mark: its color and icon. */
 export function SectorMark({ group, size = 16 }: { group: AgentGroup; size?: number }) {
   return <RoleMark color={group.color ?? "graphite"} icon={group.icon ?? "person"} size={size} />;
+}
+
+/** Under a person's name in the org chart and on the map: their highest role with its mark, else their base role. */
+export function PersonRole({ member }: { member: Pick<Member, "role" | "roleIds"> }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const role = topRole(member, useRoles(org.id).data?.roles ?? []);
+  return (
+    <span className="muted team-sector">
+      {role ? (
+        <>
+          <RoleMark color={role.color} icon={role.icon} size={14} />
+          {role.name}
+        </>
+      ) : (
+        t(`roles.${member.role}`)
+      )}
+    </span>
+  );
 }
 
 /** No setor yet, on both views of them: the right hand waving over what they give, and the first one's button. */

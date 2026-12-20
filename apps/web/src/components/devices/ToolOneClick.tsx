@@ -2,7 +2,6 @@ import type { Machine, MachineTool } from "@agenteschat/client";
 import { useAllowMachineTool, useMachines } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { firstName } from "@agenteschat/client/lib/format";
-import { messageToolOff } from "@agenteschat/client/lib/machine-outages";
 import {
   allowsInApp,
   type ToolOneClick,
@@ -162,15 +161,15 @@ export function ToolOffWayOut({
  * Under an agent's message that needs a switch on its computer (a wait for its CLI or commands, a call refused for
  * the browser or the desktop): the one click, until it is on. The message says the cause; this is its way out.
  */
-export function WaitToolOffAction({ meta }: { meta: Record<string, unknown> | null | undefined }) {
+export function WaitToolOffAction({ machineId, tools }: { machineId: string; tools: MachineTool[] }) {
   const { org } = useOrg();
-  const off = messageToolOff(meta);
-  const machine = useMachines(org.id, Boolean(off)).data?.find((m) => m.id === off?.machineId);
-  const tools = off && machine ? off.tools.filter((tool) => machine.access?.tools[tool] !== true) : [];
-  if (!machine || tools.length === 0) return null;
+  const machine = useMachines(org.id).data?.find((m) => m.id === machineId);
+  if (!machine) return null;
+  const disabled = tools.filter((tool) => machine.access?.tools[tool] !== true);
+  if (disabled.length === 0) return null;
   return (
     <div className="ac-acts" style={{ marginTop: "var(--space-2)" }}>
-      <MachineToolButtons machine={machine} tools={tools} />
+      <MachineToolButtons machine={machine} tools={disabled} />
     </div>
   );
 }

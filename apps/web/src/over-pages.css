@@ -16,7 +16,7 @@
  * zoomed-in one). `.shell__main` in each selector: it outranks the pages' own rules for these boxes.
  */
 @media (min-width: 941px) and (min-height: 560px) {
-  .shell__main:has(.page-split) {
+  .shell__main[data-has-split] {
     display: flex;
     flex-direction: column;
     overflow: hidden auto;
@@ -24,22 +24,22 @@
        measures the work area. */
     container-type: size;
   }
-  .shell__main > :is(:has(.page-split), .page-split) {
+  .shell__main > :is([data-has-split], .page-split) {
     flex: 1 1 auto;
     width: 100%;
     min-height: 0;
     padding-bottom: 0;
   }
-  .shell__main :has(.page-split) {
+  .shell__main [data-has-split] {
     display: flex;
     flex-direction: column;
     align-items: stretch;
     min-height: 0;
   }
-  .shell__main :has(.page-split) > * {
+  .shell__main [data-has-split] > * {
     flex-shrink: 0;
   }
-  .shell__main :has(.page-split) > :is(:has(.page-split), .page-split) {
+  .shell__main [data-has-split] > :is([data-has-split], .page-split) {
     flex: 1 1 auto;
   }
   /* The columns reach the work area's foot; a list under the split (Aprovações' missions) keeps the page's room
@@ -65,54 +65,8 @@
   }
 }
 
-/* What hangs under a bubble, in one width. */
-.ac-msg[data-look="bubbles"] .ac-msg__body > :is(.ac-tools, .brw-ac, .rq-done, .rq-open, .ac-voice, .ag-rcs) {
-  width: 100%;
-  max-width: 520px;
-}
-
-/*
- * In bubbles, the cards under someone else's words are bubbles of the same message (as on the phone): the bubble's fill
- * instead of the raised face and its hairline, no sky, the bubbles' 18px with the run's joined corner at the top left
- * and the cut one at the bottom left, 3px under the bubble, as wide as what hangs under a bubble. A request that stands
- * as a line (`.rq-open`, `.rq-done`) keeps its line. Here, unlayered:
- * the cards' own sheets are, so in the app's layer their face and corners won.
- */
-.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body :is(.ag-rc, .ag-rcg, .rq) {
-  background: var(--msg-bubble);
-  box-shadow: none;
-  border-radius: 6px 18px 18px 6px;
-}
-.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body .rq {
-  width: 100%;
-  max-width: 520px;
-}
-.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .rq > .ac-approval__sky {
-  display: none;
-}
-.ac-msg.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body > .ac-msg__text ~ :is(.ag-rcs, .rq) {
-  margin-top: 3px;
-}
-/* A request that is its message's only part (`rq--alone`) is the message's bubble: a bubble's corners in its run. */
-.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body .rq.rq--alone {
-  border-radius: 18px;
-}
-.ac-msg[data-look="bubbles"][data-run="start"]:not(.ac-msg--own) .ac-msg__body .rq.rq--alone {
-  border-bottom-left-radius: 6px;
-}
-.ac-msg[data-look="bubbles"][data-run="mid"]:not(.ac-msg--own) .ac-msg__body .rq.rq--alone {
-  border-top-left-radius: 6px;
-  border-bottom-left-radius: 6px;
-}
-.ac-msg[data-look="bubbles"][data-run="end"]:not(.ac-msg--own) .ac-msg__body .rq.rq--alone {
-  border-top-left-radius: 6px;
-}
-/* Over a background, the bubbles' light shadow (chat-wallpaper.css). */
-.channel__messages[data-wallpaper]
-  .ac-msg[data-look="bubbles"]:not(.ac-msg--own)
-  .ac-msg__body
-  :is(.ag-rc, .ag-rcg, .rq) {
-  box-shadow: var(--e1);
+.ac-msg.ac-msg[data-look="bubbles"]:not(.ac-msg--own) .ac-msg__body > .ac-msg__text ~ :is(.ag-rcs, .rq, .ag-chgs) {
+  margin-top: var(--msg-card-gap);
 }
 
 /*
@@ -135,14 +89,23 @@
   --row-gap: var(--msg-part-gap);
 }
 /* A card in a row of its own under the same author's words: as far off them as in the same row. */
-.channel__messages > .ac-msg + .ac-msg--grouped:not(:has(.ac-msg__text)):has(.rq, .mi-card, .iw-card, .brw-ac) {
+.channel__messages > .ac-msg + .ac-msg--grouped[data-bare]:has(.rq, .mi-card, .iw-card, .brw-ac) {
   --row-gap: var(--msg-card-gap);
 }
+/* Two framed events need at least the space between their controls, even in the tighter looks. */
+.channel__messages > .cn-pill--github + .cn-pill--github {
+  --row-gap: max(var(--msg-part-gap), var(--action-clear));
+}
 .channel__messages > .ac-msg {
-  margin-block: calc(var(--row-gap) - var(--msg-block)) calc(-1 * var(--msg-block));
+  margin-block: calc(var(--row-gap) - var(--msg-block)) calc(-1 * var(--msg-block-end, var(--msg-block)));
 }
 .channel__messages > :is(.ac-divider, .channel__notice) {
   padding-block: 0;
+}
+/* An event stands on the conversation's centre line. Compact uses the clock and avatar columns instead.
+   Inside a message each part keeps the message's own edge. */
+.channel__messages[data-look]:not([data-look="compact"]) > :is(.cn-pill:not(.cn-pill--part), .iw-line, .mi-evt) {
+  margin-inline: var(--space-3);
 }
 
 /* Compacta: a choice's reply on the name's line, as the words are (over blocks.css's `.choice-reply`). */

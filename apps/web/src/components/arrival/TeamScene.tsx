@@ -9,6 +9,7 @@ import {
   type Expression,
   PixelSky,
   ProviderLogo,
+  teamGround,
   teamSky,
   useDawn,
 } from "@agenteschat/ui";
@@ -29,6 +30,8 @@ export { DAWN_MS, teamSky, useDawn };
 export interface SceneAgent {
   id: string;
   name: string;
+  /** A face drawn from this look alone, with no workspace to look the agent up in (the consent page). */
+  appearance?: unknown;
 }
 
 /**
@@ -76,10 +79,12 @@ export function TeamScene({
               style={{ "--i": i } as CSSProperties}
             >
               <AgentAvatar
-                agentId={a.id}
+                agentId={a.appearance ? undefined : a.id}
+                agent={a.appearance ? { appearance: a.appearance } : undefined}
                 name={a.name}
                 size="lg"
                 framed={false}
+                ground={teamGround(day)}
                 state={asleep ? "sleeping" : writing ? "writing" : "idle"}
                 expression={asleep || writing ? undefined : expression}
               />
@@ -97,7 +102,7 @@ export const isScenePlan = (choice: string | null | undefined): choice is SceneP
   SCENE_PLANS.includes(choice as ScenePlan);
 
 /** Pixels between two things on the sky, `--n` counted from the AI's side so the walk goes toward the team. */
-function Trail({ from, state }: { from: number; state: "walk" | "done" | undefined }) {
+export function Trail({ from, state }: { from: number; state: "walk" | "done" | "failed" | undefined }) {
   return (
     <span className="team-scene__trail" data-state={state}>
       {[4, 3, 2, 1, 0].map((n) => (
@@ -110,23 +115,26 @@ function Trail({ from, state }: { from: number; state: "walk" | "done" | undefin
 /**
  * The band over "Conectar uma IA": the team asleep under the night, the workspace's computer and the AIs' marks, with
  * pixels walking from the marks to the team while there is something to connect (`waiting`: a plan comes first, so
- * nothing walks). `connected`: day comes and the team gets up. `lit`: the plan the person picked, the others dimmed.
+ * nothing walks). `connected`: day comes and the team gets up. `failed`: the provider refused the key, the trail
+ * breaks. `lit`: the plan the person picked, the others dimmed.
  */
 export function ConnectScene({
   agents,
   connected,
+  failed = false,
   waiting = false,
   lit,
 }: {
   agents: readonly (SceneAgent & Pick<Agent, "builtin">)[];
   connected: boolean;
+  failed?: boolean;
   waiting?: boolean;
   lit?: ScenePlan | null;
 }) {
   const day = useDawn(connected);
   const lead = rightHandOf(agents);
   const team = sceneTeam(agents, lead).slice(0, 3);
-  const state = connected ? "done" : waiting ? undefined : "walk";
+  const state = failed ? "failed" : connected ? "done" : waiting ? undefined : "walk";
   return (
     <TeamScene
       className="connect-scene"

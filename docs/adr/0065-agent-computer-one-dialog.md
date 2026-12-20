@@ -36,7 +36,7 @@ On an 8 GB computer (7.8 GB visible, 2 GiB of it kept for the system and the AI 
 | 20 | 3.8 GB | 2.0 GB | 3; a 4th parks screens untouched for an hour |
 | about 30 | 5.7 GB | none | the least used are parked, and start again when needed |
 
-- The agents' tools: `computer_start` and `computer_stop` are offered only for a Daytona sandbox; on any other computer `computer_status` says where the agent is, and that the workspace's own computer is always on.
+- The agents' tools: `computer_status` says where the agent is, and that the workspace's own computer is always on.
 
 ### 3. The wait: a ready time, and the seconds left
 

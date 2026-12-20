@@ -139,10 +139,6 @@ const JoinRequest = z.object({
       "A code proved the address, or a confirmed account with it asked. False only on a server without email, " +
       "or for a request typed before codes.",
   }),
-  confirmed: z.boolean().openapi({
-    deprecated: true,
-    description: "Approving lets an account in at once. Read `verified` instead.",
-  }),
   suggestedBy: z.string().nullable().openapi({
     description: "The member who suggested this person (their name, ADR 0090): no link, no proof.",
   }),
@@ -596,7 +592,9 @@ export function inviteRoutes(deps: AppDeps) {
       },
       responses: {
         200: json(z.object({ verified: z.literal(true) })),
-        429: errorResponse("Too many checks from here (`join.rate_limited`)"),
+        429: errorResponse(
+          "Too many checks from here (`join.rate_limited`), or one for the address under way (`rate_limited`)",
+        ),
         ...errors,
       },
     }),
@@ -649,7 +647,10 @@ export function inviteRoutes(deps: AppDeps) {
       responses: {
         200: json(Asked, "Already waiting"),
         201: json(Asked, "Sent"),
-        429: errorResponse("Too many requests (`join.rate_limited` from here, `join.link_busy` through the link)"),
+        429: errorResponse(
+          "Too many requests (`join.rate_limited` from here, `join.link_busy` through the link), or a check of the " +
+            "address's code under way (`rate_limited`)",
+        ),
         ...errors,
       },
     }),

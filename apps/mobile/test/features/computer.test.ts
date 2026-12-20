@@ -30,6 +30,7 @@ import { bannedIn, CLOUD_BANNED } from "../../../../packages/i18n/test/edition-w
 import { offersKeyNow, pollsPlan } from "../../src/features/ai/logic";
 import { pageGapKey, stepText } from "../../src/features/browser/logic";
 import {
+  coverFrame,
   offersSwitch,
   phoneEntryButton,
   phoneStage,
@@ -45,8 +46,6 @@ import { translator } from "./fixtures";
 const CLOUD_KEYS = [
   "browser.live.unavailable.offlineCloudF",
   "browser.live.unavailable.offlineCloudM",
-  "browser.live.closedHelpF",
-  "browser.live.closedHelpM",
   "outage.titleCloud",
   "outage.a11yCloud",
   "outage.cloudSub",
@@ -62,7 +61,6 @@ describe("the agent's computer on the phone: its words by edition", () => {
   test("the Cloud's computer isn't answering where self-host's is offline", async () => {
     expect(pageGapKey("offline", "F", true)).toBe("mobile.browser.live.unavailable.offlineCloudF");
     expect(pageGapKey("offline", "M", false)).toBe("mobile.browser.live.unavailable.offlineM");
-    expect(pageGapKey("closed", "F", true)).toBe("mobile.browser.live.unavailable.closedF");
     const t = await translator("pt-BR");
     expect(t(pageGapKey("offline", "F", true), { name: "Ada" })).toBe(
       "O computador da Ada não está respondendo agora.",
@@ -97,17 +95,6 @@ describe("the agent's computer on the phone: its words by edition", () => {
     expect(missionComputerText(t, mac, { cloud: false, names: false })).toBe("Computador desligado");
     const en = await translator("en");
     expect(missionComputerText(en, mac, { cloud: false, names: false })).toBe("Computer off");
-  });
-
-  test("a closed browser keeps its sign-ins and promises no reopening", async () => {
-    for (const lng of ["pt-BR", "en"] as const) {
-      const t = await translator(lng);
-      for (const g of ["F", "M"]) expect(t(`mobile.browser.live.closedHelp${g}`)).not.toMatch(/Abre quando|opens when/);
-    }
-    expect((await translator("pt-BR"))("mobile.browser.live.closedHelpF")).toBe(
-      "Os logins continuam salvos para a próxima vez.",
-    );
-    expect((await translator("en"))("mobile.browser.live.closedHelpM")).toBe("Logins stay saved for next time.");
   });
 
   test("the phone's own Cloud words name no off, pairing, cloud or terminal", () => {
@@ -290,6 +277,12 @@ describe("the agent's computer full screen on the phone: what its stage shows", 
     );
   });
 
+  test("the offline screen keeps its proportions as a minimum and lets larger text take more height", () => {
+    expect(coverFrame(0)).toEqual({ aspectRatio: 1280 / 900 });
+    expect(coverFrame(320)).toEqual({ minHeight: 225 });
+    expect(coverFrame(640)).toEqual({ minHeight: 450 });
+  });
+
   test("the screen's steps in its words", async () => {
     const en = await translator("en");
     expect(stepText(en, { tool: "desktop_click", detail: null }, "desktop")).toBe("Clicked");
@@ -348,7 +341,7 @@ describe("the profile's Computador entry on the phone", () => {
       desktop: { available: false, reason: "offline" },
       browser: false,
     });
-    expect(entryLine(t, entryState(asleep, NOW), words)).toBe("Disponível · ninguém usando agora");
+    expect(entryLine(t, entryState(asleep, NOW), words)).toBe("Disponível");
     expect(entryLine(t, entryState({ ...offline, edition: "selfhost" }, NOW), { ...words, edition: "selfhost" })).toBe(
       `Offline desde ${clockAt("pt-BR", ACME.lastSeenAt, new Date(NOW))}`,
     );

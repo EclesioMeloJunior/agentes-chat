@@ -26,7 +26,7 @@ Meta's two apps also take two callbacks, which ship with the Threads phase:
 ## Telegram
 
 Nothing for the server. Each workspace makes its own bot: @BotFather, `/newbot`, then it pastes the token in Settings ›
-Connectors and MCPs › Telegram. To read and post in a group, it adds the bot there; to post in a channel, it makes the
+Apps › Telegram. To read and post in a group, it adds the bot there; to post in a channel, it makes the
 bot an admin. Free ([bots](https://core.telegram.org/bots)).
 
 ## X

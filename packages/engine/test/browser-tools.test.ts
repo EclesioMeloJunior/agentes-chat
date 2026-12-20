@@ -1,9 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+  BROWSER_CAPTCHA_PROTOCOL,
+  BROWSER_CAPTCHA_SUBMIT_PROTOCOL,
   BROWSER_FAST_PROTOCOL,
   BROWSER_VIEWPORT_PROTOCOL,
   BROWSER_WARM_PROTOCOL,
   CHROME_FAILURES,
+  channelTopic,
   createFakeErrorReporter,
   DESKTOP_PROTOCOL,
   type ErrorReporter,
@@ -43,6 +46,7 @@ import {
   warmAgentBrowser,
   wrapPage,
 } from "../src";
+import { CAPTCHA_ADVANCE_JOB } from "../src/browser/captcha-jobs";
 import { actionCommands } from "../src/browser/surface";
 import { addMember, type Fixture, setup } from "./fixtures";
 import { pairMachine, pushFromFolder } from "./machine-fixtures";
@@ -115,6 +119,11 @@ async function browserSetup(
     ...(options.vision ? { vision: () => true } : {}),
     ...(options.now ? { now: options.now } : {}),
     ...(options.errors ? { errors: options.errors } : {}),
+    // The fixture's own, once it exists.
+    pubsub: {
+      publish: (topic, event) => f.pubsub.publish(topic, event),
+      subscribe: (topic, handler) => f.pubsub.subscribe(topic, handler),
+    },
     publicUrl: "http://localhost:3000",
   });
   f = await setup({ toolSources: [source] });
@@ -177,6 +186,124 @@ test("offered only with browser:use (never through 'all tools') and a machine th
   expect(await agentBrowserStatus(f.db, b.hub, f.org.id, f.agent.id)).toMatchObject({ code: "no_machine" });
 });
 
+test("browser_solve comes with browser:use alone: an agent with no CAPTCHA grant row starts a verification", async () => {
+  const b = await browserSetup();
+  await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "browser:use" }]);
+  const rows = await f.db.select().from(schema.agentScopes).where(eq(schema.agentScopes.agentId, f.agent.id));
+  expect(rows.map((r) => r.scope)).not.toContain("captcha:solve");
+  expect(await b.names()).toContain("browser_solve");
+
+  const form = {
+    fingerprint: "a".repeat(64),
+    method: "post",
+    action: "https://example.com/form",
+    fields: [{ type: "email", label: "Email" }],
+    submits: [{ label: "Subscribe", enabled: true }],
+    cardFields: false,
+  };
+  let withForm = false;
+  b.s.respond = (request) =>
+    request.op === "browser.captcha.detect"
+      ? {
+          status: "detected",
+          descriptor: {
+            kind: "hcaptcha_standard",
+            origin: "https://example.com",
+            pageUrl: "https://example.com/form",
+            sitekey: "public-test-sitekey",
+            widget: { id: "widget-1", fingerprint: "fingerprint-1", expiresAt: Date.now() + 90_000 },
+          },
+          ...(withForm ? { form } : {}),
+        }
+      : ok();
+  const attempts = () =>
+    f.db.select().from(schema.captchaAttempts).where(eq(schema.captchaAttempts.agentId, f.agent.id));
+  // A runner that would send a form through a control nobody chose, or a challenge outside any form: nothing is paid.
+  b.s.status = { protocol: BROWSER_CAPTCHA_PROTOCOL };
+  expect((await b.call("browser_solve", {})).content).toContain("needs an update");
+  b.s.status = { protocol: BROWSER_CAPTCHA_SUBMIT_PROTOCOL };
+  expect((await b.call("browser_solve", {})).content).toContain("isn't part of a form");
+  expect(await attempts()).toEqual([]);
+
+  withForm = true;
+  const heard: unknown[] = [];
+  f.pubsub.subscribe(channelTopic(b.ctx.channelId), (e) => heard.push(e));
+  const out = await b.call("browser_solve", {});
+  expect(out.isError).toBeFalsy();
+  expect(out.content).toContain("Automatic verification started on https://example.com");
+  const [attempt] = await f.db
+    .select()
+    .from(schema.captchaAttempts)
+    .where(eq(schema.captchaAttempts.agentId, f.agent.id));
+  expect(attempt?.state).toBe("policy_checked");
+  expect(attempt?.descriptor.form).toEqual(form);
+  // The run waits now, with no live block: this is what keeps its browser card in the conversation.
+  expect(heard.filter((e) => (e as { type: string }).type === "browser.captcha.updated")).toEqual([
+    {
+      type: "browser.captcha.updated",
+      channelId: b.ctx.channelId,
+      threadId: null,
+      captcha: { attemptId: attempt?.id, runId: b.ctx.runId, agentId: f.agent.id, phase: "solving" },
+    },
+  ]);
+  const jobs = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, CAPTCHA_ADVANCE_JOB));
+  expect(jobs.map((j) => j.status)).toEqual(["pending"]);
+
+  // Taking browser:use away takes browser_solve with it.
+  await f.db
+    .delete(schema.agentScopes)
+    .where(and(eq(schema.agentScopes.agentId, f.agent.id), eq(schema.agentScopes.scope, "browser:use")));
+  expect(await b.names()).not.toContain("browser_solve");
+});
+
+test("browser_solve on a form that pays with a card asks a person first, as the approvals level says", async () => {
+  const b = await browserSetup();
+  await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "browser:use" }]);
+  b.s.status = { protocol: BROWSER_CAPTCHA_SUBMIT_PROTOCOL };
+  b.s.respond = (request) =>
+    request.op === "browser.captcha.detect"
+      ? {
+          status: "detected",
+          descriptor: {
+            kind: "hcaptcha_standard",
+            origin: "https://shop.example.com",
+            pageUrl: "https://shop.example.com/checkout",
+            sitekey: "public-test-sitekey",
+            widget: { id: "widget-1", fingerprint: "fingerprint-card", expiresAt: Date.now() + 90_000 },
+          },
+          form: {
+            fingerprint: "b".repeat(64),
+            method: "post",
+            action: "https://shop.example.com/pay",
+            fields: [{ type: "text", label: "Card number" }],
+            submits: [{ label: "Pay now", enabled: true }],
+            cardFields: true,
+          },
+        }
+      : ok();
+  const tools = f.tools as NonNullable<Fixture["tools"]>;
+  const invoke = (input: Record<string, unknown>) =>
+    tools.invoke(b.ctx, { toolUseId: `tu_${Math.random()}`, name: "browser_solve", input });
+  const attempts = () =>
+    f.db.select().from(schema.captchaAttempts).where(eq(schema.captchaAttempts.agentId, f.agent.id));
+
+  // The default level asks for it: nothing starts, and the agent is told how to ask.
+  const held = await invoke({});
+  expect(held.type).toBe("result");
+  if (held.type === "result") expect(held.output.content).toContain("Retry the same call with your explanation");
+  expect(await attempts()).toEqual([]);
+  const asked = await invoke({ why: "The person asked me to buy the test plan, which pays with the saved card." });
+  expect(asked.type).toBe("approval");
+  expect(await attempts()).toEqual([]);
+
+  // An agent that never asks starts it at once.
+  await f.db.update(schema.agents).set({ approvalsLevel: "never" }).where(eq(schema.agents.id, f.agent.id));
+  const started = await invoke({});
+  expect(started.type).toBe("result");
+  if (started.type === "result") expect(started.output.content).toContain("Automatic verification started");
+  expect((await attempts()).map((a) => a.state)).toEqual(["policy_checked"]);
+});
+
 test("readPage: null without a browser the agent may use, an empty page when the page doesn't open", async () => {
   const b = await browserSetup();
   expect(await b.readPage(b.ctx, "https://www.google.com/search?q=x")).toBeNull();
@@ -184,7 +311,11 @@ test("readPage: null without a browser the agent may use, an empty page when the
   b.s.reply = { success: false, data: null, error: "www.google.com is not in the allowed domains" };
   expect(await b.readPage(b.ctx, "https://www.google.com/search?q=x")).toEqual({ text: "", url: null });
   b.s.reply = ok({ snapshot: "Resultados", origin: "https://www.bing.com/search?q=x" });
+  const sent = b.since();
   expect((await b.readPage(b.ctx, "https://www.bing.com/search?q=x"))?.text).toContain("Resultados");
+  // A cookie wall (Google's consent) is accepted, and the page it leads to loaded, before the page is read.
+  expect(sent().map((c) => c.command)).toEqual(["open", "eval", "wait", "eval", "wait", "eval", "snapshot"]);
+  expect(Buffer.from(String(sent()[3]?.args[1]), "base64").toString()).toContain("set_eom");
 });
 
 test("each tool is one agent-browser command in the agent's session, with its site allowlist", async () => {
@@ -208,7 +339,7 @@ test("each tool is one agent-browser command in the agent's session, with its si
   // An action, then the page settles and is looked at again: on protocol 12, one command at a time.
   let sent = b.since();
   const clicked = await b.call("browser_click", { target: "e1" });
-  expect(sent().map((c) => c.command)).toEqual(["click", "eval", "wait", "eval", "snapshot"]);
+  expect(sent().map((c) => c.command)).toEqual(["click", "eval", "wait", "eval", "wait", "eval", "snapshot"]);
   expect(sent()[0]).toMatchObject({
     command: "click",
     args: ["@e1"],
@@ -268,8 +399,12 @@ test("on protocol 17 an action, its settling and the look after it are one round
   b.s.respond = (r) =>
     r.op === "browser.batch"
       ? {
-          answers: r.commands.map((c) =>
-            c.command === "snapshot" ? page('- button "Save" [ref=e1]\n- alert "Saved" [ref=e2]') : ok(),
+          answers: r.commands.map((c, i) =>
+            c.command === "snapshot"
+              ? page('- button "Save" [ref=e1]\n- alert "Saved" [ref=e2]')
+              : i === 3
+                ? ok({ result: "accepted a cookie banner" })
+                : ok(),
           ),
         }
       : page('- button "Save" [ref=e1]');
@@ -284,8 +419,12 @@ test("on protocol 17 an action, its settling and the look after it are one round
     ["eval", true],
     ["wait", true],
     ["eval", true],
+    ["wait", true],
+    ["eval", true],
     ["snapshot", false],
   ]);
+  // What the consent script cleared is in the step's report, in its own fixed words.
+  expect(out.content).toContain("accepted a cookie banner");
   // Only what changed since the agent last read the page.
   expect(out.content).toContain("Changed on the page");
   expect(out.content).toContain('+ - alert "Saved" [ref=e2]');
@@ -364,7 +503,7 @@ test("browser_do runs a sign-in across pages, checks what it expects and stops w
   expect(out.content).toContain("Now at https://app.acme.example/home");
   // Each step goes to the chat's trail as the tool it stands for; the open names its page (no query string).
   expect(out.data?.browserTrail).toEqual([
-    { tool: "browser_open", detail: "app.acme.example/login" },
+    { tool: "browser_open", detail: "app.acme.example/login", opened: true },
     { tool: "browser_fill" },
     { tool: "browser_click" },
     { tool: "browser_click" },
@@ -817,7 +956,9 @@ test("warmAgentBrowser: the agent's Chrome starts ahead only where its next comm
   expect(warms()).toEqual([]);
   b.s.status = { protocol: BROWSER_WARM_PROTOCOL };
   expect(await warm()).toBe(true);
-  expect(warms()).toEqual([{ op: "browser.warm", agent: { id: f.agent.id, handle: "dev", name: "Dev" } }]);
+  expect(warms()).toEqual([
+    { op: "browser.warm", agent: { id: f.agent.id, handle: "dev", name: "Dev", lang: "pt-BR" } },
+  ]);
   // A person asked to take the browser, or in control of it: nothing.
   const [asked] = await f.db
     .insert(schema.browserHandoffs)
@@ -1004,8 +1145,9 @@ test("an agent with only the browser asks for a password bound to one site, made
   const tools = f.tools as NonNullable<Fixture["tools"]>;
   const secret = (await tools.list(b.ctx)).filter((t) => t.name === "request_secret");
   expect(secret).toHaveLength(1);
-  expect((secret[0]?.inputSchema as { required?: string[] } | undefined)?.required).toContain("site");
 
+  // `site` can't be in the schema's `required` (several sign-ins come as `items` instead): one password without it is refused.
+  expect((await b.call("request_secret", { name: "STRIPE_PASSWORD", purpose: "Stripe login" })).isError).toBe(true);
   const noSite = await b.call("request_secret", {
     name: "STRIPE_PASSWORD",
     purpose: "Stripe login",

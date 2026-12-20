@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { schema } from "@agenteschat/db";
-import { insertMessage, liveProcesses, recordProcessVitals, runClaimWaits } from "../src";
+import { addRunStep, insertMessage, liveProcesses, recordProcessVitals, runClaimWaits } from "../src";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -21,19 +21,23 @@ async function run(createdAt: Date, startedAt: Date | null, background = false) 
     author: { type: "person", userId: f.owner.id },
     body: "hi",
   });
-  await f.db.insert(schema.agentRuns).values({
-    orgId: f.org.id,
-    agentId: f.agent.id,
-    channelId: f.general.id,
-    threadRootId: trigger.id,
-    triggerMessageId: trigger.id,
-    trigger: "mention",
-    hop: 1,
-    status: startedAt ? "done" : "queued",
-    background,
-    createdAt,
-    startedAt,
-  });
+  const [row] = await f.db
+    .insert(schema.agentRuns)
+    .values({
+      orgId: f.org.id,
+      agentId: f.agent.id,
+      channelId: f.general.id,
+      threadRootId: trigger.id,
+      triggerMessageId: trigger.id,
+      trigger: "mention",
+      hop: 1,
+      status: startedAt ? "done" : "queued",
+      background,
+      createdAt,
+      startedAt,
+    })
+    .returning();
+  return row as typeof schema.agentRuns.$inferSelect;
 }
 
 test("run claims count each claimed run's wait and each waiting run's wait so far; older ones are left out", async () => {
@@ -51,6 +55,21 @@ test("run claims count each claimed run's wait and each waiting run's wait so fa
   const claims = await runClaimWaits(f.db, now);
   expect(claims).toMatchObject({ windowSeconds: 300, runs: 3, queued: 1, p50Ms: 3000, oldestQueuedMs: 600_000 });
   expect(claims.p95Ms).toBeGreaterThan(500_000);
+});
+
+test("a run that waited in its computer's line for room is no wait for a worker; one left unclaimed is", async () => {
+  await f.db.delete(schema.agentRuns);
+  // Claimed at once, then 2 minutes in a busy computer's line: its start moved to when it left the line.
+  const lined = await run(ago(150_000), ago(30_000));
+  await addRunStep(f.db, lined, "error", {
+    reason: "brain_unavailable",
+    code: "busy",
+    message: "busy",
+    room: "memory",
+  });
+  // Unclaimed for 2 minutes.
+  await run(ago(150_000), ago(30_000));
+  expect(await runClaimWaits(f.db, now)).toMatchObject({ runs: 1, p95Ms: 120_000 });
 });
 
 test("each process keeps one row, updated in place; a process silent a day is pruned, one silent minutes isn't listed", async () => {

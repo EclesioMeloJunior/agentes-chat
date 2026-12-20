@@ -21,12 +21,22 @@ describe("a mention of me outside a bubble sits on a plate", () => {
     expect(mentionPlateFrame(block, turn, true).top).toBe(0);
   });
 
+  test("grouped, or over a grouped row, it reaches half a part gap, never into its neighbour", () => {
+    const { block, part } = CHAT_RHYTHM.comfortable;
+    expect(block - mentionPlateFrame(block, part, false).top).toBe(part / 2);
+    expect(block - mentionPlateFrame(block, part, false).bottom).toBe(part / 2);
+    const row = src("features/chat/MessageRow.tsx");
+    expect(row).toContain(
+      'const plateGap = rowGap < rhythm.turn || runAt === "start" || runAt === "mid" ? rhythm.part : rhythm.turn;',
+    );
+  });
+
   test("the row draws the plate behind its parts, not as its own background", () => {
     const row = src("features/chat/MessageRow.tsx");
     expect(row).toContain("{tintsMe && !inBubble ? (");
     // Never on a reminder: its head ("For you") or its tag says whom it is for.
     expect(row).toContain("const tintsMe = mentionsMe && !reminder;");
-    expect(row).toContain("mentionPlateFrame(rhythm.block, rhythm.turn, quoteAbove || liveRef !== null),");
+    expect(row).toContain("mentionPlateFrame(rhythm.block, plateGap, quoteAbove || liveRef !== null),");
     expect(row).toContain('mentionPlate: { position: "absolute", borderRadius: 14 },');
     expect(row).not.toContain("tintsMe && !inBubble && { backgroundColor:");
   });

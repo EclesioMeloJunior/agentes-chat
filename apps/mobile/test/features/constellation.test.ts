@@ -128,6 +128,56 @@ describe("drawing it", () => {
     expect(named.has("m1")).toBe(true);
   });
 
+  test("a name can move above a star to clear a nearby face or the bottom of a short card", () => {
+    const pair = { stars: map.stars.filter((s) => s.id === "ada" || s.id === "m0"), links: [] };
+    const at = new Map([
+      ["m0", { x: 130, y: 76 }],
+      ["ada", { x: 140, y: 116 }],
+    ]);
+    const box = { x0: 0, y0: 0, x1: 400, y1: 170 };
+    const layout = namedStars(pair, at, "m0", box);
+    expect(layout.get("m0")?.offset).toBeLessThan(0);
+    expect(layout.has("ada")).toBe(false);
+    at.set("m0", { x: 300, y: 140 });
+    expect(namedStars(pair, at, "m0", box).get("m0")?.offset).toBeLessThan(0);
+    at.set("m0", { x: 300, y: 28 });
+    expect(namedStars(pair, at, "m0", box).get("m0")?.offset).toBeGreaterThan(0);
+  });
+
+  test("a name never lies over an agent's body", () => {
+    // m0 sits 30 over Ada: its name, hanging under it, would cover Ada's face.
+    const at = new Map([
+      ["ada", { x: 100, y: 100 }],
+      ["m0", { x: 100, y: 70 }],
+      ["m1", { x: 260, y: 70 }],
+    ]);
+    const small = { stars: map.stars.filter((s) => at.has(s.id)), links: [] };
+    const named = namedStars(small, at, null);
+    expect(named.has("ada")).toBe(true);
+    expect(named.has("m0")).toBe(false);
+    expect(named.has("m1")).toBe(true);
+  });
+
+  test("an explored sky names only what its window shows whole, and the selected always", () => {
+    const at = new Map([
+      ["m0", { x: 200, y: 150 }],
+      // Over the window's top: its name would show its last line alone.
+      ["m1", { x: 300, y: 95 }],
+      // Its name past the window's side.
+      ["m2", { x: 380, y: 200 }],
+      ["m3", { x: 150, y: 280 }],
+    ]);
+    const small = { stars: map.stars.filter((s) => at.has(s.id)), links: [] };
+    expect([...namedStars(small, at, "m3").keys()].sort()).toEqual(["m0", "m1", "m2", "m3"]);
+    const view = { x0: 100, y0: 100, x1: 400, y1: 300 };
+    const visible = namedStars(small, at, "m3", view);
+    expect([...visible.keys()].sort()).toEqual(["m0", "m3"]);
+    expect(visible.get("m3")?.dx).toBe(6);
+    expect(visible.get("m3")?.offset).toBeLessThan(0);
+    expect(namedStars(small, at, "m2", view).get("m2")?.dx).toBe(-36);
+    expect(namedStars(small, at, "m1", view).has("m1")).toBe(false);
+  });
+
   test("a sky only to look at frames every star", () => {
     const at = new Map([
       ["a", { x: 56, y: 56 }],
@@ -233,7 +283,7 @@ describe("the wiki's graph, as the web draws it", () => {
       220,
     );
     expect(at.get("a")).toEqual({ x: 60, y: 28 });
-    expect(at.get("b")).toEqual({ x: 300, y: 180 });
-    expect(fitStars(new Map([["a", { x: 7, y: 7 }]]), 360, 220).get("a")).toEqual({ x: 180, y: 104 });
+    expect(at.get("b")).toEqual({ x: 300, y: 172 });
+    expect(fitStars(new Map([["a", { x: 7, y: 7 }]]), 360, 220).get("a")).toEqual({ x: 180, y: 100 });
   });
 });

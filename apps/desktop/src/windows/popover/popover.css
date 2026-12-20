@@ -227,18 +227,11 @@
   background: none;
   padding: 0;
 }
-/* A submenu opens under its row, its glyphs on the row's text edge; its note on its own rows' text edge. */
+/* A submenu opens under its row, its glyphs on the row's text edge; */
 .dk-tray .dk-sub {
   margin: 0 0 4px calc(var(--pop-lead) + var(--pop-gap));
 }
 .dk-tray .dk-sub .dk-mi {
   font-size: 13.5px;
   min-height: 32px;
-}
-.dk-tray .dk-sub__hint {
-  display: block;
-  padding: var(--space-1) var(--pop-px) var(--space-1) var(--pop-text);
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--muted);
 }

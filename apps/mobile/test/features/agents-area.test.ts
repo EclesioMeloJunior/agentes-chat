@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import "../app-state";
+import { profileFormats } from "../../src/features/agents/logic";
 import { pushedByDefault } from "../main-stack";
 import { translator } from "./fixtures";
+
+const { teamWeekControls } = await import("../../src/features/right-hand/logic");
 
 /** The agents, AI, members and team screens: components the tests can't render, read as text. */
 const src = (path: string) => readFileSync(new URL(`../../src/features/${path}`, import.meta.url), "utf8");
@@ -10,7 +14,7 @@ describe("Agents", () => {
   test("the team's rows while it loads, a failed load with Try again, never the first agent's invitation", () => {
     const screen = src("agents/AgentsScreen.tsx");
     const skeleton = screen.indexOf("<SkeletonList rows={4} />");
-    const failed = screen.indexOf("<LoadFailed onRetry={() => void directory.refetch()} />");
+    const failed = screen.indexOf('<LoadFailed onRetry={() => void directory.refetch()} size="page" />');
     const first = screen.indexOf('place="agents"');
     expect(skeleton).toBeGreaterThan(-1);
     expect(failed).toBeGreaterThan(skeleton);
@@ -68,21 +72,23 @@ describe("an agent's profile", () => {
     expect(screen.indexOf("{forYou.data ? (")).toBeLessThan(screen.indexOf("mobile.intentAgents.did.empty"));
   });
 
-  test("the message field and Ask for access open a conversation it knows at once, else wait and take no second tap", () => {
+  test("Ask for access opens a conversation it knows at once, else waits and takes no second tap", () => {
     const screen = src("agents/AgentProfileScreen.tsx");
     expect(screen).toContain("if (opening) return;");
     expect(screen).toContain("const known = dms.data?.find(");
     expect(screen).toMatch(/if \(known\) \{\s+router\.push\(chatHref\(known\.channelId\)\);/);
     expect(screen.match(/loading=\{opening\}/g)).toHaveLength(1);
-    expect(screen).toContain("busy={opening}");
     expect(screen).toContain(".finally(() => setOpening(false));");
   });
 
   test("its money and month formatters are built once per language, not per render", () => {
-    const screen = src("agents/AgentProfileScreen.tsx");
-    expect(screen.match(/new Intl\.\w+\(/g)).toHaveLength(2);
-    expect(screen).toMatch(/useMemo\(\s*\(\) => new Intl\.NumberFormat/);
-    expect(screen).toMatch(/useMemo\(\s*\(\) => new Intl\.DateTimeFormat/);
+    const pt = profileFormats("pt-BR");
+    const en = profileFormats("en");
+    expect(profileFormats("pt-BR").money).toBe(pt.money);
+    expect(profileFormats("pt-BR").month).toBe(pt.month);
+    expect(pt.money).not.toBe(en.money);
+    expect(pt.month.format(Date.UTC(2026, 9, 1))).toBe("outubro");
+    expect(en.month.format(Date.UTC(2026, 9, 1))).toBe("October");
   });
 
   test("work nobody asked for: a number from its list in the picker, and forgetting the answers asks first", async () => {
@@ -134,7 +140,7 @@ describe("saving forms", () => {
     expect(edit).not.toContain("usePreventRemove");
     const sector = src("team/SectorScreen.tsx");
     expect(sector).toContain("busy={action.isPending}");
-    expect(sector).toContain("<LoadFailed onRetry={() => void groups.refetch()} />");
+    expect(sector).toContain('<LoadFailed onRetry={() => void groups.refetch()} size="page" />');
     expect(sector).not.toContain("<EmptyState");
   });
 
@@ -158,12 +164,12 @@ describe("saving forms", () => {
   });
 
   test("Next goes on to the next field, the keyboard up between them", () => {
+    // The new agent's card: Next on its name goes on to what it will do (its @ follows the name, ADR 0164).
     const create = src("agents/NewAgentScreen.tsx");
     expect(create).toMatch(
-      /returnKeyType="next"\s+submitBehavior="submit"\s+onSubmitEditing=\{\(\) => \{\s+toHandle\.current = true;\s+nameDone\(\);/,
+      /returnKeyType="next"\s+submitBehavior="submit"\s+onSubmitEditing=\{\(\) => \{\s+nameDone\(\);\s+whatField\.current\?\.focus\(\);/,
     );
-    expect(create).toContain("handleField.current?.focus();");
-    expect(create).toContain("ref={handleField}");
+    expect(create).toContain("ref={whatField}");
     expect(src("agents/HandleInput.tsx")).toContain("ref={ref}");
     const suggest = src("members/SuggestPerson.tsx");
     expect(suggest).toMatch(/returnKeyType="next"\s+submitBehavior="submit"/);
@@ -183,9 +189,13 @@ describe("members", () => {
     expect(src("members/JoinRequestsScreen.tsx")).toContain("<LoadFailed");
   });
 
-  test("Remove and Leave confirm at once: what goes with the person is read as the row's menu opens", () => {
+  test("Remove and Leave confirm at once: what goes with the person is read as the finger lands on the row's menu", () => {
     const page = src("members/MembersPage.tsx");
-    expect(page).toContain("if (removes) void qc.prefetchQuery(removalQuery(api, orgId, m.userId));");
+    expect(page).toContain(
+      "const willOpen = useLatest((m: Person) => void qc.prefetchQuery(removalQuery(api, orgId, m.userId)));",
+    );
+    expect(page).toContain("...(removable ? { onOpen: () => onOpen(m) } : {}),");
+    expect(src("../ui/Grouped.tsx")).toContain("{...(actions.onOpen ? { onTouchStart: actions.onOpen } : {})}");
     expect(page).toContain("preview = await qc.fetchQuery(removalQuery(api, orgId, m.userId));");
     expect(page).not.toContain("staleTime: 0");
   });
@@ -204,13 +214,18 @@ describe("Connect an AI and the right hand's cards", () => {
     expect(steps).not.toContain("PAGE_IN");
   });
 
-  test("the team card's chips and the weekly card's link take a finger's 44 points", () => {
+  test("the team card's chips take a finger's 44 points", () => {
     const card = src("right-hand/TeamCard.tsx");
     expect(card).toContain('chipHit: { minHeight: 44, marginVertical: -4, justifyContent: "center" },');
     expect(card).toContain("style={styles.chipHit}");
-    expect(src("right-hand/TeamWeekCard.tsx")).toContain(
-      'when: { alignSelf: "flex-start", minHeight: 44, marginVertical: -8, justifyContent: "center" },',
-    );
+  });
+
+  test("the summary schedule keeps its own touch target when it wraps below Not now", () => {
+    for (const os of ["ios", "android"] as const) {
+      const { controls, whenContent } = teamWeekControls(os);
+      expect(controls.flexWrap).toBe("wrap");
+      expect(whenContent.minHeight).toBe(os === "ios" ? 44 : 48);
+    }
   });
 });
 
@@ -226,6 +241,8 @@ describe("the agents' pages on the phone's standards", () => {
     const brakes = src("agents/BrakesSection.tsx");
     expect(brakes).toContain("multi: true,");
     expect(brakes).not.toContain("toggle={b.callAgentIds.includes(a.id)}");
+    // Several to choose: a checkbox per agent on Android, never a radio that says only one is taken.
+    expect(src("agents/AgentChooseScreen.tsx")).toMatch(/checked=\{picked\.has\(a\.id\)\}\s*many=\{pick\.multi\}/);
     // Each opener closes its choice when it goes away, so a stale form never hears a pick.
     for (const file of ["agents/ReportsToSection.tsx", "agents/BrakesSection.tsx", "agents/LookPicker.tsx"])
       expect(src(file)).toMatch(/useEffect\(\(\) => \(\) => close\w+\(\), \[\]\);/);
@@ -234,14 +251,20 @@ describe("the agents' pages on the phone's standards", () => {
     expect(roleWho).not.toContain("pickOne(");
   });
 
+  test("Reports to's one row says its name: the gap of a group without a header, as Settings' lone groups", () => {
+    const reports = src("agents/ReportsToSection.tsx");
+    expect(reports).toContain("<Gap />");
+    expect(reports).not.toContain("GroupedHeader");
+    expect(src("settings/parts.tsx")).not.toContain("HeaderRoom");
+  });
+
   test("states: the rows' shape while loading, a failed load with Try again, never a bare spinner or a blank page", () => {
     const steps = src("agents/setup/SetupStepScreen.tsx");
     expect(steps).not.toContain("ActivityIndicator");
     expect(steps.match(/<Bones \/>/g)).toHaveLength(3);
     const team = src("team/TeamScreen.tsx");
     expect(team).toContain("<SkeletonList rows={4} />");
-    expect(team).toContain("<LoadFailed onRetry={() => void team.refetch()} />");
-    expect(src("agents/ProposalsScreen.tsx")).toContain("{proposals.isPending ? <SkeletonList rows={3} /> : null}");
+    expect(team).toContain('<LoadFailed onRetry={() => void team.refetch()} size="page" />');
     expect(src("team/SectorScreen.tsx")).not.toContain("ActivityIndicator");
     const create = src("agents/NewAgentScreen.tsx");
     expect(create).toContain("{proposal.isPending ? (");
@@ -298,6 +321,10 @@ describe("the agents' pages on the phone's standards", () => {
     // The setor's "…" in Agentes is the app's action list, as every "…".
     expect(sector).toContain("chooseAction(");
     expect(sector).not.toContain("<ActionList");
+    // Juntar com outro, as on the web: the target on the pick screen, the system's alert, then the server's merge.
+    expect(sector).toContain('label={t("agentGroups.merge")}');
+    expect(sector).toContain('router.push("/option-pick")');
+    expect(sector).toContain('{ type: "merge", groupId: group.id, into }');
     // Criar agente's "Quem pensa" is the one AI choice, whose fields open in place.
     expect(src("agents/NewAgentScreen.tsx")).toContain("<AiChoiceFields");
   });

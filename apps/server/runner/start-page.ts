@@ -10,11 +10,14 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { START_FILE } from "@agenteschat/adapters/browser-start";
-import type { AgentScope, MachineEgress } from "@agenteschat/adapters/machine-protocol";
+import type { AgentScope, MachineAgent, MachineEgress } from "@agenteschat/adapters/machine-protocol";
+import { accentSky, isAccentHex } from "@agenteschat/tokens/accent";
+import { normalizeAppearance } from "@agenteschat/tokens/look";
 import { countryFlagUrl } from "@agenteschat/ui/brand/flags";
 import { type AgentUser, agentGid } from "./agent-users";
 import MARK from "./assets/desktop-mark.png.b64" with { type: "text" };
 import DOTO from "./assets/start/doto.woff2.b64" with { type: "text" };
+import SANS from "./assets/start/source-sans-3.woff2.b64" with { type: "text" };
 import CSS from "./assets/start/start.css.txt" with { type: "text" };
 import HTML from "./assets/start/start.html.txt" with { type: "text" };
 import JS from "./assets/start/start.js.txt" with { type: "text" };
@@ -23,10 +26,13 @@ import { SYSTEM_BROWSER_DIR } from "./install-script";
 import { pageLocale, START_WORDS } from "./page-words";
 
 export const systemStartPage = (uid: number) => path.join(SYSTEM_BROWSER_DIR, "start", String(uid));
-export interface StartPageData {
-  locale?: string;
+/** What the `agents` frame says of the agent, and the address sites see. Without a look it is the apps' default agent. */
+export interface StartPageData extends Pick<MachineAgent, "locale" | "look" | "accent"> {
   egress?: MachineEgress | null;
 }
+
+/** A letter outside the embedded Source Sans 3 (Latin, as Google Fonts cuts it). */
+const OTHER_LETTER = /(?![\0-\xff\u0131\u0152\u0153])\p{L}/u;
 
 /**
  * The agent's start page as one file: Chrome opens `file://` pages, where it loads nothing beside them reliably, so
@@ -37,15 +43,26 @@ export interface StartPageData {
  */
 export function startPageHtml(agent: Pick<AgentScope, "name" | "handle">, data: StartPageData = {}): string {
   const locale = pageLocale(data.locale);
+  const name = desktopName(agent, 100);
+  const words = START_WORDS[locale];
+  const look = normalizeAppearance(data.look);
+  // The workspace's accent is its agents' default color (`setSkyColors` in the apps).
+  const sky = (look.color ?? "sky") === "sky" && isAccentHex(data.accent) ? accentSky(data.accent) : null;
   const json = JSON.stringify({
-    name: desktopName(agent),
+    name,
+    look: sky ? { ...look, color: sky } : look,
     locale,
-    words: START_WORDS[locale],
+    words,
     egress: data.egress ?? null,
     flag: countryFlagUrl(data.egress?.country),
   }).replace(/</g, "\\u003c");
   const parts: Record<string, string> = {
-    CSS: CSS.replace("{{DOTO}}", () => `data:font/woff2;base64,${DOTO.trim()}`),
+    CSS: CSS.replace("{{DOTO}}", () => `data:font/woff2;base64,${DOTO.trim()}`).replace("{{SANS}}", () =>
+      // One word never mixes two fonts: with a letter this one lacks, the computer's own font writes the whole page.
+      OTHER_LETTER.test(name + Object.values(words).join(""))
+        ? ""
+        : `@font-face{font-family:"Source Sans 3";src:url(data:font/woff2;base64,${SANS.trim()});font-weight:200 900}`,
+    ),
     JS,
     DATA: json,
     MARK: `data:image/png;base64,${MARK.trim()}`,

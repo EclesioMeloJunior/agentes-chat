@@ -140,11 +140,9 @@ describe("setup checklist", () => {
       otherOwner: null,
       onPlan: false,
     };
-    expect(setupRow(t, "ai", false, facts)).toEqual({
-      title: "agentSetup.ai.todo",
-      desc: "agentSetup.ai.todoDesc",
-      action: "agentSetup.ai.action",
-    });
+    // Its title says what it needs: no line under it saying why.
+    expect(setupRow(t, "ai", false, facts)).toEqual({ title: "agentSetup.ai.todo", action: "agentSetup.ai.action" });
+    expect(setupRow(t, "apps", false, facts).desc).toBeUndefined();
     expect(setupRow(t, "apps", false, facts).title).toBe('agentSetup.apps.todo {"apps":"o Intercom"}');
     expect(setupRow(t, "apps", true, facts).title).toBe("agentSetup.apps.doneNone");
     expect(setupRow(t, "apps", false, { ...facts, suggested: null }).action).toBe("agentSetup.choose");

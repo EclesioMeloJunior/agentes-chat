@@ -41,7 +41,8 @@ export const EXECUTORS_EXIT_STRIKES = 3;
 
 type Executors = NonNullable<RunnerInfo["executors"]>;
 export type RunResult = { status: number | null; stdout: string; stderr?: string; error?: unknown };
-export type ExecutorRun = (command: string, args: string[]) => RunResult | Promise<RunResult>;
+/** `input`: written to its stdin, which is then closed. */
+export type ExecutorRun = (command: string, args: string[], input?: string) => RunResult | Promise<RunResult>;
 type Run = ExecutorRun;
 
 /** Shells' "command not found" (127), "not executable" (126) and cmd.exe's (9009). */
@@ -213,6 +214,21 @@ export function findOnWindowsPath(
   return null;
 }
 
+/** The Windows installer provides python.exe. Skip the Store shortcuts, even if they precede it on PATH. */
+export function windowsPython(
+  pathList = envValue(process.env, "PATH", "win32") ?? "",
+  exists: (file: string) => boolean = isFile,
+) {
+  const find = (name: string) =>
+    findOnWindowsPath(
+      name,
+      pathList,
+      ".exe",
+      (file) => !/[\\/]WindowsApps[\\/]python3?\.exe$/i.test(file) && exists(file),
+    );
+  return find("python3") ?? find("python");
+}
+
 /**
  * In a Windows program's env: neither cmd.exe nor CreateProcess looks for a program in the current folder (a launcher's
  * bare `node`, npm's and Bun's alike), which they search before the PATH otherwise.
@@ -360,10 +376,10 @@ export function cliSpawn(
   return { file: resolveCommand(file, pathList), args: [...pre, ...args] };
 }
 
-const defaultRun: Run = (command, args) =>
+const defaultRun: Run = (command, args, input) =>
   new Promise((resolve) => {
     const run = cliSpawn([command], args);
-    execFile(
+    const child = execFile(
       run.file,
       run.args,
       {
@@ -376,6 +392,7 @@ const defaultRun: Run = (command, args) =>
       },
       (err, stdout, stderr) => resolve(execResult(err, consoleText(stdout), consoleText(stderr))),
     );
+    if (input !== undefined) child.stdin?.end(input);
   });
 
 /**
@@ -807,7 +824,10 @@ async function detectCodex(run: Run, bins: string[]): Promise<Probe> {
  * How the computer's own Codex is signed in, asked of its app-server (`readCodexAccount`, given by the daemon: this
  * module can't import the app-server's client); null when it couldn't tell.
  */
-export type CodexSignInProbe = (bin: string, version: string) => Promise<CodexSignIn | null>;
+export type CodexSignInProbe = (
+  bin: string,
+  version: string,
+) => Promise<(CodexSignIn & { models?: CursorModelInfo[] }) | null>;
 
 /**
  * The computer's own Codex with how it is signed in (`loggedIn`, `authMethod`, `plan`), so the apps offer it as a sign-in
@@ -825,7 +845,9 @@ async function withCodexSignIn(run: Run, probe: Probe, ask: CodexSignInProbe): P
     (await Promise.resolve(run(bin, ["login", "status"]))
       .then((r) => (r.error ? null : codexLoginStatusOf(r.status, `${r.stdout}\n${r.stderr ?? ""}`)))
       .catch(() => null));
-  if (!said || (!said.loggedIn && !read)) return probe;
+  // Its own list (`CLI_MODEL_LISTS_PROTOCOL`), signed in or not: a signed-out Codex lists the models it ships with.
+  const models = read?.models?.length ? { models: read.models } : {};
+  if (!said || (!said.loggedIn && !read)) return { ...probe, entry: { ...entry, ...models } };
   return {
     ...probe,
     entry: {
@@ -833,6 +855,7 @@ async function withCodexSignIn(run: Run, probe: Probe, ask: CodexSignInProbe): P
       loggedIn: said.loggedIn,
       ...(said.authMethod ? { authMethod: said.authMethod } : {}),
       ...(said.plan ? { plan: said.plan } : {}),
+      ...models,
     },
   };
 }
@@ -866,7 +889,75 @@ async function detectVersion(run: Run, name: "claude" | "codex"): Promise<Probe>
   // The owner's own MCP servers, names only (`LOCAL_MCP_PROTOCOL`); a test's `run` reads none of this computer's.
   const servers = run === defaultRun ? localMcpServers() : [];
   const mcp = servers.length ? { mcpServers: servers } : {};
-  return auth ? { entry: { version, ...auth, ...mcp } } : { entry: { version, ...mcp }, unsure: true };
+  const listed = await claudeModels(run, `${version} ${JSON.stringify(auth)}`);
+  const models = listed.length ? { models: listed } : {};
+  return auth
+    ? { entry: { version, ...auth, ...mcp, ...models } }
+    : { entry: { version, ...mcp, ...models }, unsure: true };
+}
+
+/**
+ * Claude Code's models as it lists them (`CLI_MODEL_LISTS_PROTOCOL`): its stream-json `initialize` answers with its
+ * `/model` choices. No turn starts (stdin closes after the request), no settings file loads, so none of the owner's
+ * hooks run, and `--strict-mcp-config` with no `--mcp-config` starts none of their MCP servers (leaving out the
+ * settings files alone still starts them). `--setting-sources=` is the empty value in one argument, so no shell or
+ * launcher on the way can drop it.
+ */
+export const CLAUDE_MODELS_ARGS = [
+  "-p",
+  "--input-format",
+  "stream-json",
+  "--output-format",
+  "stream-json",
+  "--verbose",
+  "--no-session-persistence",
+  "--strict-mcp-config",
+  "--setting-sources=",
+];
+const CLAUDE_MODELS_REQUEST = `${JSON.stringify({ type: "control_request", request_id: "models", request: { subtype: "initialize" } })}\n`;
+/** Its list changes with its version or sign-in, and now and then with what Anthropic rolls out: asked again this often. */
+const CLAUDE_MODELS_TTL_MS = 3 * 60 * 60_000;
+let claudeListed: { key: string; at: number; models: CursorModelInfo[] } | undefined;
+
+async function claudeModels(run: Run, key: string): Promise<CursorModelInfo[]> {
+  const cache = run === defaultRun;
+  if (cache && claudeListed?.key === key && Date.now() - claudeListed.at < CLAUDE_MODELS_TTL_MS)
+    return claudeListed.models;
+  const r = await Promise.resolve(run("claude", CLAUDE_MODELS_ARGS, CLAUDE_MODELS_REQUEST)).catch(() => null);
+  const models = r && !r.error ? parseClaudeModels(r.stdout) : [];
+  // A failed ask is asked again at the next look.
+  if (cache && models.length) claudeListed = { key, at: Date.now(), models };
+  return models.length || !cache ? models : (claudeListed?.models ?? []);
+}
+
+/**
+ * The models in Claude Code's answer to `initialize` (`value`, `displayName`, `resolvedModel` when an alias, `overflow`
+ * for its older ones), `default` left out: an agent with no model already runs the brain's default.
+ */
+export function parseClaudeModels(output: string): CursorModelInfo[] {
+  for (const line of output.split(/\r?\n/)) {
+    if (!line.includes('"control_response"')) continue;
+    let models: unknown;
+    try {
+      models = JSON.parse(line)?.response?.response?.models;
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(models)) continue;
+    return models
+      .filter(
+        (m): m is { value: string; displayName?: unknown; resolvedModel?: unknown; overflow?: unknown } =>
+          typeof m?.value === "string" && m.value !== "default",
+      )
+      .slice(0, CURSOR_MODEL_LIMITS.models)
+      .map((m) => ({
+        id: m.value,
+        ...(typeof m.displayName === "string" ? { label: m.displayName } : {}),
+        ...(typeof m.resolvedModel === "string" && m.resolvedModel !== m.value ? { resolved: m.resolvedModel } : {}),
+        ...(m.overflow === true ? { overflow: true } : {}),
+      }));
+  }
+  return [];
 }
 
 /** Each CLI by its command: any of them may be in the home's own install folders (`~/.local/bin`…) only. */
@@ -1029,7 +1120,12 @@ export function cachedExecutors(
     return value;
   }) as ExecutorsCache;
   get.ready = () => (known ? Promise.resolve(get()) : look());
-  get.fresh = look;
+  // A look already running may have missed a CLI that just arrived. Requests made during that look
+  // share the next one, which starts after the last copy was picked.
+  get.fresh = async () => {
+    if (running) await running;
+    return look();
+  };
   Object.defineProperty(get, "known", { get: () => known });
   return get;
 }

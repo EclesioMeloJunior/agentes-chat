@@ -73,6 +73,9 @@ test("the routine ones share one button, sent as routine only with the card for 
   ask(state, "ap-a", "Metas do trimestre", true);
   ask(state, "ap-b", "Riscos do trimestre, com um nome comprido de verdade para ver a linha quebrar", true);
   ask(state, "ap-c", "Time de vendas", true);
+  const why = "Vou registrar as metas no espaço compartilhado com vendas.";
+  const mergeWhy = "Vou incorporar a correção no projeto depois dos testes.";
+  for (const a of state.approvals) a.why = a.id === "ap-merge" ? mergeWhy : why;
   await go(withDigest(state, ["ap-a", "ap-merge", "ap-b", "ap-c"]));
 
   // One summary: its first line counts what waits and how it splits.
@@ -89,6 +92,8 @@ test("the routine ones share one button, sent as routine only with the card for 
   expect(rows[0]?.querySelector("b")?.textContent).toEndWith(" × 3");
   expect(group.textContent).toContain("Metas do trimestre");
   expect(group.textContent).toContain("Time de vendas");
+  expect(group.querySelector(".rq__why--whole")?.textContent).toBe(why);
+  expect(card().textContent).toContain(mergeWhy);
   // What routine means, behind the ⓘ.
   expect(within(group).getByRole("button", { name: "Sobre 3 pedidos de rotina" })).toBeTruthy();
   // The merge is not in the group: it stands under it with its own button.
@@ -162,7 +167,7 @@ test("one agent's routine group has Mudar quando perguntar, which saves that age
   await go(withDigest(state, ["ap-a", "ap-b"]));
   const group = within(card()).getByRole("group", { name: "2 pedidos de rotina" });
   await pickMore(group, "Mudar quando perguntar");
-  const dialog = screen().getByRole("dialog", { name: "Aprovações" });
+  const dialog = screen().getByRole("dialog", { name: /^Aprovações/ });
   await click(within(dialog).getByRole("radio", { name: /Nunca perguntar/ }));
   expect(state.calls.find((c) => c.method === "agents.update")?.args).toEqual([
     ORG_ID,

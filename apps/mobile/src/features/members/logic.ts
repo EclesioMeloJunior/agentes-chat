@@ -49,21 +49,20 @@ export function whenWords(t: TFunction, locale: string, iso: string, now = new D
 
 /**
  * A request to join's chips, as on the web: "Not verified" only where nobody proved the address (a server without
- * email, or a request typed before codes), then when it was asked. A server from before codes sends only
- * `confirmed`, which meant the same there. A member's suggestion says who made it instead: nobody at that address
+ * email, or a request typed before codes), then when it was asked. A member's suggestion says who made it instead: nobody at that address
  * asked, and approving it sends the email invitation, so its address has nothing to prove here (ADR 0090 §7). An
  * outside collaborator's request says who they work for (ADR 0191).
  */
 export function requestChips(
   t: TFunction,
   locale: string,
-  r: Pick<JoinRequest, "createdAt" | "verified" | "confirmed" | "suggestedBy" | "outsideOf">,
+  r: Pick<JoinRequest, "createdAt" | "verified" | "suggestedBy" | "outsideOf">,
   now = new Date(),
 ): { unverified: string | null; asked: string } {
   const by = r.suggestedBy ?? null;
   const when = whenWords(t, locale, r.createdAt, now);
   return {
-    unverified: by || (r.verified ?? r.confirmed) ? null : t("members.requests.unverified"),
+    unverified: by || r.verified ? null : t("members.requests.unverified"),
     asked: r.outsideOf
       ? t("members.requests.outside", { outsideOf: r.outsideOf, when })
       : by
@@ -76,7 +75,7 @@ export function requestChips(
 export function waitingLine(
   t: TFunction,
   locale: string,
-  r: Pick<JoinRequest, "email" | "createdAt" | "verified" | "confirmed" | "suggestedBy" | "outsideOf">,
+  r: Pick<JoinRequest, "email" | "createdAt" | "verified" | "suggestedBy" | "outsideOf">,
   now = new Date(),
 ) {
   const when = whenWords(t, locale, r.createdAt, now);
@@ -125,21 +124,23 @@ export function roleLine(
   return names.length > 0 ? names.join(" · ") : undefined;
 }
 
-/** A person's line on Membros: their @handle, their roles ("Membro" with none), then when they were last here. */
+/**
+ * A person's line on Membros: their roles ("Membro" with none), then when they were last here. Their @handle is their
+ * card's, two facts are enough under a name.
+ */
 export function memberLine(
   t: TFunction,
   locale: string,
-  person: Pick<Person, "role" | "roleIds" | "online" | "lastSeenAt" | "joinedAt"> & { handle?: string },
+  person: Pick<Person, "role" | "roleIds" | "online" | "lastSeenAt" | "joinedAt">,
   roles: readonly OrgRole[],
   now = new Date(),
 ) {
-  const handle = person.handle ? `@${person.handle} · ` : "";
   const seen = person.online
     ? t("members.activeNow")
     : person.lastSeenAt
       ? t("members.seen", { when: relativeTime(t, locale, person.lastSeenAt, now) })
       : t("members.joined", { when: formatShortDate(locale, person.joinedAt) });
-  return `${handle}${roleLine(t, person, roles) ?? t("roles.member")} · ${lowerFirst(seen, locale)}`;
+  return `${roleLine(t, person, roles) ?? t("roles.member")} · ${lowerFirst(seen, locale)}`;
 }
 
 /** An outside collaborator's line on Membros (ADR 0191): "Outside · Northwind"; null for anyone else. */

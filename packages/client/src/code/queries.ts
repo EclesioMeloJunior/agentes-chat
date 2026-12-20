@@ -19,6 +19,17 @@ export const codeKeys = {
   files: (orgId: string, sessionId: string) => ["org", orgId, "code", "one", sessionId, "files"] as const,
   file: (orgId: string, sessionId: string, path: string) =>
     ["org", orgId, "code", "one", sessionId, "file", path] as const,
+  /** A session's card in the conversation it was opened from (ADR 0215 §19): `code_session.updated` reads it again. */
+  link: (orgId: string, sessionId: string, messageId: string) =>
+    ["org", orgId, "code", "one", sessionId, "link", messageId] as const,
+  /**
+   * A session's terminals, read from its computer (ADR 0215 §4): outside the session's own keys, which
+   * `code_session.updated` reads again, so a change to the session never asks its computer. Still under the org's
+   * keys: the list is this person's (`mine`, `keep`), and another person signing in on this device resets those.
+   */
+  terminals: (orgId: string, sessionId: string) => ["org", orgId, "code", "terminals", sessionId] as const,
+  /** The commands its agent ran (ADR 0215 §4): read again as each of its runs ends, not with the session's row. */
+  commands: (orgId: string, sessionId: string) => ["org", orgId, "code", "commands", sessionId] as const,
 };
 
 type QC = ReturnType<typeof useQueryClient>;
@@ -133,32 +144,11 @@ export const useSaveCodeFile = (orgId: string, sessionId: string) => {
   });
 };
 
-export const useCodeGit = (orgId: string, sessionId: string, enabled: boolean) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: codeKeys.git(orgId, sessionId),
-    queryFn: () => api.code.git(orgId, sessionId),
-    enabled,
-    refetchInterval: 15_000,
-    retry: false,
-    meta: { quiet: true },
-  });
-};
-
 export const useCreateCodeSession = (orgId: string) => {
   const api = useApi();
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: CreateCodeSessionInput) => api.code.create(orgId, input),
-    onSuccess: (session) => cacheCodeSession(qc, orgId, session),
-  });
-};
-
-export const useRenameCodeSession = (orgId: string, sessionId: string) => {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (title: string) => api.code.rename(orgId, sessionId, title),
     onSuccess: (session) => cacheCodeSession(qc, orgId, session),
   });
 };
@@ -178,6 +168,125 @@ export const useCloseCodeSession = (orgId: string) => {
   return useMutation({
     mutationFn: (sessionId: string) => api.code.close(orgId, sessionId),
     onSuccess: () => void qc.invalidateQueries({ queryKey: codeKeys.all(orgId) }),
+  });
+};
+
+/** Adds a phone to the session (ADR 0215 §18): the session comes back showing it. */
+export const useAddCodeSessionDevice = (orgId: string, sessionId: string) => {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (phoneId: string) => api.code.addDevice(orgId, sessionId, phoneId),
+    onSuccess: (session) => cacheCodeSession(qc, orgId, session),
+  });
+};
+
+/** Takes a phone out of the session (ADR 0215 §18): the session comes back without it. */
+export const useRemoveCodeSessionDevice = (orgId: string, sessionId: string) => {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (phoneId: string) => api.code.removeDevice(orgId, sessionId, phoneId),
+    onSuccess: (session) => cacheCodeSession(qc, orgId, session),
+  });
+};
+
+/**
+ * A session's terminals and the caps they count against (ADR 0215 §4), asked of its computer each time they are shown
+ * (`enabled`): never fresh, since terminals open and end on the computer without a word to the app.
+ */
+export const useCodeTerminals = (orgId: string, sessionId: string, enabled: boolean) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: codeKeys.terminals(orgId, sessionId),
+    queryFn: () => api.code.terminals(orgId, sessionId),
+    enabled,
+    staleTime: 0,
+    retry: false,
+  });
+};
+
+/**
+ * Closes one of the session's terminals (ADR 0215 §4). Its list is read again whatever the answer (one already gone
+ * leaves it too), and the close stays pending until it is.
+ */
+export const useEndCodeTerminal = (orgId: string, sessionId: string) => {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (terminalId: string) => api.code.endTerminal(orgId, sessionId, terminalId),
+    onSettled: () => qc.invalidateQueries({ queryKey: codeKeys.terminals(orgId, sessionId) }),
+  });
+};
+
+/**
+ * New tab › Conversation (ADR 0215 §16): another conversation in the session, its root and its number. It resolves
+ * once the session was read again, so its conversations already hold the new one.
+ */
+export const useNewCodeConversation = (orgId: string, sessionId: string) => {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.code.newConversation(orgId, sessionId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: codeKeys.one(orgId, sessionId), exact: true }),
+  });
+};
+
+/**
+ * The commands the session's agent ran lately (ADR 0215 §4, the overview's Commands), oldest first. `version` changes
+ * as its runs end (the caller counts them), which reads it again; the running ones are the chat's live events.
+ */
+export const useCodeCommands = (orgId: string, sessionId: string, enabled = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: codeKeys.commands(orgId, sessionId),
+    queryFn: () => api.code.commands(orgId, sessionId),
+    enabled,
+    staleTime: 30_000,
+    meta: { quiet: true },
+  });
+};
+
+/**
+ * A conversation's name, closing it or opening it again (ADR 0215 §16). Each resolves once the session was read again,
+ * so its tabs already show the change.
+ */
+export const useCodeConversationActions = (orgId: string, sessionId: string) => {
+  const api = useApi();
+  const qc = useQueryClient();
+  const reread = () => qc.invalidateQueries({ queryKey: codeKeys.one(orgId, sessionId), exact: true });
+  return {
+    rename: useMutation({
+      mutationFn: ({ rootId, title }: { rootId: string; title: string }) =>
+        api.code.renameConversation(orgId, sessionId, rootId, title),
+      onSuccess: reread,
+    }),
+    close: useMutation({
+      mutationFn: ({ rootId, stop }: { rootId: string; stop?: boolean }) =>
+        api.code.closeConversation(orgId, sessionId, rootId, stop),
+      onSuccess: reread,
+    }),
+    reopen: useMutation({
+      mutationFn: (rootId: string) => api.code.reopenConversation(orgId, sessionId, rootId),
+      onSuccess: reread,
+    }),
+  };
+};
+
+/**
+ * A session's card in the conversation it was opened from (ADR 0215 §19), by its milestone notice there (`messageId`):
+ * its state, pull request and change, for whoever reads that conversation. Never polled: the session's people get
+ * `code_session.updated`, and anyone else reads it again when the page comes back into focus, once it is stale.
+ */
+export const useCodeSessionLink = (orgId: string, sessionId: string, messageId: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: codeKeys.link(orgId, sessionId, messageId),
+    queryFn: () => api.code.link(orgId, messageId),
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+    meta: { quiet: true },
   });
 };
 
@@ -203,28 +312,6 @@ export interface CodeSuggestionDecision {
   /** Who decides (the viewer): the card says it at once. */
   userId: string;
 }
-
-/** "Abrir sessão": the card says it is opening at once; the session comes back (the apps open it). */
-export const useOpenCodeSuggestion = (orgId: string) => {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (d: CodeSuggestionDecision) => api.code.openSuggestion(orgId, d.messageId),
-    onMutate: (d) =>
-      cacheCodeSuggestion(qc, orgId, d.channelId, d.messageId, { ...d.suggestion, status: "opening", by: d.userId }),
-    onSuccess: (session, d) => {
-      cacheCodeSession(qc, orgId, session);
-      cacheCodeSuggestion(qc, orgId, d.channelId, d.messageId, {
-        ...d.suggestion,
-        status: "opened",
-        sessionId: session.id,
-        by: d.userId,
-        at: new Date().toISOString(),
-      });
-    },
-    onError: (_error, d) => cacheCodeSuggestion(qc, orgId, d.channelId, d.messageId, d.suggestion),
-  });
-};
 
 /** "Fazer aqui": the card says it at once; the agent goes on in the conversation. */
 export const useKeepCodeSuggestionHere = (orgId: string) => {

@@ -198,7 +198,13 @@ test("headless as before: its own window size, none of the headed flags", () => 
 const NO_SAVED_LOGINS = {
   credentials_enable_service: false,
   credentials_enable_autosignin: false,
-  profile: { password_manager_enabled: false, password_manager_leak_detection: false },
+  // A clean last exit, so a Chrome the runner had to stop never asks to restore its pages.
+  profile: {
+    password_manager_enabled: false,
+    password_manager_leak_detection: false,
+    exit_type: "Normal",
+    exited_cleanly: true,
+  },
   autofill: { profile_enabled: false, credit_card_enabled: false },
 };
 
@@ -248,6 +254,7 @@ test("the profile: Chrome's own frame, whenever its window manager came up, no s
   expect(saved.profile).toEqual({
     name: "Person 1",
     exit_type: "Normal",
+    exited_cleanly: true,
     password_manager_enabled: false,
     password_manager_leak_detection: false,
   });
@@ -324,7 +331,7 @@ test.if(posix)(
     const pointers = () => sent.filter((f) => f.type === "desktop.pointer");
     await t.act("open", ["https://shop.example/"], true);
     expect(pointers()).toEqual([
-      { type: "desktop.pointer", agentId: dev.id, x: 200, y: 65, width: 1280, height: 900, act: "type" },
+      { type: "desktop.pointer", agentId: dev.id, x: 200, y: 65, width: 1280, height: 900, act: "open" },
     ]);
     await t.act("back", [], true);
     expect(pointers().at(-1)).toMatchObject({ x: 23, y: 65, act: "click" });

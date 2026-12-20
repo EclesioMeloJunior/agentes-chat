@@ -15,7 +15,7 @@ import type {
   VaultSourceInfo,
   VaultUse,
 } from "@agenteschat/client";
-import { joinNames, namesText, relativeTime } from "@agenteschat/client/lib/format";
+import { joinNames, keepWhole, namesText, relativeTime } from "@agenteschat/client/lib/format";
 import { isReservedKeyName, VAULT_KEY_NAME } from "@agenteschat/client/lib/vault";
 import type { TFunction } from "i18next";
 import type { IconName } from "@/ui";
@@ -286,7 +286,7 @@ export const emptyForm = (kind: VaultItemKind): VaultForm => ({
   kind,
   title: "",
   website: "",
-  match: "exact",
+  match: "site",
   username: "",
   secret: "",
   keyName: "",
@@ -493,13 +493,15 @@ export function connectionState(c: Pick<VaultConnection, "status" | "errorCode">
 
 /** "Reads Agents · read-only · 12 items · synced 2 min ago" (read-only: its credential can't save new logins). */
 export function connectionLine(t: TFunction, locale: string, c: VaultConnection, now = new Date()): string {
+  // Each fact whole, so a narrow row breaks the line only after a "·", never before "ago".
   return [
     c.label ? t("mobile.vault.connection.reads", { label: c.label }) : null,
     c.readOnly ? t("mobile.vault.connection.noWrites") : null,
     t("mobile.vault.connection.items", { count: c.itemCount }),
     c.syncedAt ? t("mobile.vault.connection.synced", { when: relativeTime(t, locale, c.syncedAt, now) }) : null,
   ]
-    .filter(Boolean)
+    .filter((fact): fact is string => Boolean(fact))
+    .map(keepWhole)
     .join(" · ");
 }
 

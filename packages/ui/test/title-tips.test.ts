@@ -275,15 +275,122 @@ describe("what carries a tip", () => {
   });
 
   test("a button's words cut short by its place are said whole; whole ones say nothing", async () => {
-    const cut = (scroll: number) => {
-      const button = page('<button><span class="ac-btn__label">Usar Conta compartilhada do time · Max</span></button>');
-      const label = button.firstElementChild as HTMLElement;
+    const cut = (scroll: number, words = "ac-btn__label") => {
+      const button = page(
+        `<button>${ICON}<span class="${words}">Usar Conta compartilhada do time · Max</span></button>`,
+      );
+      const label = button.lastElementChild as HTMLElement;
       Object.defineProperty(label, "scrollWidth", { configurable: true, value: scroll });
       Object.defineProperty(label, "clientWidth", { configurable: true, value: 120 });
       return button;
     };
     expect(await shows(cut(240))).toBe("Usar Conta compartilhada do time · Max");
     expect(await shows(cut(120))).toBeNull();
+    // A filter's chip ("Responsável: …") too.
+    expect(await shows(cut(240, "ac-filter__text"))).toBe("Usar Conta compartilhada do time · Max");
+    expect(await shows(cut(120, "ac-filter__text"))).toBeNull();
+  });
+
+  test("a list row says only the words it cuts, whole, once; a titled one says them before what its title adds", async () => {
+    const row = (title: string | null, cut: { name?: boolean; line?: boolean }) => {
+      const a = page(
+        `<a href="/x"${title === null ? "" : ` title="${title}"`}><span data-tip-whole="Ada · Suporte"><span data-tip-whole>Ada</span><span>Suporte</span></span><span data-tip-whole>Sem limite no plano · volta às 10:00</span></a>`,
+      );
+      const [who, name, line] = a.querySelectorAll<HTMLElement>("[data-tip-whole]");
+      const size = (el: HTMLElement | undefined, over: boolean) => {
+        if (!el) return;
+        Object.defineProperty(el, "scrollWidth", { configurable: true, value: over ? 240 : 120 });
+        Object.defineProperty(el, "clientWidth", { configurable: true, value: 120 });
+      };
+      // A name cut short also wraps its role out of sight: the two say it.
+      size(who, false);
+      if (who && cut.name) Object.defineProperty(who, "scrollHeight", { configurable: true, value: 40 });
+      size(name, Boolean(cut.name));
+      size(line, Boolean(cut.line));
+      return a;
+    };
+    expect(await shows(row(null, {}))).toBeNull();
+    expect(await shows(row(null, { line: true }))).toBe("Sem limite no plano · volta às 10:00");
+    expect(await shows(row(null, { name: true }))).toBe("Ada · Suporte");
+    // The rail: its name clipped for screen readers, then where it works.
+    expect(await shows(row("Trabalhando em #vendas", { name: true }))).toBe("Ada · Suporte · Trabalhando em #vendas");
+    expect(await shows(row("Trabalhando em #vendas", {}))).toBe("Trabalhando em #vendas");
+  });
+
+  test("words taller than their line only by a glyph's overhang are whole; a line hidden below them is cut", async () => {
+    const header = (taller: number) => {
+      const button = page(
+        `<button aria-label="Menu do workspace">${ICON}<span data-tip-whole style="line-height: 18px; font-size: 15.5px">Logística</span></button>`,
+      );
+      const name = button.lastElementChild as HTMLElement;
+      Object.defineProperty(name, "clientHeight", { configurable: true, value: 18 });
+      Object.defineProperty(name, "scrollHeight", { configurable: true, value: 18 + taller });
+      return button;
+    };
+    // The "g" of a 15.5px name past its 18px line: the header never repeats in a tip the name it shows.
+    expect(await shows(header(3))).toBeNull();
+    expect(await shows(header(18))).toBe("Logística");
+  });
+
+  test("a titled row's cut words are the tip's alone: its title is given back as written, a new one keeps them", async () => {
+    const a = page(
+      '<a href="/x" title="Trabalhando em #vendas"><span data-tip-whole>Ada</span><span data-tip-whole>Bia mandou uma linha longa</span></a>',
+    );
+    const line = a.querySelectorAll<HTMLElement>("[data-tip-whole]")[1] as HTMLElement;
+    const cut = (on: boolean) => {
+      Object.defineProperty(line, "scrollWidth", { configurable: true, value: on ? 240 : 120 });
+      Object.defineProperty(line, "clientWidth", { configurable: true, value: 120 });
+    };
+    cut(true);
+    expect(await shows(a)).toBe("Bia mandou uma linha longa · Trabalhando em #vendas");
+    expect(a.getAttribute("title")).toBe("Trabalhando em #vendas");
+    // A new last line that fits: the title alone, never the old line.
+    line.textContent = "Oi";
+    cut(false);
+    expect(await shows(a)).toBe("Trabalhando em #vendas");
+    // The page writes a new title while it shows (minutes that tick): the cut words stay before it.
+    line.textContent = "Caio mandou outra linha longa";
+    cut(true);
+    await over(a);
+    await tick(TITLE_TIP_OPEN_MS);
+    await step(() => a.setAttribute("title", "Trabalhando em #suporte"));
+    await tick(0);
+    expect(tip()?.textContent).toBe("Caio mandou outra linha longa · Trabalhando em #suporte");
+    await out(a);
+    expect(a.getAttribute("title")).toBe("Trabalhando em #suporte");
+  });
+
+  test("a filter's and a token's words cut short are said whole, unless the token has a tip of its own", async () => {
+    const cut = (html: string) => {
+      const el = page(html);
+      const label = el.firstElementChild as HTMLElement;
+      Object.defineProperty(label, "scrollWidth", { configurable: true, value: 240 });
+      Object.defineProperty(label, "clientWidth", { configurable: true, value: 120 });
+      return el;
+    };
+    const filter =
+      '<button aria-pressed="true"><span class="ac-filtertoggle__text">Precisa de uma decisão</span></button>';
+    expect(await shows(cut(filter))).toBe("Precisa de uma decisão");
+    const token = '<span class="ac-token"><span class="ac-token__label">bento@example.com</span></span>';
+    expect(await shows(cut(token))).toBe("bento@example.com");
+    expect(await shows(cut(token.replace('"ac-token"', '"ac-token" data-no-tip=""')))).toBeNull();
+  });
+
+  test("a closed select's chosen value cut short is said whole, its name without the face beside it", async () => {
+    const select = (scroll: number, expanded = false) => {
+      const trigger = page(
+        `<button role="combobox" aria-expanded="${expanded}"><span class="ac-select__value"><span>` +
+          '<span class="ac-select__lead"><span class="ac-avatar">A</span></span>' +
+          '<span class="ac-select__text">Ada, a support agent with a very long name</span></span></span></button>',
+      );
+      const text = trigger.querySelector(".ac-select__text") as HTMLElement;
+      Object.defineProperty(text, "scrollWidth", { configurable: true, value: scroll });
+      Object.defineProperty(text, "clientWidth", { configurable: true, value: 120 });
+      return trigger;
+    };
+    expect(await shows(select(240))).toBe("Ada, a support agent with a very long name");
+    expect(await shows(select(120))).toBeNull();
+    expect(await shows(select(240, true))).toBeNull();
   });
 
   test("a label's tip inside a titled row: the row's title stays closed in the browser meanwhile", async () => {

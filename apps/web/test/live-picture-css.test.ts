@@ -13,9 +13,10 @@ const value = (selector: string, property: string) =>
 const px = (v: string | undefined) => Number.parseFloat(v ?? "NaN");
 
 test("the live picture in the card is concentric with it: the card's radius less the stage's padding", () => {
-  const inner = px(value(".brw-ac", "border-radius")) - px(value(".brw-ac__stage", "padding"));
-  expect(px(value(".brw-ac__page", "border-radius"))).toBe(inner);
-  expect(px(value(".dsk-screen", "border-radius"))).toBe(inner);
+  // The card's corners are the message cards' (`.ac-msgcard`, `--msg-card-r`): the picture's, those less the padding.
+  const inner = `calc(var(--msg-card-r) - ${value(".brw-ac__stage", "padding")})`.replace(/\s+/g, "");
+  expect(value(".brw-ac__page", "border-radius")?.replace(/\s+/g, "")).toBe(inner);
+  expect(value(".dsk-screen", "border-radius")?.replace(/\s+/g, "")).toBe(inner);
   // The computer window's page and screen stand on its stage with no card round them: their own radius stays.
   expect(px(value(".cmp-body .brw-ac__page", "border-radius"))).toBe(10);
   expect(px(value(".cmp-body .dsk-screen", "border-radius"))).toBe(10);

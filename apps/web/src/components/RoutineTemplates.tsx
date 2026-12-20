@@ -8,9 +8,9 @@ import {
 } from "@agenteschat/client/lib/routine-templates";
 import { Field, Icon, type IconName, SearchSelect, type SelectOption } from "@agenteschat/ui";
 import { matchesWords } from "@agenteschat/ui/search";
-import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { AppStoreLink } from "@/components/app-store-context";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
 import { useOrg } from "@/components/org-context";
 
@@ -75,6 +75,8 @@ export function RoutineTemplateSelect({
     connections.data &&
     servers.data &&
     noAppWorks(chosen.apps, connectedItems(connections.data, servers.data, catalog ?? []));
+  // One app it needs: the store opens on that app's page; any of several: on its front.
+  const only = chosen?.apps.length === 1 ? chosen.apps[0] : undefined;
   return (
     <Field label={t("routines.presets.title")} id="nr-template">
       <SearchSelect<string, Row>
@@ -103,13 +105,9 @@ export function RoutineTemplateSelect({
             {missing && (
               <span className="routine-needs__connect">
                 {t("routines.presets.connectFirst")}{" "}
-                <Link
-                  className="ac-link"
-                  to="/org/$orgId/settings/$section"
-                  params={{ orgId: org.id, section: "connectors" }}
-                >
+                <AppStoreLink className="ac-link" {...(only ? { app: only.id } : {})}>
                   {t("mail.routine.openConnectors")}
-                </Link>
+                </AppStoreLink>
               </span>
             )}
           </span>

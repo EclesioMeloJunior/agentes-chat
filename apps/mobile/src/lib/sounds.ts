@@ -1,10 +1,29 @@
-import { type SoundName, setSoundPlayer } from "@agenteschat/client/lib/sounds";
-import { DEFAULT_SOUND_STYLE, isSoundStyle, renderSound, SOUNDS, type SoundStyle, wavBytes } from "@agenteschat/ui/sfx";
+import {
+  DEFAULT_SOUND_VOLUME,
+  isSoundVolume,
+  SOUND_GROUP_SAMPLE,
+  SOUND_VOLUME_GAIN,
+  type SoundGroup,
+  type SoundName,
+  type SoundVolume,
+  setSoundPlayer,
+  soundGroupOf,
+  soundsOffOf,
+} from "@agenteschat/client/lib/sounds";
+import {
+  DEFAULT_SOUND_STYLE,
+  isSoundStyle,
+  renderSound,
+  SOUNDS,
+  type SoundStyle,
+  wavBytes,
+  withLeadIn,
+} from "@agenteschat/ui/sfx";
 import { type AudioPlayer, createAudioPlayer } from "expo-audio";
 import { File, Paths } from "expo-file-system";
 import { useEffect, useSyncExternalStore } from "react";
 import { afterLaunch } from "./after-launch";
-import { appAudio } from "./audio-mode";
+import { appAudio, inCall } from "./audio-mode";
 import { readValueSync, STORED, writeValue } from "./storage";
 import { playSystemSound, systemSounds } from "./voice-session";
 
@@ -16,7 +35,12 @@ import { playSystemSound, systemSounds } from "./voice-session";
 export type SoundChoice = SoundStyle | "off";
 
 /** Bump when the synth changes: new files instead of the old sounds. */
-const VERSION = 1;
+const VERSION = 2;
+/**
+ * Silence before each sound in its file. Playing after a quiet spell, the phone turns its audio session and output
+ * back on as the sound starts (longer on Bluetooth) and drops what plays meanwhile: that is silence, not the attack.
+ */
+const LEAD_IN_S = 0.04;
 const VOLUME = 0.45;
 const REPEAT_MS = 150;
 
@@ -25,6 +49,18 @@ const read = (): SoundChoice => {
   return saved === "off" || isSoundStyle(saved) ? saved : DEFAULT_SOUND_STYLE;
 };
 let choice: SoundChoice = read();
+
+/** How loud, and the kinds turned off: one object, the same until it changes (`useSyncExternalStore`). */
+export interface SoundPrefs {
+  volume: SoundVolume;
+  off: readonly SoundGroup[];
+}
+const savedVolume = readValueSync(STORED.soundVolume);
+let prefs: SoundPrefs = {
+  volume: isSoundVolume(savedVolume) ? savedVolume : DEFAULT_SOUND_VOLUME,
+  off: soundsOffOf(readValueSync(STORED.soundsOff)),
+};
+const volumeNow = () => VOLUME * SOUND_VOLUME_GAIN[prefs.volume];
 const listeners = new Set<() => void>();
 const subscribe = (cb: () => void) => {
   listeners.add(cb);
@@ -33,6 +69,26 @@ const subscribe = (cb: () => void) => {
 const current = () => choice;
 
 export const useSoundChoice = () => useSyncExternalStore(subscribe, current, current);
+const currentPrefs = () => prefs;
+export const useSoundPrefs = () => useSyncExternalStore(subscribe, currentPrefs, currentPrefs);
+
+/** Saves how loud the sounds play and lets the person hear it. */
+export function setSoundVolume(volume: SoundVolume) {
+  prefs = { ...prefs, volume };
+  void writeValue(STORED.soundVolume, volume);
+  for (const player of players.values()) player.volume = volumeNow();
+  for (const cb of listeners) cb();
+  play("mention");
+}
+
+/** Turns a kind of sound on or off on this phone; turned on, it plays once. */
+export function setSoundGroupOn(group: SoundGroup, on: boolean) {
+  const off = prefs.off.filter((g) => g !== group);
+  prefs = { ...prefs, off: on ? off : [...off, group] };
+  void writeValue(STORED.soundsOff, prefs.off.join(","));
+  for (const cb of listeners) cb();
+  if (on) play(SOUND_GROUP_SAMPLE[group]);
+}
 
 /** Saves the choice and lets the person hear the new style. */
 export function setSoundChoice(next: SoundChoice) {
@@ -57,7 +113,7 @@ const AS_SYSTEM: ReadonlySet<SoundName> = new Set(["record"]);
 function fileFor(style: SoundStyle, name: SoundName, system = false) {
   const file = new File(Paths.cache, `sound-${VERSION}-${style}-${name}${system ? "-system" : ""}.wav`);
   if (!file.exists) {
-    const samples = renderSound(style, name);
+    const samples = withLeadIn(renderSound(style, name), LEAD_IN_S);
     file.write(wavBytes(system ? samples.map((v) => v * VOLUME) : samples));
   }
   return file;
@@ -69,12 +125,18 @@ const filesOf = (style: SoundStyle, name: SoundName) => {
   if (systemSounds && AS_SYSTEM.has(name)) fileFor(style, name, true);
 };
 
+/**
+ * In a call the audio session is the call's: a player that lets the session go once its sound ends (the default on
+ * iOS) would stop the call's microphone and speaker with the call's first sound, both ways at once. During a call
+ * the sounds play on players that keep it.
+ */
 function playerFor(style: SoundStyle, name: SoundName) {
-  const key = `${style}/${name}`;
+  const calling = inCall();
+  const key = `${style}/${name}${calling ? "/call" : ""}`;
   let player = players.get(key);
   if (!player) {
-    player = createAudioPlayer({ uri: fileFor(style, name).uri });
-    player.volume = VOLUME;
+    player = createAudioPlayer({ uri: fileFor(style, name).uri }, { keepAudioSessionActive: calling });
+    player.volume = volumeNow();
     players.set(key, player);
   }
   return player;
@@ -91,7 +153,7 @@ const audioSession = () => {
 };
 
 function play(name: SoundName) {
-  if (choice === "off") return;
+  if (choice === "off" || prefs.off.includes(soundGroupOf(name))) return;
   const now = Date.now();
   if (now - (lastPlayed.get(name) ?? 0) < REPEAT_MS) return;
   lastPlayed.set(name, now);

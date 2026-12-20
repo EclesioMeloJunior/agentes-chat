@@ -13,12 +13,9 @@ type Kind = (typeof KINDS)[number] | "other";
 const kindOf = (m: ComputerMaintenance): Kind =>
   (KINDS as readonly string[]).includes(m.kind) ? (m.kind as Kind) : "other";
 
-/** A server from before `maintenance` says only `moving`: a move, nothing more known. */
-export const LEGACY_MOVE: ComputerMaintenance = { kind: "moving", since: "", eta: null, detail: null, away: true };
-
-/** What a machine, a device, an outage or a line says is done to it: `maintenance`, or a bare `moving` from before it. */
-export const maintenanceOf = (x: { maintenance?: ComputerMaintenance | null; moving?: boolean } | null | undefined) =>
-  x?.maintenance ?? (x?.moving ? LEGACY_MOVE : null);
+/** What a machine, a device, an outage or a line says is done to it. */
+export const maintenanceOf = (x: { maintenance?: ComputerMaintenance | null } | null | undefined) =>
+  x?.maintenance ?? null;
 
 /** `t` for a key built from a code: the keys exist, the type can't list them. */
 const say = (t: TFunction, key: string, options?: Record<string, unknown>) =>

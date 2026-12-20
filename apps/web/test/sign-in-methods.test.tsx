@@ -84,6 +84,6 @@ test("“This wasn't me” from the GitHub email: only its button unlinks, signe
   await settle();
   expect(state.calls.filter((c) => c.method === "githubApp.undoLink").map((c) => c.args)).toEqual([["tok-gh"]]);
   expect(screen().getByRole("heading", { name: "@ana-gh desvinculada" })).toBeTruthy();
-  expect(document.body.textContent).toContain("Todas as sessões da sua conta foram encerradas");
+  expect(document.body.textContent).toContain("Todas as sessões foram encerradas");
   expect(screen().getByRole("link", { name: "Entrar" })).toBeTruthy();
 });

@@ -1,7 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { cx } from "../cx";
-import { drawSprite, redrawSkies, type SkyOptions, startSky } from "../sky/engine";
-import { glowTones, pixelOf, spriteTone } from "../sky/tones";
+import { drawSprite, redrawSky, type SkyOptions, startSky } from "../sky/engine";
+import { glowTones, pixelOf, softTones, spriteTone } from "../sky/tones";
 import type { AgentColor } from "./AgentLook";
 
 /**
@@ -10,16 +10,27 @@ import type { AgentColor } from "./AgentLook";
  * frame, so changing them (a color, how many agents work) needs no restart.
  * Decorative: a presentation canvas with nothing to read.
  */
-export function PixelSky({ options, className }: { options: SkyOptions; className?: string }) {
+export function PixelSky({ options, className }: { options: SkyOptions | (() => SkyOptions); className?: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const opts = useRef(options);
   opts.current = options;
+  const mounted = useRef(false);
   useEffect(() => {
     const canvas = ref.current;
-    return canvas ? startSky(canvas, () => opts.current) : undefined;
+    mounted.current = true;
+    const stop = canvas
+      ? startSky(canvas, () => (typeof opts.current === "function" ? opts.current() : opts.current))
+      : undefined;
+    return () => {
+      mounted.current = false;
+      stop?.();
+    };
   }, []);
-  // With reduced motion a sky only redraws when asked: new options are a reason.
-  useEffect(() => redrawSkies());
+  // With reduced motion or a still sky, only this sky redraws when its options change (never every sky in the window).
+  // biome-ignore lint/correctness/useExhaustiveDependencies: options is read through opts.current on the next frame
+  useEffect(() => {
+    if (mounted.current) redrawSky(ref.current);
+  }, [options]);
   return <canvas ref={ref} className={cx("ac-sky", className)} />;
 }
 
@@ -42,6 +53,37 @@ export function SkyGlow({
       <PixelSky options={glowOptions(color, surface, bare)} />
     </span>
   );
+}
+
+/**
+ * A calm horizon in soft tones, no sprites, rising from the surface: under a dialog that is a place of its own
+ * (`Dialog`'s `backdrop`, a computer's settings). Fills its parent.
+ */
+export function CalmHorizon({ surface = "--bg" }: { surface?: string }) {
+  const options = useMemo(() => calmHorizonOptions(surface), [surface]);
+  return <PixelSky options={options} />;
+}
+
+export function calmHorizonOptions(surface = "--bg"): SkyOptions {
+  return {
+    pixel: 4,
+    surface,
+    palette: (bg) => softTones("sky", bg),
+    body: spriteTone("sky"),
+    near: 0,
+    ceil: 0.3,
+    light: 0.04,
+    sprites: 0,
+    base: (u, v, t) => {
+      const s = Math.max(0, (v - 0.1) / 0.9);
+      const e = s * s * (3 - 2 * s);
+      return 0.32 * e + 0.04 * Math.sin(u * 5 + t * 0.6) * e;
+    },
+    blobs: (t) => [
+      [0.3 + 0.2 * Math.sin(t * 0.2), 0.95, 0.05, 0.04],
+      [0.75 + 0.15 * Math.cos(t * 0.17), 0.9, 0.04, 0.04],
+    ],
+  };
 }
 
 const WHITE = pixelOf("#ffffff");

@@ -1,5 +1,5 @@
 import type { ThreadInfo } from "@agenteschat/client";
-import { hasThreadWork, threadTitle } from "@agenteschat/client/lib/threads";
+import { hasThreadWork } from "@agenteschat/client/lib/threads";
 import type { TFunction } from "i18next";
 import { Alert } from "react-native";
 
@@ -15,17 +15,10 @@ export function askThreadWork(
   go: (stop: boolean) => void,
 ) {
   const working = threads.filter(hasThreadWork);
-  const [one] = working;
-  if (!one) return go(false);
-  Alert.alert(
-    working.length === 1
-      ? t("threads.work.titleOne", { title: threadTitle(one) })
-      : t("threads.work.titleMany", { count: working.length }),
-    t(`threads.work.text.${action}`),
-    [
-      { text: t("common.cancel"), style: "cancel" },
-      { text: t(`threads.work.stop.${action}`), style: "destructive", onPress: () => go(true) },
-      { text: t(`threads.work.later.${action}`), onPress: () => go(false) },
-    ],
-  );
+  if (working.length === 0) return go(false);
+  Alert.alert(t("threads.work.titleMany", { count: working.length }), undefined, [
+    { text: t("common.cancel"), style: "cancel" },
+    { text: t(`threads.work.stop.${action}`), style: "destructive", onPress: () => go(true) },
+    { text: t(`threads.work.later.${action}`), onPress: () => go(false) },
+  ]);
 }

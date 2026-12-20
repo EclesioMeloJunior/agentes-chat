@@ -75,7 +75,7 @@ import { SheetTitle } from "../shared/PromptForm";
 import { errorHaptic, goBack, PushedHeader, successHaptic } from "../shared/parts";
 import { SheetHostProvider, useSheet } from "../shared/SheetHost";
 import { overLimit, TextArea } from "../shared/TextArea";
-import { PlanMeter } from "../usage/parts";
+import { PlanMeter, useUsageLink } from "../usage/parts";
 import { openKeyForAll } from "./AgentSetupScreen";
 import { HubList } from "./AiHubScreens";
 import { CliFetchNote } from "./CliFetchNote";
@@ -116,6 +116,7 @@ export function AiAccountsScreen() {
 }
 
 function AiAccounts() {
+  const usageLink = useUsageLink("/usage");
   const { t, i18n } = useTranslation();
   const { orgId, org } = useOrg();
   /** A computer's name in this workspace's words (a personal one's: its person's agents', ADR 0159). */
@@ -189,7 +190,7 @@ function AiAccounts() {
               {n ?? ""}
             </Text>
           ) : (
-            <ProviderLogo id={a.provider ?? a.kind} size="sm" off={off} />
+            <ProviderLogo id={a.provider ?? a.kind} size="row" off={off} />
           )
         }
         leadingSaid={n?.toString()}
@@ -229,7 +230,7 @@ function AiAccounts() {
   const ownRows = own.map((o) => (
     <GroupedRow
       key={o.key}
-      leading={<ProviderLogo id={o.kind} size="sm" />}
+      leading={<ProviderLogo id={o.kind} size="row" />}
       label={ownSignInTitle(t, o)}
       sub={t("aiAccounts.page.ownOn", { computer: o.computer })}
       below={
@@ -245,6 +246,7 @@ function AiAccounts() {
     <View style={[styles.screen, { backgroundColor: c.grouped }]}>
       <PushedHeader
         title={t(isPersonal(org) ? "settings.section.keysPersonal" : "mobile.ai.row")}
+        {...usageLink}
         solid={false}
         grouped
       />
@@ -549,7 +551,7 @@ function OrderSection({
 }
 
 /**
- * AI and apps in a personal workspace (ADR 0159 §3): Connectors and MCPs and Skills at the foot of the AI accounts,
+ * AI and apps in a personal workspace (ADR 0159 §3): Apps and Skills at the foot of the AI accounts,
  * those this person opens, each a row to its own screen as in Settings. Nothing in a team's workspace.
  */
 function PersonalParts() {
@@ -685,9 +687,11 @@ function KeysSection({ locale }: { locale: string }) {
           return (
             <GroupedRow
               key={k.id}
-              leading={<ProviderLogo id={k.provider} size="sm" />}
+              leading={<ProviderLogo id={k.provider} size="row" />}
               label={k.label}
+              labelLines={2}
               sub={[
+                isDefault ? t("settings.default") : null,
                 keyNamedAfterProvider(k) ? null : keySource(k),
                 t("settings.keyEndsIn", { hint: k.keyHint }),
                 t("settings.keyAdded", { when: relativeTime(t, locale, k.createdAt) }),
@@ -695,8 +699,7 @@ function KeysSection({ locale }: { locale: string }) {
               ]
                 .filter(Boolean)
                 .join(" · ")}
-              subLines={2}
-              value={isDefault ? t("settings.default") : undefined}
+              subLines={0}
               more
               onPress={() => actions(k, isDefault)}
             />
@@ -708,8 +711,8 @@ function KeysSection({ locale }: { locale: string }) {
       </GroupedList>
       {held ? (
         <PlanHoldNote org={org} keys inset />
-      ) : credentials.isSuccess ? (
-        <GroupedFooter>{live.length === 0 ? t("settings.noKeys") : t("settings.keysSubtitle")}</GroupedFooter>
+      ) : credentials.isSuccess && live.length === 0 ? (
+        <GroupedFooter>{t("settings.noKeys")}</GroupedFooter>
       ) : null}
     </>
   );

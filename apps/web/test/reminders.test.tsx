@@ -5,7 +5,13 @@ setupDom();
 
 import type { Routine } from "@agenteschat/client";
 import { activityText, toolActivity } from "@agenteschat/client/lib/activity";
-import { isRoutineCall, onceParts, reminderBody, routineReplyOf } from "@agenteschat/client/lib/routines";
+import {
+  browserTimezone,
+  isRoutineCall,
+  onceParts,
+  reminderBody,
+  routineReplyOf,
+} from "@agenteschat/client/lib/routines";
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { createI18n } from "@/i18n";
 import { isDoneOnce } from "@/pages/RoutinesPage";
@@ -86,14 +92,14 @@ describe("Rotinas: reminders and one-offs from the chat", () => {
     await settle(8);
   };
 
-  test("a reminder's row: its bell for a trigger, 'Uma vez · sex, 16/10 às 09:00' (my own zone isn't repeated)", async () => {
+  test("a reminder's row: its bell for a trigger, 'Uma vez · sex, 16/10 às 09:00', its zone named only on a device elsewhere", async () => {
     await open();
     const dm = screen().getByRole("article", { name: "Lembrete: ligar para o fornecedor" });
     // No chip: the trigger's icon is the reminder's bell. Where it goes is in its details.
     expect(dm.querySelector(".ac-chip")).toBeNull();
     expect(dm.querySelector(".routine-row__to > svg")).not.toBeNull();
     expect(dm.textContent).toContain("Uma vez · sex, 16/10 às 09:00");
-    expect(dm.textContent).not.toContain("Brasília");
+    expect(dm.textContent?.includes("(horário\u00a0de\u00a0Brasília)")).toBe(browserTimezone() !== "America/Sao_Paulo");
     expect(dm.textContent).not.toContain("na DM com o Jorge");
     // A plain reminder has nothing to run now.
     expect(within(dm).queryByRole("button", { name: "Rodar agora" })).toBeNull();
@@ -128,7 +134,7 @@ describe("Rotinas: reminders and one-offs from the chat", () => {
 });
 
 describe("reminder messages and activity", () => {
-  test("a plain reminder opens with its head: 'Lembrete', whom it is for, its words without the mention", async () => {
+  test("a plain reminder says so on its name's line: 'Lembrete', whom it is for, its words without the mention", async () => {
     const state = seedState();
     state.messages.push({
       id: "m-rem",
@@ -147,16 +153,15 @@ describe("reminder messages and activity", () => {
       .getAllByRole("article")
       .find((a) => a.textContent?.includes("ligar para o fornecedor")) as HTMLElement;
     expect(row.textContent).toContain("Ada");
-    // Its head, as a routine's: "Lembrete" and whom it is for; it opens the routine behind it, in place. The small
-    // label is for Compacta's one line.
-    const head = row.querySelector(".msg-head") as HTMLElement;
-    expect(head.querySelector(".msg-head__name")?.textContent).toBe("Lembrete");
-    expect(head.querySelector(".msg-head__kind")?.textContent).toBe("Para você");
+    // On its name's line, as a routine is: "Lembrete", opening the routine behind it in place, and whom it is for.
+    // Nothing of it in the words' place.
+    const line = row.querySelector(".ac-msg__author") as HTMLElement;
+    expect([...line.querySelectorAll(".msg-reminder")].map((el) => el.textContent)).toEqual(["Lembrete", "Para você"]);
+    expect(within(line).getByRole("link", { name: "Lembrete" }).getAttribute("href")).toContain("open=r-dm");
+    expect(row.querySelector(".ac-msg__text .msg-reminder")).toBeNull();
     // "For you" says it: no mention's tint behind it, though its words name the viewer.
     expect(row.classList.contains("ac-msg--mentions-me")).toBe(false);
-    expect(within(head).getByRole("link", { name: "Lembrete" }).getAttribute("href")).toContain("open=r-dm");
-    expect(row.querySelector(".msg-reminder")).toBeNull();
-    // Its words lose the mention they open with: the head says whom it is for.
+    // Its words lose the mention they open with: its name's line says whom it is for.
     expect(row.querySelector('.ac-msg__text [class*="ac-mention"]')).toBeNull();
     expect(row.textContent).toContain("ligar para o fornecedor");
     // The server's English prefix gives way to the translated label (older messages said "Lembrete: …").

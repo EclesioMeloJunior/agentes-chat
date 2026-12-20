@@ -1,6 +1,6 @@
 // Runs in the frame where mermaid draws (see mermaid.ts), right after mermaid's own bundle, and alone in the frame that
 // tells whether frames run apart from the page (`mermaidRunsApart`). It answers the page that made the frame and no one
-// else: `{id, source, dark}` in, `{id, svg}` or `{id, error}` out; `{probe: true}` in, `{at}` out.
+// else: `{id, source, dark}` in, `{id, svg}` or `{id, error}` out; `{probe: true}` in, `{from, to}` out.
 {
   const page = parent.parent;
   // The settings a diagram may change for itself (`%%{init}%%`, front matter `config:`): ones that change how it looks,
@@ -19,13 +19,17 @@
   addEventListener("message", async ({ source, data }) => {
     if (source !== page) return;
     if (data?.probe === true) {
-      // When it read the question, 25 ms on (by then a page apart from it is well into its own busy spell). Busy, not
-      // waiting on a timer: an offscreen frame's timers may be held back.
-      const until = Date.now() + 25;
-      while (Date.now() < until) {
-        // Busy.
+      // Busy for 60 ms from when it read the question, then says when: a page apart from it runs its own tasks
+      // meanwhile. Busy, not waiting on a timer: an offscreen frame's timers may be held back. A clock that stands
+      // still (frozen by a test or a screenshot tool) ends it too, after a million reads that saw it unchanged.
+      const from = Date.now();
+      let to = from;
+      for (let still = 0; to - from < 60 && still < 1_000_000; ) {
+        const now = Date.now();
+        still = now === to ? still + 1 : 0;
+        to = now;
       }
-      page.postMessage({ at: Date.now() }, "*");
+      page.postMessage({ from, to }, "*");
       return;
     }
     if (typeof data?.id !== "string" || typeof data.source !== "string") return;

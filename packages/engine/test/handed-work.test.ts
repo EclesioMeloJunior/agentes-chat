@@ -3,31 +3,44 @@ import { asc, eq, schema } from "@agenteschat/db";
 import { systemText } from "@agenteschat/providers";
 import {
   type AgentRun,
+  addChannelMember,
   buildRunContext,
   CHANNEL_LEAD_JOB,
+  consultationConversation,
   createAgent,
   endWork,
+  executeRun,
+  FOLLOW_UP_TOOL,
   getIssue,
   handOffsFrom,
   insertMessage,
   JevOffError,
+  listMessages,
+  listThreads,
   movableRun,
+  moveToBackground,
   onConsultedRunFinished,
+  openDm,
+  pendingReturns,
   planStepOf,
   postWorkUpdate,
   recoverStaleRuns,
   replyPolicyFor,
+  runReturns,
+  steerWork,
   type ToolContext,
   tellChannelLead,
   updateIssue,
   WHY_GOING_ON,
   WHY_YOU_WERE_CALLED,
+  wakeFollowUp,
+  workBrief,
   workEligible,
   workView,
 } from "../src";
 import { CHANNEL_WORK_GUIDANCE, HANDED_HOME_AT_WORK, HANDED_HOME_GUIDANCE, noticeText } from "../src/notices";
 import { openRoutineRoom } from "../src/routine-room";
-import { type Fixture, setup } from "./fixtures";
+import { addMember, type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -46,10 +59,11 @@ const addAgent = (name: string) =>
   );
 
 /** A run of @dev in #general on the person's message: the conversation the hand-off reports to. */
-async function devRun(body: string) {
+async function devRun(body: string, channelId = f.general.id, threadId?: string) {
   const trigger = await insertMessage(f.db, {
     orgId: f.org.id,
-    channelId: f.general.id,
+    channelId,
+    threadId,
     author: { type: "person", userId: f.owner.id },
     body,
   });
@@ -58,8 +72,8 @@ async function devRun(body: string) {
     .values({
       orgId: f.org.id,
       agentId: f.agent.id,
-      channelId: f.general.id,
-      threadRootId: trigger.id,
+      channelId,
+      threadRootId: threadId ?? trigger.id,
       triggerMessageId: trigger.id,
       trigger: "mention",
       hop: 1,
@@ -136,6 +150,7 @@ describe("work handed to another agent reports where the person asked (F1)", () 
       how: "handed",
       agentId: atlas.id,
       channelId: f.general.id,
+      // The turn stays where the person asked: the work reports in the main conversation.
       handedThreadId: null,
       consultationId: c?.id,
       anchorMessageId: c?.messageId,
@@ -266,6 +281,7 @@ describe("work handed to another agent reports where the person asked (F1)", () 
     if (!out.ok) throw new Error(out.reason);
     expect(out.message).toMatchObject({
       channelId: f.general.id,
+      // The person asked in the main conversation: the update lands there, not in a thread under their message.
       threadId: null,
       authorAgentId: atlas.id,
       agentRunId: run.id,
@@ -298,6 +314,21 @@ describe("work handed to another agent reports where the person asked (F1)", () 
     expect(issue.backgroundWork?.result).toEqual({ text: "Report saved in Drive.", messageId: copy?.id ?? "" });
     // Nothing woke the agent that handed it to relay it.
     expect((await f.db.select().from(schema.agentRuns)).filter((r) => r.agentId === f.agent.id)).toHaveLength(1);
+  });
+
+  test("the two agents' talk shows the report once, not its copy home beside it", async () => {
+    f = await setup({ askAgent: true });
+    await addAgent("Atlas");
+    const dev = await devRun("@dev get the report ready");
+    await tell(dev, "@atlas", "Build the October sales report.");
+    const [c] = await consultations();
+    const run = await runOf(c?.targetRunId);
+    await f.db.update(schema.agentRuns).set({ status: "running" }).where(eq(schema.agentRuns.id, run.id));
+    const said = await reports(await runOf(run.id), "Report saved in Drive.");
+    for (const whole of [false, true]) {
+      const talk = await consultationConversation(f.db, f.org.id, f.general.id, c?.id ?? "", { whole });
+      expect(talk?.messages.filter((m) => m.body === said.body).map((m) => m.id)).toEqual([said.id]);
+    }
   });
 
   test("a turn that ends with a criterion still open leaves the card in review, not Done", async () => {
@@ -336,6 +367,178 @@ describe("work handed to another agent reports where the person asked (F1)", () 
     expect(end).toMatchObject({ channelId: f.general.id, threadId: null });
     expect(end?.meta.workEnd).toMatchObject({ status: "canceled" });
   });
+});
+
+describe("a helper waiting on something slow comes back where the person asked, instead of waiting in its turn", () => {
+  test("its follow-up waits in the person's conversation, keeps the promise, and wakes it there once its run ended", async () => {
+    f = await setup({ askAgent: true, followUps: true });
+    const atlas = await addAgent("Atlas");
+    await addChannelMember(f.db, f.owner.id, f.org.id, f.general.id, { agentId: atlas.id });
+    const dev = await devRun("@dev publish the screenshots and tell me when they are live");
+    await tell(dev, "@atlas", "Publish the screenshots, get the pull request merged and tell me when they are live.");
+    const [c] = await consultations();
+    const run = await runOf(c?.targetRunId);
+    await f.db.update(schema.agentRuns).set({ status: "running" }).where(eq(schema.agentRuns.id, run.id));
+    const out = await f.tools?.invoke(ctxOf(await runOf(run.id)), {
+      toolUseId: `tu_${crypto.randomUUID()}`,
+      name: FOLLOW_UP_TOOL,
+      input: { minutes: 20, note: "Check the deploy, then tell them.", about: "check the deploy" },
+    });
+    const said = out?.type === "result" ? out.output : null;
+    expect(said?.isError).toBeFalsy();
+    expect(said?.content).toContain("where the person behind this asked");
+    const [line] = (await f.db.select().from(schema.messages)).filter(
+      (m) => (m.meta.notice as { kind?: string } | undefined)?.kind === "follow_up",
+    );
+    expect(line).toMatchObject({ channelId: f.general.id, threadId: null, authorAgentId: atlas.id });
+    // It answers the agent that handed the work: past the stretch's run limit it is held like any wake between agents.
+    expect((line?.meta.notice as { refs?: { own?: string } } | undefined)?.refs?.own).toBeUndefined();
+    // People see it where they read, and the helper's promise is kept: no nudge to wait in its turn.
+    expect((await pendingReturns(f.db, f.owner.id, f.org.id)).map((r) => r.messageId)).toEqual([line?.id ?? ""]);
+    expect((await runReturns(f.db, await runOf(run.id))).map((r) => r.id)).toEqual([line?.id ?? ""]);
+
+    // Its turn answered and ended. The answer is in the agents' DM, where the person can't go: their row leads nowhere
+    // rather than there.
+    const answered = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: run.channelId,
+      author: { type: "agent", agentId: atlas.id, runId: run.id, hop: run.hop },
+      body: "The pull request is open. I'll check the deploy.",
+    });
+    await f.db
+      .update(schema.agentRuns)
+      .set({ status: "done", replyMessageId: answered.id })
+      .where(eq(schema.agentRuns.id, run.id));
+    expect((await pendingReturns(f.db, f.owner.id, f.org.id))[0]?.replyMessageId).toBeNull();
+    // At its time it wakes in the person's conversation, not in the agents' DM.
+    const woke = await wakeFollowUp({ db: f.db, pubsub: f.pubsub }, f.org.id, line?.id ?? "");
+    expect(woke).toMatchObject({ channelId: f.general.id, authorAgentId: atlas.id });
+    expect((woke?.meta.notice as { refs?: { own?: string } } | undefined)?.refs?.own).toBeUndefined();
+    const fresh = (await f.db.select().from(schema.agentRuns)).filter((r) => r.agentId === atlas.id && r.id !== run.id);
+    expect(fresh.map((r) => r.channelId)).toEqual([f.general.id]);
+  });
+
+  test("when the person's place has no room for it, it comes back in the agents' DM, to the agent that asked", async () => {
+    f = await setup({ askAgent: true, followUps: true });
+    const atlas = await addAgent("Atlas");
+    const dev = await devRun("@dev publish the screenshots");
+    await tell(dev, "@atlas", "Publish the screenshots.");
+    const [c] = await consultations();
+    // Atlas isn't in the conversation the person asked in: it comes back where it was handed the work, so the agent
+    // that asked hears it instead of polling.
+    const run = await runOf(c?.targetRunId);
+    const out = await f.tools?.invoke(ctxOf(run), {
+      toolUseId: `tu_${crypto.randomUUID()}`,
+      name: FOLLOW_UP_TOOL,
+      input: { minutes: 20, note: "Check the deploy.", about: "check the deploy" },
+    });
+    const said = out?.type === "result" ? out.output : null;
+    expect(said?.isError).toBeFalsy();
+    expect(said?.content).toContain("you'll be woken here");
+    const lines = (await f.db.select().from(schema.messages)).filter(
+      (m) => (m.meta.notice as { kind?: string } | undefined)?.kind === "follow_up",
+    );
+    expect(lines.map((m) => [m.channelId, m.authorAgentId])).toEqual([[run.channelId, atlas.id]]);
+  });
+});
+
+describe("the person who asked for a work reaches it from any conversation they read", () => {
+  test("their run elsewhere is told of it, with where it is, and passes their change of plan on; nobody else's", async () => {
+    f = await setup({ askAgent: true });
+    const atlas = await addAgent("Atlas");
+    const dev = await devRun("@dev publish the screenshots");
+    await tell(dev, "@atlas", "Publish the screenshots on the app.");
+    const [c] = await consultations();
+    const run = await runOf(c?.targetRunId);
+    await f.db.update(schema.agentRuns).set({ status: "running" }).where(eq(schema.agentRuns.id, run.id));
+    const [w] = await works();
+    const dmRun = async (userId: string, body: string) => {
+      const dm = await openDm(f.db, userId, f.org.id, { agentId: atlas.id });
+      const trigger = await insertMessage(f.db, {
+        orgId: f.org.id,
+        channelId: dm.id,
+        author: { type: "person", userId },
+        body,
+      });
+      const [row] = await f.db
+        .insert(schema.agentRuns)
+        .values({
+          orgId: f.org.id,
+          agentId: atlas.id,
+          channelId: dm.id,
+          threadRootId: trigger.id,
+          triggerMessageId: trigger.id,
+          trigger: "dm",
+          hop: 1,
+          stretchId: trigger.id,
+        })
+        .returning();
+      if (!row) throw new Error("no run");
+      return { row, trigger };
+    };
+    const mine = await dmRun(f.owner.id, "Put them on the website instead");
+    const brief = await workBrief(f.db, mine.row);
+    expect(brief).toContain(`work_id ${w?.id}`);
+    expect(brief).toContain("in #general");
+    expect(await steerWork({ db: f.db }, mine.row, w?.id ?? "")).toMatchObject({ ok: true, delivered: 1 });
+    expect((await runOf(run.id)).pendingMessageIds).toEqual([mine.trigger.id]);
+
+    const bia = await addMember(f.db, f.org.id, "member", "bia");
+    const hers = await dmRun(bia.id, "Stop that work");
+    expect(await workBrief(f.db, hers.row)).toBeNull();
+    expect(await steerWork({ db: f.db }, hers.row, w?.id ?? "")).toMatchObject({ ok: false });
+  });
+});
+
+describe("a background work's card counts one reply per question or hand-off", () => {
+  for (const tool of ["ask_agent", "tell_agent"] as const)
+    test(`one ${tool} inside background work: its helper's updates, report and notice count once`, async () => {
+      f = await setup({ askAgent: true });
+      await addAgent("Atlas");
+      const dm = await openDm(f.db, f.owner.id, f.org.id, { agentId: f.agent.id });
+      const first = await devRun("Get the report ready", dm.id);
+      const moved = await moveToBackground({ db: f.db, pubsub: f.pubsub }, first.id, { how: "agent", title: "Report" });
+      const card = moved?.anchor.id ?? "";
+      const ask = async (words: string) => {
+        const input = tool === "ask_agent" ? { agent: "@atlas", question: words } : { agent: "@atlas", message: words };
+        await f.tools?.invoke(ctxOf(await runOf(first.id)), {
+          toolUseId: `tu_${crypto.randomUUID()}`,
+          name: tool,
+          input,
+        });
+        const c = (await consultations()).at(-1);
+        // A question its helper takes to the background, as a hand-off is from the start.
+        if (tool === "ask_agent")
+          await moveToBackground({ db: f.db, pubsub: f.pubsub }, c?.targetRunId ?? "", {
+            how: "auto",
+            title: "Orders",
+          });
+        const run = await runOf(c?.targetRunId);
+        for (const [i, text] of ["Pulled the orders.", "Matched the refunds."].entries()) {
+          const at = new Date(Date.now() + i * 10 * 60_000);
+          expect(await postWorkUpdate({ db: f.db }, run.id, { text }, at)).toMatchObject({ ok: true });
+        }
+        return run;
+      };
+      const count = async () => {
+        const { threads } = await listThreads(f.db, f.owner.id, { orgId: f.org.id, channelId: dm.id });
+        const n = threads.find((x) => x.id === card)?.replyCount;
+        const top = await listMessages(f.db, f.owner.id, f.org.id, dm.id, { includeReplies: true });
+        expect(top.find((m) => m.id === card)?.replies?.count).toBe(n);
+        // The DM and the card's thread both carry the helper's works: the same rows in either.
+        const inside = await listMessages(f.db, f.owner.id, f.org.id, dm.id, { threadId: card });
+        for (const list of [top, inside]) expect(list.flatMap((m) => m.handedWorks ?? [])).toHaveLength(n ?? 0);
+        return n;
+      };
+      const run = await ask("Which orders are in?");
+      expect(await count()).toBe(1);
+      await f.db.update(schema.agentRuns).set({ status: "running" }).where(eq(schema.agentRuns.id, run.id));
+      await reports(await runOf(run.id), "1,284 orders.");
+      expect(await count()).toBe(1);
+      // A second real one to the same agent is another.
+      await ask("And the refunds?");
+      expect(await count()).toBe(2);
+    });
 });
 
 describe("the agent that handed it goes on when a step of its own waits on the result", () => {
@@ -430,6 +633,11 @@ describe("the agent that handed it goes on when a step of its own waits on the r
     f = await setup({ askAgent: true, judge: judging(0.9) });
     expect((await handedAndBack({ confidential: true })).runs).toHaveLength(1);
     expect(judged("hand_off_next")).toHaveLength(0);
+    // What reaches the person's conversation is Atlas's own report, which holds none of the thread's words: nothing of
+    // the sender's, and no copy of it as the request's result.
+    const main = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+    expect(main.some((m) => m.author.type === "agent" && m.author.id === f.agent.id)).toBe(false);
+    expect(main.some((m) => m.meta.handOffResult)).toBe(false);
   });
 
   test("a sender still at work takes the result into its turn, without asking the judge", async () => {
@@ -450,6 +658,53 @@ describe("the agent that handed it goes on when a step of its own waits on the r
     expect(text).toContain(HANDED_HOME_AT_WORK);
     expect(text).not.toContain("call pass");
   });
+
+  for (const outcome of ["answers", "passes", "finishes in the background"]) {
+    test(`a report that arrives mid-turn returns once when the coordinator ${outcome}`, async () => {
+      const passes = outcome === "passes";
+      const background = outcome === "finishes in the background";
+      const report = "The totals by client are in the shared sheet.";
+      const finishWhileReading = async () => {
+        const [c] = await consultations();
+        await reports(await runOf(c?.targetRunId), report);
+      };
+      const final = "I verified the totals and sent the report.";
+      f = await setup({
+        askAgent: true,
+        workTools: background,
+        judge: judging(0.9),
+        reply: (_req, call) => {
+          if (call === 1)
+            return { chunks: [], toolUses: [{ name: "tell_agent", input: { agent: "@atlas", message: TOTALS } }] };
+          if (call === 2) return { chunks: ["Checking the totals."], hold: finishWhileReading() };
+          if (call === 3 && background)
+            return {
+              chunks: [],
+              toolUses: [
+                { name: "work_in_background", input: { title: "Month's close", say: "Verifying the report." } },
+              ],
+            };
+          return { chunks: [passes ? "NO_REPLY" : final] };
+        },
+      });
+      await addAgent("Atlas");
+      const request = passes ? "Please run the month's close with Atlas." : REQUEST;
+      const dev = await devRun(request);
+      if (passes) await f.db.update(schema.agentRuns).set({ trigger: "router" }).where(eq(schema.agentRuns.id, dev.id));
+      await executeRun(f.jobDeps, dev.id, { finalAttempt: true });
+      expect(await devRuns()).toHaveLength(1);
+      if (background) expect((await runOf(dev.id)).workId).toBeTruthy();
+      expect(JSON.stringify(f.provider.calls.at(-1)?.request.messages)).toContain(report);
+      const main = await listMessages(f.db, f.owner.id, f.org.id, f.general.id);
+      // Everything lands where the person asked (ADR 0095 addendum of 2026-12-15): the report once, as Atlas's own,
+      // and no copy of it returned from a thread.
+      expect(main.filter((m) => m.body === report).map((m) => m.author.type)).toEqual(["agent"]);
+      expect(main.some((m) => m.meta.handOffResult)).toBe(false);
+      const threaded = await f.db.select().from(schema.messages).where(eq(schema.messages.channelId, f.general.id));
+      expect(threaded.filter((m) => m.threadId !== null)).toEqual([]);
+      if (!passes) expect(main.at(-1)).toMatchObject({ body: final, agentRunId: dev.id });
+    });
+  }
 
   test("colleagues still out reach the judge and the woken run, which isn't told everything is back", async () => {
     f = await setup({ askAgent: true, judge: judging(0.9) });
@@ -520,6 +775,7 @@ describe("one turn of the agent at a time, whatever handed the work", () => {
     await addAgent("Mila");
     const first = await devRun("@dev get this month's invoices totaled");
     await tell(first, "@atlas", "Total this month's invoices by client.");
+    // Both asked in the main conversation, where the hand-offs leave them: what comes back joins one turn there.
     const second = await devRun("@dev and get the accountant's summary written");
     await tell(second, "@mila", "Write the summary for the accountant.");
     await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.agentId, f.agent.id));
@@ -535,6 +791,40 @@ describe("one turn of the agent at a time, whatever handed the work", () => {
     // The second report joined the turn the first one started.
     const late = notices.find((m) => m.id !== woken[0]?.triggerMessageId);
     expect(woken[0]?.pendingMessageIds).toContain(late?.id ?? "");
+  });
+
+  test("a request asked in a thread is answered in that thread, apart from the main conversation's", async () => {
+    f = await setup({ askAgent: true, judge: judging });
+    await addAgent("Atlas");
+    await addAgent("Mila");
+    const first = await devRun("@dev get this month's invoices totaled");
+    await tell(first, "@atlas", "Total this month's invoices by client.");
+    const topic = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "The accountant's summary",
+    });
+    const second = await devRun("@dev get it written", f.general.id, topic.id);
+    await tell(second, "@mila", "Write the summary for the accountant.");
+    await f.db.update(schema.agentRuns).set({ status: "done" }).where(eq(schema.agentRuns.agentId, f.agent.id));
+    const [toAtlas, toMila] = await consultations();
+    await reports(await runOf(toAtlas?.targetRunId), "The totals by client are in the shared sheet.");
+    await reports(await runOf(toMila?.targetRunId), "The summary is in the shared folder.");
+    const woken = (await devRuns()).filter((r) => r.id !== first.id && r.id !== second.id);
+    const notices = (await f.db.select().from(schema.messages)).filter(
+      (m) => (m.meta.notice as { kind?: string } | undefined)?.kind === "consult_reply",
+    );
+    // Atlas's report comes back to the main conversation, Mila's to the thread, and each wakes a turn where it landed.
+    const toMain = notices.find((m) => m.threadId === null)?.id ?? "";
+    const toThread = notices.find((m) => m.threadId === topic.id)?.id ?? "";
+    expect(notices).toHaveLength(2);
+    expect(woken.map((r) => [r.triggerMessageId, r.threadRootId]).sort()).toEqual(
+      [
+        [toMain, toMain],
+        [toThread, topic.id],
+      ].sort(),
+    );
   });
 
   test("what its routine handed off for this conversation shows in the work it handed off here", async () => {

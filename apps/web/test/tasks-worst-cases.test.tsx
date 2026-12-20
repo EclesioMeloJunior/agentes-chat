@@ -225,7 +225,6 @@ describe("Tarefas at their worst", () => {
     expect(facts(all)).toEqual([
       "#12873",
       LONG_LABEL,
-      "+1",
       "Alta",
       "amanhã",
       "3/12",
@@ -260,18 +259,19 @@ describe("Tarefas at their worst", () => {
     expect(cardOf(139).querySelector(".issue-card__state")?.textContent).toBe("Trabalhando");
   });
 
-  test("stalled tasks are one line above the board; See stalled says when each stopped and its last step, and Continue asks its agent", async () => {
+  test("stalled tasks are one quiet count among the page's; it opens when each stopped and its last step, Continue asks its agent, Continue all the rest", async () => {
     const { api, services } = await go();
     expect(screen().queryByRole("region", { name: "Agentes trabalhando agora" })).toBeNull();
-    const line = screen().getByRole("region", { name: "Tarefas paradas" });
-    const text = line.textContent ?? "";
-    expect(text).toMatch(/\d+ tarefas? paradas?/);
-    expect(text).toContain("Ada");
-    for (const word of ["Trabalhando", "Pede aprovação", "Pergunta algo", "Nenhuma execução", "Pedir para continuar"])
-      expect(text).not.toContain(word);
+    // No strip over the board: a count in the line under the title, which opens the stalled ones.
+    expect(screen().queryByRole("region", { name: "Tarefas paradas" })).toBeNull();
+    const count = screen().getByRole("button", { name: /^\d+ paradas?$/ });
+    expect(count.closest(".ac-pagehead__count")).toBeTruthy();
     // The same tasks on every fetch (the worst cases are built anew each time, a stall's time with them): a task
     // counts as asked while its stall is the one it was asked on.
     const tasks = await api.issues.list(ORG_ID, {});
+    // A second one stopped, for Continue all to ask what the row's Continue left.
+    const other = tasks.find((i) => i.number === 7);
+    if (other?.work) other.work = { ...other.work, state: "stalled" };
     api.issues.list = async () => tasks;
     await act(async () => {
       await services.queryClient.invalidateQueries();
@@ -282,7 +282,7 @@ describe("Tarefas at their worst", () => {
       asked.push(id);
       return tasks.find((i) => i.id === id) as Issue;
     };
-    await act(async () => fireEvent.click(within(line).getByRole("button", { name: "Ver paradas" })));
+    await act(async () => fireEvent.click(count));
     await settle(4);
     const dialog = screen().getByRole("dialog", { name: "Tarefas paradas" });
     const row = within(dialog).getByRole("button", { name: /9931/ }).closest(".issues-stalled__task") as HTMLElement;
@@ -298,6 +298,15 @@ describe("Tarefas at their worst", () => {
       .closest(".issues-stalled__task") as HTMLElement;
     expect(sent.textContent).toContain("Pedido enviado: continua de onde parou.");
     expect(within(sent).queryByRole("button", { name: "Continuar" })).toBeNull();
+    // The one bulk action is the dialog's: it asks every task not asked yet, and the count goes once none is left.
+    const all = within(screen().getByRole("dialog", { name: "Tarefas paradas" })).getByRole("button", {
+      name: "Continuar todas (1)",
+    });
+    const left = tasks.filter((i) => i.work?.state === "stalled" && i.status !== "done" && i.status !== "canceled");
+    await act(async () => fireEvent.click(all));
+    await settle(4);
+    expect([...asked].sort()).toEqual(left.map((i) => i.id).sort());
+    expect(screen().queryByRole("button", { name: /^\d+ paradas?$/ })).toBeNull();
   });
 
   test("the list: the same parts in one row, stacked on a phone", async () => {

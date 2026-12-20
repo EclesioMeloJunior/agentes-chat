@@ -1,11 +1,13 @@
 import { everyoneWord, isEveryoneWord } from "@agenteschat/client/lib/everyone";
-import { linkPill } from "@agenteschat/client/lib/link-pills";
+import { linkPill, sitePill } from "@agenteschat/client/lib/link-pills";
 import { parseFileLink, parseMessageLink } from "@agenteschat/client/lib/message-links";
 import { linkSite, type TableCellRead, tableColumnKinds } from "@agenteschat/client/lib/table";
+import { mixHex } from "@agenteschat/ui/agent/engine";
 import { LinearGradient } from "expo-linear-gradient";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
   FlatList,
+  Linking,
   Pressable,
   Text as RNText,
   ScrollView,
@@ -17,13 +19,13 @@ import {
 import { ScrollView as GestureScrollView } from "react-native-gesture-handler";
 import Animated, { useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { serverUrl } from "@/lib/server";
-import { Text, useTheme } from "@/ui";
+import { type ChipLine, Text, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { withAlpha } from "@/ui/palette";
 import { os, variantStyle } from "@/ui/Text";
 import { weightOn, weights } from "@/ui/type-scale";
-import { openPage } from "../ai/parts";
 import { ownLinkHref } from "../links/app-links";
+import { openLink } from "../links/open-link";
 import { useColors } from "../shared/hooks";
 import { MONO } from "../shared/parts";
 import { SiteIcon } from "../shared/SiteIcon";
@@ -31,7 +33,7 @@ import { ChannelRefText } from "./ChannelRefText";
 import { FileRefText } from "./FileRefText";
 import { IdRefText } from "./IdRefText";
 import { keepColumns, keptColumns } from "./kept-sizes";
-import { LinkPillText } from "./LinkPillText";
+import { LinkPillText, SitePillText } from "./LinkPillText";
 import {
   agentsByHandleIn,
   type Block,
@@ -50,6 +52,9 @@ import { MessageRefText } from "./MessageRefText";
 import { useRowDirectory, useRowMyHandle } from "./row-data";
 import { useRowEnv } from "./row-env";
 
+/** A cited site's icon before its words: the size of a site pill's (`SitePillText`), under the words' capitals. */
+const CITED_ICON = 14;
+
 /**
  * Inline marks of a message (bold, italic, `code`, links, a message's or a file's link as its pill, an internal id as
  * what it names, @mentions, #channels), inside a Text. `channelRefs`: the
@@ -60,18 +65,22 @@ export function Spans({
   channelRefs,
   everyone = false,
   ink,
+  line,
 }: {
   inline: Inline[];
   channelRefs?: Record<string, string>;
   /** The message mentions everyone (`meta.mentionsEveryone`): its word shows in the reader's language. */
   everyone?: boolean;
-  /** Over a solid bubble: a mention's color and plate in place of its own. */
+  /** Over a solid bubble: a mention's and every pill's color and plate in place of their own. */
   ink?: string | undefined;
+  /** The line these words stand in, for a chip in them (`InlineChip`); a conversation's words when not given. */
+  line?: ChipLine | undefined;
 }) {
   const c = useColors();
   // In a conversation, the size of code in its card (`chatCodeOf`), so inline and fenced code agree at every step.
   const sized = useRowLook().text;
   const codeSize = sized ? { fontSize: chatCodeOf(sized).fontSize } : undefined;
+  const code = ink ? { backgroundColor: `${ink}26`, color: ink } : { backgroundColor: c.plate, color: c.ink2 };
   return (
     <>
       {inline.map((s, i) => {
@@ -91,46 +100,68 @@ export function Spans({
             );
           case "code":
             return (
-              // On the plate, a thin space of room at each side: a text inside a text takes no padding.
-              <RNText key={key} style={[styles.inlineCode, codeSize, { backgroundColor: c.plate, color: c.ink2 }]}>
-                {`\u2009${s.text}\u2009`}
+              // Keep the narrow padding with the code. A breakable thin space paints an empty strip
+              // at the end of the previous line when the first word wraps on iOS.
+              <RNText key={key} style={[styles.inlineCode, codeSize, code]}>
+                {`\u202f${s.text}\u202f`}
               </RNText>
             );
           case "link": {
             // A message or a file here: its pill, opening it in the app.
             const message = parseMessageLink(s.href, [serverUrl()]);
-            if (message) return <MessageRefText key={key} link={message} />;
+            if (message) return <MessageRefText key={key} link={message} line={line} ink={ink} />;
             const file = parseFileLink(s.href, [serverUrl()]);
-            if (file) return <FileRefText key={key} link={file} />;
+            if (file) return <FileRefText key={key} link={file} ink={ink} />;
             // An address as written, whatever way: the words of a link written with its own stay.
-            const pill = s.text === s.href ? linkPill(s.href) : null;
-            if (pill) return <LinkPillText key={key} href={s.href} pill={pill} />;
-            // A page of this server opens its screen here; any other site the in-app browser. A press on a link wins
-            // over the row's long press.
+            const bare = s.text === s.href;
+            const pill = bare ? linkPill(s.href) : null;
+            if (pill) return <LinkPillText key={key} href={s.href} pill={pill} ink={ink} />;
+            // A page of this server opens its screen here; any other site the in-app browser's sheet. A press on a
+            // link wins over the row's long press.
             const own = ownLinkHref(s.href, serverUrl());
+            // Any other site written bare: its icon and a few words, as a known service's pill.
+            const site = bare && !own ? sitePill(s.href) : null;
+            if (site) return <SitePillText key={key} href={s.href} pill={site} ink={ink} />;
+            // A link with its own words to another site (a source an answer cites): the site's icon before them, so
+            // where it leads shows without reading the address.
+            const cited = own ? null : linkSite(s.href);
             return (
               <RNText
                 key={key}
                 accessibilityRole="link"
-                onPress={() => (own ? router.push(own as never) : openPage(s.href))}
-                style={[styles.link, { textDecorationColor: c.faint }]}
+                onPress={() => (own ? router.push(own as never) : openLink(s.href))}
+                style={[styles.link, { textDecorationColor: ink ?? c.faint }]}
               >
+                {cited ? (
+                  <View style={styles.cited}>
+                    <SiteIcon host={cited} size={CITED_ICON} />
+                  </View>
+                ) : null}
                 {s.text}
               </RNText>
             );
           }
-          case "channel":
-            return <ChannelRefText key={key} name={s.name} text={s.text} refs={channelRefs} />;
-          case "id": {
-            const shown = (
+          case "phone":
+            // A tap calls it (the system asks first); the row's long press keeps its sheet, "Copiar texto" in it.
+            return (
               <RNText
                 key={key}
-                style={s.code ? [styles.inlineCode, { backgroundColor: c.plate, color: c.ink2 }] : undefined}
+                accessibilityRole="link"
+                onPress={() => void Linking.openURL(s.tel).catch(() => undefined)}
+                style={[styles.link, { textDecorationColor: ink ?? c.faint }]}
               >
                 {s.text}
               </RNText>
             );
-            return <IdRefText key={key} id={s.id} shown={shown} />;
+          case "channel":
+            return <ChannelRefText key={key} name={s.name} text={s.text} refs={channelRefs} ink={ink} />;
+          case "id": {
+            const shown = (
+              <RNText key={key} style={s.code ? [styles.inlineCode, code] : undefined}>
+                {s.text}
+              </RNText>
+            );
+            return <IdRefText key={key} id={s.id} shown={shown} line={line} ink={ink} />;
           }
           case "mention":
             return <MentionText key={key} text={s.text} everyone={everyone} ink={ink} />;
@@ -166,7 +197,7 @@ function MentionText({ text, everyone, ink }: { text: string; everyone: boolean;
       style={[
         styles.bold,
         ink
-          ? { color: ink, backgroundColor: "rgba(0,0,0,0.16)" }
+          ? { color: ink, backgroundColor: `${ink}26` }
           : all || handle.toLowerCase() === myHandle
             ? { color: c.amber, backgroundColor: `${c.amber}2e` }
             : (tint ?? { color: c.ink }),
@@ -218,8 +249,9 @@ function siteCellOf(cell: Inline[]): { href: string; label: string; host: string
  * still (the one after a count too), with a hairline at its edge once the rest has moved under it; a scroll comes to
  * rest at the start of a column, and the side that hides columns fades out. All of it follows the scroll on the UI
  * thread. `surface`: the color under the table (the standing column's and the fade's), the chat's background unless
- * said. `bare`: no box of its own (a `TableCard`'s frame holds it). `full`: the whole screen's (`/table`), the header
- * staying on top as the rows scroll up under it, `bottom` points of room under the last row.
+ * said. `bare`: lying flat on a message's words with no box of its own (`TableCard`): the header on a faint band with
+ * round ends, the first column in semibold, the cells 8 from their edges. `full`: the whole screen's (`/table`), the
+ * header staying on top as the rows scroll up under it, `bottom` points of room under the last row.
  */
 export function Table({
   header,
@@ -302,6 +334,8 @@ export function Table({
   }, [scrolls, total, frame, fitted.widths, standing]);
   const fill = surface ?? c.bg;
   const edge = c.line2 ?? c.line;
+  // Lying flat, the header's band: solid (the standing column's cell covers what passes under it) over the surface.
+  const band = /^#[0-9a-f]{6}$/i.test(fill) ? mixHex(fill, c.ink, 0.06) : c.sunken;
   const x = useSharedValue(0);
   const onScroll = useAnimatedScrollHandler({
     onScroll: (e) => {
@@ -324,6 +358,8 @@ export function Table({
     sized ? chatCellOf(variantStyle(head ? "label" : "subhead"), sized) : null,
     { textAlign: align[col] ?? "left" },
   ];
+  // Lying flat, the first column names its row: in semibold.
+  const names = (col: number, head: boolean) => bare && !head && col === 0 && kinds[0] !== "index";
   const words = (inline: Inline[], col: number, head: boolean) => {
     const site = head || kinds[col] !== "link" ? null : siteCellOf(inline);
     if (site) return <SiteCell site={site} style={textStyle(col, false)} />;
@@ -331,34 +367,49 @@ export function Table({
       <Text
         variant={head ? "label" : "subhead"}
         tone={head || kinds[col] === "index" ? "faint" : "ink"}
-        style={textStyle(col, head)}
+        style={[textStyle(col, head), names(col, head) && styles.bold]}
         maxFontSizeMultiplier={sized ? CHAT_TEXT_MAX_SCALE : undefined}
       >
         <Spans inline={inline} />
       </Text>
     );
   };
-  const cellStyle = (col: number) => [styles.cell, kinds[col] === "index" && styles.count];
+  const cellStyle = (col: number, head = false) => [
+    styles.cell,
+    bare && (head ? styles.flatHead : styles.flatCell),
+    kinds[col] === "index" && styles.count,
+  ];
+  // Lying flat, each header cell is the band, its ends round.
+  const banded = (col: number, head: boolean) =>
+    bare && head
+      ? [{ backgroundColor: band }, col === 0 && styles.bandStart, col === header.length - 1 && styles.bandEnd]
+      : null;
   const cell = (inline: Inline[], col: number, head: boolean) =>
     col < standing ? (
       <Animated.View
         key={col}
-        style={[cellStyle(col), styles.standing, { width: fitted.widths[col], backgroundColor: fill }, stand]}
+        style={[
+          cellStyle(col, head),
+          styles.standing,
+          { width: fitted.widths[col], backgroundColor: fill },
+          banded(col, head),
+          stand,
+        ]}
       >
         {words(inline, col, head)}
       </Animated.View>
     ) : (
-      <View key={col} style={[cellStyle(col), { width: fitted.widths[col] }]}>
+      <View key={col} style={[cellStyle(col, head), { width: fitted.widths[col] }, banded(col, head)]}>
         {words(inline, col, head)}
       </View>
     );
   const headRow = (
-    <View style={[styles.tr, styles.head, { borderBottomColor: edge }]}>
+    <View style={[styles.tr, !bare && styles.head, { borderBottomColor: edge }]}>
       {header.map((h, col) => cell(h, col, true))}
     </View>
   );
   const row = (r: Inline[][], j: number) => (
-    <View key={j} style={[styles.tr, j > 0 && styles.trLine, { borderTopColor: c.line }]}>
+    <View key={j} style={[styles.tr, j > 0 && styles.trLine, { borderTopColor: bare ? edge : c.line }]}>
       {header.map((_, col) => cell(r[col] ?? [], col, false))}
     </View>
   );
@@ -416,7 +467,7 @@ export function Table({
               >
                 {[h, ...rows.map((r) => r[col] ?? [])].map((inline, j) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: the cells of one column, in order
-                  <View key={j} style={cellStyle(col)}>
+                  <View key={j} style={cellStyle(col, j === 0)}>
                     {words(inline, col, j === 0)}
                   </View>
                 ))}
@@ -487,7 +538,7 @@ function SiteCell({
   const open = () => {
     const own = ownLinkHref(site.href, serverUrl());
     if (own) router.push(own as never);
-    else openPage(site.href);
+    else openLink(site.href);
   };
   return (
     <Pressable onPress={open} accessibilityRole="link" accessibilityHint={site.href} style={styles.site}>
@@ -515,6 +566,11 @@ const styles = StyleSheet.create({
   head: { borderBottomWidth: StyleSheet.hairlineWidth },
   trLine: { borderTopWidth: StyleSheet.hairlineWidth },
   cell: { paddingHorizontal: 12, paddingVertical: 9 },
+  // Lying flat: the cells closer to their edges, the header's band a little lower than a row.
+  flatCell: { paddingHorizontal: 8 },
+  flatHead: { paddingHorizontal: 8, paddingVertical: 8 },
+  bandStart: { borderTopLeftRadius: 8, borderBottomLeftRadius: 8 },
+  bandEnd: { borderTopRightRadius: 8, borderBottomRightRadius: 8 },
   // A count ("#") hugs its numbers: its words start where the row's do, the next column right after.
   count: { paddingRight: 4 },
   // Over the columns passing under it, its edge drawn once they do.
@@ -527,5 +583,8 @@ const styles = StyleSheet.create({
   bold: { fontWeight: weightOn(os, weights.semibold) },
   italic: { fontStyle: "italic" },
   link: { textDecorationLine: "underline" },
+  // A text's inline view stands on the line's baseline: brought down to sit on the capitals' middle, its room after
+  // it in its own box (a space there would be underlined with the words).
+  cited: { paddingRight: 4, transform: [{ translateY: 2 }] },
   inlineCode: { fontFamily: MONO, fontSize: 15 },
 });

@@ -46,14 +46,15 @@ const settingsCalls = (state: State) =>
   state.calls.filter((c) => c.method === "orgs.updateSettings").map((c) => c.args[1]);
 
 describe("a personal workspace's settings list", () => {
-  test("one list without groups: the six sections, then Advanced, closed; About you opens first", async () => {
+  test("one list without groups: the seven sections, then Advanced, closed; About you opens first", async () => {
     await go(alone());
     expect(nav().querySelector(".settings__group-label")).toBeNull();
     expect(rows()).toEqual([
       "Sua conta",
+      "Aparência",
       "Sobre você",
       "IA e uso",
-      "Conectores e MCPs",
+      "Aplicativos",
       "Cofre",
       "Dispositivos",
       "Avançado",
@@ -67,10 +68,11 @@ describe("a personal workspace's settings list", () => {
     await go(personal());
     expect(rows()).toEqual([
       "Sua conta",
+      "Aparência",
       "Sobre você",
       "Pessoas",
       "IA e uso",
-      "Conectores e MCPs",
+      "Aplicativos",
       "Cofre",
       "Dispositivos",
       "Avançado",
@@ -86,8 +88,8 @@ describe("a personal workspace's settings list", () => {
       expect(all).toContain(name);
       expect(all.indexOf(name)).toBeGreaterThan(all.indexOf("Avançado"));
     }
-    expect(all.filter((name) => name === "Conectores e MCPs")).toHaveLength(1);
-    expect(all.indexOf("Conectores e MCPs")).toBeLessThan(all.indexOf("Avançado"));
+    expect(all.filter((name) => name === "Aplicativos")).toHaveLength(1);
+    expect(all.indexOf("Aplicativos")).toBeLessThan(all.indexOf("Avançado"));
     // Notifications are a tab of Your account, and Skills a page of its own in the sidebar: not listed here.
     for (const name of ["Notificações", "Skills"]) expect(all).not.toContain(name);
     cleanup();
@@ -97,7 +99,7 @@ describe("a personal workspace's settings list", () => {
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/skills`);
     cleanup();
     await go(alone(), "settings/connectors");
-    expect(marked()).toBe("Conectores e MCPs");
+    expect(marked()).toBe("Aplicativos");
     // The Vault has its own line in a personal workspace's list, so it is no tab here.
     expect(screen().queryByRole("tab", { name: "Cofre" })).toBeNull();
   });
@@ -118,7 +120,7 @@ describe("a personal workspace's settings list", () => {
     expect(screen().getByRole("region", { name: "Contas" })).toBeTruthy();
     expect(screen().getByRole("region", { name: "Chaves de API" })).toBeTruthy();
     // Connectors and Skills are sections of their own: not on this page.
-    expect(screen().queryByRole("heading", { level: 2, name: "Conectores e MCPs" })).toBeNull();
+    expect(screen().queryByRole("heading", { level: 2, name: "Aplicativos" })).toBeNull();
     expect(screen().queryByRole("heading", { level: 2, name: "Skills" })).toBeNull();
   });
 
@@ -169,7 +171,7 @@ describe("About you", () => {
     await click(screen().getByRole("button", { name: "Mudar para time" }));
     const dialog = screen().getByRole("dialog", { name: "Mudar para um workspace de time" });
     expect(dialog.querySelectorAll(".deletion-lines > li")).toHaveLength(3);
-    expect(dialog.textContent).toContain("Seus agentes, conversas, rotinas e arquivos continuam como estão.");
+    expect(dialog.textContent).not.toContain("continuam como estão");
     const name = within(dialog).getByLabelText("Nome do workspace") as HTMLInputElement;
     expect(name.value).toBe("Acme");
     await type(name, "Oficina");

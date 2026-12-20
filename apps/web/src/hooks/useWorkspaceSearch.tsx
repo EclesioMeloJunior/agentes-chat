@@ -13,7 +13,17 @@ import {
   searchWords,
 } from "@agenteschat/client/lib/search-filters";
 import { linkOptions } from "@tanstack/react-router";
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
@@ -172,15 +182,66 @@ interface HeaderSearch extends WorkspaceSearch {
   field: { current: { focus: () => void } | null };
   carry: { current: CarriedSearch | null };
 }
-const HeaderSearchContext = createContext<HeaderSearch | null>(null);
+/**
+ * The header's search for the fields that read it: a store, not the context's value. Its chips and hits change as a
+ * conversation opens (the field starts scoped to it) and as the channel list does, and a new value in a context this
+ * high in the workspace would have React walk the whole tree under it, every conversation kept open, to find them.
+ */
+interface HeaderSearchStore {
+  get(): HeaderSearch;
+  set(next: HeaderSearch): void;
+  subscribe(listener: () => void): () => void;
+}
+
+function createHeaderSearchStore(first: HeaderSearch): HeaderSearchStore {
+  let current = first;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => current,
+    set: (next) => {
+      if (next === current) return;
+      current = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+const HeaderSearchContext = createContext<HeaderSearchStore | null>(null);
 
 /** The channel header's search, held by the workspace so its query outlives a channel switch ("Ir para"). */
 export function HeaderSearchProvider({ children }: { children: ReactNode }) {
   const search = useWorkspaceSearch(true);
   const field = useRef<{ focus: () => void } | null>(null);
   const carry = useRef<CarriedSearch | null>(null);
-  return <HeaderSearchContext.Provider value={{ ...search, field, carry }}>{children}</HeaderSearchContext.Provider>;
+  const value = { ...search, field, carry };
+  const [store] = useState(() => createHeaderSearchStore(value));
+  // Its fields hear of it as it commits, and are drawn again before the next paint.
+  useLayoutEffect(() => store.set(value));
+  return <HeaderSearchContext.Provider value={store}>{children}</HeaderSearchContext.Provider>;
 }
 
+const noSearch = () => null;
+const noChanges = () => () => {};
+
 /** Null outside a workspace's pages (the header shows no field there). */
-export const useHeaderSearch = () => useContext(HeaderSearchContext);
+export function useHeaderSearch(): HeaderSearch | null {
+  const store = useContext(HeaderSearchContext);
+  return useSyncExternalStore(store?.subscribe ?? noChanges, store?.get ?? noSearch);
+}
+
+/**
+ * The header search as it is when called, for an effect: a conversation the pool shows again runs its effects before
+ * it is drawn with what changed in the search while it was hidden.
+ */
+export function useHeaderSearchNow(): () => HeaderSearch | null {
+  return useContext(HeaderSearchContext)?.get ?? noSearch;
+}
+
+/** Where "Ir para" carries the results (`carry`), without drawing the caller again as the search changes. */
+export function useSearchCarry(): HeaderSearch["carry"] | null {
+  return useContext(HeaderSearchContext)?.get().carry ?? null;
+}

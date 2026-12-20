@@ -8,6 +8,20 @@ import type { OS } from "./type-scale";
  * the dot and the chevron with it.
  */
 
+/** A list, its loading rows and its footer all share the same text edge. */
+export const SIDE = 16;
+export const GAP = 12;
+function rowSize(avatar: number, minHeight: number, paddingVertical: number) {
+  return {
+    avatar,
+    inset: SIDE + avatar + GAP,
+    row: { minHeight, paddingVertical },
+    portrait: { width: avatar, height: avatar, borderRadius: Math.round(avatar * 0.3) },
+  };
+}
+export const LIST_ROW = rowSize(40, 72, 12);
+export const ROOMY_ROW = rowSize(44, 80, 16);
+
 /** A line of words as `textLineOf` gives it: its height and where the eye reads it, from its top. */
 export interface LineBox {
   height: number;
@@ -50,6 +64,29 @@ export function pastTwoLines(height: number, twoLine: number, previewLine: numbe
 export function listRowBand(os: OS, lead: number, words: ListRowWords): number {
   const first = Math.max(lead, 2 * words.title.middle);
   return os === "android" && words.lines < 3 ? Math.max(first, words.twoLine) : first;
+}
+
+/** A full-title link can give all its width to the words. Keep conversation faces next to their previews. */
+export function listRowAccessories(
+  os: OS,
+  {
+    fullWidth,
+    titleLines,
+    chevron,
+    divider,
+  }: { fullWidth: boolean; titleLines: number; chevron: boolean; divider: boolean },
+) {
+  const separate = fullWidth && titleLines === 0 && chevron;
+  return {
+    separate,
+    showDivider: os === "ios" && divider,
+    showChevron: os === "ios" && chevron,
+  };
+}
+
+/** The first line can align an iOS row's icon or switch only when the two share a line. */
+export function alignToLabel(os: OS, multiline: boolean, separate: boolean) {
+  return os === "ios" && multiline && !separate;
 }
 
 /**

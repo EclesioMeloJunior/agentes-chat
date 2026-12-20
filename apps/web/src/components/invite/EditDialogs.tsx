@@ -7,6 +7,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
+import { softBreaks } from "@/lib/soft-breaks";
 import { useToast } from "@/lib/toast";
 import { useCopied } from "./copied";
 import { LinkLimits } from "./InviteDialog";
@@ -177,8 +178,13 @@ export function EditInvitationDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => !o && !save.isPending && onClose()}
-      title={t("invites.invitationTitle", { email: invitation.email })}
-      description={off ? undefined : t("members.invitations.roleText")}
+      title={
+        // A long address breaks after its "@" and dots, never between its letters. Read whole, as one name.
+        <>
+          <span aria-hidden>{softBreaks(t("invites.invitationTitle", { email: invitation.email }), "@.")}</span>
+          <span className="ac-visually-hidden">{t("invites.invitationTitle", { email: invitation.email })}</span>
+        </>
+      }
       closeLabel={t("common.close")}
       unsaved={save.isPending}
       className="invite-edit"

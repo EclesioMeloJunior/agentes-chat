@@ -31,7 +31,6 @@ import {
   EmptyState,
   Filters,
   GroupedField,
-  GroupedFooter,
   GroupedHeader,
   GroupedList,
   type HeaderAction,
@@ -52,6 +51,7 @@ import {
   Text,
   useFieldText,
   useFoldRoom,
+  useInfoHint,
   useLargeTitleScroll,
   usePulse,
   useReducedMotion,
@@ -59,14 +59,13 @@ import {
 } from "@/ui";
 import { FadingHeaderTitle } from "@/ui/cover";
 import { router } from "@/ui/navigation";
-import { Note } from "../ai/parts";
-import { Constellation, StarCard } from "../constellation/Constellation";
-import { aroundStar, linkCount, linksOutOf, mostLinked, pagesMap, strongest } from "../constellation/logic";
+import { Constellation } from "../constellation/Constellation";
+import { aroundStar, linksOutOf, pagesMap } from "../constellation/logic";
 import { chatHref } from "../links/logic";
 import { useFailed } from "../routines/hooks";
 import { chooseAction, NEXT_FIELD, SettingsPage } from "../settings/parts";
 import { Face } from "../shared/Face";
-import { FirstUse, LoadFailed, useEmptyLook } from "../shared/FirstUse";
+import { FirstUse, LoadFailed, NoResults, useEmptyLook } from "../shared/FirstUse";
 import { useColors, useDirectory, useOrgId, usePullRefresh } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { PushedLargeTitle } from "../shared/PushedLargeTitle";
@@ -104,9 +103,8 @@ export const openWikiLink = (title: string, page: WikiPageSummary | undefined) =
 
 /**
  * The wiki, pushed from Você, as Tarefas and Rotinas: the large title and the search, "+" (Nova página) in the bar
- * and "…" for the rest (who sees it, choosing pages, the trash). Under the search, the wiki's connections as the
- * web's graph draws them (pages and their [[links]], the most linked bigger): it lights up the first time it is seen,
- * a tap lights a page's links and a second tap opens it, "Ver o grafo" opens it whole. Then one list, each page once:
+ * and "…" for the rest (the graph of its [[links]], who sees it, choosing pages, the trash). Under the search, one
+ * list, each page once:
  * Continuar lendo (the last pages opened here), Fixadas, Pastas (with how many pages), Páginas; every row a tile in
  * the list's 40 face column with its text at 68, who changed it last and when. `folder`: the same screen for one
  * folder (its folders and pages).
@@ -125,7 +123,6 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
   const graph = useWikiGraph(orgId, folder === "");
   // A pull asks for the pages again (and the home's graph, which a folder doesn't draw).
   const pull = usePullRefresh(() => Promise.allSettled([tree.refetch(), ...(folder ? [] : [graph.refetch()])]));
-  const [picked, setPicked] = useState<string | null>(null);
   // Read again each time the home shows: a page opened from here is first when coming back.
   const [recents, setRecents] = useState(readRecents);
   useFocusEffect(useCallback(() => setRecents(readRecents()), []));
@@ -167,12 +164,7 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
     () => searchWiki(folder ? pages.filter((p) => inFolder(p, folder)) : pages, search),
     [pages, folder, search],
   );
-  const map = useMemo(() => (graph.data ? pagesMap(graph.data) : null), [graph.data]);
-  // The home's sky keeps the most linked pages (the whole graph is one tap away); it opens on the most linked of
-  // all, the heart of the wiki, where its lines start drawing from.
-  const sky = useMemo(() => (map ? strongest(map, HOME_STARS) : null), [map]);
-  const heart = sky ? mostLinked(sky) : null;
-  const star = sky?.stars.find((s) => s.id === (picked ?? heart));
+  const map = useMemo(() => (home && graph.data && !folder ? pagesMap(graph.data) : null), [home, graph.data, folder]);
   const when = (iso: string) => relativeTime(t, i18n.language, iso);
   const title = folder ? (folder.split("/").pop() ?? folder) : t("wiki.title");
   // The home and the search's results cross-fade as a search starts and ends, and fade in when they load.
@@ -223,9 +215,25 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
   }, [home, folder, pages, recents, orgId]);
   const choosable = search ? found : (home?.pages ?? []);
   // Only with links: a sky of lone dots says nothing.
-  const hasMap = Boolean(sky && star && !folder && sky.links.length > 0);
-  // "…": what the home no longer shows, each a line of the app's sheet with its icon.
+  // The pages didn't load: the failure alone, never beside the graph read apart (a failure and data at once).
+  const failed = tree.isError && !tree.data;
+  const empty = tree.isSuccess && pages.length === 0;
+  const hasMap = Boolean(map && map.links.length > 0) && !failed;
+  // "…": the home's secondary views (the graph among them), each a line of the app's sheet with its icon.
   const menu = [
+    ...(writes && can(org, "manage_connectors")
+      ? [
+          {
+            icon: "link" as const,
+            sf: "link" as const,
+            label: t("wiki.gitSync.open"),
+            onPress: () => router.push("/wiki-git-sync"),
+          },
+        ]
+      : []),
+    ...(hasMap
+      ? [{ icon: "star" as const, sf: "sparkles" as const, label: t("wiki.openGraph"), onPress: openWikiMap }]
+      : []),
     ...(choosesAudience
       ? [
           {
@@ -348,19 +356,22 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
             ],
           })}
     >
-      <View style={styles.search}>
-        <SearchField
-          value={q}
-          onChangeText={setQ}
-          placeholder={t("wiki.searchPlaceholder")}
-          accessibilityLabel={t("wiki.searchPlaceholder")}
-          returnKeyType="search"
-        />
-      </View>
+      {home ? (
+        <View style={styles.search}>
+          <SearchField
+            value={q}
+            onChangeText={setQ}
+            // In a folder it searches the folder's pages, which the title names.
+            placeholder={folder ? t("filters.search") : t("wiki.searchPlaceholder")}
+            accessibilityLabel={folder ? t("filters.search") : t("wiki.searchPlaceholder")}
+            returnKeyType="search"
+          />
+        </View>
+      ) : null}
       {/* Loading: the rows' own shape; failed: what happened and the way to ask again. */}
       {tree.isLoading ? <SkeletonList rows={5} /> : null}
-      {tree.isError && !tree.data ? <LoadFailed onRetry={() => void tree.refetch()} /> : null}
-      {tree.isSuccess && pages.length === 0 ? (
+      {failed ? <LoadFailed onRetry={() => void tree.refetch()} size="page" /> : null}
+      {empty ? (
         <FirstUse
           place="wiki"
           size="panel"
@@ -380,13 +391,7 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
       ) : search ? (
         found.length === 0 ? (
           pages.length > 0 ? (
-            <EmptyState
-              size="inline"
-              title={t("wiki.noMatch")}
-              action={
-                <Button variant="secondary" size="sm" label={t("filters.clearSearch")} onPress={() => setQ("")} />
-              }
-            />
+            <NoResults title={t("wiki.noMatch")} label={t("filters.clearSearch")} onPress={() => setQ("")} />
           ) : null
         ) : (
           <Animated.View key="found" {...fade}>
@@ -396,31 +401,6 @@ export function WikiScreen({ folder = "" }: { folder?: string }) {
         )
       ) : home ? (
         <Animated.View key="home" {...fade}>
-          {hasMap && map && sky && star ? (
-            <>
-              <SectionHeader
-                title={t("mobile.wiki.graph")}
-                count={map.links.length}
-                action={{ label: t("wiki.openGraph"), onPress: openWikiMap, chevron: true }}
-              />
-              <StarCard
-                accessibilityLabel={t("mobile.wiki.map")}
-                map={sky}
-                selected={star.id}
-                height={GRAPH_HEIGHT}
-                explore={false}
-                assemble={`wiki:${orgId}`}
-                // A first tap lights the page's links; a tap on the lit page opens it.
-                onSelect={(id) => (id === star.id ? openWikiPage(id) : setPicked(id))}
-                title={star.title}
-                subtitle={[star.folder, t("mobile.wiki.links", { count: linkCount(map, star.id) })]
-                  .filter(Boolean)
-                  .join(" · ")}
-                onOpen={() => openWikiPage(star.id)}
-                style={styles.graphCard}
-              />
-            </>
-          ) : null}
           {reading.length > 0 ? (
             <>
               <SectionHeader title={t("mobile.wiki.continue")} />
@@ -468,10 +448,6 @@ const CONTEXTUAL = Platform.OS === "android";
 
 /** The rows' tile: the list row's face column, filled as a face fills it (`LIST_AVATAR`; the text at 68). */
 const ROW_TILE = LIST_AVATAR;
-/** The home's graph: tall enough to read a cluster, short enough that the list starts above the fold. */
-const GRAPH_HEIGHT = 220;
-/** How many pages the home's graph draws: past this, names collide and stars crowd the card. */
-const HOME_STARS = 24;
 /** A page's small sky of itself and its neighbours. */
 const AROUND_HEIGHT = 168;
 /**
@@ -876,24 +852,15 @@ export function WikiPageScreen({ slug }: { slug: string }) {
               <Text variant="display2" accessibilityRole="header" style={styles.title}>
                 {p.title}
               </Text>
-              <Text variant="footnote" tone="muted" style={styles.byline}>
-                {by}
-              </Text>
-              {p.audience || p.agentIds ? (
-                <View style={styles.note}>
-                  <Note icon="eye">{p.audience ? t("wiki.restrictedHint") : t("wiki.audienceAgentsOnlyHint")}</Note>
-                </View>
-              ) : null}
-              {p.canEdit === false ? (
-                <View style={styles.note}>
-                  <Note icon="eye">{t("wiki.readOnlyHint")}</Note>
-                </View>
-              ) : null}
-              {p.locked ? (
-                <View style={styles.note}>
-                  <Note icon="lock">{t("wiki.lockedHint")}</Note>
-                </View>
-              ) : null}
+              <PageByline
+                by={by}
+                facts={[
+                  p.audience ? t("wiki.restrictedHint") : p.agentIds ? t("wiki.audienceAgentsOnlyHint") : null,
+                  p.canEdit === false ? t("wiki.readOnlyHint") : null,
+                  p.locked ? t("wiki.lockedHint") : null,
+                ].filter((f): f is string => f !== null)}
+                icon={p.locked || p.canEdit === false ? "lock" : "eye"}
+              />
               <View style={styles.body}>
                 {body.trim() ? (
                   <WikiDoc
@@ -945,14 +912,14 @@ export function WikiPageScreen({ slug }: { slug: string }) {
                 ))}
               </>
             ) : null}
-            <SectionHeader title={t("wiki.backlinks")} count={p.backlinks.length} />
-            {p.backlinks.length === 0 ? (
-              <Text variant="footnote" tone="faint" style={styles.lead}>
-                {t("wiki.noBacklinksHint", { title: p.title })}
-              </Text>
-            ) : (
-              p.backlinks.map((b, i) => <BacklinkRow key={backlinkKey(b)} link={b} divider={i > 0} />)
-            )}
+            {p.backlinks.length > 0 ? (
+              <>
+                <SectionHeader title={t("wiki.backlinks")} count={p.backlinks.length} />
+                {p.backlinks.map((b, i) => (
+                  <BacklinkRow key={backlinkKey(b)} link={b} divider={i > 0} />
+                ))}
+              </>
+            ) : null}
             {readers.length > 0 ? (
               <>
                 <SectionHeader title={t("mobile.wiki.usedBy")} />
@@ -1218,15 +1185,30 @@ export function WikiMoveScreen({ slug }: { slug: string }) {
           />
         </GroupedField>
       </GroupedList>
-      <GroupedFooter>{t("wiki.renameHelp")}</GroupedFooter>
       {folders.length > 0 ? (
         <>
           <GroupedHeader>{t("wiki.folders")}</GroupedHeader>
           <FolderChips folders={folders} value={nextFolder} onPick={setFolder} />
         </>
       ) : null}
-      <GroupedFooter>{t("wiki.form.folderHelp")}</GroupedFooter>
     </SettingsPage>
+  );
+}
+
+/** Who wrote it and when, then one mark for who sees or edits the page: a tap says it, under the line. */
+function PageByline({ by, facts, icon }: { by: string; facts: string[]; icon: IconName }) {
+  const { t } = useTranslation();
+  const hint = useInfoHint({ name: t("whoSees.label"), text: facts.join(" "), icon, size: 14 });
+  return (
+    <View style={styles.byline}>
+      <View style={styles.bylineRow}>
+        <Text variant="footnote" tone="muted" style={styles.grow}>
+          {by}
+        </Text>
+        {facts.length > 0 ? hint.button : null}
+      </View>
+      {facts.length > 0 ? hint.text : null}
+    </View>
   );
 }
 
@@ -1268,10 +1250,10 @@ const styles = StyleSheet.create({
   // Folder 4 over the title, the title 8 over who wrote it (the 8 rhythm, tighter inside one heading group).
   title: { marginTop: 4 },
   byline: { marginTop: 8 },
+  bylineRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   band: { height: 96, marginHorizontal: 16, marginTop: 8, borderRadius: 20, overflow: "hidden" },
   bandFace: { position: "absolute", left: 16, bottom: 12 },
   around: { marginHorizontal: 16, borderRadius: 20, overflow: "hidden" },
-  graphCard: { marginTop: 0 },
   pickBar: {
     position: "absolute",
     left: 0,
@@ -1284,7 +1266,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   page: { paddingHorizontal: SCREEN_X, paddingTop: 16 },
-  note: { paddingTop: 8 },
+  // The note's own 4 at its sides cancelled: its mark on the title's and byline's edge.
   body: { paddingTop: 24 },
   diffWrap: { paddingHorizontal: SCREEN_X, paddingBottom: 12, gap: 8 },
   // A page's skeleton: the title's 28-point line, the byline's, then the text's lines on the body's rhythm.

@@ -27,6 +27,7 @@ import {
   formatShortDate,
   formatUsd,
   relativeTime,
+  usdSign,
 } from "@agenteschat/client/lib/format";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
@@ -87,6 +88,7 @@ import { ErrorState, LoadingList } from "@/components/Loading";
 import { useOrg } from "@/components/org-context";
 import { RequestDone, RequestOpen } from "@/components/RequestCard";
 import { colorOf } from "@/components/Sky";
+import { UsageOverview } from "@/components/usage/UsageOverview";
 import { useDirectory } from "@/hooks/useDirectory";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { useRightHandLook } from "@/hooks/useRightHandLook";
@@ -116,20 +118,27 @@ export function UsageTabs({
   accounts,
   summary,
   person,
+  opens,
 }: {
   accounts: ReactNode;
-  /** None: nothing bills per use, so there is no Uso tab (each account's own use is in its detail). */
+  /** What bills per use and Composio's calls, under the overview; none when nothing does. */
   summary?: ReactNode;
   person?: string;
+  /** Contas de IA in place of Uso: a link about the accounts themselves. */
+  opens?: "accounts";
 }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const { solo } = usePersonalView();
   const money = can(org, "view_usage");
-  const [tab, setTab] = useState<"accounts" | "summary" | "people">(person ? "people" : "accounts");
+  // Uso first (ADR 0296): whether the agents' AI lasts until it renews, then how much was used.
+  const [tab, setTab] = useState<"usage" | "accounts" | "people">(person ? "people" : (opens ?? "usage"));
   useEffect(() => {
     if (person) setTab("people");
   }, [person]);
+  useEffect(() => {
+    if (opens) setTab(opens);
+  }, [opens]);
   const people = !solo || Boolean(person);
   return (
     <Tabs
@@ -137,15 +146,17 @@ export function UsageTabs({
       onValueChange={setTab}
       label={t(settingsSectionNameKey(org, "usage"))}
       items={[
+        { value: "usage", label: t("aiHub.usageTab") },
         { value: "accounts", label: t("aiHub.tab") },
-        ...(summary ? [{ value: "summary" as const, label: t("aiHub.usageTab") }] : []),
         ...(people
           ? [{ value: "people" as const, label: money ? t("peopleUsage.tabs.people") : t("peopleUsage.tabs.mine") }]
           : []),
       ]}
     >
+      <TabPanel value="usage">
+        <UsageOverview orgId={org.id}>{summary && <div className="uso-more">{summary}</div>}</UsageOverview>
+      </TabPanel>
       <TabPanel value="accounts">{accounts}</TabPanel>
-      {summary && <TabPanel value="summary">{summary}</TabPanel>}
       {people && <TabPanel value="people">{money ? <PeopleTab person={person} /> : <MyUsage />}</TabPanel>}
     </Tabs>
   );
@@ -369,13 +380,6 @@ function PeopleView({ switcher, person, onLimits }: { switcher: ReactNode; perso
         ))}
       </Toolbar>
       <Refreshing busy={usage.isPlaceholderData} label={t("common.loading")}>
-        <p className="pu-summary">
-          <span data-tone="near">{t("peopleUsage.summary.near", { n: counts.near })}</span>
-          {" · "}
-          <span data-tone="at">{t("peopleUsage.summary.at", { n: counts.at })}</span>
-          {" · "}
-          <span>{t("peopleUsage.summary.idle", { n: counts.idle })}</span>
-        </p>
         {!data.limitsOn && (
           <p className="pu-hint">
             <Icon name="info" size={16} />
@@ -484,9 +488,14 @@ function Faces({ ids, titles }: { ids: string[]; titles?: string[] }) {
   return (
     <AvatarStack className="pu-faces">
       {ids.slice(0, 3).map((id, i) => (
-        <span key={id} title={titles?.[i] ?? agentName(t, dir, id)}>
-          <AgentAvatar agentId={id} name={agentName(t, dir, id)} size="xs" labelled />
-        </span>
+        <AgentAvatar
+          key={id}
+          agentId={id}
+          name={agentName(t, dir, id)}
+          title={titles?.[i] ?? agentName(t, dir, id)}
+          size="xs"
+          labelled
+        />
       ))}
     </AvatarStack>
   );
@@ -563,10 +572,16 @@ function DaysChart({ data, money }: { data: PersonUsage; money: boolean }) {
     <div className="pu-days">
       <UsageDays days={columns} label={t("peopleUsage.drawer.days")} />
       {sameMonth && (
-        <div className="pu-axis tabular" aria-hidden="true">
-          <span>{formatShortDate(i18n.language, `${month}-01T12:00:00`)}</span>
-          <span>15</span>
-          <span>{daysInMonth}</span>
+        <div className="pu-axis tabular" style={{ "--days": daysInMonth } as CSSProperties} aria-hidden="true">
+          {columns.map((c, i) => (
+            <span key={c.key}>
+              {i === 0
+                ? formatShortDate(i18n.language, `${month}-01T12:00:00`)
+                : i + 1 === 15 || i + 1 === daysInMonth
+                  ? i + 1
+                  : ""}
+            </span>
+          ))}
         </div>
       )}
       <div className="plan-legend">
@@ -859,7 +874,7 @@ function LimitPick({
     <span className="pu-pick">
       {choice === "amount" && (
         <span className="pu-usd">
-          <span aria-hidden="true">US$</span>
+          <span aria-hidden="true">{usdSign(i18n.language)}</span>
           <Input
             aria-label={label}
             inputMode="decimal"

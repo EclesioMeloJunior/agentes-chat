@@ -1,3 +1,4 @@
+import { requireOptionalNativeModule } from "expo";
 import { Linking, Platform, Settings } from "react-native";
 import { router } from "@/ui/navigation";
 
@@ -146,11 +147,36 @@ let openingStages: Record<string, number> = {};
 /** What the opening measured on its way (how far from its end the list was at each look), logged as `chatOpenValues`. */
 let openingValues: Record<string, number | null> = {};
 
-/** The conversation's screen drew for the first time: a new opening's moments start here. */
-export function noteChatScreen() {
+// The system may keep a pressed row visible for the whole push. Time from the navigation request, including
+// routing and the screen's first task, separately from the list's own measurements. Never log a conversation id.
+let requested: { channelId: string; at: number; route?: string } | null = null;
+const sampler =
+  PERF_BENCH && Platform.OS === "ios"
+    ? requireOptionalNativeModule<{ measureChatPush?: () => void }>("ChatEdge")
+    : null;
+export function noteChatPush(channelId: string) {
   if (!PERF_BENCH) return;
-  openingStages = { screen: now() };
+  requested = { channelId, at: now() };
+  sampler?.measureChatPush?.();
+}
+
+export function noteChatRoute(route: string) {
+  if (PERF_BENCH && requested) requested.route = route;
+}
+
+/** The conversation's screen drew for the first time: a new opening's moments start here. */
+export function noteChatScreen(channelId: string) {
+  if (!PERF_BENCH) return;
+  const screen = now();
+  openingStages = { screen };
+  // A cancelled navigation, then a deep link or a peek at the same conversation, is not a slow tap.
   openingValues = {};
+  if (requested?.channelId === channelId && screen - requested.at < 5000) {
+    openingStages.request = requested.at;
+    openingValues.direct = requested.route === "direct" ? 1 : 0;
+    if (requested.route) openingValues[requested.route] = 1;
+  }
+  requested = null;
 }
 
 /** A value the opening measured (`chatOpenValues`), the first one kept. */
@@ -191,6 +217,7 @@ export function chatShown(list: BenchList | null | undefined) {
     markChatOpening("shown");
     logPerf("chatOpen", shownAt - openingAt);
     logPerf("chatOpenStages", openingStagesFrom(openingAt));
+    if (openingStages.request !== undefined) logPerf("chatPush", openingStagesFrom(openingStages.request));
     logPerf("chatOpenValues", openingValues);
   }
   openingAt = 0;

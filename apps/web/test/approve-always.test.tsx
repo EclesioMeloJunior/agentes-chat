@@ -14,7 +14,7 @@ afterEach(() => cleanup());
 const EXECUTOR = "COMPOSIO_MULTI_EXECUTE_TOOL";
 const TITLE = "Composio: GITHUB_CREATE_AN_ISSUE_COMMENT";
 const HINT =
-  "Cobre Comentar numa issue (GitHub), de agora em diante, com qualquer valor. Para desfazer: Ferramentas e acesso, na página da Ada.";
+  "Cobre Comentar numa issue (GitHub), de agora em diante, com qualquer valor. Para desfazer: Aplicativos, na página da Ada.";
 
 /** The seed's first request (Ada's card in #eng) as one through Composio's executor, which offers "Aprovar sempre". */
 function withComposio(state = seedState()) {
@@ -35,7 +35,10 @@ const click = async (el: Element) => {
   await act(async () => fireEvent.click(el));
   await settle(4);
 };
-const seeDetails = (card: HTMLElement) => click(within(card).getByRole("button", { name: "Ver detalhes" }));
+/** A card's ⋯ beside its decision: each entry's name, what it covers (under it) and its hint. */
+const cardFoot = (card: HTMLElement) => card.querySelector(".rq__foot") as HTMLElement;
+const cardItems = (card: HTMLElement) => moreItems(cardFoot(card));
+const pickCard = (card: HTMLElement, name: string) => pickMore(cardFoot(card), name);
 /** The ⋯ entries' names inside `scope`. */
 const entries = async (scope: HTMLElement) => (await moreItems(scope)).map((e) => e.name);
 /** A request waiting on me in the inbox, where requests are decided away from their conversation (ADR 0218). */
@@ -60,28 +63,31 @@ describe("Aprovar sempre on a request", () => {
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
     // Without opening "See all".
     expect(card.querySelector(".rq__details")).toBeNull();
-    // One row of buttons under the text, in this order, the ⋯ last, and no line of words among them.
-    const foot = card.querySelector(".rq__foot") as HTMLElement;
-    expect([...foot.querySelectorAll(":scope > button")].map((b) => b.textContent).slice(1)).toEqual(["Recusar"]);
+    // One row of buttons under the text, the decision and its ⋯, no line of words among them: "Detalhes" sits over
+    // it, under what it asks (ADR 0273, addendum of 2026-12-14).
+    const foot = cardFoot(card);
+    expect([...foot.querySelectorAll(":scope > button")].map((b) => b.textContent)).toEqual(["Aprovar", "Recusar"]);
     expect(foot.lastElementChild?.matches(".ap-more")).toBe(true);
+    expect(within(foot).queryByRole("button", { name: "Ver detalhes" })).toBeNull();
+    expect(within(card).getByRole("button", { name: "Ver detalhes" })).toBeTruthy();
     expect(foot.querySelector(":scope > p")).toBeNull();
     expect(card.textContent).not.toContain(HINT);
     expect(within(card).queryByRole("button", { name: "Aprovar sempre" })).toBeNull();
-    const [always] = await moreItems(card);
+    const [always] = await cardItems(card);
     expect(always).toEqual({ name: "Aprovar sempre", description: HINT, hint: null });
-    await pickMore(card, "Aprovar sempre");
+    await pickCard(card, "Aprovar sempre");
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-merge", undefined, true]]);
     expect(screen().getByRole("group", { name: "Aprovação concluída" })).toBeTruthy();
     const toast = screen().getByRole("status");
     expect(toast.textContent).toContain("Aprovado. Ada não pede mais para isso.");
-    expect(toast.textContent).toContain("Para desfazer, vá em Ferramentas e acesso, na página da Ada.");
+    expect(toast.textContent).toContain("Para desfazer, vá em Aplicativos, na página da Ada.");
     await click(within(toast).getByRole("button", { name: "Abrir" }));
-    // Ada's page in the panel beside the conversation, at Ferramentas e acesso: the person stays in the channel.
+    // Ada's page in the panel beside the conversation, at Aplicativos: the person stays in the channel.
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/${ENG_ID}`);
     const panel = screen().getByRole("complementary", { name: "Perfil da Ada" });
     expect(
       within(panel)
-        .getByRole("tab", { name: /^Ferramentas e acesso/ })
+        .getByRole("tab", { name: /^Aplicativos/ })
         .getAttribute("aria-selected"),
     ).toBe("true");
   });
@@ -100,12 +106,12 @@ describe("Aprovar sempre on a request", () => {
     await settle(4);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
     expect(card.textContent).not.toContain("Fora desta rotina");
-    const [always] = await moreItems(card);
+    const [always] = await cardItems(card);
     expect(always?.name).toBe("Sempre nesta rotina");
     expect(always?.description).toContain(
       "Fora desta rotina continua pedindo. Para desfazer: configurações da rotina.",
     );
-    await pickMore(card, "Sempre nesta rotina");
+    await pickCard(card, "Sempre nesta rotina");
     expect(approveCalls(state)).toEqual([[ORG_ID, first.id, undefined, true]]);
     const toast = screen().getByRole("status");
     expect(toast.textContent).toContain("Aprovado. Resumo da semana não pede mais para isso.");
@@ -128,24 +134,120 @@ describe("Aprovar sempre on a request", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(4);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
-    const [always] = await moreItems(card);
+    const [always] = await cardItems(card);
     expect(always?.name).toBe("Aprovar sempre leituras");
     expect(always?.description).toBe(
-      "Cobre só leituras de Rodar SQL, neste projeto (project_id=proj-a), de agora em diante. O que muda dados continua pedindo. Para desfazer: Ferramentas e acesso, na página da Ada.",
+      "Cobre só leituras de Rodar SQL, neste projeto (project_id=proj-a), de agora em diante. O que muda dados continua pedindo. Para desfazer: Aplicativos, na página da Ada.",
     );
-    await pickMore(card, "Aprovar sempre leituras");
+    await pickCard(card, "Aprovar sempre leituras");
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-merge", undefined, true]]);
   });
 
-  test("a request that doesn't offer it has no entry for it, and approving it once stays as it was", async () => {
+  test("a request that doesn't offer it shows it faint with why, and approving it once stays as it was", async () => {
     const state = seedState();
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
     await settle(4);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
-    await seeDetails(card);
-    expect(await entries(card)).toEqual(["Mudar quando perguntar"]);
+    // Never hidden from who decides it (ADR 0273, addendum of 2026-12-16): a request from a server that doesn't say
+    // why reads as this time only.
+    const [always, when] = await cardItems(card);
+    expect(always).toEqual({
+      name: "Aprovar sempre",
+      description: "Este pedido vale só desta vez.",
+      hint: null,
+      faint: true,
+    });
+    expect(when?.name).toBe("Mudar quando perguntar");
+    await pickCard(card, "Aprovar sempre");
+    expect(approveCalls(state)).toEqual([]);
     await click(within(card).getByRole("button", { name: "Aprovar merge" }));
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-merge", undefined]]);
+  });
+
+  test("offered, but not to me: faint with my reason, and picking it approves nothing", async () => {
+    const reasons = [
+      ["cover", "Cobrindo alguém, você aprova só desta vez."],
+      ["owner", "Ada mudou de dono depois de pedir."],
+      ["level", "Ada está em Sempre perguntar."],
+    ] as const;
+    for (const [off, why] of reasons) {
+      const state = withComposio();
+      const [first] = state.approvals;
+      if (!first) throw new Error("no approval");
+      // Always asking is Ada's level now: the server reads it there, not on the request.
+      if (off === "level") Object.assign(state.agents.find((a) => a.id === ADA_ID) ?? {}, { approvalsLevel: "always" });
+      else first.approveAlwaysOff = off;
+      await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+      await settle(4);
+      const card = screen().getByRole("group", { name: "Pedido de aprovação" });
+      expect((await cardItems(card))[0]).toEqual({ name: "Aprovar sempre", description: why, hint: null, faint: true });
+      await pickCard(card, "Aprovar sempre");
+      expect(approveCalls(state)).toEqual([]);
+      expect(screen().getByRole("group", { name: "Pedido de aprovação" })).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  test("set to Sempre perguntar from its own ⋯: faint with why on the card at once, and Desfazer offers it again", async () => {
+    const state = withComposio();
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(4);
+    const card = () => screen().getByRole("group", { name: "Pedido de aprovação" });
+    expect((await cardItems(card()))[0]).toEqual({ name: "Aprovar sempre", description: HINT, hint: null });
+    await pickCard(card(), "Mudar quando perguntar");
+    const dialog = screen().getByRole("dialog", { name: /^Aprovações/ });
+    await click(within(dialog).getByRole("radio", { name: /Sempre perguntar/ }));
+    // A rule would cover nothing while Ada asks for everything: the same card says so, and picking it approves nothing.
+    expect((await cardItems(card()))[0]).toEqual({
+      name: "Aprovar sempre",
+      description: "Ada está em Sempre perguntar.",
+      hint: null,
+      faint: true,
+    });
+    await pickCard(card(), "Aprovar sempre");
+    expect(approveCalls(state)).toEqual([]);
+    // A faint entry leaves its menu open.
+    await act(async () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" }));
+    await settle(2);
+    await click(within(screen().getByRole("status")).getByRole("button", { name: "Desfazer" }));
+    expect((await cardItems(card()))[0]).toEqual({ name: "Aprovar sempre", description: HINT, hint: null });
+  });
+
+  test("a card read before its agent was set to always ask elsewhere: the server refuses, and the card reads why", async () => {
+    const state = withComposio();
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(4);
+    const card = () => screen().getByRole("group", { name: "Pedido de aprovação" });
+    // Set to always ask in another tab, and nothing told this one yet: it still offers it.
+    Object.assign(state.agents.find((a) => a.id === ADA_ID) ?? {}, { approvalsLevel: "always" });
+    await pickCard(card(), "Aprovar sempre");
+    expect(screen().getByRole("alert").textContent).toContain(
+      "Este pedido não pode ser aprovado para sempre. Aprove só este.",
+    );
+    // Nothing approved: the card still waits, read again, and its ⋯ says why.
+    expect(approveCalls(state)).toEqual([]);
+    expect(state.approvals.find((a) => a.id === "ap-merge")?.status).toBe("pending");
+    expect(within(card()).getByRole("button", { name: "Recusar" })).toBeTruthy();
+    expect((await cardItems(card()))[0]).toEqual({
+      name: "Aprovar sempre",
+      description: "Ada está em Sempre perguntar.",
+      hint: null,
+      faint: true,
+    });
+  });
+
+  test("a request that names who decides it: faint for the rest, with who may", async () => {
+    const state = withComposio();
+    const [first] = state.approvals;
+    if (!first) throw new Error("no approval");
+    Object.assign(first, {
+      approveAlwaysOff: "named",
+      approvers: { label: "Diretoria", requestedByUserId: null, requesterDecides: false },
+    });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(4);
+    const card = screen().getByRole("group", { name: "Pedido de aprovação" });
+    expect((await cardItems(card))[0]?.description).toBe("Aprovar sempre é só para Diretoria.");
   });
 
   test("in the inbox: on the open request's card, on a high-risk one too when the server offers it", async () => {
@@ -186,15 +288,127 @@ describe("Aprovar sempre on a request", () => {
     );
     await renderApp(`/org/${ORG_ID}/notifications`, { api: createFakeApi(state) });
     await settle(4);
-    // The card's two like requests in a row are one run, beside the one through another connection.
-    const run = document.querySelector(".ib-read .rq .rq__run") as HTMLElement;
-    await pickMore(run.querySelector(".rq__item-acts") as HTMLElement, "Aprovar sempre");
+    await click(document.querySelector('.ib-row[data-n="n-ap-c1"]') as HTMLElement);
+    // On the first request's line, beside the one through another connection.
+    const [item] = document.querySelectorAll<HTMLElement>(".ib-read .rq .rq__items > .rq__item");
+    if (!item) throw new Error("no request on the card");
+    await click(within(item).getByRole("button", { name: "Ver detalhes" }));
+    await pickMore(item.querySelector(".rq__item-acts") as HTMLElement, "Aprovar sempre");
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-c1", undefined, true]]);
     expect(state.calls.find((c) => c.method === "approvals.decideMany")?.args).toEqual([ORG_ID, ["ap-c2"], "approve"]);
   });
 });
 
-describe("Ferramentas e acesso: Aprovado sempre", () => {
+describe("Aprovar sempre on a card of several (ADR 0273, addendum of 2026-12-16)", () => {
+  /** Ada's card in #eng holding these requests, the first asked first. */
+  const several = (list: Partial<Approval>[], state = seedState()) => {
+    const [merge] = state.approvals;
+    if (!merge) throw new Error("no approval");
+    const at = (i: number) => new Date(Date.now() - (list.length - i) * 60_000).toISOString();
+    state.approvals.splice(0, 1, ...list.map((over, i) => ({ ...merge, createdAt: at(i), ...over }) as Approval));
+    const message = state.messages.find((m) => m.id === "msg-card");
+    if (message) message.meta = { ...message.meta, approvalId: list[0]?.id };
+    return state;
+  };
+  const goal = (id: string, month: string): Partial<Approval> => ({
+    id,
+    tool: "goal_upsert",
+    scope: "",
+    title: "Painel: Goal upsert",
+    detail: `panel.goal_upsert · month=${month}`,
+    connector: "panel",
+    params: { month },
+    approveAlways: { tool: "goal_upsert", actions: [] },
+  });
+  const comment = (id: string): Partial<Approval> => ({
+    id,
+    tool: `composio_${EXECUTOR}`,
+    scope: "custom:conn-composio:write",
+    title: TITLE,
+    detail: `${EXECUTOR} · tools=[{"tool_slug":"GITHUB_CREATE_AN_ISSUE_COMMENT"}]`,
+    connector: "custom:conn-composio",
+    params: {},
+    approveAlways: { tool: EXECUTOR, actions: ["GITHUB_CREATE_AN_ISSUE_COMMENT"] },
+  });
+  const card = () => screen().getByRole("group", { name: "Pedido de aprovação" });
+
+  test("its foot's ⋯ after Aprovar tudo and Recusar todos: one entry per kind, approving that kind alone", async () => {
+    const state = several([goal("ap-g1", "2026-11"), goal("ap-g2", "2026-12"), comment("ap-c1")]);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(4);
+    const foot = cardFoot(card());
+    expect([...foot.querySelectorAll(":scope > button")].map((b) => b.textContent)).toEqual([
+      "Aprovar tudo",
+      "Recusar todos",
+    ]);
+    expect(foot.lastElementChild?.matches(".ap-more")).toBe(true);
+    // The kind's request by name, and how many of the card's it approves now.
+    expect(await cardItems(card())).toEqual([
+      {
+        name: "Aprovar sempre: Painel: Goal upsert",
+        description: "Aprova os 2 e os próximos, com qualquer valor.",
+        hint: null,
+      },
+      {
+        name: "Aprovar sempre: Comentar numa issue (GitHub)",
+        description: "Aprova este e os próximos, com qualquer valor.",
+        hint: null,
+      },
+      { name: "Mudar quando perguntar", description: null, hint: "Só o arriscado" },
+    ]);
+    await pickCard(card(), "Aprovar sempre: Painel: Goal upsert");
+    expect(approveCalls(state)).toEqual([[ORG_ID, "ap-g1", undefined, true]]);
+    expect(state.calls.find((c) => c.method === "approvals.decideMany")?.args).toEqual([ORG_ID, ["ap-g2"], "approve"]);
+    expect(state.approvals.find((a) => a.id === "ap-c1")?.status).toBe("pending");
+    const toast = screen().getByRole("status");
+    expect(toast.textContent).toContain("Aprovado. Ada não pede mais para isso.");
+    // One left: its own buttons and ⋯ at the foot, as on a card of one.
+    const lone = cardFoot(card());
+    expect([...lone.querySelectorAll(":scope > button")].map((b) => b.textContent)).toEqual(["Aprovar", "Recusar"]);
+    expect(lone.lastElementChild?.matches(".ap-more")).toBe(true);
+    expect((await cardItems(card()))[0]).toEqual({ name: "Aprovar sempre", description: HINT, hint: null });
+    await pickCard(card(), "Aprovar sempre");
+    expect(approveCalls(state)).toEqual([
+      [ORG_ID, "ap-g1", undefined, true],
+      [ORG_ID, "ap-c1", undefined, true],
+    ]);
+  });
+
+  test("none offered there: faint with why, never hidden, and it approves nothing", async () => {
+    const off = { approveAlways: null, approveAlwaysOff: "level" } as const;
+    const state = several([
+      { ...goal("ap-g1", "2026-11"), ...off },
+      { ...goal("ap-g2", "2026-12"), ...off },
+    ]);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(4);
+    expect((await cardItems(card()))[0]).toEqual({
+      name: "Aprovar sempre",
+      description: "Ada está em Sempre perguntar.",
+      hint: null,
+      faint: true,
+    });
+    await pickCard(card(), "Aprovar sempre");
+    expect(approveCalls(state)).toEqual([]);
+    expect(state.calls.some((c) => c.method === "approvals.decideMany")).toBe(false);
+  });
+
+  test("a kind offered to someone else is no entry here: only the ones this person may keep", async () => {
+    const state = several([
+      { ...goal("ap-g1", "2026-11"), approveAlwaysOff: "cover" },
+      { ...goal("ap-g2", "2026-12"), approveAlwaysOff: "cover" },
+      comment("ap-c1"),
+    ]);
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api: createFakeApi(state) });
+    await settle(4);
+    expect((await cardItems(card())).map((e) => e.name)).toEqual([
+      "Aprovar sempre: Comentar numa issue (GitHub)",
+      "Mudar quando perguntar",
+    ]);
+  });
+});
+
+describe("Aplicativos: Aprovado sempre", () => {
   const rules = (): ApprovalRule[] => [
     {
       id: "rule-1",
@@ -314,12 +528,12 @@ describe("a custom server's own tool, as Higgsfield's", () => {
     await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
     await settle(4);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
-    expect(card.querySelector(".rq__heading b")?.textContent).toBe("Gerar imagem");
+    expect(card.querySelector(".rq__top-words")?.textContent).toBe("Gerar imagem");
     expect(card.textContent).not.toContain("generate_image");
-    expect((await moreItems(card))[0]?.description).toBe(
-      "Cobre Gerar imagem, de agora em diante, com qualquer valor. Para desfazer: Ferramentas e acesso, na página da Ada.",
+    expect((await cardItems(card))[0]?.description).toBe(
+      "Cobre Gerar imagem, de agora em diante, com qualquer valor. Para desfazer: Aplicativos, na página da Ada.",
     );
-    await pickMore(card, "Aprovar sempre");
+    await pickCard(card, "Aprovar sempre");
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-merge", undefined, true]]);
   });
 
@@ -379,27 +593,28 @@ describe("git requests", () => {
     await settle(4);
     const card = screen().getByRole("group", { name: "Pedido de aprovação" });
     expect(card.textContent).toContain("Enviar para ana/fix em acme/app (24 h, sem force push)");
-    expect((await moreItems(card))[0]?.description).toBe(
-      "Cobre enviar para ana/fix em acme/app, de agora em diante. Para desfazer: Ferramentas e acesso, na página da Ada.",
+    expect((await cardItems(card))[0]?.description).toBe(
+      "Cobre enviar para ana/fix em acme/app, de agora em diante. Para desfazer: Aplicativos, na página da Ada.",
     );
-    await pickMore(card, "Aprovar sempre");
+    await pickCard(card, "Aprovar sempre");
     expect(approveCalls(state)).toEqual([[ORG_ID, "ap-merge", undefined, true]]);
   });
 
-  test("deleting branches: the batch in the open request, held to approve, never Always approve", async () => {
+  test("deleting branches: the batch in the open request, held to approve, Always approve faint", async () => {
     const state = withGit(remove, seedState({ notifications: [asked("ap-merge")] }));
     await renderApp(`/org/${ORG_ID}/approvals?open=ap-merge`, { api: createFakeApi(state) });
     await settle(4);
     const card = opened();
     expect(card.textContent).toContain("Apagar 7 branches em acme/app");
     // The batch is in the request's details.
-    await click(within(card).getByRole("button", { name: "Detalhes do pedido" }));
+    await click(within(card).getByRole("button", { name: "Ver detalhes" }));
     expect(card.textContent).toContain("old-1, old-2, old-3");
-    expect(await entries(card)).not.toContain("Aprovar sempre");
+    // Not offered: faint, with why (ADR 0273, addendum of 2026-12-16).
+    expect((await moreItems(card)).find((e) => e.name === "Aprovar sempre")?.faint).toBe(true);
     expect(within(card).getByRole("button", { name: "Aprovar exclusão: segure para confirmar" })).toBeTruthy();
   });
 
-  test("Ferramentas e acesso: a remembered push reads as its branch, and × takes it back", async () => {
+  test("Aplicativos: a remembered push reads as its branch, and × takes it back", async () => {
     const state = seedState();
     state.approvalRules = {
       [ADA_ID]: [

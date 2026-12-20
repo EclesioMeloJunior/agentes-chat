@@ -11,9 +11,11 @@ import {
   createJobHandlers,
   createPassToolSource,
   drainOutbox,
+  expireApprovals,
   insertMessage,
   postPersonMessage,
   queueOnRun,
+  STUCK_NOTE,
   type ToolSource,
   type Transcript,
   WRAP_UP_REPLY_NOTE,
@@ -319,6 +321,210 @@ describe("a conversation run that reaches its step limit mid-work", () => {
     await expect(continueRun(deps(), f.owner.id, f.org.id, run?.id ?? "")).rejects.toMatchObject({
       code: "run.not_continuable",
     });
+  });
+});
+
+describe("a run at its step limit that still gets somewhere", () => {
+  /** Pages that each read something new, a build that only ever runs, and a publish a person approves. */
+  function reportTools(): ToolSource {
+    const none = { type: "object", properties: {} };
+    return {
+      name: "report",
+      tools: async () => [
+        {
+          name: "read_page",
+          description: "Read a page of the report",
+          scope: "context:read",
+          inputSchema: { type: "object", properties: { page: { type: "number" } } },
+          execute: async (args) => ({ content: `Page ${String(args.page)} read.` }),
+        },
+        {
+          name: "check_build",
+          description: "Check the build",
+          scope: "context:read",
+          inputSchema: none,
+          execute: async () => ({ content: "Build running." }),
+        },
+        {
+          name: "publish",
+          description: "Publish the report",
+          scope: "",
+          sensitive: true,
+          inputSchema: none,
+          execute: async () => ({ content: "Published." }),
+        },
+      ],
+    };
+  }
+  const page = (n: number) => ({ chunks: [], toolUses: [{ name: "read_page", input: { page: n } }] });
+  const wrapsUp = (req: ModelRequest) => lastText(req).includes(WRAP_UP_REPLY_NOTE);
+  const autoContinued = async (runId: string) =>
+    (
+      await f.db
+        .select()
+        .from(schema.agentRunSteps)
+        .where(eq(schema.agentRunSteps.runId, runId))
+        .orderBy(schema.agentRunSteps.seq)
+    ).flatMap((s) => (s.data as { autoContinued?: unknown }).autoContinued ?? []);
+  const wrapped = "Li quase todo o relatório. Faltam as últimas páginas.";
+  const why = "A pessoa pediu para publicar o relatório quando a leitura terminar.";
+  const publish = { chunks: [], toolUses: [{ name: "publish", input: { why } }] };
+
+  test("it goes on by itself twice, each time with a fresh count and nothing posted, then wraps up with Continuar", async () => {
+    f = await setup({
+      toolSources: [reportTools()],
+      reply: (req, n) => (wrapsUp(req) ? { chunks: [wrapped] } : page(n)),
+    });
+    await ask("@dev lê o relatório inteiro");
+    await drainOutbox(f.db, handlers(10));
+
+    // Two calls before its cap of 10 it goes on to 20, then to 30: only there is it told to wrap up.
+    const requests = f.provider.calls.map((c) => c.request);
+    expect(requests).toHaveLength(29);
+    expect(requests.findIndex(wrapsUp)).toBe(28);
+    const [run] = await runs();
+    expect(run).toMatchObject({ status: "done", error: null, turns: 29 });
+    expect(await autoContinued(run?.id ?? "")).toEqual([
+      { count: 1, turns: 8 },
+      { count: 2, turns: 18 },
+    ]);
+    const posted = await agentMessages(run?.id ?? "");
+    expect(posted.map((m) => [m.body, m.meta.stepLimit])).toEqual([[wrapped, {}]]);
+  });
+
+  test("back from a wait on a person after going on once, its raised cap holds and it goes on again", async () => {
+    f = await setup({
+      toolSources: [reportTools()],
+      reply: (req, n) => (n === 12 ? publish : wrapsUp(req) ? { chunks: [wrapped] } : page(n)),
+    });
+    await ask("@dev lê o relatório e publica");
+    await drainOutbox(f.db, handlers(10));
+    const [waiting] = await runs();
+    expect(waiting).toMatchObject({ status: "waiting_approval", turns: 12 });
+
+    // Nobody decided: the request expires and a new claim picks the run up past its first cap of 10.
+    await expireApprovals(deps(), new Date(Date.now() + 2 * 86_400_000));
+    await drainOutbox(f.db, handlers(10));
+
+    expect(f.provider.calls.map((c) => c.request).findIndex(wrapsUp)).toBe(28);
+    const [run] = await runs();
+    expect(run).toMatchObject({ status: "done", turns: 29 });
+    expect(await autoContinued(run?.id ?? "")).toEqual([
+      { count: 1, turns: 8 },
+      { count: 2, turns: 18 },
+    ]);
+  });
+
+  test("going in circles, found stuck and still repeating near its cap, it wraps up with Continuar", async () => {
+    f = await setup({
+      toolSources: [reportTools()],
+      judge: (kind) => (kind === "stuck_run" ? 0.9 : undefined),
+      reply: (req, n) => (wrapsUp(req) ? { chunks: [wrapped] } : page(2 - (n % 2))),
+    });
+    await ask("@dev lê o relatório inteiro");
+    await drainOutbox(f.db, handlers(10));
+
+    // Pages 1 and 2 over and over: stuck at the 7th call (the 8th reads the note), wrapped up two calls before 10.
+    const requests = f.provider.calls.map((c) => c.request);
+    expect(requests.findIndex((r) => lastText(r).includes(STUCK_NOTE))).toBe(7);
+    expect(requests).toHaveLength(9);
+    const [run] = await runs();
+    expect(run).toMatchObject({ status: "done", turns: 9 });
+    expect(await autoContinued(run?.id ?? "")).toEqual([]);
+    expect((await agentMessages(run?.id ?? "")).map((m) => [m.body, m.meta.stepLimit])).toEqual([[wrapped, {}]]);
+  });
+
+  test("a poll the judge lets go on brings nothing new: it wraps up with Continuar", async () => {
+    f = await setup({
+      toolSources: [reportTools()],
+      judge: (kind) => (kind === "stuck_run" ? 0.1 : undefined),
+      reply: (req) =>
+        wrapsUp(req) ? { chunks: [wrapped] } : { chunks: [], toolUses: [{ name: "check_build", input: {} }] },
+    });
+    await ask("@dev me avisa quando o build passar");
+    await drainOutbox(f.db, handlers(10));
+
+    expect(f.provider.calls).toHaveLength(9);
+    const [run] = await runs();
+    expect(run).toMatchObject({ status: "done", turns: 9 });
+    expect(await autoContinued(run?.id ?? "")).toEqual([]);
+  });
+
+  test("at its budget's pause line it never goes on by itself, even back from a wait with a short claim", async () => {
+    const budget = 100_000_000_000;
+    f = await setup({
+      toolSources: [reportTools()],
+      budgetNanoUsd: budget,
+      reply: (req, n) => (n === 9 ? publish : wrapsUp(req) ? { chunks: [wrapped] } : page(n)),
+    });
+    await ask("@dev lê o relatório e publica");
+    await drainOutbox(f.db, handlers(12));
+    const [waiting] = await runs();
+    expect(waiting).toMatchObject({ status: "waiting_approval", turns: 9 });
+
+    // Meanwhile it spent 99% of its month; nobody decided, so its steps still count when the request expires.
+    await f.db
+      .update(schema.agentBudgetPeriods)
+      .set({ spentNanoUsd: (budget * 99) / 100 })
+      .where(eq(schema.agentBudgetPeriods.agentId, f.agent.id));
+    await expireApprovals(deps(), new Date(Date.now() + 2 * 86_400_000));
+    await drainOutbox(f.db, handlers(12));
+
+    // Two calls into this claim, too few to pause as long work: two calls before 12 it wraps up instead of going on.
+    const requests = f.provider.calls.map((c) => c.request);
+    expect(requests.findIndex(wrapsUp)).toBe(10);
+    const [run] = await runs();
+    expect(run).toMatchObject({ status: "done", turns: 11 });
+    expect(await autoContinued(run?.id ?? "")).toEqual([]);
+    expect((await agentMessages(run?.id ?? "")).at(-1)?.meta.stepLimit).toEqual({});
+  });
+
+  test("with an approval of its own still pending on a person, it wraps up with Continuar instead", async () => {
+    const card: ToolSource = {
+      name: "card",
+      tools: async () => [
+        {
+          name: "leave_card",
+          description: "Leave a card for a person to decide later",
+          scope: "context:read",
+          inputSchema: { type: "object", properties: {} },
+          execute: async (_input, ctx) => {
+            await ctx.db.insert(schema.approvals).values({
+              orgId: ctx.orgId,
+              runId: ctx.runId,
+              agentId: ctx.agentId,
+              channelId: ctx.channelId,
+              threadRootId: ctx.threadRootId,
+              toolUseId: "card-1",
+              tool: "publish",
+              scope: "",
+              params: {},
+              actionHash: "publish",
+              title: "Publish the report",
+              expiresAt: new Date(Date.now() + 86_400_000),
+            });
+            return { content: "Card left." };
+          },
+        },
+      ],
+    };
+    f = await setup({
+      toolSources: [reportTools(), card],
+      reply: (req, n) =>
+        wrapsUp(req)
+          ? { chunks: [wrapped] }
+          : n === 1
+            ? { chunks: [], toolUses: [{ name: "leave_card", input: {} }] }
+            : page(n),
+    });
+    await ask("@dev lê o relatório inteiro");
+    await drainOutbox(f.db, handlers(10));
+
+    expect(f.provider.calls.map((c) => c.request).findIndex(wrapsUp)).toBe(8);
+    const [run] = await runs();
+    expect(run).toMatchObject({ status: "done", turns: 9 });
+    expect(await autoContinued(run?.id ?? "")).toEqual([]);
+    expect((await agentMessages(run?.id ?? "")).map((m) => [m.body, m.meta.stepLimit])).toEqual([[wrapped, {}]]);
   });
 });
 

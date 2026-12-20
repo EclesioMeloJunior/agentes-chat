@@ -155,11 +155,12 @@ export function entryState(f: AgentComputerFacts, nowMs = Date.now()): EntryStat
   if (!shown && !neither && !asleep && (f.machine || f.edition === "cloud")) {
     return { kind: "unavailable", cause: cantShow(f) };
   }
+  // With no computer there is no screen or browser to leave off: it says what it lacks, as the phone's stage does.
+  if (!f.machine && f.edition === "selfhost") return { kind: "noComputer" };
   if (neither) {
     const screens = f.edition === "cloud" || f.machine?.desktopUse?.available !== false;
     return { kind: screens ? "noScreen" : "noBrowser" };
   }
-  if (!f.machine && f.edition === "selfhost") return { kind: "noComputer" };
   return { kind: "available" };
 }
 
@@ -305,6 +306,17 @@ export function liveSubLine(
   const paused = f.edition === "selfhost" && f.machine !== null && isPaused(f.machine, nowMs);
   if (f.held || paused || (h && isWaitingHandoff(h, nowMs))) return t("browser.watch.live");
   return f.working ? t("agentComputer.sub.working", g) : t("agentComputer.sub.watching");
+}
+
+/**
+ * The full screen dock's words after the agent's name, on its one line (ADR 0058 §19): who holds the computer when
+ * another person does, else nothing. A screen that moves says it is live, the name says whose it is, and the
+ * hand-back's buttons (Devolver, Pronto) say that this person holds it.
+ */
+export function dockSubLine(t: TFunction, f: AgentComputerFacts | null, w: Pick<EntryWords, "person">): string {
+  const h = f?.handoff;
+  if (!f || h?.status !== "active" || !h.controllerUserId || h.controllerUserId === f.userId) return "";
+  return t("desktop.sub.hidden", { person: w.person(h.controllerUserId) });
 }
 
 /** What the dialog's stage shows (checked in this order). */

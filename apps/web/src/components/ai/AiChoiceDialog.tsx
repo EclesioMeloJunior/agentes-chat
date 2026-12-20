@@ -5,6 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { TeamScene } from "@/components/arrival/TeamScene";
+import { FootNote } from "@/components/FootNote";
 import { useOrg } from "@/components/org-context";
 import { BrainLine } from "@/pages/agent/brain/pieces";
 import { AiChoiceFields, rowOfChoice } from "./AiChoice";
@@ -41,8 +42,8 @@ export function AiChoiceDialog({
   agent: { id: string; name: string };
   target: AiChoiceTarget;
   title: string;
-  /** Who the choice is for ("Vale só para a Ada."). */
-  note: string;
+  /** Who the choice is for ("Vale só para a Ada."), where the title doesn't say it. */
+  note?: string | undefined;
   links?: readonly AiChoiceLink[];
   /** Nothing changes for now (a billing hold). */
   disabled?: boolean;
@@ -93,7 +94,7 @@ function Body({
   agent: { id: string; name: string };
   target: AiChoiceTarget;
   title: string;
-  note: string;
+  note: string | undefined;
   links: readonly AiChoiceLink[];
   disabled: boolean;
   onClose: () => void;
@@ -148,7 +149,11 @@ function Body({
                 : {})}
               onManage={() => {
                 onClose();
-                void navigate({ to: "/org/$orgId/settings/$section", params: { orgId: org.id, section: "usage" } });
+                void navigate({
+                  to: "/org/$orgId/settings/$section",
+                  params: { orgId: org.id, section: "usage" },
+                  search: { tab: "accounts" },
+                });
               }}
             />
             {links.length > 0 && (
@@ -166,15 +171,7 @@ function Body({
             )}
           </DialogBody>
         </div>
-        <DialogFooter
-          className="bd-foot"
-          note={
-            <span className="ac-iconline">
-              <Icon name="info" />
-              <span>{note}</span>
-            </span>
-          }
-        >
+        <DialogFooter className="bd-foot" note={note ? <FootNote>{note}</FootNote> : undefined}>
           <Button variant="primary" onClick={onClose}>
             {t("agentPage.work.brain.v2.finish")}
           </Button>

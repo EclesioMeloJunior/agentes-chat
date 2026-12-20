@@ -22,7 +22,16 @@ import {
 import { exposedToolName } from "../src/connectors/mcp";
 import { carriesCredential, maskCredentials } from "../src/tool-detail";
 import { CREDENTIAL_REFUSAL } from "../src/tools/gateway";
-import { REFUSALS, takeWhy, toolKind, toolPolicy, WHY_MIN_CHARS, WHY_REFUSAL, withWhy } from "../src/tools/run-policy";
+import {
+  outsideWrite,
+  REFUSALS,
+  takeWhy,
+  toolKind,
+  toolPolicy,
+  WHY_MIN_CHARS,
+  WHY_REFUSAL,
+  withWhy,
+} from "../src/tools/run-policy";
 import { type Fixture, setup } from "./fixtures";
 
 let f: Fixture;
@@ -63,6 +72,19 @@ const app = (name: string, scope: string, sensitive = false) => ({ name, scope, 
 const decide = (authority: RunAuthority, tool: Parameters<typeof toolPolicy>[1]) => toolPolicy(authority, tool).action;
 
 describe("run policy table", () => {
+  test("a coding destination's suffix does not change which operations execute code or require approval", () => {
+    const suffix = "__orca_0123456789abcdef";
+    for (const read of ["coding_projects", "coding_task_status"])
+      expect(toolKind(builtIn(read + suffix, "sandbox:run"))).toEqual({ kind: "read" });
+    const outside: RunAuthority = { kind: "unattended", personId: null, reason: "app", appId: "app_1" };
+    for (const write of ["start_coding_task", "send_coding_message", "stop_coding_task"]) {
+      const tool = builtIn(write + suffix, "sandbox:run");
+      expect(toolPolicy(outside, tool, "risky").action).toBe("approve");
+      // The gateway refuses outside writes at "never" before lifting any approval.
+      expect(outsideWrite(outside, tool)).toBe(true);
+    }
+  });
+
   test("classifies tools by name, scope and whether they are a connected app's", () => {
     expect(toolKind(builtIn("list_issues", "issues:read")).kind).toBe("read");
     expect(toolKind(builtIn("create_issue", "issues:write"))).toEqual({ kind: "internal", area: "issues" });
@@ -242,6 +264,30 @@ describe("run policy table", () => {
     });
   });
 
+  test("search_files is a read like read_file for every run at every level: no card where a webhook feeds the run, one where an app's message started it", () => {
+    const search = builtIn("search_files", "sandbox:files");
+    const read = builtIn("read_file", "sandbox:files");
+    expect(toolKind(search)).toEqual({ kind: "read" });
+    const webhookRoutine: RunAuthority = {
+      kind: "routine",
+      personId: null,
+      brief: { ...briefOf("act"), webhook: true },
+    };
+    const webhookWoke: RunAuthority = { ...reportWoke, brief: { ...briefOf("act"), webhook: true } } as RunAuthority;
+    const fromApp: RunAuthority = { kind: "unattended", personId: null, reason: "app", appId: "app_1" };
+    for (const authority of [person, unattended, routine("act"), reportWoke, webhookRoutine, webhookWoke, fromApp])
+      for (const level of ["risky", "never", "always"] as const)
+        expect(toolPolicy(authority, search, level)).toEqual(toolPolicy(authority, read, level));
+    for (const level of ["risky", "never"] as const) {
+      expect(toolPolicy(webhookRoutine, search, level).action).toBe("allow");
+      expect(toolPolicy(webhookWoke, search, level).action).toBe("allow");
+    }
+    for (const level of ["risky", "never", "always"] as const)
+      expect(toolPolicy(fromApp, search, level).action).toBe("approve");
+    // A command reading the same files still asks there: code is code.
+    expect(toolPolicy(webhookRoutine, builtIn("run_code", "sandbox:run"), "risky").action).toBe("approve");
+  });
+
   test("the computer's own permission prompt is listed for every run; a mission's tools never for a routine", () => {
     for (const who of [routine("read"), routine("act"), unattended, person])
       expect(decide(who, builtIn("permission_prompt"))).toBe("allow");
@@ -266,6 +312,12 @@ describe("run policy table", () => {
     expect(toolPolicy(routine("act"), write, "risky", false)).toEqual({ action: "approve" });
     expect(toolPolicy(routine("act"), write, "always", true)).toEqual({ action: "approve" });
     expect(toolPolicy(reportWoke, write, "risky", true)).toEqual({ action: "approve" });
+    // Fed by a plain webhook's calls (anyone holding its address wrote them): a person approves first, or its own job.
+    const hooked: RunAuthority = { kind: "routine", personId: null, brief: { ...briefOf("act"), webhook: true } };
+    expect(toolPolicy(hooked, write, "risky", true)).toEqual({ action: "approve" });
+    expect(toolPolicy(hooked, app("github_get_issue", "github:issues.read"), "risky", true)).toEqual({
+      action: "allow",
+    });
   });
 
   test("connected tools with built-in names keep their external policy", () => {
@@ -633,10 +685,11 @@ describe("the gateway applies the run policy", () => {
     const push = (ctx: ToolContext, why?: string) => run(ctx, "git push origin main", why);
     const { ctx, brief } = await runAs("act");
     const unexplained = await push(ctx);
-    if (unexplained.type !== "approval") throw new Error(`expected an approval, got ${JSON.stringify(unexplained)}`);
-    expect(unexplained.approval.why).toBe(
-      "This push goes to the default branch main, so the computer waits for a person's approval before running it.",
-    );
+    expect(unexplained).toMatchObject({
+      type: "result",
+      output: { isError: true, data: { code: "tool.why_missing" } },
+    });
+    expect(await f.db.select().from(schema.approvals)).toEqual([]);
     const result = await push(ctx, WHY);
     if (result.type !== "approval") throw new Error(`expected an approval, got ${JSON.stringify(result)}`);
     expect(result.approval).toMatchObject({
@@ -656,7 +709,7 @@ describe("the gateway applies the run policy", () => {
     expect(await run(read.ctx, "ls -l")).toMatchObject({ type: "result", output: { content: "ran" } });
   });
 
-  test("at the default level the command decides, never the why: the same command gets the same answer with and without it", async () => {
+  test("at the default level only a held command needs an explanation, across run kinds", async () => {
     await gatewaySetup();
     await grantScopes(f.db, f.org.id, f.agent.id, [{ connectionId: null, scope: "sandbox:run" }]);
     const { run } = heldComputer();
@@ -673,13 +726,16 @@ describe("the gateway applies the run policy", () => {
       for (const code of commands) {
         const without = await run(ctx, code);
         const withWhy = await run(ctx, code, WHY);
-        expect({ kind, code, decided: withWhy.type }).toEqual({ kind, code, decided: without.type });
-        expect({ kind, code, decided: without.type }).toEqual({
-          kind,
-          code,
-          decided: code.startsWith("git push") ? "approval" : "result",
-        });
-        if (withWhy.type === "approval") expect(withWhy.approval.why).toBe(WHY);
+        if (code.startsWith("git push")) {
+          expect(without).toMatchObject({
+            type: "result",
+            output: { isError: true, data: { code: "tool.why_missing" } },
+          });
+          expect(withWhy).toMatchObject({ type: "approval", approval: { why: WHY } });
+        } else {
+          for (const result of [without, withWhy])
+            expect(result).toMatchObject({ type: "result", output: { content: "ran" } });
+        }
       }
     }
   });

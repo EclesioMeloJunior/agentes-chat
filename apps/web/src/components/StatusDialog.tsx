@@ -10,7 +10,6 @@ import {
   untilFor,
 } from "@agenteschat/client/lib/presence";
 import {
-  Avatar,
   Button,
   CloseButton,
   Dialog,
@@ -26,9 +25,7 @@ import {
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOrg } from "@/components/org-context";
-import { StatusLine } from "@/components/Presence";
 import { useEmojiLabels } from "@/components/Reactions";
-import { useDirectory } from "@/hooks/useDirectory";
 import { availabilityOf, type PersonPresence, STATUS_EMOJI, usePersonPresence } from "@/hooks/usePresence";
 import { useToast } from "@/lib/toast";
 import "./presence.css";
@@ -106,18 +103,13 @@ function StatusForm({
   onCancel: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const { org, me } = useOrg();
-  const dir = useDirectory(org.id);
   const emojiLabels = useEmojiLabels();
   const id = useId().replace(/:/g, "");
   const field = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState(() => draftOf(mine));
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const text = draft.text.trim();
-  const presence = presenceOfAvailability(draft.availability);
-  const word = t(`presence.${presence}`);
   const keptUntil = mine?.status?.until ?? null;
-  const photo = dir.memberById.get(me.user.id)?.image ?? me.user.image;
   const submit = () =>
     onSave({
       availability: draft.availability,
@@ -136,23 +128,6 @@ function StatusForm({
   return (
     <>
       <DialogBody className="status-dialog">
-        <div className="status-preview">
-          <span className="status-preview__caption">
-            {draft.availability === "hidden" ? t("presence.hiddenPreview") : t("presence.howOthersSee")}
-          </span>
-          <div className="ac-mediarow">
-            <span className="ac-mediarow__face">
-              <Avatar name={me.user.name} imageUrl={photo} presence={presence} presenceLabel={word} />
-            </span>
-            <span className="ac-mediarow__head">
-              <b className="status-preview__name">{me.user.name}</b>
-            </span>
-            <span className="ac-mediarow__body">
-              {text ? <StatusLine emoji={draft.emoji ?? STATUS_EMOJI} text={text} /> : <StatusLine text={word} empty />}
-            </span>
-          </div>
-        </div>
-
         <div>
           <div className="ac-input-affix status-field">
             <EmojiPickerPopover
@@ -239,11 +214,15 @@ function StatusForm({
             onValueChange={(availability) => set({ availability })}
           >
             {AVAILABILITIES.map((a) => (
-              <label key={a} htmlFor={`${id}-${a}`} className="ac-list__row status-avail__opt">
+              <label
+                key={a}
+                htmlFor={`${id}-${a}`}
+                className="ac-list__row status-avail__opt"
+                title={t(`presence.help.${a}`)}
+              >
                 <PresenceBadge presence={presenceOfAvailability(a)} size="lg" ring={false} />
                 <span className="status-avail__text">
                   <span className="status-avail__title">{t(`presence.${presenceOfAvailability(a)}`)}</span>
-                  <span className="status-avail__help">{t(`presence.help.${a}`)}</span>
                 </span>
                 <Radio value={a} id={`${id}-${a}`} />
               </label>

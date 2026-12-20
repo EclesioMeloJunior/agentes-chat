@@ -12,6 +12,7 @@ import {
   rateLimited,
 } from "../src";
 import { closeWorlds, world } from "./autonomy/harness";
+import { lockHeldElsewhere } from "./lock-fixtures";
 
 afterEach(closeWorlds);
 
@@ -100,6 +101,22 @@ test("every look moves a waiting run's `at`, so one that is only waiting keeps h
   expect(await keyLineGate(w.db, { id: c.id, orgId: org }, LINE, later + KEY_LINE_SPACING_MS)).toEqual({
     retryAt: later + 2 * KEY_LINE_SPACING_MS,
   });
+});
+
+test("a run that finds another of its line at the gate looks again after the spacing, holding no connection", async () => {
+  const w = await parked({ on: false }, []);
+  const [a] = await threeRuns(w);
+  const org = w.f.org.id;
+  await place(w, a.id, { since: 1, at: NOW, people: false });
+  const restore = lockHeldElsewhere(w.db, `key-line:${org}:${LINE}`);
+  try {
+    expect(await keyLineGate(w.db, { id: a.id, orgId: org }, LINE, NOW)).toEqual({
+      retryAt: NOW + KEY_LINE_SPACING_MS,
+    });
+  } finally {
+    restore();
+  }
+  expect(await keyLineGate(w.db, { id: a.id, orgId: org }, LINE, NOW)).toBeNull();
 });
 
 test("a dozen messages to one agent are all people's: while one's call is out the others wait for it", async () => {

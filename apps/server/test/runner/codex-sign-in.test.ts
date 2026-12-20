@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { chmodSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { readCodexAccount } from "../../runner/codex-account";
+import { parseCodexModels, readCodexAccount } from "../../runner/codex-account";
 import { codexAccountOf, codexLoginStatusOf } from "../../runner/codex-sign-in";
 import { detectExecutors } from "../../runner/executors";
 import { removeDirs, tempDir } from "./helpers";
@@ -10,6 +10,7 @@ const dirs: string[] = [];
 const ACCOUNT = process.env.FAKE_CODEX_ACCOUNT;
 const NO_APP = process.env.FAKE_CODEX_NO_APP;
 afterEach(() => {
+  delete process.env.FAKE_CODEX_MODELS;
   if (ACCOUNT === undefined) delete process.env.FAKE_CODEX_ACCOUNT;
   else process.env.FAKE_CODEX_ACCOUNT = ACCOUNT;
   if (NO_APP === undefined) delete process.env.FAKE_CODEX_NO_APP;
@@ -95,6 +96,22 @@ test.if(posix)("readCodexAccount asks the app-server, and says nothing where it 
   expect(await readCodexAccount({ bin, version: "codex-cli 0.169.0", timeoutMs: 3000 })).toBeNull();
 });
 
+test.if(posix)("readCodexAccount lists Codex's own models in the same session, hidden ones left out", async () => {
+  const bin = fakeCodex();
+  process.env.FAKE_CODEX_MODELS = "1";
+  expect(await readCodexAccount({ bin, version: "codex-cli 0.169.0" })).toEqual({
+    loggedIn: true,
+    authMethod: "chatgpt",
+    plan: "plus",
+    models: [
+      { id: "gpt-9-nova", label: "GPT-9 Nova" },
+      { id: "gpt-9-nova-mini", label: "GPT-9 Nova Mini" },
+    ],
+  });
+  expect(parseCodexModels(null)).toEqual([]);
+  expect(parseCodexModels({ data: [{ displayName: "no id" }, { model: "gpt-9" }] })).toEqual([{ id: "gpt-9" }]);
+});
+
 test("detection: the computer's own Codex says how it is signed in, only when asked", async () => {
   const run = (command: string, args: string[]) => {
     if (command !== "codex") return { ...NOT_FOUND };
@@ -122,6 +139,14 @@ test("detection: the computer's own Codex says how it is signed in, only when as
     version: "codex-cli 0.169.0",
     loggedIn: true,
     authMethod: "api_key",
+  });
+  // What it lists travels, signed out too: a signed-out Codex lists the models it ships with.
+  const models = [{ id: "gpt-9-nova", label: "GPT-9 Nova" }];
+  const listing = async () => ({ loggedIn: false, models });
+  expect((await detectExecutors(run, {}, {}, undefined, undefined, undefined, listing)).found.codex).toEqual({
+    version: "codex-cli 0.169.0",
+    loggedIn: false,
+    models,
   });
   const signedOut = (command: string, args: string[]) =>
     args[0] === "login" ? { status: 1, stdout: "Not logged in\n" } : run(command, args);

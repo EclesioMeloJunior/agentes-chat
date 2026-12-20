@@ -50,7 +50,7 @@ const invitation = (over: Partial<InvitationWithStatus> & { id: string }): Invit
 describe("Membros e convites (ADR 0090)", () => {
   test("a request says how it came; only an unproven ask through the link reads as unverified", async () => {
     const pt = await translator("pt-BR");
-    const asked = { email: "rui@acme.com", createdAt: later(-5), verified: false, confirmed: false };
+    const asked = { email: "rui@acme.com", createdAt: later(-5), verified: false };
     expect(waitingLine(pt, "pt-BR", asked, NOW)).toStartWith("Pediu pelo link em ");
     expect(waitingLine(pt, "pt-BR", asked, NOW)).toContain("rui@acme.com · não verificado");
     const suggested = { ...asked, suggestedBy: "Ana" };
@@ -60,12 +60,7 @@ describe("Membros e convites (ADR 0090)", () => {
 
   test("a suggestion's chips name who suggested it: nobody at that address asked", async () => {
     const en = await translator("en");
-    const chips = requestChips(
-      en,
-      "en",
-      { createdAt: later(-5), verified: false, confirmed: false, suggestedBy: "Ana" },
-      NOW,
-    );
+    const chips = requestChips(en, "en", { createdAt: later(-5), verified: false, suggestedBy: "Ana" }, NOW);
     expect(chips.unverified).toBeNull();
     expect(chips.asked).toContain("Ana");
   });
@@ -137,7 +132,7 @@ describe("Membros e convites (ADR 0090)", () => {
     expect(memberActions(true, false)).toEqual([]);
   });
 
-  test("a person's line: their @handle, their role, or Membro, then when they were here", async () => {
+  test("a person's line: their role, or Membro, then when they were here", async () => {
     const pt = await translator("pt-BR");
     const joinedAt = later(-30);
     const person = { role: "member" as const, roleIds: [], online: true, lastSeenAt: null, joinedAt };
@@ -146,7 +141,6 @@ describe("Membros e convites (ADR 0090)", () => {
     expect(memberLine(pt, "pt-BR", admin, ROLES, NOW)).toStartWith("Admin · ativo ");
     const fresh = { ...person, online: false };
     expect(memberLine(pt, "pt-BR", fresh, ROLES, NOW)).toStartWith("Membro · entrou ");
-    expect(memberLine(pt, "pt-BR", { ...person, handle: "bia" }, ROLES, NOW)).toBe("@bia · Membro · ativo agora");
   });
 
   test("who invites: owners and whoever holds a role that gives it, administrators included", () => {

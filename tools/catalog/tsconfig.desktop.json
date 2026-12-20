@@ -1,0 +1,4 @@
+{
+  "extends": ["../../apps/desktop/tsconfig.json", "./tsconfig.json"],
+  "include": ["../../apps/desktop/src", "../../apps/desktop/stories"]
+}

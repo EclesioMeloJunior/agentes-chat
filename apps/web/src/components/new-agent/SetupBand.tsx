@@ -16,14 +16,14 @@ import { type CSSProperties, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { ConnectorIcon } from "@/components/ConnectorIcon";
-import { agentCoverOptions, facePool } from "@/components/Sky";
+import { agentCoverGround, agentCoverOptions, facePool } from "@/components/Sky";
 import { useAgentThinks } from "@/hooks/useAgentThinks";
 import "./new-agent-card.css";
 
-/** How long its sky takes to go from night to day once it can think. */
-const DAWN_MS = 1600;
+/** How long its sky takes to go from night to day once it can think (the band's, and "Criar agente"'s stage's). */
+export const DAWN_MS = 1600;
 /** A few pixel stars, the same every time. */
-const STARS = Array.from({ length: 16 }, (_, i) => ({
+export const STARS = Array.from({ length: 16 }, (_, i) => ({
   left: (i * 37 + 11) % 97,
   top: (i * 53 + 7) % 70,
   delay: (i % 6) * 0.4,
@@ -139,16 +139,11 @@ export function SetupBand({
           name={agent.name}
           size="xl"
           framed={false}
+          // Its night is dark in either theme.
+          ground={thinks ? agentCoverGround(color) : "dark"}
           state={thinks ? undefined : "sleeping"}
           reactionKey={reactKey}
         />
-        {!thinks && (
-          <span className="nac-band__zz" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-        )}
       </span>
       <span className="nac-band__path" aria-hidden="true" ref={path}>
         {slots.map((s) => (

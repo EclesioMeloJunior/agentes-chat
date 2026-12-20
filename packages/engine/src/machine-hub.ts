@@ -54,6 +54,7 @@ import { TtlCache } from "./cache";
 import { CLI_OF_KIND, storeCliFetch } from "./cli-fetch";
 import { noticeComputerBack, queueDownChecks } from "./computer-down";
 import { internetSharedGroup, type MachinePhoneRow, publishDevicesChanged, syncMachinePhones } from "./devices";
+import { queueDiskFullEmail } from "./email";
 import { cutText } from "./format";
 import { codeCommitAuthor } from "./git/person-account";
 import { agentCoAuthorLine, oldCoAuthorCase } from "./git/signature";
@@ -71,6 +72,7 @@ import {
   accountsToRemove,
   forgetRemovedAccount,
   type MachineAccountRef,
+  ownUsageSwitched,
   storeOwnUsage,
   syncMachineAccounts,
 } from "./machine-accounts";
@@ -119,12 +121,7 @@ import {
   usesOnlyLent,
   withTaskLimit,
 } from "./machines";
-import {
-  DISK_REARM_USE,
-  DISK_WARN_USE,
-  notifyComputerDiskFull,
-  notifyComputerNoChrome,
-} from "./notification-producers";
+import { DISK_LAST_USE, diskWarnLevel, notifyComputerDiskFull, notifyComputerNoChrome } from "./notification-producers";
 import { resolveNotifications } from "./notifications";
 import { recordDesktopStarted } from "./operator-events";
 import { enqueue } from "./outbox";
@@ -380,6 +377,11 @@ export interface MachineHubDeps {
   heartbeatMs?: number;
   helloTimeoutMs?: number;
   /**
+   * Hellos this process works on at once (`MACHINE_HELLOS_AT_ONCE`); one more is turned away with a spread
+   * `retry-after=`, so a restart's reconnecting computers queue on their side instead of in the database pool. 0: no cap.
+   */
+  maxHellos?: number;
+  /**
    * Cross-replica callers read the `machine_rpc` row this often for a minute after the pub/sub missed events, and a
    * repeated `mcp.call` reads its first run's row this often. Its signal usually comes first. Tests set it.
    */
@@ -486,6 +488,9 @@ export function isNewWork(request: MachineRequest) {
     case "phone.wifi":
     // Letting go of what an agent kept running (its end, a person's Stop) must reach a paused computer too.
     case "keep.end":
+    // A code session's terminals, listed or one closed (ADR 0215 §4): ending a shell reaches a paused computer too.
+    case "terminal.list":
+    case "terminal.end":
     // Its owner fixing the Mac's Xcode for an iPhone's setup, or opening it there.
     case "xcode.fix":
     case "xcode.open":
@@ -526,6 +531,10 @@ const pauseOf = (p: RunnerPause | undefined): { until: string | null; by: string
 
 /** `machine_rpc` rows older than this are deleted (opportunistically). */
 export const MACHINE_RPC_KEEP_MS = 60 * 60_000;
+/** A reply to a `machine_rpc` row is written this many times, 2 s apart, before it is given up: about a database restart. */
+const RPC_REPLY_TRIES = 60;
+/** Replies that are a picture of someone's screen: read once, then blanked, not kept (and backed up) for the hour. */
+const SCREEN_PICTURE_OPS: ReadonlySet<MachineOp> = new Set(["browser.picture", "desktop.capture", "browser.capture"]);
 
 /**
  * An `mcp.call`'s answer is kept this long by its `callId` (`machine_mcp_calls`): the runner sends a call
@@ -616,6 +625,15 @@ export interface MachineBrowserHooks {
   connected?(machineId: string): void;
 }
 
+/**
+ * Default `maxHellos`: a hello's dozen sequential queries hold one database connection at a time, so 16 leaves room
+ * in a pool of 20 (`DATABASE_POOL_MAX`'s default) for the rest of the process.
+ */
+export const MAX_HELLOS_AT_ONCE = 16;
+
+/** 2 to 10 seconds: computers turned away together don't all come back in the same second. */
+export const helloRetryAfterSeconds = (random = Math.random) => 2 + Math.floor(random() * 9);
+
 /** How often a cross-replica caller reads its request's row while the pub/sub delivers (its signal wakes it first). */
 export const RPC_QUIET_POLL_MS = 5_000;
 /** For how long after the pub/sub missed events (`listenResumedTopic`) callers read it every `rpcPollMs` instead. */
@@ -628,10 +646,19 @@ export function createMachineHub(deps: MachineHubDeps) {
   const replicaId = deps.replicaId ?? crypto.randomUUID();
   const heartbeatMs = deps.heartbeatMs ?? HEARTBEAT_MS;
   const helloTimeoutMs = deps.helloTimeoutMs ?? HELLO_TIMEOUT_MS;
+  const maxHellos = deps.maxHellos ?? MAX_HELLOS_AT_ONCE;
+  /** Hellos holding a slot, by computer: one at a time each, so one token looping hellos can't hold them all. */
+  const helloing = new Map<string, MachineConnection>();
+  const endHello = (conn: MachineConnection) => {
+    for (const [id, c] of helloing) if (c === conn) helloing.delete(id);
+  };
+  /** Hellos turned away busy since the last `takeBusyHellos`: admission throttling, told apart from computers down. */
+  let busyHellos = 0;
   const rpcPollMs = deps.rpcPollMs ?? 500;
   // While the pub/sub delivers, the reply's signal wakes a cross-replica caller: its own read of the row only backs a
   // lost NOTIFY up, so it can wait. Once the pub/sub says events were missed, every caller reads at once, then often.
   const rpcQuietPollMs = deps.rpcPollMs ?? RPC_QUIET_POLL_MS;
+  const rpcReplyRetryMs = deps.rpcPollMs ?? 2_000;
   let rpcTroubledUntil = 0;
   // ponytail: per process; another replica's change to a computer shows here within STATUS_ROW_MS.
   const statusRows = new TtlCache<MachineRow | null>(STATUS_ROW_MS);
@@ -772,6 +799,8 @@ export function createMachineHub(deps: MachineHubDeps) {
         conn.socket.close(1011, "server error");
       } catch {}
       await closeConn(conn, { code: 1011, reason: "server error" }).catch(() => undefined);
+    } finally {
+      endHello(conn);
     }
   }
 
@@ -819,6 +848,16 @@ export function createMachineHub(deps: MachineHubDeps) {
         MACHINE_CLOSE.invalidToken,
       );
     }
+    // The slot is taken past the token's one indexed read, so a bad token never holds one.
+    if (maxHellos > 0 && (helloing.has(machine.id) || helloing.size >= maxHellos)) {
+      busyHellos++;
+      // Parsed by `retryAfterFromReason` (`@agenteschat/client` lib/backoff.ts): the runner waits it out, spread further.
+      try {
+        conn.socket.close(MACHINE_CLOSE.busy, `busy; retry-after=${helloRetryAfterSeconds()}`);
+      } catch {}
+      return;
+    }
+    helloing.set(machine.id, conn);
     // Protocol 9: a runner that says nothing about the pause isn't paused.
     const reported =
       frame.protocol >= PAUSE_PROTOCOL ? await memberPause(db, machine.orgId, pauseOf(frame.paused)) : null;
@@ -841,7 +880,10 @@ export function createMachineHub(deps: MachineHubDeps) {
     }
     const now = new Date();
     // Protocol 19: the own sign-ins' usage it knows, over the last known (a runner that just started knows none).
-    const ownUsage = { ...(machine.executors?.ownUsage ?? {}), ...(frame.ownUsage ?? {}) };
+    const ownUsage = {
+      ...(machine.executors?.ownUsage ?? {}),
+      ...ownUsageSwitched(frame.ownUsage ?? {}, machine.ownCreditsOn),
+    };
     // In single-user mode the agents' own code runs as the runner's user and can send any hello: system mode
     // is believed only from a computer's first hello, and from one that has said so ever since.
     const system = frame.mode === "system" && (machine.lastSeenAt === null || machine.executors?.mode === "system");
@@ -879,6 +921,9 @@ export function createMachineHub(deps: MachineHubDeps) {
         // Awake: whatever put it in standby is over (ADR 0161).
         standbyAt: null,
         wakeWantedAt: null,
+        // A lender back (its app restarted, its network changed) is tried afresh: runs waiting on its stall resume as
+        // it reconnects (`online`), and a stale mark would hold them again.
+        egressStalledAt: null,
         // Back from a restart, an update or its server's trouble: it is over, whatever the operator says next (ADR 0257).
         ...(machine.maintenance && ENDS_AT_HELLO.has(machine.maintenance.kind)
           ? { movingAt: null, maintenance: null }
@@ -1045,6 +1090,8 @@ export function createMachineHub(deps: MachineHubDeps) {
       });
     }
     removeAccounts(conn, removed);
+    // The slot ends with this server's own work: what follows may wait on the runner's answer.
+    endHello(conn);
     if (frame.protocol >= TASKS_PROTOCOL) {
       await reconcileMachineTasks({ db, pubsub, start: localStarter(conn) }, machine.id, frame.tasks ?? []).catch(
         (error) => deps.log?.warn("task reconcile failed", { machineId: machine.id, error: String(error) }),
@@ -1329,7 +1376,13 @@ export function createMachineHub(deps: MachineHubDeps) {
     const machineId = conn.machineId;
     const stored = load
       ? await db
-          .select({ load: machines.load, orgId: machines.orgId, name: machines.name })
+          .select({
+            load: machines.load,
+            orgId: machines.orgId,
+            name: machines.name,
+            kind: machines.kind,
+            pairedByUserId: machines.pairedByUserId,
+          })
           .from(machines)
           .where(eq(machines.id, machineId))
           .then(([m]) => m ?? null)
@@ -1348,9 +1401,9 @@ export function createMachineHub(deps: MachineHubDeps) {
             ...(prev.diskParts === undefined ? {} : { diskParts: prev.diskParts }),
           }
         : load;
-    const wasWarned = prev?.diskWarned === true;
+    const wasWarned = diskWarnLevel(prev?.diskWarned, undefined);
     const use = next?.diskUse;
-    const diskWarned = use === undefined ? wasWarned : use >= DISK_WARN_USE || (wasWarned && use >= DISK_REARM_USE);
+    const diskWarned = diskWarnLevel(prev?.diskWarned, use);
     const changed = await db
       .update(machines)
       .set({
@@ -1370,13 +1423,32 @@ export function createMachineHub(deps: MachineHubDeps) {
     if (egress && changed.length && conn.orgId) {
       await publishMachineUpdated(pubsub, conn.orgId, machineId, { egress: egress.ip ? { ...egress, at } : null });
     }
-    if (stored && diskWarned && !wasWarned && use !== undefined) {
-      await notifyComputerDiskFull(
-        { db, pubsub },
-        { id: machineId, orgId: stored.orgId, name: stored.name },
-        { diskUse: use, ...(next?.diskFreeGb === undefined ? {} : { diskFreeGb: next.diskFreeGb }) },
-        now,
-      ).catch((error) => deps.log?.warn("disk warning failed", { machineId, error: String(error) }));
+    if (stored && diskWarned > wasWarned && use !== undefined) {
+      const machine = {
+        id: machineId,
+        orgId: stored.orgId,
+        name: stored.name,
+        kind: stored.kind,
+        pairedByUserId: stored.pairedByUserId,
+      };
+      const disk = {
+        diskUse: use,
+        ...(next?.diskFreeGb === undefined ? {} : { diskFreeGb: next.diskFreeGb }),
+        ...(next?.diskGb === undefined ? {} : { diskGb: next.diskGb }),
+      };
+      const publicUrl = deps.readyEmail?.publicUrl;
+      await notifyComputerDiskFull({ db, pubsub }, machine, disk, now)
+        .then((userIds) =>
+          publicUrl
+            ? queueDiskFullEmail(db, publicUrl, {
+                machine,
+                userIds,
+                level: diskWarned >= DISK_LAST_USE ? "last" : "warning",
+                ...disk,
+              })
+            : undefined,
+        )
+        .catch((error) => deps.log?.warn("disk warning failed", { machineId, error: String(error) }));
     }
   }
 
@@ -1515,12 +1587,22 @@ export function createMachineHub(deps: MachineHubDeps) {
     try {
       await pubsub.publish(machineRpcTopic(machine.connectedReplica), { type: "machine.rpc", rpcId: rpc.id });
       for (;;) {
+        // A read that fails (the database restarting under a long turn) is no answer: the holder still serves the
+        // request, so it is read again until the deadline, never thrown into the turn as the computer's error.
         const [row] = await db
           .select({ status: machineRpc.status, reply: machineRpc.reply })
           .from(machineRpc)
-          .where(eq(machineRpc.id, rpc.id));
+          .where(eq(machineRpc.id, rpc.id))
+          .catch(() => []);
         if (row && (row.status === "done" || row.status === "failed")) {
           const reply = row.reply as RpcReply | null;
+          if (SCREEN_PICTURE_OPS.has(request.op)) {
+            await db
+              .update(machineRpc)
+              .set({ reply: null })
+              .where(eq(machineRpc.id, rpc.id))
+              .catch(() => undefined);
+          }
           if (reply?.ok) return reply.data as MachineReplies[Op];
           const error = reply && !reply.ok ? reply.error : { code: "internal", message: "no reply" };
           if (error.code === "offline") throw new MachineOfflineError(machine.name, machine.kind);
@@ -1617,14 +1699,23 @@ export function createMachineHub(deps: MachineHubDeps) {
         running.delete(rpcId);
       }
     }
-    await db
-      .update(machineRpc)
-      .set({
-        status: reply.ok ? "done" : "failed",
-        reply: reply as unknown as Record<string, unknown>,
-        repliedAt: new Date(),
-      })
-      .where(eq(machineRpc.id, rpcId));
+    // The only record of a turn that may have run for an hour: a database restart must not lose it to the caller.
+    for (let tries = 1; ; tries++) {
+      try {
+        await db
+          .update(machineRpc)
+          .set({
+            status: reply.ok ? "done" : "failed",
+            reply: reply as unknown as Record<string, unknown>,
+            repliedAt: new Date(),
+          })
+          .where(eq(machineRpc.id, rpcId));
+        break;
+      } catch (error) {
+        if (tries >= RPC_REPLY_TRIES) throw error;
+        await Bun.sleep(rpcReplyRetryMs);
+      }
+    }
     await pubsub.publish(machineRpcReplyTopic(rpcId), { type: "machine.rpc.reply", rpcId }).catch(() => undefined);
   }
 
@@ -1728,6 +1819,13 @@ export function createMachineHub(deps: MachineHubDeps) {
 
   const hub = {
     replicaId,
+
+    /** Hellos turned away busy (`maxHellos`) since the last call, for the process's vitals. */
+    takeBusyHellos() {
+      const n = busyHellos;
+      busyHellos = 0;
+      return n;
+    },
 
     /** A socket opened on `/api/machines/connect`: it has `HELLO_TIMEOUT_MS` to say `hello`. */
     open(socket: MachineSocket): MachineConnection {

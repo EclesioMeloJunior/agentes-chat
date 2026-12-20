@@ -23,8 +23,9 @@ import {
   useReducedMotion,
   useTheme,
 } from "@/ui";
+import { searchBarSurface } from "@/ui/field-surface";
 import { ReadableColumn, usePane } from "@/ui/pane";
-import { SEARCH_BAR } from "@/ui/SearchField";
+import { focusSearchField, SEARCH_BAR, SEARCH_RADIUS } from "@/ui/SearchField";
 import { useDocked } from "../dock/here";
 import { type SearchModel, type SearchWords, useSearchModel, useSearchPull } from "./model";
 import { SearchBody } from "./SearchBody";
@@ -40,7 +41,7 @@ function useOwnWords() {
       setQ,
       searching,
       setSearching,
-      focus: () => field.current?.focus(),
+      focus: () => focusSearchField(field.current),
       blur: () => field.current?.blur(),
     }),
     [q, searching],
@@ -117,14 +118,15 @@ function OwnSearch() {
 }
 
 /**
- * Android's search, laid out as Material 3's (SearchBar.kt): the search bar in the top bar's row, 8 from the screen's
- * sides and 4 above and under it (a 64 bar), with no title. While the search is on (the bar has the focus, words or
+ * Android's search, laid out as Material 3's (SearchBar.kt): the search bar in the top bar's row, on the page's own 16
+ * from its sides (its filters and results start there: Material's 8 left the bar standing out past them) and 4 above
+ * and under it (a 64 bar), with no title. While the search is on (the bar has the focus, words or
  * chips) it is the search view: the bar's own container grows edge to edge and up under the status bar, 72 tall with
  * the field 8 from its top and bottom (its words never move sideways), a 1dp line in the outline's tone under it, and
  * the bar's back arrow ends the search, as the system's back does. Growing into the view takes 600 ms on the emphasized
  * decelerate curve after 100 ms; going back, 350 ms after 100 ms.
  */
-const BAR_SIDE = 8;
+const BAR_SIDE = SCREEN_X;
 const BAR_ROOM = 4;
 const VIEW_ROOM = 8;
 const TOP_BAR = SEARCH_BAR.height + 2 * BAR_ROOM;
@@ -141,7 +143,7 @@ const NAVIGATION_BAR = 80;
 function BarSearch() {
   const { t } = useTranslation();
   const focused = useIsFocused();
-  const { colors } = useTheme();
+  const { colors, fieldEdges } = useTheme();
   const reduced = useReducedMotion();
   const safe = useSafeAreaInsets();
   const foot = useContext(TabFoot);
@@ -158,7 +160,7 @@ function BarSearch() {
   const top = safe.top;
   // The top bar's room: the 64 bar under the status bar, 72 for the view.
   const band = useAnimatedStyle(() => ({ height: top + interpolate(k.get(), [0, 1], [TOP_BAR, VIEW_HEADER]) }));
-  // The bar's container: the pill in the bar's row, then the view's whole top, its corners squared as it grows.
+  // The bar's container: the resting field, then the view's whole top, its corners squared as it grows.
   const shape = useAnimatedStyle(() => {
     const v = k.get();
     const side = interpolate(v, [0, 1], [BAR_SIDE, 0]);
@@ -167,7 +169,7 @@ function BarSearch() {
       right: side,
       top: interpolate(v, [0, 1], [top + BAR_ROOM, 0]),
       height: interpolate(v, [0, 1], [SEARCH_BAR.height, top + VIEW_HEADER]),
-      borderRadius: interpolate(v, [0, 1], [SEARCH_BAR.height / 2, 0]),
+      borderRadius: interpolate(v, [0, 1], [SEARCH_RADIUS, 0]),
     };
   });
   // The field inside it stays put on the screen: 8 from the sides, down 4 more as the room grows to 72.
@@ -182,7 +184,7 @@ function BarSearch() {
     <View style={[styles.screen, { backgroundColor: colors.bg }]}>
       <Stack.Screen options={NO_BAR} />
       <Animated.View style={band}>
-        <Animated.View style={[styles.shape, { backgroundColor: colors.tonal }, shape]}>
+        <Animated.View style={[styles.shape, searchBarSurface(colors, fieldEdges, open ? "expanded" : "bar"), shape]}>
           <Animated.View style={[styles.row, row]}>
             <SearchField
               ref={field}

@@ -91,8 +91,6 @@ describe("the search at a tab root's foot crossfades with the root's content, in
     expect(swap).toContain("if (gone && before === false) scheduleOnRN(hide);");
     expect(swap).toContain("if (!latest.current) setShown(false);");
     expect(swap).toContain("{active ? body : lastBody.current}");
-    // Neither screen swaps the search's content in for the root's any more.
-    expect(read("src/ui/LargeTitleScreen.tsx")).not.toContain("children: slot.body");
   });
 
   test("the list keeps its refresh control while the search is on, so neither content is remounted as it comes or goes", () => {

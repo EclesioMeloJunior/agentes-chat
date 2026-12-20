@@ -2,15 +2,18 @@ import type { PubSub } from "@agenteschat/adapters";
 import type { Database, schema } from "@agenteschat/db";
 import type {
   WidgetFormat,
+  WidgetHeight,
   WidgetKind,
   WidgetSchedule,
   WidgetSize,
   WidgetSpec,
   WidgetStatus,
+  WidgetWidth,
 } from "@agenteschat/ui/widgets/spec";
 import type { AiStatusDeps } from "../ai-status";
 import type { ModelScope } from "../brains/select";
 import type { ContextDeps } from "../context/summaries";
+import type { WidgetRecipeRequest } from "./recipe-field";
 
 /**
  * Dashboards and widgets (ADR 0135): the shapes the engine returns to the HTTP layer (JSON-ready: times as ISO
@@ -18,7 +21,16 @@ import type { ContextDeps } from "../context/summaries";
  * and its rules live in `@agenteschat/ui/widgets/spec`, shared by every package.
  */
 
-export type { WidgetFormat, WidgetKind, WidgetSchedule, WidgetSize, WidgetSpec, WidgetStatus };
+export type {
+  WidgetFormat,
+  WidgetHeight,
+  WidgetKind,
+  WidgetSchedule,
+  WidgetSize,
+  WidgetSpec,
+  WidgetStatus,
+  WidgetWidth,
+};
 
 export type DashboardRow = typeof schema.dashboards.$inferSelect;
 export type WidgetRow = typeof schema.dashboardWidgets.$inferSelect;
@@ -39,19 +51,22 @@ export const DASHBOARD_AUDIENCES: readonly DashboardAudience[] = ["workspace", "
 export type DashboardEditPolicy = "viewers" | "owner" | "roles";
 export const DASHBOARD_EDIT_POLICIES: readonly DashboardEditPolicy[] = ["viewers", "owner", "roles"];
 
-/** A home board's fixed tiles. */
+/** A home board's fixed tiles, sized in the board's cells as a widget is (ADR 0135 §23). */
 export type HomeTileKey = "waiting" | "working";
 export interface HomeTile {
   key: HomeTileKey;
   position: number;
-  w: 1 | 2;
-  h: 1 | 2;
+  w: WidgetWidth;
+  h: WidgetHeight;
 }
 
-/** Where a new home board puts "Waiting on you" and "Working now": first, and after the first two widgets. */
+/**
+ * Where a new home board puts "Waiting on you" and "Working now": first, and after the first two widgets, each half the
+ * board wide and 3 rows tall.
+ */
 export const DEFAULT_HOME_TILES: readonly HomeTile[] = [
-  { key: "waiting", position: 0, w: 2, h: 1 },
-  { key: "working", position: 3, w: 2, h: 1 },
+  { key: "waiting", position: 0, w: 4, h: 3 },
+  { key: "working", position: 3, w: 4, h: 3 },
 ];
 
 /** Most roles a board's audience may name (as a channel's, ADR 0125). */
@@ -184,7 +199,7 @@ export interface DashboardSummaryView {
   mine: boolean;
   widgetCount: number;
   /** Its first widgets, for the list's thumbnail: whose tones and how wide. */
-  thumbs: { agentId: string; w: 1 | 2 }[];
+  thumbs: { agentId: string; w: WidgetWidth }[];
   /** Members who see it now. */
   viewerCount: number;
   canEdit: boolean;
@@ -203,6 +218,9 @@ export interface DashboardListView {
   dashboards: DashboardSummaryView[];
   /** The board Início shows instead of the viewer's own home (one of `dashboards`); null = their own. */
   homeDashboardId: string | null;
+  /** The workspace board an administrator chose for everyone without a personal choice. */
+  defaultDashboardId: string | null;
+  followsDefault: boolean;
 }
 
 export interface WidgetView {
@@ -215,7 +233,7 @@ export interface WidgetView {
   kind: WidgetKind | null;
   spec: WidgetSpec | null;
   sources: string[];
-  layout: { position: number; w: 1 | 2; h: 1 | 2 };
+  layout: { position: number; w: WidgetWidth; h: WidgetHeight };
   schedule: WidgetSchedule;
   alert: { enabled: boolean; condition: string };
   status: WidgetStatus;
@@ -373,7 +391,7 @@ export interface ShareDashboardInput {
 }
 
 export interface DashboardLayoutInput {
-  widgets: { id: string; position: number; w: 1 | 2; h: 1 | 2 }[];
+  widgets: { id: string; position: number; w: WidgetWidth; h: WidgetHeight }[];
   /** Home only. */
   tiles?: HomeTile[];
 }
@@ -417,12 +435,19 @@ export interface UpdateWidgetInput {
   size?: WidgetSize;
   /** Move it to another board the person edits. */
   dashboardId?: string;
+  /**
+   * Hand it to another agent, one the person can talk to (`requireReachableAgent`): its routine follows, and its
+   * builds think with the person's AI from then on. How a widget whose agent was archived gets one again.
+   */
+  agentId?: string;
 }
 
 export type DashboardProposalDecision = "publish" | "keep";
 
 /** What `update_widget` hands in (ADR 0135 §5). */
 export interface WidgetUpdateInput {
+  /** A field of a read made in this very run. */
+  recipe?: WidgetRecipeRequest;
   /** The new data; absent with `failed`. */
   spec?: WidgetSpec;
   /** One line for its history. */

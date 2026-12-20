@@ -57,12 +57,14 @@ describe("agent groups (ADR 0083)", () => {
     await api.agentGroups.create("o1", { name: "Produto", agentIds: ["a"] });
     await api.agentGroups.update("o1", "g1", { index: 0 });
     await api.agentGroups.remove("o1", "g1");
+    await api.agentGroups.merge("o1", "g1", "g2");
     expect(await api.agentGroups.move("o1", "a", { groupId: null })).toEqual(groups);
     expect(seen).toEqual([
       `GET ${org}/agent-groups`,
       `POST ${org}/agent-groups {"name":"Produto","agentIds":["a"]}`,
       `PATCH ${org}/agent-groups/g1 {"index":0}`,
       `DELETE ${org}/agent-groups/g1`,
+      `POST ${org}/agent-groups/g1/merge {"into":"g2"}`,
       `PUT ${org}/agents/a/group {"groupId":null}`,
     ]);
   });

@@ -4,7 +4,7 @@ import { setupDom } from "@agenteschat/ui/testing/dom";
 setupDom();
 
 import { parseChart } from "@agenteschat/client/lib/chart";
-import { cleanup, render as draw, waitFor } from "@testing-library/react";
+import { cleanup, render as draw, fireEvent, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { I18nextProvider } from "react-i18next";
 import { ChartView } from "@/components/ChartBlock";
@@ -33,6 +33,32 @@ const chart = (extra: Record<string, unknown>) => {
 };
 
 const bars = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(".chart-col__bar")];
+
+test("a narrow line chart keeps the end dates apart and still reads every point on hover", () => {
+  const labels = ["2026-10-21", "2026-10-22", "2026-10-23", "2026-10-24", "2026-10-25"];
+  const spec = chart({ type: "line", labels, series: [{ name: "Orders", values: [2, 5, 7, 3, 6] }] });
+  // The test DOM does no layout. Give the plot room for two full dates.
+  const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList.contains("chart-line__plot") ? 180 : 76;
+    },
+  });
+  try {
+    const { container, getByRole } = render(<ChartView spec={spec} />);
+    const axis = getByRole("img", { name: labels.join(", ") });
+    const shown = [...axis.querySelectorAll("span")].filter((el) => el.style.visibility !== "hidden");
+    expect(shown.map((el) => el.textContent)).toEqual(["2026-10-21", "2026-10-25"]);
+    expect(container.querySelectorAll(".chart-line__point")).toHaveLength(labels.length);
+    const plot = container.querySelector(".chart-line__plot") as HTMLElement;
+    fireEvent.pointerMove(plot, { clientX: plot.clientWidth / 2 });
+    expect(plot.querySelector(".chart-tip")?.textContent).toBe("2026-10-23: 7");
+  } finally {
+    if (width) Object.defineProperty(HTMLElement.prototype, "clientWidth", width);
+    else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+  }
+});
 
 describe("bar charts of several series", () => {
   test("stacked columns: every series drawn, each part on the one under it, totals over each column", async () => {

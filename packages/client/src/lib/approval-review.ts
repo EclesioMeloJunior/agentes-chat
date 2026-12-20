@@ -1,6 +1,10 @@
+import { codingToolBaseName } from "@agenteschat/providers/coding";
+import { DRIVE_LINK_DEFAULT_MINUTES } from "@agenteschat/tokens/files";
+import type { TFunction } from "i18next";
 import type { Approval, RunStep } from "../api/types";
 import { approvalAction, approvalTraits } from "./approval-kind";
 import { approvalLetter, approvalReadsOnly } from "./approval-words";
+import { sentLine } from "./text";
 import { toolKey } from "./tool-labels";
 
 /**
@@ -23,7 +27,7 @@ export function approvalText(a: Pick<Approval, "params" | "email">): { key: stri
   return best;
 }
 
-const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? sentLine(v) : null);
 const num = (v: unknown) =>
   typeof v === "number" ? String(v) : typeof v === "string" && /^\d+$/.test(v.trim()) ? v.trim() : null;
 
@@ -49,7 +53,9 @@ export type ApprovalEffect = "external" | "production" | "unsent" | "readsOnly";
 /** Whether it can be undone. */
 export type ApprovalUndo = "irreversible" | "reversible" | "deletable";
 
-export function approvalEffects(a: Pick<Approval, "tool" | "scope" | "params" | "connector">): {
+export function approvalEffects(
+  a: Pick<Approval, "tool" | "scope" | "params" | "connector"> & Partial<Pick<Approval, "title">>,
+): {
   effect: ApprovalEffect | null;
   undo: ApprovalUndo | null;
 } {
@@ -101,7 +107,9 @@ export function stepsAround(
  * Where a request acts, for the line under its title: the repository ("acme/loja"), the channel ("#infra") or the
  * path, without the number the title already says; null when its values don't say.
  */
-export function approvalPlace(a: Pick<Approval, "params">): string | null {
+export function approvalPlace(a: Pick<Approval, "params" | "tool" | "detail">): string | null {
+  // The server names the repository and destination folder without showing the computer's full path.
+  if (codingToolBaseName(a.tool) === "import_coding_project") return str(a.detail);
   const p = a.params ?? {};
   const owner = str(p.owner) ?? str(p.org);
   const repo = str(p.repo) ?? str(p.repository);
@@ -146,8 +154,31 @@ const CALL_VALUE = /^[\w.-]+=/;
  */
 export function approvalDetail(
   approval: Pick<Approval, "detail" | "tool" | "params" | "connector" | "email">,
-  { title = "", service = "" }: { title?: string; service?: string } = {},
+  { title = "", service = "", t }: { title?: string; service?: string; t?: TFunction } = {},
 ): string {
+  if (t && approval.tool === "request_permission") {
+    const permission = approval.params?.permission;
+    return typeof permission === "string" && permission.startsWith("connector:")
+      ? t("approval.connectorPermission")
+      : t("approval.permissionLasts");
+  }
+  if (t && approval.tool === "request_public_link") {
+    const s = approval.params?.snapshot as Record<string, unknown> | undefined;
+    const name = s?.name ?? s?.title;
+    if (typeof name === "string" && typeof s?.count === "number") {
+      // Older pending requests had no lifetime in their snapshot and defaulted to 60 minutes.
+      const minutes = s.minutes ?? approval.params.minutes ?? 60;
+      const words =
+        minutes === "never" || minutes === DRIVE_LINK_DEFAULT_MINUTES
+          ? t("publicLink.permissionPeriod", {
+              name,
+              total: s.count,
+              duration: t(minutes === "never" ? "publicLink.never" : "publicLink.day"),
+            })
+          : t("publicLink.permission", { name, total: s.count, minutes: Number(minutes) });
+      return s.replaces ? `${words}. ${t("publicLink.replace")}` : words;
+    }
+  }
   const email = approval.email;
   if (email) return [email.to.join(", "), email.subject].filter(Boolean).join(" · ");
   const where = (name: string) =>
@@ -186,15 +217,22 @@ export function approvalChange(
 }
 
 /** The one warning a request carries, when it has one worth saying: production, leaving the company, no way back. */
-export type ApprovalWarning = "production" | "leaves" | "noUndo" | "revert" | "unsent";
+export type ApprovalWarning = "production" | "leaves" | "noUndo" | "revert" | "unsent" | "computer";
+
+/**
+ * The app's tools that run code on the computer the agent works on: its own, or a person's paired one (the approval
+ * doesn't say which, so its words never claim whose).
+ */
+const ON_COMPUTER = new Set(["run_code", "run_skill_script"]);
 
 /**
  * Its warning line (ADR 0273): what approving does that can't be taken back or reaches outside, from what the request
- * says (`approvalTraits`), never guessed. A merge says it can be reverted; a request with nothing to warn of says
- * nothing. `tone`: "warn" for what can't be taken back or goes to production.
+ * says (`approvalTraits`), never guessed. A merge says it can be reverted, code says it can change files on the
+ * computer it runs on; a request with nothing to warn of says nothing. `tone`: "warn" for what can't be taken back or
+ * goes to production.
  */
 export function approvalWarning(
-  a: Pick<Approval, "tool" | "scope" | "params">,
+  a: Pick<Approval, "tool" | "scope" | "params" | "connector">,
 ): { warning: ApprovalWarning; tone: "warn" | "quiet" } | null {
   const traits = approvalTraits(a);
   const action = approvalAction(a);
@@ -203,5 +241,24 @@ export function approvalWarning(
   if (traits.includes("irreversible")) return { warning: "noUndo", tone: "warn" };
   if (action === "merge") return { warning: "revert", tone: "quiet" };
   if (traits.includes("unsent")) return { warning: "unsent", tone: "quiet" };
+  if (!a.connector && ON_COMPUTER.has(a.tool)) return { warning: "computer", tone: "quiet" };
   return null;
 }
+
+/**
+ * The command a `run_code` request runs, for its details to show as one block of code under its language, and the
+ * values that block already says (left out of the rows: the timeout too, which only the technical details keep).
+ */
+export function approvalCommand(
+  a: Pick<Approval, "tool" | "params"> & Partial<Pick<Approval, "connector">>,
+): { code: string; language: string; keys: string[] } | null {
+  if (a.connector || a.tool !== "run_code") return null;
+  const code = typeof a.params?.code === "string" ? a.params.code.trim() : "";
+  if (!code) return null;
+  const language = typeof a.params?.language === "string" ? a.params.language : "";
+  return { code, language, keys: ["code", "language", "timeout_seconds"] };
+}
+
+/** Values a request's details already say in words above its rows: the agent's why, when it gave one. */
+export const approvalSaidKeys = (a: Pick<Approval, "why" | "params">): string[] =>
+  a.why && typeof a.params?.why === "string" ? ["why"] : [];

@@ -230,11 +230,12 @@ html:not([data-pointer]) .onbw__me:focus-visible {
 .onbx[data-cover] {
   overflow: hidden;
 }
+/* The answer starts a form's gap under the words, as under a dialog's head: the head's part, the body's ring. */
 .onbx__lede {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 28px var(--dialog-pad) 0;
+  padding: 28px var(--dialog-pad) var(--dialog-part-end);
 }
 .onbx[data-cover] .onbx__lede {
   padding-top: 22px;
@@ -288,6 +289,11 @@ html:not([data-pointer]) .onbw__me:focus-visible {
     transform: translateY(8px);
   }
 }
+/* While the answer goes on under the footer, the footer's line says so: the fade alone can land between a row's title
+   and its line, which then reads as the list's end. */
+.onbx__body[data-fade-bottom="true"] + .onbx__foot {
+  background: linear-gradient(var(--line) 0 0) top / 100% 1px no-repeat;
+}
 /* A footer with only a note keeps a button's height: every step's footer has the same shape. */
 .onbx .ac-dialog__foot:not(:has(.ac-btn)) > .ac-dialog__foot-note {
   display: flex;
@@ -322,9 +328,15 @@ html:not([data-pointer]) .onbx__back:focus-visible {
   cursor: default;
   opacity: 0.6;
 }
-/* A way out in words alone ("Not now"): no arrow, its text on the box's edge. */
+/* A way out in words alone ("Not now"): no arrow, its text on the box's edge; on a phone (`wayOut` under the
+   buttons) centred on its own line. */
 .onbx__back--text {
   padding-inline: 8px;
+}
+@media (max-width: 640px) {
+  .onbx__back--text {
+    margin-inline: auto;
+  }
 }
 .onbx__note {
   display: inline-flex;
@@ -349,9 +361,6 @@ html:not([data-pointer]) .onbx__back:focus-visible {
   font-size: 13px;
   line-height: 18px;
 }
-p.onb-usage {
-  padding: 0 var(--space-1);
-}
 .onb-usage .ac-link:where(:not(:disabled)) {
   color: var(--muted);
 }
@@ -361,11 +370,23 @@ p.onb-usage {
 .onb-usage .ac-link:disabled {
   cursor: default;
 }
+/* Asked first (where the law wants a yes): the question in the box's lead color, its answers under it. */
+.onb-usage__ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--muted);
+}
+.onb-usage__privacy {
+  white-space: nowrap;
+}
 /* ---------- a choice: quiet rows, a hairline between them, the round choice at the end ---------- */
+/* The first row's words a form's gap under the lede: its own room above them, less the body's gap. */
 .onb-pick {
   display: flex;
   flex-direction: column;
-  margin-top: -10px;
+  margin-top: calc(-1 * var(--space-3));
 }
 .onb-pick__item + .onb-pick__item {
   border-top: 1px solid var(--line);
@@ -482,8 +503,12 @@ p.onb-usage {
 }
 
 /* ---------- meeting the first agent: its portrait, among a faint grid of others ---------- */
+/* The face and what it wears on its head (`--reach`, its face's) centred together (`--face-y`, the face's middle): a
+   tall hat keeps clear of the band's top, a bare face sits in the middle. */
 .onb-meet {
   --cell: 38px;
+  --face: 112px;
+  --face-y: calc(50% + var(--face) * var(--reach, 0) / 2);
   position: relative;
   flex: none;
   height: 200px;
@@ -514,7 +539,7 @@ p.onb-usage {
 /* A soft glow of its own color behind it: no ring. */
 .onb-meet__glow {
   position: absolute;
-  top: 53%;
+  top: var(--face-y);
   left: 50%;
   width: 220px;
   height: 220px;
@@ -522,35 +547,37 @@ p.onb-usage {
   transform: translate(-50%, -50%);
   background: radial-gradient(closest-side, color-mix(in srgb, var(--tone) 30%, transparent), transparent);
 }
-/* A little under the middle: what it wears on its head keeps clear of the band's top. */
 .onb-meet .onb-meet__agent {
   position: absolute;
-  top: 53%;
+  top: var(--face-y);
   left: 50%;
-  width: 112px;
-  height: 112px;
+  width: var(--face);
+  height: var(--face);
   transform: translate(-50%, -50%);
 }
 
 /* ---------- the apps a team works in, as a box's header ---------- */
+/* As tall as the rows it shows (`--rows`, what the catalog fills), 10 over the first and under the last. */
 .onb-wall {
+  --shown: var(--rows, 3);
   position: relative;
   flex: none;
-  height: 178px;
+  height: calc(var(--shown) * 46px + (var(--shown) - 1) * 10px + 20px);
   overflow: hidden;
   background:
     radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, #3f88f5 16%, transparent), transparent 70%),
     linear-gradient(180deg, color-mix(in srgb, #3f88f5 7%, var(--surface-raised)), var(--surface-raised));
 }
 .onb-wall__rows {
+  --fade: 16%;
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 10px;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
 }
 .onb-wall__row {
   display: flex;
@@ -590,9 +617,13 @@ p.onb-usage {
 .onb-wall__tile--agent {
   background: color-mix(in srgb, #3f88f5 9%, var(--surface-raised));
 }
+/* A face that wears something on its head (`--reach`) sits a little lower in its tile, so a tall hat rising out of it
+   stays 8 under the box's edge. */
 .onb-wall__tile--agent .ac-avatar {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
+  /* The kit's avatar is positioned relative: an offset that moves only the drawing. */
+  top: min(var(--space-1), calc(var(--reach, 0) * 30px));
 }
 
 /* ---------- a phone: the same box at full width, 16px from the edges ---------- */
@@ -663,6 +694,7 @@ p.onb-usage {
   .onbx .ac-dialog__foot:has(.onbx__back-label) > .ac-dialog__foot-acts > .ac-btn {
     flex: 1 1 auto;
   }
+
   .onb-pass .team-scene .team-scene__agent .ac-avatar {
     width: 38px;
     height: 38px;
@@ -670,17 +702,6 @@ p.onb-usage {
   .onb-pass .team-scene .team-scene__agent[data-lead] .ac-avatar {
     width: 50px;
     height: 50px;
-  }
-  .onb-meet {
-    height: 176px;
-  }
-  .onb-meet .onb-meet__agent {
-    width: 96px;
-    height: 96px;
-  }
-  .onb-meet__glow {
-    width: 180px;
-    height: 180px;
   }
 }
 
@@ -697,18 +718,36 @@ p.onb-usage {
     }
   }
 }
-/* A short window keeps the work step's list in view: the apps' header with two rows. */
-@media (max-height: 860px) {
+/* A short window or a phone keeps the step's list in view: the apps' header with one row (on a phone only the tiles
+   its width holds whole), the agent's portrait a band shorter. */
+@media (max-height: 860px), (max-width: 640px) {
   .onb-wall {
-    height: 122px;
+    --shown: 1;
   }
-  .onb-wall__row:nth-child(3) {
+  .onb-meet {
+    --face: 88px;
+    height: 152px;
+  }
+  .onb-meet__glow {
+    width: 168px;
+    height: 168px;
+  }
+  .onb-wall__row:nth-child(n + 2) {
     display: none;
   }
 }
-/* A few apps' marks as the kit's stack of makers (`.ac-brand-stack`), as the work step's "Another app" and the agent
-   step's "Search apps" lead with them: each on its 20px plate, ringed in its own surface, a little over the one
-   before. */
+/* A phone: only the tiles that fit whole, so the fade narrows to the room beside them. */
+@media (max-width: 640px) {
+  .onb-wall__rows {
+    --fade: var(--space-2);
+  }
+  .onb-wall__tile:nth-child(n + 6) {
+    display: none;
+  }
+}
+/* A few apps' marks as the kit's stack of makers (`.ac-brand-stack`), as the agent step's "Search apps" leads with
+   them: each on its 20px plate, ringed in its own surface, a little over the one before. A plate alone in a kit stack
+   (the work step's "Another app" row) takes the kit's deck instead. */
 .onb-marks {
   display: inline-flex;
   align-items: center;
@@ -722,11 +761,14 @@ p.onb-usage {
   overflow: hidden;
   border-radius: 7px 7px 7px 3px;
   background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.onb-marks > .onb-marks__plate {
   box-shadow:
     inset 0 0 0 1px var(--line),
     0 0 0 2px var(--raised);
 }
-.onb-marks__plate + .onb-marks__plate {
+.onb-marks > .onb-marks__plate + .onb-marks__plate {
   margin-inline-start: -2px;
 }
 .onb-marks__plate > img {

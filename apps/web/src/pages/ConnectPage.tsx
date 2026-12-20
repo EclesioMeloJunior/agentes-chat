@@ -3,7 +3,6 @@ import { ApiError, useAuthConfig, useConfirmDevice, useDenyDevice, useMachineDev
 import { workspaceLabel, workspaceNotes } from "@agenteschat/client/lib/deletion";
 import { joinLends, lendsInternet, shareInternetHint } from "@agenteschat/client/lib/devices";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { relativeTime } from "@agenteschat/client/lib/format";
 import { computerKind, formatUserCode, locationText } from "@agenteschat/client/lib/machines";
 import { can } from "@agenteschat/client/lib/permissions";
 import {
@@ -12,6 +11,7 @@ import {
   Card,
   ComputerPortrait,
   EmptyState,
+  FactLine,
   Field,
   Input,
   Locked,
@@ -102,13 +102,20 @@ export function ConnectPage({ code }: { code: string }) {
     if (isGoneCode(err)) setExpired(true);
     else setError(errorText(t, err));
   };
+  // The way on from a card that asks nothing: what to do is on the computer, or with an admin. Its lone next step, so
+  // the primary look, as "See the computer" once connected.
+  const home = (
+    <Button asChild variant="primary">
+      <Link to="/">{t("connect.home")}</Link>
+    </Button>
+  );
 
   if (!code) {
     return (
       <CenteredLayout narrow>
-        <Card padded as="div">
-          <EmptyState icon="computer" title={t("connect.title")}>
-            {t("connect.missing")}
+        <Card padded as="div" className="connect-page">
+          <EmptyState icon="computer" title={t("connect.missingTitle")} actions={home}>
+            {t("connect.missingText")}
           </EmptyState>
         </Card>
       </CenteredLayout>
@@ -133,13 +140,12 @@ export function ConnectPage({ code }: { code: string }) {
               </Button>
             }
           >
-            {t("connect.done")}
+            <span role="status">
+              {outcome.reconnected
+                ? t("connect.reconnectDoneText", { name: outcome.machine.name, org: outcome.orgName })
+                : t("connect.doneLine", { name: outcome.machine.name, org: outcome.orgName })}
+            </span>
           </EmptyState>
-          <p className="small muted" role="status" style={{ margin: 0, textAlign: "center" }}>
-            {outcome.reconnected
-              ? t("connect.reconnectDoneText", { name: outcome.machine.name, org: outcome.orgName })
-              : t("connect.doneText", { name: outcome.machine.name, org: outcome.orgName })}
-          </p>
         </Card>
       </CenteredLayout>
     );
@@ -149,15 +155,7 @@ export function ConnectPage({ code }: { code: string }) {
     return (
       <CenteredLayout narrow>
         <Card padded as="div" className="connect-page">
-          <EmptyState
-            icon="block"
-            title={t("connect.deniedTitle")}
-            actions={
-              <Button asChild>
-                <Link to="/">{t("connect.home")}</Link>
-              </Button>
-            }
-          >
+          <EmptyState icon="block" title={t("connect.deniedTitle")} actions={home}>
             {t("connect.denied")}
           </EmptyState>
         </Card>
@@ -169,7 +167,7 @@ export function ConnectPage({ code }: { code: string }) {
     return (
       <CenteredLayout narrow>
         <Card padded as="div" className="connect-page">
-          <EmptyState icon="waiting" title={t("connect.expiredTitle")}>
+          <EmptyState icon="waiting" title={t("connect.expiredTitle")} actions={home}>
             {t("connect.expired")}
           </EmptyState>
         </Card>
@@ -199,6 +197,19 @@ export function ConnectPage({ code }: { code: string }) {
     );
   }
 
+  // Nowhere to connect it: that is the page, not a line under a form nobody can send.
+  if (!reconnect && orgs.length === 0) {
+    return (
+      <CenteredLayout narrow>
+        <Card padded as="div" className="connect-page">
+          <EmptyState icon="computer" title={t("connect.noOrgsTitle")} actions={home}>
+            {t("connect.noOrgsAsk")}
+          </EmptyState>
+        </Card>
+      </CenteredLayout>
+    );
+  }
+
   const place = locationText(request.approxLocation);
   const org = orgs.find((o) => o.id === orgId);
   const notes = workspaceNotes(t, i18n.language, me.data?.organizations ?? []);
@@ -207,8 +218,7 @@ export function ConnectPage({ code }: { code: string }) {
     <CenteredLayout narrow>
       <Card padded as="div" className="connect-page">
         <form
-          className="stack-4"
-          style={{ gap: 16 }}
+          className="ac-form"
           onSubmit={(e) => {
             e.preventDefault();
             if (!org || busy) return;
@@ -239,61 +249,57 @@ export function ConnectPage({ code }: { code: string }) {
             );
           }}
         >
-          <div className="stack-4" style={{ gap: 4 }}>
-            <h1 className="page-title" style={{ margin: 0 }}>
+          <div className="stack-4">
+            <h1 className="page-title">
               {reconnect ? t("connect.reconnectTitle", { name: reconnect.name }) : t("connect.title")}
             </h1>
-            <span className="small muted">{reconnect ? t("connect.reconnectLead") : t("connect.lead")}</span>
+            <span className="small muted">
+              {reconnect ? t("connect.reconnectLead", { org: reconnect.orgName }) : t("connect.lead")}
+            </span>
           </div>
           <p className="connect-page__code" role="img" aria-label={`${t("connect.code")}: ${code}`}>
             {formatUserCode(code)}
           </p>
-          <div className="connect-page__computer">
-            <ComputerPortrait kind={computerKind(request.os)} state="online" />
-            <span className="list-col" style={{ minWidth: 0 }}>
-              <span className="machine-row__name">{request.name}</span>
-              <span className="small muted">
-                {t(`machines.os.${osOf(request.os)}`)} · {request.hostname}
-              </span>
-              {place && <span className="small muted">{t("connect.near", { place })}</span>}
-              <span className="small muted">
-                {t("connect.asked", { when: relativeTime(t, i18n.language, request.createdAt) })}
-              </span>
+          {/* As a computer's row in the list: its face and name on one line, the facts under them at full width. */}
+          <div className="connect-page__computer ac-mediarow">
+            <span className="machine-row__pic ac-mediarow__face">
+              <ComputerPortrait kind={computerKind(request.os)} state="online" />
+            </span>
+            <span className="ac-mediarow__head">
+              <b className="machine-row__name">{request.name}</b>
+            </span>
+            <span className="ac-mediarow__body">
+              <FactLine
+                facts={[
+                  {
+                    key: "os",
+                    icon: "computer",
+                    text: `${t(`machines.os.${osOf(request.os)}`)} · ${request.hostname}`,
+                  },
+                  ...(place ? [{ key: "place", icon: "pin", text: t("connect.near", { place }) }] : []),
+                ]}
+              />
             </span>
           </div>
-          <Alert tone="neutral">{t("connect.warning")}</Alert>
           {/* One runner connection serves one workspace: confirming it in another takes it from the one it is in. */}
           {request.connected && request.connected.orgId !== (reconnect?.orgId ?? orgId) && (
             <Alert tone="neutral" icon="computer">
               {t("connect.movesAway")}
             </Alert>
           )}
-          {reconnect ? (
-            <p className="small muted" style={{ margin: 0 }}>
-              {t("connect.reconnectIn", { org: reconnect.orgName })}
-            </p>
-          ) : orgs.length === 0 ? (
-            <p className="small muted" style={{ margin: 0 }}>
-              {t("connect.noOrgs")}
-            </p>
-          ) : (
+          {!reconnect && (
             <Locked when={busy}>
-              <Field
-                label={t("connect.org")}
-                id="connect-org"
-                hint={{ name: t("common.about", { label: t("connect.org") }), text: t("connect.orgHelp") }}
-              >
-                <Select
-                  value={orgId}
-                  onValueChange={setOrgId}
-                  options={orgs.map((o) => ({ value: o.id, label: workspaceLabel(o.name, notes.get(o.id)) }))}
-                />
-              </Field>
-              <Field
-                label={t("machines.name")}
-                id="connect-name"
-                hint={{ name: t("common.about", { label: t("machines.name") }), text: t("machines.nameHelp") }}
-              >
+              {/* One workspace is no choice: the title already names where it goes. */}
+              {orgs.length > 1 && (
+                <Field label={t("connect.org")} id="connect-org">
+                  <Select
+                    value={orgId}
+                    onValueChange={setOrgId}
+                    options={orgs.map((o) => ({ value: o.id, label: workspaceLabel(o.name, notes.get(o.id)) }))}
+                  />
+                </Field>
+              )}
+              <Field label={t("machines.name")} id="connect-name">
                 <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
               </Field>
               <SettingRow id="connect-spill" title={t("devices.spillOwn")} hint={t("devices.spillOwnHint")}>
@@ -311,6 +317,8 @@ export function ConnectPage({ code }: { code: string }) {
             </Locked>
           )}
           {error && <Alert>{error}</Alert>}
+          {/* Pairing can be phished from afar: one quiet line before the buttons, as the consent page's. */}
+          <p className="connect-page__note small muted">{t("connect.warning")}</p>
           <div className="connect-page__actions">
             <Button
               type="button"
@@ -324,11 +332,9 @@ export function ConnectPage({ code }: { code: string }) {
             >
               {t("connect.deny")}
             </Button>
-            {orgs.length > 0 && (
-              <Button type="submit" variant="primary" loading={confirm.isPending} disabled={busy || !org}>
-                {reconnect ? t("connect.reconnectConfirm") : t("connect.confirm")}
-              </Button>
-            )}
+            <Button type="submit" variant="primary" loading={confirm.isPending} disabled={busy || !org}>
+              {reconnect ? t("connect.reconnectConfirm") : t("connect.confirm")}
+            </Button>
           </div>
         </form>
       </Card>

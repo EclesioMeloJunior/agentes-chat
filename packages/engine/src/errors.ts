@@ -145,6 +145,18 @@ export function isUniqueViolation(error: unknown): boolean {
   return false;
 }
 
+/** Postgres `foreign_key_violation`, as the driver raises it or wrapped by Drizzle (`cause`). */
+export function isForeignKeyViolation(error: unknown): boolean {
+  for (let e: unknown = error, depth = 0; e && typeof e === "object" && depth < 3; depth++) {
+    if ((e as { code?: unknown }).code === "23503") return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/** A lock waited past `lock_timeout` (SQLSTATE 55P03), with postgres.js and PGlite. */
+export const isLockTimeout = (error: unknown) => codedError(error)?.code === "55P03";
+
 /** The first error in `error`'s cause chain with a string `code` (the driver's, under Drizzle's wrapper), or null. */
 function codedError(error: unknown): { code: string; message?: string } | null {
   let e: unknown = error;

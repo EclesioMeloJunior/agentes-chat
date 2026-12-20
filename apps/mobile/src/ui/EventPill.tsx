@@ -20,27 +20,29 @@ import {
   type ViewStyle,
 } from "react-native";
 import { ACT_TEXT_MIN } from "./ActLine";
+import { Button } from "./Button";
 import { haptics } from "./haptics";
 import { Icon, type IconName } from "./Icon";
 import { LineIcon } from "./LineIcon";
 import { PRESS_DELAY } from "./PressScale";
-import { withAlpha } from "./palette";
-import { TOUCH } from "./rhythm";
+import { RADIUS } from "./radius";
+import { SPACE, TOUCH } from "./rhythm";
 import { Text, textLineOf } from "./Text";
 import { useFontScale } from "./text-scale";
 import { useTheme } from "./theme";
 import { CHROME_MAX_SCALE } from "./type-scale";
 
-/**
- * The sentence is the `small` variant (15/20): a hair under the messages' words (17), so the event reads as the
- * conversation's, not a voice, and it grows with the person's text size as they do. Its line, for the time beside it.
- */
-const WORDS_LINE = 20;
 /** Under the sentence (it took more than a line, or the phone is too narrow): the actions are words on its column. */
 const UnderContext = createContext(false);
+/** Inside a message: its event lines start where the message's words start (`EventPill`'s `start`). */
+export const EventPillStart = createContext(false);
+/**
+ * First under a message's name (a stopped reply with no words): how much more room the row puts above it than above
+ * its words (0 under a bubble's byline). The line pays that back with the room over its sentence, so the sentence sits
+ * where the words would. `null` elsewhere.
+ */
+export const EventPillUnderName = createContext<number | null>(null);
 const MARK = 14;
-/** The corner of the plate an opened text sits on. */
-const RADIUS = 10;
 /** Above and below the sentence. */
 const MAIN_Y = 6;
 /** An action's height beside the sentence and under it, each grown to a finger's 44. */
@@ -62,18 +64,42 @@ export interface EventPillProps {
   actions?: ReactNode;
   /** Under the line: the opened text (`EventPillText`), a reason's field. */
   below?: ReactNode;
+  /** A single disclosure beside the sentence, together in a compact card. */
+  trailing?: ReactNode;
+  /** Instead of inline actions, group the event and a row of buttons on one surface. */
+  footer?: ReactNode;
   /** A request still waiting for someone: its sentence in ink (the breathing mark and a `primary` action say the rest). */
   waiting?: boolean;
+  /**
+   * Inside a message (a stopped reply, a stand-in, a request): from the words' start edge, its actions under it from
+   * the same edge. Only a line standing alone in the conversation is centred. Defaults to `EventPillStart`.
+   */
+  start?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 /**
  * The one automatic line of a conversation (an agent stopped, a follow-up set, a routine's report, a decided request),
  * as the web's: centred, no frame and no hairlines, the sentence, its time and what can be done about it as words.
- * Never a voice, never a card. What opens text is an action like the others, with a chevron that turns.
+ * An event with a trailing button or footer keeps the sentence, opened text and buttons together in one card.
  */
-export function EventPill({ mark, markColor, children, time, actions, below, waiting = false, style }: EventPillProps) {
+export function EventPill({
+  mark,
+  markColor,
+  children,
+  time,
+  actions,
+  below,
+  trailing,
+  footer,
+  waiting = false,
+  start: startProp,
+  style,
+}: EventPillProps) {
   const { colors: c } = useTheme();
+  const inMessage = useContext(EventPillStart);
+  const start = startProp ?? inMessage;
+  const over = useContext(EventPillUnderName);
   const line = textLineOf("small", useFontScale()).height;
   const list = actionsOf(actions);
   const pill = useRef<ViewInstance>(null);
@@ -103,30 +129,61 @@ export function EventPill({ mark, markColor, children, time, actions, below, wai
         {mark}
       </LineIcon>
     );
+  const clock = time ? (
+    <Text variant="caption" tone="faint" maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.time}>
+      {time}
+    </Text>
+  ) : null;
   return (
     <View
       ref={pill}
-      style={[styles.pill, style]}
+      style={[
+        styles.pill,
+        start ? styles.start : null,
+        over === null ? null : { marginTop: -(over + MAIN_Y) },
+        footer || trailing ? [styles.card, { backgroundColor: c.raised, borderColor: c.line2 }] : null,
+        trailing ? styles.summary : footer ? styles.withFooter : null,
+        style,
+      ]}
       onLayout={stacked ? undefined : (e: LayoutChangeEvent) => setRoom(Math.round(e.nativeEvent.layout.width))}
     >
-      <View style={[styles.frame, stacked ? styles.frameStacked : null]}>
-        <View ref={main} style={[styles.main, stacked ? null : styles.mainBeside]}>
+      <View
+        style={[
+          styles.frame,
+          trailing ? styles.summaryRow : null,
+          stacked ? styles.frameStacked : null,
+          stacked && start ? styles.start : null,
+        ]}
+      >
+        <View
+          ref={main}
+          style={[
+            styles.main,
+            stacked ? null : styles.mainBeside,
+            start ? styles.mainStart : null,
+            footer ? styles.fill : null,
+            trailing ? styles.summaryMain : null,
+          ]}
+        >
           {markNode}
-          <Text variant="small" tone={waiting ? "ink" : "ink2"} style={styles.words}>
+          <Text variant="small" tone={waiting ? "ink" : "ink2"} style={[styles.words, footer ? styles.fill : null]}>
             {children}
+            {trailing && clock ? (
+              <>
+                {"\u2002"}
+                {clock}
+              </>
+            ) : null}
           </Text>
-          {time ? (
-            <Text variant="caption" tone="faint" maxFontSizeMultiplier={CHROME_MAX_SCALE} style={styles.time}>
-              {time}
-            </Text>
-          ) : null}
+          {!trailing && clock ? <View style={[styles.clock, { height: line }]}>{clock}</View> : null}
         </View>
+        {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
         {list.length > 0 ? (
-          <View style={stacked ? styles.under : styles.beside}>
+          <View style={stacked ? [styles.under, start ? styles.underStart : null] : styles.beside}>
             <View
               ref={acts}
               // Under the sentence, more actions than a phone's width (a request's four answers) wrap to a new line.
-              style={[styles.actions, stacked ? styles.actionsWrap : null]}
+              style={[styles.actions, stacked ? styles.actionsWrap : null, stacked && start ? styles.wrapStart : null]}
             >
               {list.map((action, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: the actions in order
@@ -138,7 +195,14 @@ export function EventPill({ mark, markColor, children, time, actions, below, wai
           </View>
         ) : null}
       </View>
-      {below}
+      {footer ? (
+        <View style={styles.footer}>
+          {below}
+          {footer}
+        </View>
+      ) : (
+        below
+      )}
     </View>
   );
 }
@@ -160,15 +224,12 @@ export interface EventPillActionProps {
   loading?: boolean;
   /** It opens text under the pill ("Show", "See details"): a chevron after the label, turned while open. */
   expanded?: boolean;
-  /**
-   * What a request waiting for the viewer asks for ("Connect", "Continue now"): a soft attention tint behind the label
-   * in ink, no border.
-   */
+  /** What a request waiting for the viewer asks for ("Connect", "Try again"): the kit's small button, as on the web. */
   primary?: boolean;
   accessibilityHint?: string;
 }
 
-/** One action of an `EventPill` ("Continue", "Add a reason", "Cancel", "Show"): its words, apart from the next by space. */
+/** One action of an `EventPill` ("Continue", "Cancel", "Show"): its words, apart from the next by space. */
 export function EventPillAction({
   label,
   onPress,
@@ -182,8 +243,20 @@ export function EventPillAction({
   const { colors: c } = useTheme();
   const under = useContext(UnderContext);
   const opens = expanded !== undefined;
-  // The attention color at 10%, 18% while pressed: the web's `--attention` mixed into nothing.
-  const tint = (pressed: boolean) => withAlpha(c.amber, pressed ? 0.18 : 0.1);
+  if (primary)
+    return (
+      <View style={under ? styles.primaryUnder : styles.primary}>
+        <Button
+          variant="secondary"
+          size="sm"
+          label={label}
+          onPress={onPress}
+          disabled={disabled}
+          loading={loading}
+          {...(accessibilityHint ? { hint: accessibilityHint } : {})}
+        />
+      </View>
+    );
   return (
     <Pressable
       onPress={() => {
@@ -202,23 +275,23 @@ export function EventPillAction({
       hitSlop={under ? UNDER_SLOP : BESIDE_SLOP}
       style={({ pressed }) => [
         styles.action,
-        // Under the sentence a word on its column; the primary keeps its tint, as a small plate.
-        under ? (primary ? styles.actionUnderPrimary : styles.actionUnder) : null,
-        primary ? { backgroundColor: tint(pressed) } : pressed ? { backgroundColor: c.plate } : null,
+        // Under the sentence a word on its column.
+        under ? styles.actionUnder : null,
+        pressed ? { backgroundColor: c.plate } : null,
         disabled || loading ? styles.dim : null,
       ]}
     >
       {/* Each glyph in a box of the word's line, so it stays on the word's middle when the action sits on top. */}
       {loading ? (
         <View style={styles.onLine}>
-          <ActivityIndicator size="small" color={primary ? c.ink : c.ink2} style={styles.spinner} />
+          <ActivityIndicator size="small" color={c.ink2} style={styles.spinner} />
         </View>
       ) : lead ? (
         <View style={styles.onLine}>
-          <Icon name={lead} size={12} color={primary ? c.ink : c.ink2} />
+          <Icon name={lead} size={12} color={c.ink2} />
         </View>
       ) : null}
-      <Text variant="label" tone={primary ? "ink" : "ink2"} numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
+      <Text variant="label" tone="ink2" numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
         {label}
       </Text>
       {opens ? (
@@ -246,6 +319,23 @@ export function EventPillText({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   pill: { alignSelf: "stretch", alignItems: "center", gap: 4 },
+  card: {
+    alignSelf: "center",
+    alignItems: "stretch",
+    width: "100%",
+    maxWidth: 480,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS.xl,
+  },
+  withFooter: { paddingTop: SPACE[1] },
+  summary: { padding: SPACE[2], gap: SPACE[2] },
+  summaryRow: { alignItems: "center", flexWrap: "wrap", gap: SPACE[2] },
+  // The clock flows with the words. If the button would squeeze them, it wraps beneath them.
+  summaryMain: { flexBasis: ACT_TEXT_MIN, flexGrow: 1, flexShrink: 0, paddingHorizontal: SPACE[1], paddingVertical: 0 },
+  trailing: { marginLeft: "auto", maxWidth: "100%" },
+  fill: { flexGrow: 1 },
+  footer: { gap: SPACE[2], paddingHorizontal: SPACE[2], paddingBottom: SPACE[2] },
+  start: { alignItems: "flex-start" },
   frame: { flexDirection: "row", alignItems: "stretch", maxWidth: "100%", minHeight: 32 },
   frameStacked: { flexDirection: "column", alignItems: "center" },
   // The mark and the time on the sentence's first line when it wraps.
@@ -258,23 +348,40 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   mainBeside: { flexShrink: 1, minWidth: 0 },
-  words: { flexShrink: 1, minWidth: 0, textAlign: "center" },
-  time: { lineHeight: WORDS_LINE, fontVariant: ["tabular-nums"] },
+  // From the words' edge: the mark where the message's words start.
+  mainStart: { paddingLeft: 0 },
+  // Centre the whole event. When the sentence wraps, all its lines start beside the mark, as on the web.
+  words: { flexShrink: 1, minWidth: 0 },
+  // The caption stops growing before the sentence does. Keep it on the first line at every text size.
+  clock: { justifyContent: "center" },
+  time: { fontVariant: ["tabular-nums"] },
   beside: { flexShrink: 0, flexDirection: "row" },
   // Under the sentence: centred under it, as the sentence is.
   under: { alignItems: "center", paddingBottom: 1, marginTop: -2 },
+  // The first word on the words' edge: its slot's side margin taken back.
+  underStart: { alignItems: "flex-start", marginLeft: -UNDER_SLOP_X },
   actions: { flexDirection: "row", alignItems: "stretch", minHeight: ACTION_H },
   actionsWrap: { flexWrap: "wrap", justifyContent: "center" },
+  wrapStart: { justifyContent: "flex-start" },
   slot: { flexDirection: "row", alignItems: "stretch", minHeight: ACTION_H },
-  action: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 12 },
+  // A press is a plate of its own: the kit's corner, 30% of the height.
+  action: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 12,
+    borderRadius: Math.round(ACTION_H * 0.3),
+  },
   // A word under the sentence: no plate of its own but the press, 16 between two.
   actionUnder: { paddingHorizontal: 0, minHeight: ACTION_UNDER_H, borderRadius: 6 },
   slotUnder: { flexDirection: "row", marginHorizontal: UNDER_SLOP_X },
-  actionUnderPrimary: { paddingHorizontal: 10, minHeight: ACTION_UNDER_H, borderRadius: 8 },
+  // The button beside the sentence keeps the line's middle, and under it stands a step off the sentence.
+  primary: { justifyContent: "center", paddingLeft: 4 },
+  primaryUnder: { justifyContent: "center", paddingTop: 4, paddingBottom: 8 },
   onLine: { height: 18, justifyContent: "center" },
   spinner: { transform: [{ scale: 0.7 }] },
   dim: { opacity: 0.6 },
   turned: { transform: [{ rotate: "90deg" }] },
   // A plate under the line: the plates' room and the scale's item corner.
-  text: { alignSelf: "stretch", paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS },
+  text: { alignSelf: "stretch", paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS.md },
 });

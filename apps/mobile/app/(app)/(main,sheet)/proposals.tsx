@@ -1,6 +1,7 @@
-import { ProposalsScreen } from "@/features/agents/ProposalsScreen";
+import { IMPROVEMENTS_HREF } from "@/features/links/logic";
+import { LandOn } from "@/ui/navigation";
 
-/** Agent improvements: what agents changed after their review, with Undo (ADR 0219). */
+/** An old app link opens the inbox at its improvements filter, including on the iPhone's section sheet. */
 export default function ProposalsRoute() {
-  return <ProposalsScreen />;
+  return <LandOn href={IMPROVEMENTS_HREF} />;
 }

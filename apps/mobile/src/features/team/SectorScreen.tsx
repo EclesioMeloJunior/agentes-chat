@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Alert, StyleSheet, TextInput } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
+  GROUPED_ROW,
   GroupedField,
   GroupedFooter,
   GroupedHeader,
@@ -17,6 +18,7 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { plainRole } from "../agents/logic";
+import { closeOptionPick, openOptionPick } from "../dashboards/option-pick";
 import { RowBones } from "../roles/parts";
 import { chooseAction, Gap, SettingsPage, useUnsavedGuard } from "../settings/parts";
 import { AgentFace } from "../shared/Face";
@@ -56,17 +58,71 @@ export function useDeleteSector() {
 }
 
 /**
+ * "Juntar com outro setor": the sector it goes into on the pick screen (another one of the same name first), then the
+ * system's alert says what moves. Its agents and channels go to that one and it is deleted. `done` runs once it is gone.
+ */
+export function useMergeSector() {
+  const { t } = useTranslation();
+  const toast = useToast();
+  const orgId = useOrgId();
+  const groups = useAgentGroups(orgId).data ?? [];
+  const action = useAgentGroupAction(orgId);
+  const ask = (group: AgentGroup, done?: () => void) => {
+    const same = (g: AgentGroup) => g.name.trim().toLowerCase() === group.name.trim().toLowerCase();
+    const others = groups.filter((g) => g.id !== group.id).sort((a, b) => Number(same(b)) - Number(same(a)));
+    openOptionPick({
+      title: t("agentGroups.mergeTitle", { name: group.name }),
+      value: null,
+      note: t("agentGroups.mergeText", { name: group.name }),
+      options: others.map((g) => ({ key: g.id, label: g.name })),
+      apply: (into) => {
+        closeOptionPick();
+        const target = others.find((g) => g.id === into);
+        if (!target) return;
+        Alert.alert(
+          t("agentGroups.mergeTitle", { name: group.name }),
+          `${t("agentGroups.mergeInto")}: ${target.name}`,
+          [
+            { text: t("common.cancel"), style: "cancel" },
+            {
+              text: t("agentGroups.mergeAction"),
+              onPress: () =>
+                action.mutate(
+                  { type: "merge", groupId: group.id, into },
+                  {
+                    onSuccess: () => {
+                      haptics.medium();
+                      done?.();
+                    },
+                    onError: (e) => toast({ title: errorText(t, e), icon: "x" }),
+                  },
+                ),
+            },
+          ],
+        );
+      },
+    });
+    router.push("/option-pick");
+  };
+  return { ask, pending: action.isPending, can: groups.length > 1 };
+}
+
+/**
  * A setor header's "…" and long press in Agentes (who manages agents): Editar (its page) and Excluir setor, in the
  * app's own action list, as every "…" of the phone.
  */
 export function useSectorMenu() {
   const { t } = useTranslation();
   const remove = useDeleteSector();
+  const merge = useMergeSector();
   return (group: AgentGroup) =>
     chooseAction(
       group.name,
       [
         { icon: "pen", label: t("agentGroups.rename"), onPress: () => router.push(`/sector/${group.id}`) },
+        ...(merge.can
+          ? [{ icon: "join" as const, label: t("agentGroups.merge"), onPress: () => merge.ask(group) }]
+          : []),
         { icon: "trash", label: t("agentGroups.delete"), destructive: true, onPress: () => remove.ask(group) },
       ],
       t("common.cancel"),
@@ -76,8 +132,8 @@ export function useSectorMenu() {
 /**
  * One setor (ADR 0148), from Equipe's list and a setor's menu in Agentes: its name (who manages agents renames it
  * here, saved from the bar), who cares for it and who stands in (a tap opens the people on a screen of their own, for
- * who manages agents), its agents (each opens its profile), and, last, deleting it as a red row the system's alert
- * confirms, saying its agents go back to Agentes. Its look and its channels stay on the web.
+ * who manages agents), its agents (each opens its profile), merging it into another, and, last, deleting it as a red
+ * row the system's alert confirms, saying its agents go back to Agentes. Its look and its channels stay on the web.
  */
 export function SectorScreen({ id }: { id: string }) {
   const { t } = useTranslation();
@@ -91,6 +147,7 @@ export function SectorScreen({ id }: { id: string }) {
   const members = useMembers(orgId);
   const action = useAgentGroupAction(orgId);
   const remove = useDeleteSector();
+  const merge = useMergeSector();
   const [name, setName] = useState<string | null>(null);
   const group = groups.data?.find((g) => g.id === id);
   const manages = can(org, "manage_agents");
@@ -120,7 +177,7 @@ export function SectorScreen({ id }: { id: string }) {
             </GroupedList>
           </>
         ) : (
-          <LoadFailed onRetry={() => void groups.refetch()} />
+          <LoadFailed onRetry={() => void groups.refetch()} size="page" />
         )}
       </SettingsPage>
     );
@@ -163,23 +220,25 @@ export function SectorScreen({ id }: { id: string }) {
   return (
     <SettingsPage
       title={group.name}
-      subtitle={t("team.agents", { count: agents.length })}
       // A change on its way: the bar's spinner where Save was, the page locked under it.
       busy={action.isPending}
-      locked={remove.pending}
+      locked={remove.pending || merge.pending}
       {...(manages && renamed && renamed !== group.name
         ? { action: { label: t("common.save"), onPress: rename } }
         : {})}
     >
-      <GroupedHeader>{t("agentGroups.group")}</GroupedHeader>
+      <Gap />
       <GroupedList>
         {manages ? (
           <GroupedField label={t("agentGroups.nameLabel")}>
+            {/* The whole name in sight, wrapped: on one line a long one showed only its end. */}
             <TextInput
               value={name ?? group.name}
               onChangeText={setName}
               maxLength={NAME_MAX}
               autoCapitalize="words"
+              multiline
+              submitBehavior="blurAndSubmit"
               returnKeyType="done"
               onSubmitEditing={rename}
               accessibilityLabel={t("agentGroups.nameLabel")}
@@ -209,8 +268,9 @@ export function SectorScreen({ id }: { id: string }) {
           return (
             <GroupedRow
               key={a.id}
-              leading={<AgentFace agentId={a.id} size={36} live={false} />}
+              leading={<AgentFace agentId={a.id} size={GROUPED_ROW.lead} live={false} />}
               label={a.name}
+              labelLines={2}
               {...(does ? { sub: does } : {})}
               chevron
               onPress={() => router.push(`/agent/${a.id}`)}
@@ -223,6 +283,19 @@ export function SectorScreen({ id }: { id: string }) {
         <>
           <Gap />
           <GroupedList>
+            {merge.can ? (
+              <GroupedRow
+                icon="join"
+                label={t("agentGroups.merge")}
+                chevron
+                onPress={() =>
+                  merge.ask(group, () => {
+                    leave();
+                    goBack();
+                  })
+                }
+              />
+            ) : null}
             <GroupedRow
               icon="trash"
               label={t("agentGroups.delete")}

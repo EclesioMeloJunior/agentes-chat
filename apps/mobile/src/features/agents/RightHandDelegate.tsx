@@ -38,6 +38,6 @@ export function useDelegateUndoAction(d: CardDelegate | null | undefined, target
   const { t } = useTranslation();
   const { undo, pending } = useDelegateUndo(d, targetAgentId);
   return undo ? (
-    <Button variant="ghost" size="card" label={t("rightHandApprovals.card.undo")} loading={pending} onPress={undo} />
+    <Button variant="text" size="card" label={t("rightHandApprovals.card.undo")} loading={pending} onPress={undo} />
   ) : null;
 }

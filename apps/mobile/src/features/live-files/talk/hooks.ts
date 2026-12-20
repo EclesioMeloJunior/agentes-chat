@@ -22,10 +22,11 @@ import {
   useThreadMessages,
   useUnreadFiles,
 } from "@agenteschat/client";
+import { artifactRefs, talkFileOf } from "@agenteschat/client/lib/artifacts";
 import { mayAsk } from "@agenteschat/client/lib/audience";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { rightHandOf } from "@agenteschat/client/lib/right-hand";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useIsFocused, useNavigation } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -71,6 +72,28 @@ export interface OpenTalk {
   text?: string;
   /** Open at this message (a pin, a notice). */
   messageId?: string | null;
+}
+
+/**
+ * The file whose comments are a top-level message's talk (`talkFileOf`, ADR 0199 addendum of 2026-12-14), read from
+ * what the app holds: "Responder" on that message opens them (`openFileTalkOf`) rather than a thread.
+ */
+export function messageTalkFile(qc: QueryClient, orgId: string, m: Message): string | null {
+  if (m.threadId || m.local) return null;
+  return talkFileOf(artifactRefs(m.meta), (id) => qc.getQueryData<Artifact>(keys.artifact(orgId, id)));
+}
+
+/** Pushes a file's conversation by the file's id, made on first use: `useOpenFileTalk` with no file screen under it. */
+export async function openFileTalkOf(
+  api: ReturnType<typeof useApi>,
+  qc: QueryClient,
+  orgId: string,
+  fileId: string,
+): Promise<void> {
+  const known = qc.getQueryData<Artifact>(keys.artifact(orgId, fileId))?.conversation;
+  const at: FileConversationRef = known ?? (await api.artifacts.conversation(orgId, fileId));
+  if (!known) void qc.invalidateQueries({ queryKey: keys.artifact(orgId, fileId), exact: true });
+  router.push(chatHref(at.channelId, at.rootId));
 }
 
 /**

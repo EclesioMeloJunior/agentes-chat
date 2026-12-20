@@ -12,6 +12,7 @@ import {
   fakeAgentBrain,
   fakeMachinesOf,
   LODI_ID,
+  meWithRole,
   ORG_ID,
   seedState,
   withRightHand,
@@ -217,6 +218,61 @@ describe("Quem pensa: the one picker", () => {
     expect(effort().hasAttribute("disabled") || effort().getAttribute("data-disabled") !== null).toBe(true);
   });
 
+  test("an API endpoint agent reopens with its saved model and effort; changing effort alone keeps them", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    const endpointId = "cred_endpoint";
+    const endpointModel = `custom:${endpointId}:fast-model`;
+    state.credentials.push({
+      id: endpointId,
+      provider: "custom",
+      label: "Custom Endpoint",
+      keyHint: "1234",
+      createdAt: "2026-01-01T00:00:00Z",
+      revokedAt: null,
+      endpoint: {
+        style: "openai",
+        baseURL: "https://example.com/v1",
+        models: [{ id: "fast-model", label: "Fast Model", check: "ok" }],
+      },
+    });
+    state.extraModels = [
+      {
+        id: endpointModel,
+        label: "Fast Model",
+        provider: "custom",
+        inputUsdPerMTok: 0,
+        outputUsdPerMTok: 0,
+        endpoint: { credentialId: endpointId, name: "Custom Endpoint" },
+      },
+    ];
+    api.agents.brain = async (_org, id) =>
+      fakeAgentBrain(id, {
+        brain: "model",
+        account: null,
+        model: null,
+        apiModel: endpointModel,
+        keyId: endpointId,
+        effort: "medium",
+        canEdit: true,
+      });
+    await renderApp(`/org/${ORG_ID}/agents/${ADA_ID}`, { api });
+    await settle(8);
+    const d = await brainDialog();
+    expect(within(d).getByRole("combobox", { name: "Conta" }).textContent).toContain("Custom Endpoint");
+    expect(within(d).getByRole("combobox", { name: "Modelo" }).textContent).toContain("Fast Model");
+    const effort = within(d).getByRole("combobox", { name: "Esforço" });
+    expect(effort.textContent).toContain("Médio");
+    expect(effort.hasAttribute("disabled") || effort.getAttribute("data-disabled") !== null).toBe(false);
+    const high = (await options(effort)).find((o) => o.textContent === "Alto");
+    await click(high as Element);
+    await settle(6);
+    expect(state.calls.filter((c) => c.method === "agents.update")).toHaveLength(0);
+    expect(state.calls.filter((c) => c.method === "agents.setBrain").map((c) => c.args[2])).toEqual([
+      { brain: "model", effort: "high" },
+    ]);
+  });
+
   test("Codex on a Windows computer without MXC: what its own sandbox holds there, behind Conta's ⓘ", async () => {
     const gpt = account("acct_gpt", "ChatGPT do trabalho", { kind: "codex", plan: "plus", provider: "openai" });
     const open = async (sandbox?: "partial") => {
@@ -249,6 +305,69 @@ describe("Quem pensa: the one picker", () => {
     // MXC there, or not known yet: nothing new.
     const mxc = await open();
     expect(within(mxc).queryByRole("button", { name: "Sobre Conta" })).toBeNull();
+  });
+
+  test("Lodi's DM header shows and changes a member's own model, even when the workspace uses another plan", async () => {
+    const state = withRightHand(seedState(), {
+      ownerUserId: "u-joao",
+      brain: { kind: "claude_code", provider: "zai", model: "GLM-5.3" },
+    });
+    meWithRole(state, ["talk_to_agents", "dm_agents"]);
+    const api = createFakeApi(state);
+    fakeMachinesOf.get(api)?.setAiAccounts({ accounts: [WORK], computers: [MAC] });
+    const brain = api.agents.brain;
+    api.agents.brain = async (...args) => ({
+      ...(await brain(...args)),
+      workspaceAi: { brain: "claude_code", ownerId: "u-joao", servesYou: true },
+    });
+    await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api });
+    await settle(8);
+    const header = within(document.querySelector(".channel__header") as HTMLElement);
+    const picker = header.getByRole("button", { name: "Mudar o modelo de Lodi" });
+    const mark = () => picker.querySelector<HTMLElement>("[data-mark]")?.dataset.mark;
+    expect(picker.textContent).toBe("GLM-5.3");
+    expect(mark()).toBe("zai");
+    await click(picker);
+    const dialog = screen().getByRole("dialog", { name: "Quem pensa pelo Lodi para você" });
+    expect(within(dialog).queryByRole("combobox", { name: "Modelo" })).toBeNull();
+    const accounts = await options(within(dialog).getByRole("combobox", { name: "Conta" }));
+    await click(accounts.find((o) => name(o) === WORK.label) as Element);
+    await settle(6);
+    expect(picker.textContent).toBe("Sonnet 5.5");
+    expect(mark()).toBe("claude");
+    const rows = await options(within(dialog).getByRole("combobox", { name: "Modelo" }));
+    await click(rows.find((o) => /^Opus/.test(o.textContent ?? "")) as Element);
+    await settle(6);
+    expect(state.calls.filter((c) => c.method === "agents.setBrain").at(-1)?.args).toMatchObject([
+      ORG_ID,
+      LODI_ID,
+      { scope: "mine", brain: "claude_code", account: WORK.id, model: "opus" },
+    ]);
+    expect(state.calls.some((c) => c.method === "agents.update")).toBe(false);
+    expect(picker.textContent).toBe("Opus 5.5");
+  });
+
+  test("Lodi's DM names the workspace key's model when its private plan doesn't serve the viewer", async () => {
+    const state = withRightHand(seedState(), {
+      model: "claude-sonnet-5-5",
+      brain: { kind: "codex", model: "GPT-6 Sol" },
+    });
+    const api = createFakeApi(state);
+    api.agents.brain = async (_org, id) =>
+      fakeAgentBrain(id, {
+        scope: "mine",
+        workspaceAi: {
+          brain: "model",
+          ownerId: null,
+          servesYou: true,
+          key: { provider: "anthropic", label: "Chave do time" },
+        },
+      });
+    await renderApp(`/org/${ORG_ID}/dm/agent/${LODI_ID}`, { api });
+    await settle(8);
+    const picker = screen().getByRole("button", { name: "Mudar o modelo de Lodi" });
+    expect(picker.textContent).toBe("Claude Sonnet 5.5");
+    expect(picker.querySelector<HTMLElement>("[data-mark]")?.dataset.mark).toBe("claude");
   });
 
   test("Lodi on a ChatGPT plan of that computer: no ⓘ by Conta, since its turns run no commands", async () => {
@@ -304,7 +423,7 @@ describe("Contas de IA: an account's permissions and the order's switch", () => 
     const state = seedState();
     const api = createFakeApi(state);
     fakeMachinesOf.get(api)?.setAiAccounts({ accounts, computers: [MAC] });
-    await renderApp(`/org/${ORG_ID}/settings/usage`, { api });
+    await renderApp(`/org/${ORG_ID}/settings/usage?tab=accounts`, { api });
     await settle(6);
     return { state, api };
   }
@@ -316,36 +435,44 @@ describe("Contas de IA: an account's permissions and the order's switch", () => 
     return screen().getByRole("dialog", { name: title });
   };
 
-  test("its limits, then Gerenciar, Usar em agentes and Atender todos, each with its line, ⓘ and choice", async () => {
+  const PERMISSIONS = ["Quem gerencia", "Quem pode colocar agentes", "Quem os agentes atendem"];
+  const rowOf = (d: HTMLElement, name: string) => within(d).queryByRole("button", { name: new RegExp(`^${name}`) });
+
+  test("its limits, then a row for its agents and each permission, each opening its page", async () => {
     await hub([WORK, JOAO]);
     const d = await open("Trabalho");
-    expect(within(d).getByRole("heading", { name: "Limites" })).toBeTruthy();
-    expect(within(d).getByRole("heading", { name: "Permissões" })).toBeTruthy();
-    const choices = ["Gerenciar", "Usar em agentes", "Atender todos"].map((n) =>
-      within(d).getByRole("combobox", { name: n }),
-    );
-    expect(choices.map((c) => c.textContent)).toEqual(["Você e administradores", "Todos", "Só o dono do agente"]);
-    expect(choices.map((c) => c.hasAttribute("disabled"))).toEqual([false, false, false]);
-    for (const n of ["Gerenciar", "Usar em agentes", "Atender todos"])
-      expect(within(d).getByRole("button", { name: `Sobre ${n}` })).toBeTruthy();
-    expect(d.textContent).toContain("Renomear, entrar de novo, excluir");
-    // Someone else's: in sight, nothing to change.
-    await click(within(d).getByRole("button", { name: "Fechar" }));
-    const his = await open("Claude do João");
+    expect(rowOf(d, "Agentes")).toBeTruthy();
+    const rows = PERMISSIONS.map((n) => rowOf(d, n));
+    expect(rows.map((r) => r?.querySelector(".ac-setrow__value")?.textContent)).toEqual([
+      "Você e administradores",
+      "Todos",
+      "Só o dono do agente",
+    ]);
+    // Each page says what it means, and Esc goes back to the account.
+    await click(rowOf(d, "Quem gerencia") as HTMLElement);
+    const page = screen().getByRole("dialog", { name: "Quem gerencia" });
+    expect(page.textContent).toContain("Quem pode renomear esta conta");
     expect(
-      ["Gerenciar", "Usar em agentes", "Atender todos"].map((n) =>
-        within(his).getByRole("combobox", { name: n }).hasAttribute("disabled"),
-      ),
-    ).toEqual([true, true, true]);
-    expect(within(his).getByRole("combobox", { name: "Gerenciar" }).textContent).toBe("João e administradores");
+      within(page)
+        .getByRole("radio", { name: /^Você e administradores/ })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    await act(async () => fireEvent.keyDown(page, { key: "Escape" }));
+    await settle(2);
+    expect(screen().getByRole("dialog", { name: "Trabalho" })).toBeTruthy();
+    // Someone else's: in sight, none opens.
+    await click(within(screen().getByRole("dialog", { name: "Trabalho" })).getByRole("button", { name: "Fechar" }));
+    const his = await open("Claude do João");
+    expect(PERMISSIONS.map((n) => rowOf(his, n))).toEqual([null, null, null]);
+    expect(his.textContent).toContain("João e administradores");
   });
 
   test("Pessoas asks whom, and saves those people", async () => {
     const { state } = await hub([WORK]);
     const d = await open("Trabalho");
-    const use = within(d).getByRole("combobox", { name: "Usar em agentes" });
-    await click((await options(use)).find((o) => o.textContent === "Pessoas") as Element);
-    const pick = screen().getByRole("dialog", { name: "Usar em agentes" });
+    await click(rowOf(d, "Quem pode colocar agentes") as HTMLElement);
+    await click(screen().getByRole("radio", { name: /^Pessoas/ }));
+    const pick = screen().getAllByRole("dialog", { name: "Quem pode colocar agentes" }).at(-1) as HTMLElement;
     const boxes = within(pick).getAllByRole("checkbox");
     await click(boxes[0] as Element);
     await click(within(pick).getByRole("button", { name: "Salvar" }));

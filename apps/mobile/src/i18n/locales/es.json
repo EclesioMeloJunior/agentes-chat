@@ -6,7 +6,10 @@
     "continue": "Continuar",
     "done": "Listo",
     "retry": "Reintentar",
+    "loadFailed": "No se pudo cargar. Revisa tu conexión.",
     "openSettings": "Abrir Ajustes",
+    "loadFailedTitle": "No se pudo cargar",
+    "loadFailedHint": "Revisa tu conexión.",
     "loading": "Cargando",
     "or": "o"
   },
@@ -14,7 +17,8 @@
     "skyLabel": "Cielo con agentes",
     "social": {
       "failed": "No pudimos iniciar tu sesión ahora. Inténtalo de nuevo.",
-      "unfinished": "El inicio de sesión no terminó. Inténtalo de nuevo o usa tu correo."
+      "unfinished": "El inicio de sesión no terminó. Inténtalo de nuevo o usa tu correo.",
+      "scanLead": "En una computadora donde ya iniciaste sesión, haz clic en tu nombre y elige Abrir en otro dispositivo › Teléfono."
     },
     "errors": {
       "network": "Sin conexión. Revisa internet e inténtalo de nuevo.",
@@ -23,8 +27,16 @@
     },
     "flow": {
       "email": "¿Cuál es tu correo?",
-      "emailLead": "Para iniciar sesión o crear tu cuenta.",
-      "signUp": "Mucho gusto. ¿Cómo te llama el equipo?"
+      "ownerElsewhere": "¿Instalaste este servidor en tu computadora? Allí, haz clic en tu nombre, elige Abrir en otro dispositivo › Teléfono y escanea el código.",
+      "noPasswordScan": "En una computadora donde ya iniciaste sesión, haz clic en tu nombre, elige Abrir en otro dispositivo › Teléfono y escanea el código.",
+      "emailUp": "Crea tu cuenta",
+      "emailUpLead": "Empieza con tu correo.",
+      "signUp": "¿Cómo te llama el equipo?"
+    },
+    "cover": {
+      "title": "Trabaja con agentes",
+      "lead": "Personas y agentes de IA, trabajando juntos.",
+      "email": "Entrar con correo"
     },
     "server": {
       "line": "Servidor: {{host}} ·",
@@ -37,13 +49,15 @@
       "checking": "Verificando…",
       "scan": "Escanear código QR",
       "backTo": "Volver a {{host}}",
-      "footChange": "Cambiar",
-      "footChoose": "Servidor e idioma",
-      "footServer": "Otro servidor",
-      "footLanguage": "Idioma",
       "footCloud": "Entrando a agentes.chat Cloud",
       "footOn": "Iniciando sesión en {{host}}",
-      "footSwitch": "Cambiar",
+      "menuCloud": "agentes.chat",
+      "menuTitle": "¿Dónde está tu espacio de trabajo?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Mi servidor",
+      "menuOwnSub": "Escribe su dirección",
+      "menuGet": "Ten tu propio servidor",
+      "menuGetSub": "En tu computadora o en un servidor",
       "now": "Ahora en {{host}}",
       "invalid": "Revisa la dirección, algo como agentes.example.com.",
       "unreachable": "No logramos conectar con {{host}}. Revisa la dirección y tu conexión, e inténtalo de nuevo.",
@@ -80,13 +94,12 @@
       "cameraTitle": "Usar la cámara",
       "cameraText": "Solo se usa para leer el código QR.",
       "allow": "Permitir la cámara",
-      "settings": "Abrir Configuración"
+      "settings": "Abrir Configuración",
+      "deniedTitle": "La cámara está desactivada para esta app.",
+      "deniedText": "Actívala en Configuración para leer el código."
     }
   },
   "org": {
-    "noneTitle": "Todavía no estás en un espacio de trabajo",
-    "noneSubtitle": "Pide una invitación a alguien de tu equipo o crea el espacio de trabajo en el sitio web.",
-    "openSite": "Abrir el sitio web",
     "signOut": "Cerrar sesión"
   },
   "account": {
@@ -108,7 +121,6 @@
     },
     "ask": {
       "title": "Entérate cuando un agente te necesite",
-      "text": "Trabajan mientras haces otra cosa. Te avisamos cuando necesiten tu aprobación, terminen lo que pediste o te llamen.",
       "on": "Activar notificaciones",
       "later": "Ahora no",
       "done": "Notificaciones activadas",
@@ -138,7 +150,6 @@
     "person": "{{name}}",
     "loading": "Cargando",
     "grabber": "Desliza hacia abajo para cerrar",
-    "closeSheet": "Cerrar",
     "send": "Enviar",
     "attach": "Adjuntar y más",
     "hold": "Mantén presionado para confirmar",

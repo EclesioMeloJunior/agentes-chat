@@ -1,5 +1,6 @@
 import {
   APPROVAL_REASON_MAX,
+  APPROVE_ALWAYS_OFF,
   COVER_MODES,
   cancelAheadApproval,
   decideApproval,
@@ -79,6 +80,9 @@ export const Approval = z
     decidedForUserId: z.string().nullable().openapi({
       description: 'Decided by someone covering this person (ADR 0139): "Aprovado por Bruno, cobrindo Ana".',
     }),
+    decidedViaApp: z.string().nullable().openapi({
+      description: "Decided through an AI app on `/mcp`: its name, which the card shows after who decided.",
+    }),
     decidedAt: z.string().nullable(),
     supersededById: z.string().nullable().openapi({
       description: "Canceled because the agent asked for the same action again in a later turn: that newer request.",
@@ -119,6 +123,21 @@ export const Approval = z
       .array(z.object({ text: z.string(), at: z.string() }))
       .optional()
       .openapi({ description: "One approval only: what the agent said at each turn before asking." }),
+    trigger: z
+      .object({
+        messageId: z.uuid(),
+        channelId: z.uuid(),
+        threadId: z.uuid().nullable(),
+        author: z.object({ type: z.enum(["person", "agent", "app"]), id: z.string().nullable() }),
+        text: z.string().openapi({ description: "The start of its text." }),
+        at: z.string(),
+      })
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          "One approval only: the message its run answers, for whoever reads that conversation. Null: none, or not yours to read.",
+      }),
     approveAlways: z
       .object({ tool: z.string(), actions: z.array(z.string()), routineId: z.string().optional() })
       .nullable()
@@ -127,6 +146,10 @@ export const Approval = z
           '"Aprovar sempre" is offered: approving with `always` lets the agent run this server tool (each of these wrapped actions) without asking again, with any values; with `routineId` ("Sempre nesta rotina"), that routine\'s runs only. Null: not offered.',
         example: { tool: "COMPOSIO_MULTI_EXECUTE_TOOL", actions: ["GITHUB_CREATE_AN_ISSUE_COMMENT"] },
       }),
+    approveAlwaysOff: z.enum(APPROVE_ALWAYS_OFF).nullable().openapi({
+      description:
+        'Waiting and yours to decide, why "Aprovar sempre" is off for you (ADR 0273, addendum of 2026-12-16): the agent always asks (`level`), a mailbox\'s action (`mail`), a run outside text fed (`outside`), a request the agent made on purpose (`asked`), this time only (`once`), you decide it covering someone (`cover`), only the people it names may (`named`), its agent changed hands since (`owner`). Null: offered to you, or not yours to decide.',
+    }),
     runAt: z.string().nullable().openapi({
       description:
         "Approved ahead (`schedule_action`): when the routine's run does it by itself, without asking again. Null: it runs once approved.",
@@ -222,7 +245,11 @@ const Decision = z.object({ reason: z.string().max(APPROVAL_REASON_MAX).optional
 const Approve = Decision.extend({
   always: z.boolean().optional().openapi({
     description:
-      "Also approve this kind for good (only where `approveAlways` is set, else 409 `approval.always_unavailable`).",
+      "Also approve this kind for good (only where `approveAlways` is set, else 409 `approval.always_unavailable`). On a plan ask (`answer_with_plan`): its plan answers this person from now on.",
+  }),
+  everyone: z.boolean().optional().openapi({
+    description:
+      "On a plan ask (`answer_with_plan`) only: its plan answers everyone from now on (its owner or an admin), then this one is approved.",
   }),
 });
 
@@ -342,7 +369,7 @@ export function approvalRoutes(deps: AppDeps) {
       }),
       async (c) => {
         const { orgId, approvalId } = c.req.valid("param");
-        const input: { reason?: string; always?: boolean; via?: string } = c.req.valid("json");
+        const input: { reason?: string; always?: boolean; everyone?: boolean; via?: string } = c.req.valid("json");
         const view = await decideApproval(
           {
             db,
@@ -352,7 +379,13 @@ export function approvalRoutes(deps: AppDeps) {
           c.get("user").id,
           orgId,
           approvalId,
-          { decision, reason: input.reason, always: decision === "approve" && input.always === true, via: input.via },
+          {
+            decision,
+            reason: input.reason,
+            always: decision === "approve" && input.always === true,
+            everyone: decision === "approve" && input.everyone === true,
+            via: input.via,
+          },
         );
         deps.wakeWorkers?.();
         return c.json(view, 200);

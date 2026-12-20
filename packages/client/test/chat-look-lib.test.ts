@@ -38,35 +38,19 @@ const said = (id: string, author: { type: "person" | "agent"; id: string }, crea
   createdAt,
 });
 
-test("whoever hasn't chosen: channels on the left, DMs in light bubbles", () => {
-  expect(chatLookOf(undefined, false)).toEqual({ style: "left", tone: "light" });
-  expect(chatLookOf({}, true)).toEqual({ style: "bubbles", tone: "light" });
+test("channels, groups and DMs open in bubbles of the conversation's light color unless the person has picked a look", () => {
+  for (const dm of [false, true]) {
+    expect(chatLookOf(undefined, dm)).toEqual({ style: "bubbles", tone: "light" });
+    expect(chatLookOf({ textSize: "lg" }, dm)).toEqual({ style: "bubbles", tone: "light" });
+  }
 });
 
-test("on the phone a channel opens in bubbles too; the person's choice still wins on every device", () => {
-  expect(chatLookOf(undefined, false, false, "phone")).toEqual({ style: "bubbles", tone: "light" });
-  expect(chatLookOf({ channelStyle: "left" }, false, false, "phone")).toEqual({ style: "left", tone: "light" });
-  expect(chatLookOf({}, true, false, "phone")).toEqual({ style: "bubbles", tone: "light" });
-});
-
-test("in a personal workspace every conversation opens in bubbles; a team's channels stay on the left (ADR 0159)", () => {
-  expect(chatLookOf(undefined, false, true)).toEqual({ style: "bubbles", tone: "light" });
-  expect(chatLookOf({}, true, true)).toEqual({ style: "bubbles", tone: "light" });
-  expect(chatLookOf({}, false, false)).toEqual({ style: "left", tone: "light" });
-});
-
-test("the person's own choice wins over a personal workspace's default", () => {
-  expect(chatLookOf({ channelStyle: "left", channelTone: "strong" }, false, true)).toEqual({
-    style: "left",
-    tone: "strong",
-  });
-  expect(chatLookOf({ dmStyle: "compact" }, true, true)).toEqual({ style: "compact", tone: "light" });
-});
-
-test("channels and DMs each keep their own choice", () => {
-  const prefs = { channelStyle: "compact", dmStyle: "comfortable", channelTone: "strong" } as const;
+test("channels and DMs keep their own style and color choices across devices", () => {
+  const prefs = { channelStyle: "compact", dmStyle: "comfortable", channelTone: "strong", dmTone: "light" } as const;
   expect(chatLookOf(prefs, false)).toEqual({ style: "compact", tone: "strong" });
   expect(chatLookOf(prefs, true)).toEqual({ style: "comfortable", tone: "light" });
+  expect(chatLookOf({ channelStyle: "left" }, false)).toEqual({ style: "left", tone: "light" });
+  expect(chatLookOf({ dmTone: "strong", channelTone: "light" }, false)).toEqual({ style: "bubbles", tone: "light" });
 });
 
 test("my rows stand apart only in the styles that keep the right side", () => {

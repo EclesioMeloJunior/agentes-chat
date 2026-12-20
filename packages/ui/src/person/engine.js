@@ -882,7 +882,7 @@ export function recipeOfUrl(url) {
   return at < 0 ? null : decodeRecipe(url.slice(at + PORTRAIT_MARK.length));
 }
 
-function rng(seed) {
+export function rng(seed) {
   let h = 2166136261;
   for (const c of String(seed)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   h ^= h >>> 16;

@@ -78,18 +78,18 @@ test("the name, its time and the clocks beside the words follow the step too", (
   expect(last(".ac-msg__time", "font-size")).toContain("var(--msg-text)");
   for (const p of ["font-size", "line-height"]) {
     expect(last(".ac-msg__bubble-head", p)).toContain("var(--msg-");
-    expect(last('.ac-msg[data-look="bubbles"] .ac-msg__head', p)).toContain("var(--msg-");
     expect(last('.ac-msg[data-look="compact"] .ac-msg__head', p)).toContain("var(--msg-");
   }
-  // A grouped row's time and check, my bubble's bar and Compacta's clock and face sit on the words' first line.
-  expect(last(".ac-msg__gutter-time", "line-height")).toBe("var(--msg-line)");
+  // A grouped row's check, my bubble's bar and Compacta's clock and face sit on the words' first line; a bubble's time
+  // on its last line.
+  expect(last(".ac-msg__in-time", "height")).toBe("var(--msg-line)");
   expect(last(".ac-msg__gutter--aside > .ac-msg__aside", "line-height")).toBe("var(--msg-line)");
   expect(last(".ac-msg__clock", "top")).toContain("var(--msg-line)");
   // A time never takes two lines, at any size: Compacta's clock grows leftwards into the row's start instead.
   expect(last(".ac-msg__clock", "white-space")).toBe("nowrap");
   expect(last(".ac-msg__clock", "width")).toBeUndefined();
-  expect(last(".ac-msg__gutter-time", "white-space")).toBe("nowrap");
-  expect(last(".ac-msg__gutter--aside > .ac-msg__gutter-time", "white-space")).toBeUndefined();
+  expect(last(".ac-msg__in-time", "white-space")).toBe("nowrap");
+  expect(last(".ac-msg__bar-time", "white-space")).toBe("nowrap");
   expect(last('.ac-msg[data-look="compact"] .ac-msg__avatar', "top")).toContain("var(--msg-line)");
   expect(last('.ac-msg[data-look="compact"]', "min-height")).toBe("var(--msg-line)");
   // Half of the kit's 28px icon button under that middle.
@@ -114,8 +114,9 @@ test("Compacta's event rows read like its lines at every step: sentence, time, m
   expect(at("frame", "font-size")).toBe("calc(var(--msg-text)-1px)");
   expect(at("frame", "line-height")).toBe("var(--msg-line)");
   expect(at("frame", "min-height")).toBe("var(--msg-line)");
-  expect(at("action", "font-size")).toBe("calc(var(--msg-text)-1.5px)");
-  expect(at("action", "line-height")).toBe("var(--msg-line)");
+  // The actions' row sets the step; each action, the kit's main one too, takes it.
+  expect(at("actions", "font-size")).toBe("calc(var(--msg-text)-1.5px)");
+  expect(at("actions", "line-height")).toBe("var(--msg-line)");
   // Its time is the rows' clock, in the clock's size, and the mark stands where the small face does.
   expect(at("time", "font-size")).toBe(last(".ac-msg__clock", "font-size")?.replace(/\s+/g, ""));
   expect(at("time", "top")).toBe("calc(var(--msg-line)/2-8px)");

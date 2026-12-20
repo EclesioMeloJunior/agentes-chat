@@ -38,14 +38,14 @@ test("why_no_answer says what routing decided and each agent's way out, never th
   await f.db
     .insert(schema.channelMembers)
     .values({ orgId: f.org.id, channelId: f.general.id, agentId: ada.id, autoReply: false });
-  // Another person here: the rule for a person alone with one agent does not decide.
+  // Another person here, and the message is for her: no rule gives it to an agent.
   const bia = await addMember(f.db, f.org.id, "member", "bia");
   await f.db.insert(schema.channelMembers).values({ orgId: f.org.id, channelId: f.general.id, userId: bia.id });
   const asked = await insertMessage(f.db, {
     orgId: f.org.id,
     channelId: f.general.id,
     author: { type: "person", userId: f.owner.id },
-    body: "quando vence o certificado do site?",
+    body: "bia, quando vence o certificado do site?",
   });
   await routeMessage(
     { db: f.db, strategy: none, policy: { ...DEFAULT_ROUTER_POLICY, maxHops: 3 } },

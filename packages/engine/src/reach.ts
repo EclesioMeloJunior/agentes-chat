@@ -3,14 +3,14 @@ import { and, type Database, desc, eq, gt, inArray, isNull, schema, sql } from "
 import { type AiStatusDeps, agentAiState } from "./ai-status";
 import { canTalkTo, speakerFor, viaAgent } from "./audience";
 import { fedByRoutine, personOfMessage, routinePostRun, runAuthorityById } from "./authority";
-import { chainOfRun, NOTE_DEDUPE_MS, sendNote } from "./consultations";
+import { chainOfRun, leadAlreadyOn, NOTE_DEDUPE_MS, sendNote } from "./consultations";
 import { publishChannelEvent, publishMessageCreated } from "./events";
 import { getMessage, type Message, messageView } from "./messages";
 import { notifyAgentUnreached } from "./notification-producers";
 import { routineCreatorOf } from "./requester";
 import type { RoutineBrief } from "./routine-brief";
 
-const { agents, agentConsultations, channels, messages, routingDecisions } = schema;
+const { agents, agentConsultations, agentRuns, channels, messages, routingDecisions } = schema;
 
 /**
  * Why an agent's mention didn't wake the agent it names, the one vocabulary every skip uses (`routing_decisions.reason`,
@@ -143,6 +143,12 @@ export async function settleReach(
     const runId = message.agentRunId ?? (await routinePostRun(db, message));
     const chain = runId ? [...(await chainOfRun(db, message.orgId, runId)), message.authorAgentId as string] : [];
     const place = where?.kind === "channel" ? `#${where.name}` : "a conversation";
+    const [run] = runId
+      ? await db
+          .select({ channelId: agentRuns.channelId, threadRootId: agentRuns.threadRootId })
+          .from(agentRuns)
+          .where(and(eq(agentRuns.orgId, message.orgId), eq(agentRuns.id, runId)))
+      : [];
     for (const a of asked) {
       // A routine reaches only its creator's agents.
       const may = !!runId && !!message.authorAgentId && !chain.includes(a.id) && canTalkTo(a, person, consulted);
@@ -170,21 +176,31 @@ export async function settleReach(
           ),
         )
         .limit(1);
-      const fresh = handed
-        ? null
-        : await sendNote(db, {
-            orgId: message.orgId,
-            agentId: message.authorAgentId as string,
-            runId: runId as string,
-            hop: message.hop,
-            targetAgentId: a.id,
-            body: `[@${author?.handle ?? "an agent"} mentioned you in ${place} for someone you answer only through other agents, so it reaches you here: answer it, not them]\n\n${message.body}`,
-            chain,
-            fromMention: true,
-          });
+      // Another agent of the job already brought it in (one coordinator per job, as `tell_agent`): that is the delivery.
+      const lead =
+        handed || !run
+          ? null
+          : await leadAlreadyOn(
+              db,
+              { orgId: message.orgId, agentId: message.authorAgentId as string, runId: runId as string, ...run },
+              a.id,
+            );
+      const fresh =
+        handed || lead
+          ? null
+          : await sendNote(db, {
+              orgId: message.orgId,
+              agentId: message.authorAgentId as string,
+              runId: runId as string,
+              hop: message.hop,
+              targetAgentId: a.id,
+              body: `[@${author?.handle ?? "an agent"} mentioned you in ${place} for someone you answer only through other agents, so it reaches you here: answer it, not them]\n\n${message.body}`,
+              chain,
+              fromMention: true,
+            });
       // `sendNote` drops the same note sent to it within the hour: that earlier one is the delivery.
       const [earlier] =
-        handed || fresh
+        handed || lead || fresh
           ? []
           : await db
               .select({ id: agentConsultations.id })
@@ -200,7 +216,11 @@ export async function settleReach(
               )
               .orderBy(desc(agentConsultations.createdAt))
               .limit(1);
-      const sent = handed ? { consultationId: handed.id } : (fresh ?? (earlier && { consultationId: earlier.id }));
+      const sent = handed
+        ? { consultationId: handed.id }
+        : lead
+          ? { consultationId: lead.id }
+          : (fresh ?? (earlier && { consultationId: earlier.id }));
       if (!sent) continue;
       entries.push({
         agentId: a.id,

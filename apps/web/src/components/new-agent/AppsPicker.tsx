@@ -50,8 +50,10 @@ export function AppsPickerDialog({
   const offered = connectors.filter(
     (d) => d.available && !d.soon && (!hiddenWithoutComposio(d) || connected.has(d.id)),
   );
-  const found = searchCatalog(offered, q, (d) => `${connectorName(t, d)} ${connectorDescription(t, d)}`);
-  const byName = (a: ConnectorDef, b: ConnectorDef) => connectorName(t, a).localeCompare(connectorName(t, b));
+  const found = searchCatalog(t, offered, q);
+  // Searching, the closest first (`searchCatalog`'s order); else by name.
+  const byName = (a: ConnectorDef, b: ConnectorDef) =>
+    q.trim() ? 0 : connectorName(t, a).localeCompare(connectorName(t, b));
   const top = suggested.flatMap((id) => found.filter((d) => d.id === id));
   const rest = found.filter((d) => !suggested.includes(d.id));
   // The rest: what is connected here first (one click away), then the catalog by name.
@@ -87,14 +89,16 @@ export function AppsPickerDialog({
   const row = (d: ConnectorDef) => {
     const name = connectorName(t, d);
     return (
-      // The icon beside two lines: the name's capitals at its top, the action on the name's line.
-      <li key={d.id} className="nac-pick__row ac-faceline">
-        <ConnectorIcon def={d} label={name} />
-        <span className="nac-pick__text">
-          <b className="ac-captop">{name}</b>
-          <small>{connectorDescription(t, d)}</small>
+      // The kit's MediaRow: the mark, the name and its action on one line, what the app reaches whole under them.
+      <li key={d.id} className="nac-pick__row ac-mediarow">
+        <span className="ac-mediarow__face">
+          <ConnectorIcon def={d} label={name} />
         </span>
-        <span className="ac-captail ac-captop">{action(d)}</span>
+        <span className="ac-mediarow__head">
+          <b>{name}</b>
+        </span>
+        <span className="ac-mediarow__end">{action(d)}</span>
+        <small className="ac-mediarow__body nac-pick__desc">{connectorDescription(t, d)}</small>
       </li>
     );
   };
@@ -104,7 +108,6 @@ export function AppsPickerDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title={agentName ? t("newAgentCard.picker.title", g) : t("newAgentCard.picker.titleBlank")}
-      description={t(inList ? "newAgentCard.picker.leadList" : "newAgentCard.picker.lead")}
       closeLabel={t("common.close")}
       className="nac-pick"
     >
@@ -130,7 +133,8 @@ export function AppsPickerDialog({
           ))
         )}
       </DialogBody>
-      <DialogFooter>
+      {/* A list's footer on its line: the catalog scrolls under it, so a row cut there reads as more to come. */}
+      <DialogFooter bar>
         <Button variant="primary" onClick={onClose}>
           {t("newAgentCard.app.done")}
         </Button>

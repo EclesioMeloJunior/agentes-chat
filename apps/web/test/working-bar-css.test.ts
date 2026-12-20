@@ -8,10 +8,9 @@ test("what ships keeps the bar above the composer one low width, the composer's:
       .filter(([p]) => p === property)
       .at(-1)?.[1];
   const bar = '.ac-typing[data-active="true"]';
-  // A bare line on the conversation's ground: no glass, no shadow (and no sky behind it).
+  // A bare line on the conversation's ground: no glass, no shadow.
   expect(last(bar, "background")).toBeUndefined();
   expect(last(bar, "box-shadow")).toBeUndefined();
-  expect(declarations(css, ".ac-typing__sky")).toEqual([]);
   // One width whatever it says or shows (a turning phrase, the seconds, "Ver" coming and going): no width
   // of its own and no cap, so it fills the composer's column, its edges on the composer's (the channel, a thread in
   // the panel, a DM, a task's conversation alike).
@@ -33,8 +32,7 @@ test("what ships keeps the bar above the composer one low width, the composer's:
   expect(last(".ac-typing__people", "flex")).toBe("none");
   expect(last(".ac-typing__people", "max-width")).toBe("100%");
   expect(last(".ac-typing__typers", "text-overflow")).toBe("ellipsis");
-  // Its round buttons fit the low line; it has no stop of its own (the composer's).
-  expect(declarations(css, ".ac-typing .stop-run")).toEqual([]);
+  // Its round buttons fit the low line.
   expect(last(".ac-typing__browser.ac-btn", "height")).toBe("24px");
   // An agent's step in the bar is as wide as its words while the bar has room ("planos-concorrentes.md" whole), so
   // the time follows them; out of room it gives way first, down to nothing.
@@ -50,6 +48,11 @@ test("what ships keeps the bar above the composer one low width, the composer's:
   // takes the room left, after the time or else after the words, so Ver is at the end from the first frame.
   expect(last(".ac-typing__text+.ac-typing__elapsed", "margin-left")).toBeUndefined();
   expect(last(".ac-typing__elapsed", "font-weight")).toBe("400");
+  // The words before it grow only to their own width: short of room they wrap or end in "…" and the time keeps their
+  // row, never one of its own below them.
+  const timed = '.ac-typing[data-active="true"] .ac-typing__text:has(+.ac-typing__elapsed)';
+  expect(last(timed, "flex")).toBe("1 1 0");
+  expect(last(timed, "max-width")).toBe("max-content");
   expect(
     last(
       ".ac-typing__text:has(>.ac-typing__agents>.ac-typing__step)+:is(.ac-typing__browser,.ac-typing__sep)",
@@ -153,6 +156,9 @@ test("what ships draws an agent's aura with a transform and opacity only, its li
   expect(last(name, "flex")).toBe("none");
   expect(last(name, "max-width")).toBe("50%");
   expect(last(name, "white-space")).toBe("nowrap");
+  // "Ver código" after the step's time ends the line, as the globe does: right after the time, it moved under the
+  // pointer as the step's words grew and shrank.
+  expect(last(".working-tail__words>.run-tail+.ac-typing__sep", "margin-left")).toBe("auto");
   // Where the words may wrap, " está digitando…" and " · " keep their leading space: a flex box under `normal` drops
   // it and the verb runs into the name.
   expect(

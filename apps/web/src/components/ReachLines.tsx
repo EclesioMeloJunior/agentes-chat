@@ -19,7 +19,7 @@ import {
 import { firstName } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
-import { type ReachEntry, reachKey, reachOf, reachOpens } from "@agenteschat/client/lib/reach";
+import { type ReachEntry, reachKey, reachOpens } from "@agenteschat/client/lib/reach";
 import { joinsChannels } from "@agenteschat/client/lib/right-hand";
 import { Button, Dialog, DialogFooter, EventPill, EventPillAction, Icon, Tip } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
@@ -39,12 +39,10 @@ import "@/chat/agent-talk.css";
  * manages channels may add it), or wasn't forwarded from a private one, one it couldn't call says why, and the agent's
  * owner can let that person talk to it. Each is a conversation's automatic line (`EventPill`), its detail in a tip.
  */
-export function ReachLines({ message }: { message: Message }) {
+export function ReachLines({ message, list }: { message: Message; list: ReachEntry[] }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const channelName = useChannelName(org.id, message.channelId);
-  const list = reachOf(message.meta);
-  if (message.author.type !== "agent" || list.length === 0) return null;
   // A DM isn't in the channel list: "in this conversation", and nobody can be added to it.
   const place = channelName !== undefined ? t("reach.inChannel", { name: channelName }) : t("reach.inHere");
   return (
@@ -124,7 +122,7 @@ function ReachRow({
   const allow = agent && e.userId && <AllowTalkButton agent={agent} userId={e.userId} pill />;
   return (
     <EventPill
-      className="cn-pill cn-pill--part"
+      className="cn-pill cn-pill--part ac-eventpill--start"
       mark={<Icon name="info" size={14} />}
       actions={
         addButton || allow ? (
@@ -306,8 +304,9 @@ export function useWidenAsk(agent: Agent) {
   };
   const stop = (e: SyntheticEvent) => e.stopPropagation();
   const dialog = asking && (
+    // No box of its own: beside a label it would take a place in the row (an "Edit" pushed off the row's end).
     // biome-ignore lint/a11y/noStaticElementInteractions: the dialog's clicks and keys bubble through React to the row around the button (an inbox row opens on click)
-    <span onClick={stop} onKeyDown={stop}>
+    <span style={{ display: "contents" }} onClick={stop} onKeyDown={stop}>
       <Dialog
         open
         onOpenChange={(open) => !open && answer(false)}

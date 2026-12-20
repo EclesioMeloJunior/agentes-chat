@@ -9,6 +9,7 @@ import {
   notifyOwnerOnBudget,
   proposeChange,
   queueBudgetEmail,
+  queueSettle,
   setAgentEditors,
   updateAgent,
 } from "../src";
@@ -144,6 +145,7 @@ describe("an agent's instructions wait on who looks after it (ADR 0085, addendum
       proposals: [proposal],
     } = await propose(member.id);
     const id = proposal?.id ?? "";
+    await queueSettle(f.db, f.org.id, [id], "asked_other");
     await expect(decideProposal(f.db, admin.id, f.org.id, id, "reject")).rejects.toThrow();
     const kinds = async (kind: string) =>
       (

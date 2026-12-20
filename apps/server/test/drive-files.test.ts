@@ -163,7 +163,7 @@ test("a file's bytes: a version cached for good, the newest checked again; only 
   }
 });
 
-test("uploads: a file is required, other origins are refused, multipart only where it uploads, 50 MB at most", async () => {
+test("uploads: a file is required, other origins are refused, multipart only where it uploads, 256 MB at most", async () => {
   const owner = browser(t);
   await signUp(owner, "owner@example.com");
   const { orgId } = await seedOrg(owner);

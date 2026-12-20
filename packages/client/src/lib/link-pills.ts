@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next";
 import type { ConnectorDef } from "../api/types";
+import { siteName } from "./sites";
 
 export type LinkPillWord =
   | "document"
@@ -226,6 +227,52 @@ export function linkPill(href: string): LinkPill | null {
     }
   }
   return null;
+}
+
+/**
+ * A bare address of any other site, as a pill: a few words, the site as people say it and the part of the path that
+ * names the page. No host: web and phone load nothing from a site an agent may have written (ADR 0278 §8).
+ */
+export interface SitePill {
+  text: string;
+}
+
+/** The longest piece of a path a site's pill shows before it ends in "…". */
+const SITE_PIECE = 28;
+const HOST = /^[a-z0-9.-]+$/;
+
+/**
+ * A piece that names nothing a person reads: a number, a hash, or a long run of letters with digits among them and no
+ * break between words (a key; a slug's words have their dashes).
+ */
+const isIdPiece = (p: string) =>
+  /^[\d_-]+$/.test(p) || /^[0-9a-f]{12,}$/i.test(p) || (p.length >= 16 && /\d/.test(p) && /^[A-Za-z0-9]+$/.test(p));
+
+const piece = (text: string) => (text.length > SITE_PIECE ? `${text.slice(0, SITE_PIECE - 1)}…` : text);
+
+/**
+ * The pill of a bare address of a site `linkPill` doesn't know, or null when it stays a plain link: only a plain
+ * https host (a user name, a port or a host that isn't a name keeps the whole address in view, and so does a path a
+ * browser rewrites). The page's piece is its last one, unless that is an id (`/photo/7674199450029395223`): then its
+ * first (`tiktok.com/@trips/…`).
+ */
+export function sitePill(href: string): SitePill | null {
+  const [, authority, pathname = "/"] = href.match(ADDRESS) ?? [];
+  if (!authority || !/^https:/i.test(href) || REWRITTEN.test(pathname)) return null;
+  const host = authority.toLowerCase();
+  if (!HOST.test(host) || !host.includes(".")) return null;
+  const site = siteName(host);
+  const pieces = pathname
+    .split("/")
+    .filter(Boolean)
+    .map(decoded)
+    .filter((p) => p && !/^index\.\w+$/i.test(p));
+  const last = pieces[pieces.length - 1];
+  const first = pieces[0];
+  if (!last || !first) return { text: site };
+  if (pieces.length === 1) return { text: isIdPiece(first) ? site : `${site}/${piece(first)}` };
+  if (!isIdPiece(last)) return { text: `${site}/…/${piece(last)}` };
+  return { text: isIdPiece(first) ? `${site}/…` : `${site}/${piece(first)}/…` };
 }
 
 /** What a pill says, as one line. */

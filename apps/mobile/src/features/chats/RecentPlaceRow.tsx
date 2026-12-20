@@ -1,4 +1,4 @@
-import type { RecentPlace } from "@agenteschat/client";
+import { type RecentPlace, usePrefetchConversation } from "@agenteschat/client";
 import { listTime } from "@agenteschat/client/lib/format";
 import { previewBody } from "@agenteschat/client/lib/message-body";
 import { recentDid, recentFace, recentName, recentWhere } from "@agenteschat/client/lib/recents";
@@ -7,8 +7,9 @@ import { LIST_AVATAR, ListRow, Text } from "@/ui";
 import { router } from "@/ui/navigation";
 import { recentHref } from "../links/logic";
 import { Face } from "../shared/Face";
-import { useDirectory, useNow } from "../shared/hooks";
+import { useDirectory, useNow, useOrgId } from "../shared/hooks";
 import { ChannelTile, Tile } from "../shared/parts";
+import { chatPress, openChatRow } from "./push";
 import { useChatOpener } from "./split";
 
 const KIND_ICON = { task: "issue", file: "file", code: "code", dm: "message" } as const;
@@ -24,6 +25,7 @@ export function RecentPlaceRow({ place: p, divider }: { place: RecentPlace; divi
   const dir = useDirectory();
   const now = useNow(60_000);
   const { open, inPane } = useOpenRecent();
+  const prefetch = usePrefetchConversation(useOrgId());
   const face = recentFace(p);
   const last = p.lastMessage;
   const line = last ? previewBody(t, last.excerpt, last.meta, last.mediaKind) : null;
@@ -52,6 +54,8 @@ export function RecentPlaceRow({ place: p, divider }: { place: RecentPlace; divi
       accessibilityRole="button"
       accessibilityLabel={[recentName(p), where, p.unread ? t("recents.unread") : null].filter(Boolean).join(", ")}
       opens={!inPane(p)}
+      {...chatPress}
+      onTouchStart={isChat(p) ? () => prefetch(p.channelId, p.threadId) : undefined}
       onPress={() => open(p)}
     />
   );
@@ -63,7 +67,13 @@ const isChat = (p: RecentPlace) => p.kind === "channel" || p.kind === "dm" || p.
 export function useOpenRecent() {
   const opener = useChatOpener();
   const inPane = (p: RecentPlace) => Boolean(opener && isChat(p));
-  const open = (p: RecentPlace) =>
-    opener && isChat(p) ? opener.open({ channelId: p.channelId, threadId: p.threadId }) : router.push(recentHref(p));
+  const open = (p: RecentPlace) => {
+    if (opener && isChat(p)) return opener.open({ channelId: p.channelId, threadId: p.threadId });
+    const follow = () => router.push(recentHref(p));
+    // Resume the same conversation as its regular row. Deep links to a thread, a task, a file or
+    // a coding session still carry the full destination.
+    if ((p.kind === "dm" || p.kind === "channel") && !p.threadId) return openChatRow(p.channelId, follow);
+    follow();
+  };
   return { open, inPane };
 }

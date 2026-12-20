@@ -1,6 +1,6 @@
 import { useArtifacts, useDriveFolders, useNotifications } from "@agenteschat/client";
 import { useIsFocused } from "expo-router";
-import { memo, useLayoutEffect, useMemo, useState } from "react";
+import { memo, useContext, useLayoutEffect, useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DOCK_HERE } from "@/features/dock/here";
@@ -13,6 +13,7 @@ import { ACCESSORY, SystemTabBar } from "@/features/tabs/SystemTabBar";
 import { ALONG_OVER_TOOLBAR } from "@/features/work-along/logic";
 import { AlongOverToolbar, AlongStrip, STRIP_HEIGHT, useHasWorkAlong } from "@/features/work-along/WorkAlong";
 import { TabFoot } from "@/ui/LargeTitleScreen";
+import { AndroidTabsShown } from "@/ui/navigation";
 import { useToastAnchor } from "@/ui/Toast";
 import { useWide } from "@/ui/TwoPane";
 
@@ -72,6 +73,10 @@ const NAVIGATION_BAR = 80;
 function TabsToastAnchor({ foot }: { foot: number }) {
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
+  const tabsShown = useContext(AndroidTabsShown);
+  useLayoutEffect(() => {
+    if (focused && tabsShown) tabsShown.current = true;
+  }, [focused, tabsShown]);
   useToastAnchor(focused ? { height: NAVIGATION_BAR + insets.bottom + foot } : null);
   return null;
 }

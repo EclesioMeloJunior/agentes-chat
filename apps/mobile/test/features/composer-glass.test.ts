@@ -1,85 +1,103 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { dockGroundTop } from "../../src/features/chat/dock-height";
+import { durations } from "@agenteschat/tokens";
+import { contrastRatio } from "../../src/lib/nav";
+import {
+  composerContent,
+  composerGlass,
+  composerSurface,
+  fieldEdges,
+  quietFill,
+  quoteSurface,
+  voiceSurface,
+} from "../../src/ui/field-surface";
+import { appColors, sheetColors } from "../../src/ui/palette";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 
-/** A one-line field (48) under the box's 6, over the home indicator's 34: the dock with nothing over the field. */
-const BOX = { top: 6, line: 48, pad: 34 };
-const ground = (box: number, row: number) => dockGroundTop(box, row, BOX.pad, BOX.top, BOX.line);
-
-describe("the message field is the system's Liquid Glass on iOS 26 and later", () => {
-  test("where the system has the glass, in a phone's window: wide windows, older iOS and Android keep their field", () => {
-    const composer = src("ui/Composer.tsx");
-    expect(composer).toContain("const LIQUID = liquidHere;");
-    expect(composer).toMatch(
-      /export function useFieldGlass\(\): boolean \{\s*const wide = useWide\(\);\s*return LIQUID && !wide;/,
-    );
-    // The field, the voice take's row and the dock read it once each; the "+" is told by the field.
-    expect(composer).toContain("const glass = useFieldGlass();");
-    expect(src("features/voice/useVoiceComposer.tsx")).toContain("const glass = useFieldGlass();");
-    expect(src("features/chat/screen/ChatDock.tsx")).toContain("const glass = useFieldGlass();");
-    expect(src("features/chat/screen/parts.tsx")).toContain("const glass = useFieldGlass();");
+describe("the message field is one raised capsule on both systems", () => {
+  test("light keeps the iOS hairline and the Android outline", () => {
+    const ios = appColors("light");
+    const android = appColors("light", "android");
+    const edges = fieldEdges("light");
+    expect(edges).toBeNull();
+    expect(composerSurface(ios, edges, "ios").boxShadow).toContain(ios.separator);
+    expect(composerSurface(android, edges, "android")).toEqual({
+      backgroundColor: android.raised,
+      outlineColor: android.separator,
+      outlineStyle: "solid",
+      outlineWidth: 1,
+    });
   });
 
-  test("the field, the '+', a voice take's bar and the formatting bar stand on the glass there, and nowhere else", () => {
+  test("dark fields draw one rim, with a highlight inside and shade underneath, on a page or sheet", () => {
+    const edges = fieldEdges("dark");
+    if (!edges) throw new Error("Missing dark field edges");
+    const { border: bordered, shadow: floating } = edges;
+    for (const os of ["ios", "android"] as const) {
+      const colors = appColors("dark", os);
+      expect(bordered).toMatchObject({ borderColor: colors.fieldLine });
+      expect(bordered.boxShadow).not.toContain(colors.fieldLine);
+      expect(floating.boxShadow).toContain(colors.fieldLine);
+      expect(floating.boxShadow).toContain(bordered.boxShadow);
+      expect(bordered.boxShadow).toContain(colors.fieldHighlight);
+      expect(bordered.boxShadow).toContain(colors.fieldShade);
+      for (const page of [colors, sheetColors(colors, "dark")]) {
+        const surface = composerSurface(page, edges, os);
+        expect(surface.backgroundColor).toBe(page.raised);
+        expect(surface.boxShadow).toContain(floating.boxShadow);
+        expect(surface.outlineWidth).toBeUndefined();
+      }
+    }
+  });
+
+  test("increased contrast strengthens the rim on the field, the page and a sheet", () => {
+    const edges = fieldEdges("dark", true);
+    if (!edges) throw new Error("Missing high-contrast field edges");
+    const line = edges.border.borderColor;
+    for (const os of ["ios", "android"] as const) {
+      const page = appColors("dark", os);
+      for (const colors of [page, sheetColors(page, "dark")]) {
+        expect(contrastRatio(line, colors.bg)).toBeGreaterThanOrEqual(3);
+        expect(contrastRatio(line, colors.raised)).toBeGreaterThanOrEqual(3);
+        expect(composerSurface(colors, edges, os).boxShadow).toContain(line);
+      }
+    }
+  });
+
+  test("chat uses native glass only when available and the reader permits it", () => {
+    const standard = { moreContrast: false, reducedTransparency: false };
+    expect(composerGlass(true, standard)).toBe(true);
+    expect(composerGlass(false, standard)).toBe(false);
+    expect(composerGlass(true, { ...standard, reducedTransparency: true })).toBe(false);
+    expect(composerGlass(true, { ...standard, moreContrast: true })).toBe(false);
+  });
+
+  test("the formatting bar keeps its own opaque surface", () => {
     const composer = src("ui/Composer.tsx");
-    // One glass for them all: the system's (`Glass liquid`), its own press off (the "+" keeps the kit's), as round as
-    // what it is under, and nothing at all off the glass.
-    const glass = composer.slice(
-      composer.indexOf("export function FieldGlass("),
-      composer.indexOf("/** Out of sight as a held take comes in"),
-    );
-    expect(glass).toContain("if (!on) return null;");
-    expect(glass).toMatch(/<Glass\s+liquid\s+interactive=\{false\}/);
-    // Not clipped to its box: the glass's own shadow sets it off a plain page.
-    expect(glass).toContain('{ borderRadius: radius, overflow: "visible", pointerEvents: "none" }');
-    expect(composer.match(/<FieldGlass on=\{glass\} radius=\{FIELD \/ 2\} \/>/g)).toHaveLength(3);
-    expect(composer).toContain("<FieldGlass on={glass} radius={(SEND + 8) / 2} />");
-    // On the glass the field has no surface of its own; Android's tonal fill and the raised capsule stay elsewhere.
-    expect(composer).toMatch(
-      /ANDROID\s+\? \{ backgroundColor: colors\.chrome \}\s+: glass\s+\? GLASS_SURFACE\s+: \{ backgroundColor: colors\.raised, boxShadow: FIELD_SHADOW\(colors\.separator\) \};/,
-    );
-    expect(composer).toContain("const GLASS_SURFACE: ViewStyle = {};");
-    expect(composer).toMatch(
-      /glass \? null : \{ backgroundColor: colors\.raised, boxShadow: `\$\{shadows\.e1\}, \$\{shadows\.top\}` \},/,
+    expect(composer).toContain(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the component's source, as written
+      "style={[styles.format, { backgroundColor: colors.raised, boxShadow: `${shadows.e1}, ${shadows.top}` }]}",
     );
   });
 
-  test("under the glass, cut to its shape, a blur takes the words of what passes behind: its colors show, never its words", () => {
-    const composer = src("ui/Composer.tsx");
-    const glass = composer.slice(
-      composer.indexOf("export function FieldGlass("),
-      composer.indexOf("/** Out of sight as a held take comes in"),
-    );
-    // The blur first, under the glass, clipped to the same round shape; the glass over it keeps its shadow outside.
-    expect(glass.indexOf("<BlurView")).toBeGreaterThan(-1);
-    expect(glass.indexOf("<BlurView")).toBeLessThan(glass.indexOf("<Glass"));
-    expect(glass).toContain(
-      '<View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: "hidden" }]}>',
-    );
-    // The system's thinnest material in the app's own scheme, short of its full tint.
-    expect(glass).toContain(
-      'tint={scheme === "dark" ? "systemUltraThinMaterialDark" : "systemUltraThinMaterialLight"}',
-    );
-    expect(glass).toContain("intensity={FROST}");
-    expect(composer).toContain("const FROST = 45;");
-    expect(composer).toContain('import { BlurView } from "expo-blur";');
-    // Every piece of the field's glass is this one, the widget screen's field too: none draws the glass alone.
-    expect(composer.match(/<Glass\b/g)).toHaveLength(1);
-  });
-
-  test("on the glass the quiet buttons are plain glyphs, and send and stop the one filled circle", () => {
+  test("the quiet buttons sit on the neutral fill, the glyph alone on the glass; the one filled circle is the mic, send or stop", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const colors = appColors(scheme);
+      expect(quietFill(colors, false)).toEqual({ backgroundColor: colors.chip });
+      // A grey disc on the glass read as a sticker stuck on it.
+      expect(quietFill(colors, true)).toBeNull();
+    }
     const composer = src("ui/Composer.tsx");
     const voice = src("features/voice/useVoiceComposer.tsx");
-    expect(composer).toContain(
-      'export const quietFill = (colors: AppColors, glass: boolean): string => (glass ? "transparent" : colors.chip);',
-    );
-    expect(composer).toContain("style={[styles.media, { backgroundColor: quietFill(colors, glass) }, veil.style]}");
-    expect(voice).toContain('{ backgroundColor: phase === "hold" ? c.ink : quietFill(c, glass) }');
-    // Send and stop: in ink on every system.
-    expect(composer.match(/style=\{\[styles\.send, \{ backgroundColor: colors\.ink \}/g)).toHaveLength(2);
+    // The "+" and the stickers.
+    expect(composer.match(/style=\{\[styles\.media, quietFill\(colors, glass\)\]\}/g)).toHaveLength(2);
+    // Send and stop, and the mic at rest in their place: in ink, or in a conversation with an agent its action tone.
+    expect(composer).toContain("const fill = accent ?? colors.ink;");
+    expect(composer.match(/style=\{\[styles\.send, \{ backgroundColor: fill \}/g)).toHaveLength(2);
+    expect(voice).toContain("const micFill = accent ?? c.ink;");
+    expect(voice).toContain("style={[styles.button, { backgroundColor: micFill }, micStyle]}");
     // Each keeps its finger's target and its label.
     const media = composer.slice(composer.indexOf("{mediaButton ? ("), composer.indexOf("{button ? ("));
     expect(media).toContain("hitSlop={INSET}");
@@ -88,148 +106,67 @@ describe("the message field is the system's Liquid Glass on iOS 26 and later", (
     expect(voice).toContain('accessibilityLabel={t("voice.holdToRecord")}');
   });
 
-  test("a take held on the glass has no surface: the field's parts cross with it as it comes and goes, never drawn over it", () => {
-    const composer = src("ui/Composer.tsx");
-    const voice = src("features/voice/useVoiceComposer.tsx");
-    expect(composer).toContain("ANDROID ? colors.chrome : glass ? null : colors.raised;");
-    expect(voice).toContain("const surface = takeSurface(c, glass);");
-    expect(composer).toContain("const veiled = holding && glass;");
-    expect(composer).toContain("const veil = useVeil(veiled, reducedMotion);");
-    // Out as the take fades in, back as it fades out: the take's own timings, each fade the other's complement.
-    const entrances = src("ui/entrances.ts");
-    expect(entrances).toMatch(
-      /export const FADE_IN = new Keyframe\(\{ 0: \{ opacity: 0 \}, 100: \{ opacity: 1, easing: motion\.easeOut \} \}\)\.duration\(\s*motion\.base,?\s*\);/,
-    );
-    expect(entrances).toContain("export const FADE_OUT = FadeOut.duration(motion.fast);");
-    expect(voice).toMatch(
-      /const overlay = holding \? \(\s*<Animated\.View\s+entering=\{reducedMotion \? undefined : FADE_IN\}\s+exiting=\{reducedMotion \? undefined : FADE_OUT\}/,
-    );
-    expect(composer).toContain("const VEIL_IN = { duration: motion.base, easing: motion.easeOut };");
-    expect(composer).toContain("const VEIL_OUT = { duration: motion.fast, easing: Easing.inOut(Easing.quad) };");
-    expect(composer).toContain("shown.set(reduced ? to : withTiming(to, veiled ? VEIL_IN : VEIL_OUT));");
-    // Every part the take stands over: the files, the words, the stickers and the send button. Never a switch at once.
-    for (const part of [
-      "<Animated.View style={[styles.attachRow, veil.style]}>",
-      "<Animated.View style={[styles.inputBox, veil.style]}>",
-      "style={[styles.media, { backgroundColor: quietFill(colors, glass) }, veil.style]}",
-      "shown={veil.shown}",
-      "style={[styles.send, { backgroundColor: colors.ink }, pressStyle, veilStyle]}",
-      "style={[styles.send, { backgroundColor: colors.ink }, veilStyle]}",
-    ])
-      expect(composer).toContain(part);
-    expect(composer).not.toContain("styles.veiled");
-    // On the buttons themselves, never on their boxes: a box's opacity is its own entrance's and exit's.
-    expect(composer).not.toMatch(/style=\{\[styles\.sendBox, /);
-    // No color to fade into: the wave itself fades along its left end.
-    const bars = src("features/voice/VoiceBars.tsx");
-    expect(bars).toContain("fade === null ? (");
-    expect(bars).toContain('const CLEAR_TO_WHOLE = ["rgba(0,0,0,0)", "rgba(0,0,0,1)"];');
-  });
-
-  test("the way back to the latest messages is a glass circle over the conversation there too", () => {
-    const parts = src("features/chat/screen/parts.tsx");
-    expect(parts).toMatch(
-      /glass \? null : \{ backgroundColor: colors\.raised, boxShadow: `\$\{shadows\.e2\}, \$\{shadows\.top\}` \},/,
-    );
-    expect(parts).toMatch(/<Glass liquid interactive=\{false\} style=\{styles\.jumpGlass\}>\s*\{glyph\}\s*<\/Glass>/);
-  });
-});
-
-describe("nothing dark stands on or beside the glass", () => {
-  test("the lines over the field (the reply bar, no AI, a stalled team) lose their plate on the glass, keep it elsewhere", () => {
-    const composer = src("ui/Composer.tsx");
-    expect(composer).toMatch(
-      /export const linePlate = \(colors: AppColors, glass: boolean\): ViewStyle \| null =>\s*glass \? null : \{ backgroundColor: colors\.sunken \};/,
-    );
-    const lines = {
-      "features/chat/QuoteLine.tsx": "<View style={[styles.bar, ANDROID && styles.barTall, linePlate(c, glass)]}>",
-      "features/chat/NoAiBanner.tsx": "style={[styles.banner, linePlate(c, glass)]}",
-      "features/chat/TeamStalledLine.tsx": "style={[styles.line, linePlate(c, glass)]}",
-    };
-    for (const [file, plate] of Object.entries(lines)) {
-      const line = src(file);
-      expect(line).toContain("const glass = useFieldGlass();");
-      expect(line).toContain(plate);
-      expect(line).not.toContain("backgroundColor: c.sunken");
+  test("replies and recordings keep opaque fills only with a solid field", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const colors = appColors(scheme);
+      expect(quoteSurface(colors, true)).toBeNull();
+      expect(voiceSurface(colors, true)).toBeNull();
+      for (const solid of [colors, appColors(scheme, "android")]) {
+        expect(quoteSurface(solid, false)).toEqual({ borderRadius: 10, backgroundColor: solid.sunken });
+        expect(voiceSurface(solid, false)).toBe(solid.raised);
+      }
     }
   });
 
-  test("a file waiting in the field is a translucent card with a plain ×; a picture keeps its dark × and veil", () => {
-    const strip = src("features/chat/AttachmentStrip.tsx");
-    expect(strip).toContain("const glass = useFieldGlass();");
-    expect(strip).toContain("const tileFill = (c: AppColors, glass: boolean) => (glass ? c.plate : c.sunken);");
-    expect(strip).toContain("{ width: tileWidth(f), backgroundColor: tileFill(c, glass), borderColor: c.line2 },");
-    expect(strip).toContain("backgroundColor: tileFill(c, glass), borderColor: c.line2 }");
-    expect(strip).not.toContain("backgroundColor: c.sunken");
-    expect(strip).toContain("const plain = glass && !media;");
-    expect(strip).toContain("style={[styles.x, plain && styles.plain]}");
-    expect(strip).toContain('<Icon name="x" size={plain ? 14 : 11} color={plain ? c.muted : "#fff"} />');
-    expect(strip).toContain("<View style={[styles.again, plain && styles.plain]}>");
-    expect(strip).toContain('plain: { backgroundColor: "transparent" },');
-    // Its type's tile has no fill of its own there: the card's is under it.
-    expect(strip.match(/<FileTile ext=\{extLabel\(extensionOf\(f\.name\)\)\} clear=\{glass\} \/>/g)).toHaveLength(2);
-    expect(src("features/files/MessageFiles.tsx")).toContain(
-      'style={[styles.tile, { backgroundColor: clear ? "transparent" : c.sunken }]}',
-    );
-    // The × keeps its finger's target either way.
-    expect(strip).toContain("hitSlop={X_SLOP}");
+  test("only holding the mic on glass hides the field contents, with no delay under Reduce Motion", () => {
+    for (const holding of [true, false]) {
+      expect(composerContent(false, holding, false)).toBeNull();
+      expect(composerContent(true, holding, false)).toMatchObject({
+        opacity: holding ? 0 : 1,
+        transitionDuration: holding ? durations.base : durations.fast,
+      });
+      expect(composerContent(true, holding, true)).toMatchObject({
+        opacity: holding ? 0 : 1,
+        transitionDuration: 0,
+      });
+    }
   });
 
-  test("the widget screen's ask for a change is a conversation's field there: the same glass, a plain send until it acts", () => {
-    const widget = src("features/dashboards/WidgetScreen.tsx");
-    expect(widget).toContain("const glass = useFieldGlass();");
-    expect(widget).toContain("<FieldGlass on={glass} radius={FIELD_RADIUS} />");
-    expect(widget).toContain("borderRadius: FIELD_RADIUS,");
-    expect(widget).toMatch(
-      /styles\.field,\s*glass \? null : \{ backgroundColor: c\.raised, boxShadow: `\$\{shadows\.e1\}, \$\{shadows\.top\}` \}/,
+  test("the way back, notices and waiting files keep their own surfaces", () => {
+    expect(src("features/chat/screen/parts.tsx")).toContain(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the component's source, as written
+      "style={[styles.jump, { backgroundColor: colors.raised, boxShadow: `${shadows.e2}, ${shadows.top}` }]}",
     );
-    expect(widget).toContain('{ backgroundColor: ready ? c.ink : glass ? "transparent" : c.plate }');
-    // Its label and its finger's target as before.
+    // A quiet notice is a hairline with no fill; a failure stands on its tint.
+    expect(src("ui/Notice.tsx")).toContain("? { backgroundColor: withAlpha(colors.danger, 0.09) }");
+    expect(src("ui/Notice.tsx")).toContain(": { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line2 },");
+    // A waiting file: a card on the field's quiet tray (the web's), a document's paper or its picture in it.
+    const strip = src("features/chat/AttachmentStrip.tsx");
+    expect(strip).toContain("<View style={[styles.card, { backgroundColor: c.chip }]}>");
+    expect(strip).toContain("ground={[c.raised, c.chip]}");
+    // A plain send until it acts.
+    const widget = src("features/dashboards/WidgetScreen.tsx");
+    expect(widget).toContain("style={[styles.send, { backgroundColor: ready ? c.ink : c.plate }]}");
     expect(widget).toContain('accessibilityLabel={t("widgets.panel.send")}');
-    expect(widget).toContain("send: { width: 36, height: 36, borderRadius: 18 },");
+    for (const file of [
+      "features/chat/screen/parts.tsx",
+      "ui/Notice.tsx",
+      "features/chat/AttachmentStrip.tsx",
+      "features/dashboards/WidgetScreen.tsx",
+    ])
+      expect(src(file)).not.toMatch(/useFieldGlass|FieldGlass|linePlate/);
   });
 });
 
-describe("the conversation passes under the glass", () => {
-  test("nothing over the field: the box's ground fades in down the field's last line", () => {
-    // 6 + 48 + 34: from the box's top, the field's top; solid at its bottom, over the home indicator.
-    expect(ground(88, 48)).toBe(6);
-    // A field of three lines (92): from its last line; behind its first lines the field's own blur takes the rows.
-    expect(ground(132, 92)).toBe(50);
-    // Files over the words (a taller field) count as the field.
-    expect(ground(150, 110)).toBe(68);
-  });
-
-  test("a line, a bar or a banner over the field, or no field measured yet: the ground from the box's top", () => {
-    // Someone typing (20) over a one-line field.
-    expect(ground(108, 48)).toBe(0);
-    // The reply bar (38) over a two-line field.
-    expect(ground(150, 72)).toBe(0);
-    expect(ground(88, 0)).toBe(0);
-  });
-
-  test("the dock lays its ground from the field on the glass only, and the list's end room stays the dock's height", () => {
-    const dock = src("features/chat/screen/ChatDock.tsx");
-    expect(dock).toContain(
-      "() => (glass && field ? dockGroundTop(boxHeight.get(), field.get(), bottomPad, BOX_TOP, COMPOSER_FIELD) : 0),",
-    );
-    expect(dock).toContain("field={fieldShown ? fieldRow : null}");
-    expect(dock).toContain("onFieldHeight={onFieldHeight}");
-    // No field where the conversation's agent won't answer me: its audience or its plan keeps me out.
-    expect(dock.replace(/\s+/g, " ")).toContain(
-      "const fieldShown = !org?.deletion && member && !(dmAgent && (!canTalk(dmAgent) || planKeepsOut(dmAgent))) && channel?.can?.post !== false;",
-    );
-    // The page's fade and the background's own both start where the box says.
-    expect(dock).toContain('<Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, ground]}>');
-    expect(dock).toContain("from={from}");
-    expect(dock).toContain("const length = now > 0 ? COMPOSER_FIELD : DOCK_FADE;");
-    expect(dock).toContain("fade={fade}");
-    expect(src("ui/Composer.tsx")).toContain(
-      "onLayout={onFieldHeight ? (e) => onFieldHeight(e.nativeEvent.layout.height) : undefined}",
-    );
+describe("the conversation fades under the box from its top", () => {
+  test("the box's ground starts at its top: no field to measure, no ground moving with it", () => {
+    expect(src("features/chat/screen/ChatDock.tsx")).not.toMatch(/dockGroundTop|onFieldHeight|fieldRow/);
+    expect(src("features/chat/dock-height.ts")).not.toContain("dockGroundTop");
+    expect(src("ui/Composer.tsx")).not.toContain("onFieldHeight");
     // The list still ends where the box starts: nothing about following the end, the place or the keyboard changes.
-    const screen = readFileSync(join(import.meta.dir, "../../src/features/chat/ChatScreen.tsx"), "utf8");
-    expect(screen).toContain("useListEnd({ keyboard: keyboardAt, box: boxHeight, lift, freeze })");
+    expect(src("features/chat/ChatScreen.tsx")).toContain(
+      "useListEnd({ keyboard: keyboardAt, box: boxHeight, lift, freeze })",
+    );
     expect(src("features/chat/screen/ChatList.tsx")).toContain("contentInsetEndAdjustment={listEnd}");
   });
 });

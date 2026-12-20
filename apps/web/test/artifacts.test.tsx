@@ -27,6 +27,7 @@ import { HTML_SANDBOX, HtmlFrame, withShim } from "@/components/artifacts/HtmlFr
 import { setMermaidRenderer } from "@/components/artifacts/Mermaid";
 import { Markdown, parseMarkdown } from "@/lib/markdown";
 import { ATLAS_ID, createFakeApi, ENG_ID, ORG_ID, seedState } from "./fake-api";
+import { hintOf, shownText } from "./hint";
 import { renderApp, screen, settle, showIn } from "./render";
 
 const saved: { url: string; name: string }[] = [];
@@ -65,6 +66,22 @@ const pick = async (scope: HTMLElement, trigger: string | RegExp, item: string) 
   });
   await act(() => new Promise((r) => setTimeout(r, 0)));
   await click(within(screen().getByRole("menu")).getByRole("menuitem", { name: item }));
+};
+/** A dropdown's items, by name (then closed again). */
+const menuItems = async (scope: HTMLElement, trigger: string) => {
+  const button = within(scope).getByRole("button", { name: trigger });
+  button.focus();
+  await act(async () => {
+    fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.keyUp(button, { key: "Enter" });
+  });
+  await act(() => new Promise((r) => setTimeout(r, 0)));
+  const names = within(screen().getByRole("menu"))
+    .getAllByRole("menuitem")
+    .map((m) => m.textContent);
+  await act(async () => fireEvent.keyDown(screen().getByRole("menu"), { key: "Escape" }));
+  await settle(2);
+  return names;
 };
 const type = (el: Element, value: string) => act(async () => fireEvent.change(el, { target: { value } }));
 
@@ -153,10 +170,10 @@ describe("artifact cards in the chat", () => {
     const img = within(diagram).getByRole("img", { name: "Diagrama: Organograma do time" });
     expect(img.getAttribute("src")?.startsWith("data:image/svg+xml")).toBe(true);
 
-    expect(meta(diagram)).toBe("Diagrama · v1");
+    expect(meta(diagram)).toBe("Diagrama");
 
     const html = card("Painel de erros da semana");
-    expect(meta(html)).toBe("Página HTML · v1");
+    expect(meta(html)).toBe("Página HTML");
     // A live thumbnail: the same sandbox, a picture with no scrollbar, out of the tab order and hidden from screen readers.
     await settle(3);
     expect(within(html).getByRole("img", { name: "Página interativa. Abra para ver." })).toBeTruthy();
@@ -179,7 +196,7 @@ describe("a tile's actions", () => {
     await settle(2);
     // A document downloads as Word (ADR 0200).
     expect(saved.at(-1)?.name).toMatch(/\.docx$/);
-    await pick(acts, "Mais ações: Relatório de incidente: checkout", "Copiar link");
+    await pick(acts, "Mais ações: Relatório de incidente: checkout", "Copiar link interno");
     await settle(2);
     expect(copied.at(-1)).toContain("/drive");
   });
@@ -274,6 +291,49 @@ describe("a picture's tile", () => {
   });
 });
 
+describe("an HTML file", () => {
+  test("its tile draws the page without running it; the viewer opens it as an agent's page", async () => {
+    const state = seedState();
+    const api = createFakeApi(state);
+    // Past the text the server keeps with a file (40,000 characters): read from the download.
+    const source = `<h1 id="hero">Painel de vendas</h1>${"<p>linha</p>".repeat(4000)}`;
+    const page = await api.artifacts.upload(ORG_ID, new File([source], "painel.html", { type: "text/html" }), {
+      channelId: ENG_ID,
+    });
+    state.messages.push({
+      id: "m-page",
+      channelId: ENG_ID,
+      threadId: null,
+      author: { type: "agent", id: ATLAS_ID },
+      body: "O protótipo.",
+      mentionedAgentIds: [],
+      agentRunId: "r-page",
+      meta: { artifacts: [{ id: page.id, version: 1 }] },
+      createdAt: new Date().toISOString(),
+    });
+    await renderApp(`/org/${ORG_ID}/c/${ENG_ID}`, { api });
+    await settle(8);
+    const tile = card("painel.html");
+    expect(within(tile).getByRole("img", { name: "Página interativa. Abra para ver." })).toBeTruthy();
+    // On its tile the page is drawn and nothing in it runs: a sandbox with no flags.
+    const thumb = tile.querySelector("iframe") as HTMLIFrameElement;
+    expect(thumb.getAttribute("sandbox")).toBe("");
+    expect(thumb.getAttribute("tabindex")).toBe("-1");
+
+    // Opened, it runs as an agent's page does.
+    const dialog = await openCard("painel.html");
+    await settle(3);
+    expect(within(dialog).queryByText("Sem prévia para este tipo de arquivo. Baixe para abrir.")).toBeNull();
+    const frame = dialog.querySelector("iframe.artifact-html") as HTMLIFrameElement;
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-forms");
+    expect(frame.getAttribute("sandbox")).not.toContain("allow-same-origin");
+    expect(frame.getAttribute("src")).toMatch(/^(blob:|data:text\/html)/);
+    expect(frame.getAttribute("title")).toBe("Página: painel.html");
+    // The page is never inlined into our DOM.
+    expect(document.getElementById("hero")).toBeNull();
+  });
+});
+
 describe("a file card's right click (desktop app)", () => {
   test("who may delete it gets Mover para a lixeira, which asks first and sends it to the trash", async () => {
     const w = window as { __agentesDesktop?: unknown; __TAURI_INTERNALS__?: unknown };
@@ -302,7 +362,7 @@ describe("a file card's right click (desktop app)", () => {
 });
 
 describe("artifact viewer", () => {
-  test("an uploaded text file (HTML, JSON, code): Copiar texto between Baixar and Enviar nova versão", async () => {
+  test("an uploaded text file (HTML, JSON, code): the head keeps Baixar; its name's menu has Copiar texto and Enviar nova versão", async () => {
     const api = createFakeApi(seedState());
     const page = '<h2 id="combo">Como funciona</h2>\n<p>Texto da matéria.</p>\n';
     const html = await api.artifacts.upload(ORG_ID, new File([page], "materia.html", { type: "text/html" }));
@@ -314,40 +374,49 @@ describe("artifact viewer", () => {
     await renderApp(`/org/${ORG_ID}/drive?artifact=${html.id}`, { api });
     await settle(8);
     const dialog = screen().getByRole("dialog", { name: "materia.html" });
-    const actions = [...(dialog.querySelector(".ac-details__actions")?.children ?? [])].map((b) => b.textContent);
-    expect(actions.slice(0, 4)).toEqual(["Baixar", "Compartilhar", "Copiar texto", "Enviar nova versão"]);
-    // On a phone each is its icon alone (its words hidden, still its name): the file's name keeps the room to read.
-    expect(
-      [...dialog.querySelectorAll(".ac-details__actions .artifact-action__label")].map((l) => l.textContent),
-    ).toEqual(["Baixar", "Compartilhar", "Copiar texto", "Enviar nova versão"]);
-    expect(within(dialog).getByRole("button", { name: "Enviar nova versão" }).getAttribute("title")).toBe(
+    // On the head's right only what is used while looking: an icon with its name and a tooltip. A page has comments
+    // (ADR 0208).
+    const head = within(dialog.querySelector(".ac-details__actions") as HTMLElement).getAllByRole("button");
+    expect(head.map((b) => [b.getAttribute("aria-label"), b.getAttribute("title")])).toEqual([
+      ["Comentários", "Comentários"],
+      ["Baixar", "Baixar"],
+    ]);
+    // The rest is the file's name's menu, this view's own entries before Ver versões and the trash.
+    expect(await menuItems(dialog, "materia.html")).toEqual([
+      "Compartilhar",
+      "Copiar link interno",
+      "Copiar texto",
       "Enviar nova versão",
-    );
-    await click(within(dialog).getByRole("button", { name: "Copiar texto" }));
+      "Ver versões",
+      "Mover para a lixeira",
+    ]);
+    await pick(dialog, "materia.html", "Copiar texto");
     await settle(2);
     expect(copied.at(-1)).toBe(page);
     cleanup();
     await renderApp(`/org/${ORG_ID}/drive?artifact=${json.id}`, { api });
     await settle(8);
-    await click(
-      within(screen().getByRole("dialog", { name: "dados.json" })).getByRole("button", { name: "Copiar texto" }),
-    );
+    await pick(screen().getByRole("dialog", { name: "dados.json" }), "dados.json", "Copiar texto");
     await settle(2);
     expect(copied.at(-1)).toBe('{"ok":true}');
     cleanup();
-    // A file with no text to show has none to copy.
+    // A file with no text to show has none to copy: a card with its name, why there is nothing to see, and Baixar.
     await renderApp(`/org/${ORG_ID}/drive?artifact=${bin.id}`, { api });
     await settle(8);
-    expect(
-      within(screen().getByRole("dialog", { name: "dados.bin" })).queryByRole("button", { name: "Copiar texto" }),
-    ).toBeNull();
+    const binDialog = screen().getByRole("dialog", { name: "dados.bin" });
+    expect(await menuItems(binDialog, "dados.bin")).not.toContain("Copiar texto");
+    const none = binDialog.querySelector(".file-none") as HTMLElement;
+    expect(none.querySelector(".file-none__name")?.textContent).toBe("dados.bin");
+    expect(none.querySelector(".file-none__meta")?.textContent).toStartWith("BIN · ");
+    await click(within(none).getByRole("button", { name: "Baixar" }));
+    expect(saved.at(-1)?.name).toBe("dados.bin");
   });
 
   test("table: sticky header, sort and Baixar CSV", async () => {
     const { a } = await openChannel();
     const dialog = await openCard("Pedidos mais comuns nos reviews");
     // A table has no one text to copy.
-    expect(within(dialog).queryByRole("button", { name: "Copiar texto" })).toBeNull();
+    expect(await menuItems(dialog, "Pedidos mais comuns nos reviews")).not.toContain("Copiar texto");
     const firstColumn = () =>
       within(dialog)
         .getAllByRole("row")
@@ -425,7 +494,7 @@ describe("artifact viewer", () => {
 
 describe("versions and editing", () => {
   test("switch versions, see who changed what and the note", async () => {
-    // A second version of the table after the message named its first: the card opens that first one.
+    // A second version of the table after the message named its first: the card opens the newest all the same.
     await openChannel((api, a) =>
       api.artifacts
         .update(ORG_ID, a.table.id, {
@@ -440,29 +509,41 @@ describe("versions and editing", () => {
         .then(() => undefined),
     );
     const dialog = await openCard("Pedidos mais comuns nos reviews");
-    expect(dialog.textContent).toContain("Vendo a v1. A mais recente é a v2.");
-    expect(dialog.textContent).toContain("Exportar em PDF");
+    expect(within(dialog).queryByRole("button", { name: "Ver a mais recente" })).toBeNull();
+    expect(await menuItems(dialog, "Pedidos mais comuns nos reviews")).toContain("Editar");
+    // The versions open from the name's menu, as the right column.
+    expect(within(dialog).queryByRole("navigation", { name: "Versões" })).toBeNull();
+    await pick(dialog, "Pedidos mais comuns nos reviews", "Ver versões");
+    await settle(2);
     const history = within(dialog).getByRole("navigation", { name: "Versões" });
-    const items = within(history).getAllByRole("button");
+    // Its list (Fechar as versões on its top is not one of them).
+    expect(within(history).getByRole("button", { name: "Fechar as versões" })).toBeTruthy();
+    const items = within(history)
+      .getAllByRole("listitem")
+      .map((li) => within(li).getByRole("button"));
     expect(items).toHaveLength(2);
     expect(items[0]?.textContent).toContain("v2");
     expect(items[0]?.textContent).toContain("Atual");
     expect(items[0]?.textContent).toContain("Acrescentei as menções desta semana.");
+    expect(items[0]?.getAttribute("aria-current")).toBe("true");
     expect(items[1]?.textContent).toContain("Sem nota");
-    expect(items[1]?.getAttribute("aria-current")).toBe("true");
-    // Old versions are read-only.
-    expect(within(dialog).queryByRole("button", { name: "Editar" })).toBeNull();
-    await click(within(dialog).getByRole("button", { name: "Ver a mais recente" }));
+    await click(items[1] as HTMLElement);
+    await settle(4);
+    // An old version: its number in the line under the name, the way back beside it, and read-only.
+    const old = screen().getByRole("dialog", { name: "Pedidos mais comuns nos reviews" });
+    expect(old.querySelector(".artifact-sheet__byline")?.textContent).toContain("v1");
+    expect(await menuItems(old, "Pedidos mais comuns nos reviews")).not.toContain("Editar");
+    await click(within(old).getByRole("button", { name: "Ver a mais recente" }));
     await settle(4);
     const latest = screen().getByRole("dialog", { name: "Pedidos mais comuns nos reviews" });
-    expect(latest.textContent).not.toContain("Exportar em PDF");
-    expect(within(latest).getByRole("button", { name: "Editar" })).toBeTruthy();
+    expect(within(latest).queryByRole("button", { name: "Ver a mais recente" })).toBeNull();
+    expect(await menuItems(latest, "Pedidos mais comuns nos reviews")).toContain("Editar");
   });
 
   test("a stale edit (someone saved first) is explained, not lost silently", async () => {
     const { api, a } = await openChannel();
     const dialog = await openCard("Pedidos mais comuns nos reviews");
-    await click(within(dialog).getByRole("button", { name: "Editar" }));
+    await pick(dialog, "Pedidos mais comuns nos reviews", "Editar");
     await api.artifacts.update(ORG_ID, a.table.id, {
       content: { kind: "table", columns: ["Pedido", "Menções", "Nota média"], rows: [["Modo offline", "40", "2,6"]] },
       baseVersion: 1,
@@ -476,7 +557,7 @@ describe("versions and editing", () => {
   test("editing a table: change a cell, add a row", async () => {
     const { api, a } = await openChannel();
     const dialog = await openCard("Pedidos mais comuns nos reviews");
-    await click(within(dialog).getByRole("button", { name: "Editar" }));
+    await pick(dialog, "Pedidos mais comuns nos reviews", "Editar");
     await type(within(dialog).getByLabelText("Menções, linha 1"), "33");
     await click(within(dialog).getByRole("button", { name: "Adicionar linha" }));
     await type(within(dialog).getByLabelText("Pedido, linha 5"), "Widget");
@@ -499,7 +580,7 @@ describe("versions and editing", () => {
   test("agents' diffs, diagrams and pages can't be edited in place", async () => {
     await openChannel();
     const dialog = await openCard("Corrige o checkout com carrinho vazio");
-    expect(within(dialog).queryByRole("button", { name: "Editar" })).toBeNull();
+    expect(await menuItems(dialog, "Corrige o checkout com carrinho vazio")).not.toContain("Editar");
   });
 
   test("artifact.updated refreshes what is open", async () => {
@@ -508,7 +589,11 @@ describe("versions and editing", () => {
     await act(async () => socket.open());
     await settle(2);
     const dialog = await openCard("Pedidos mais comuns nos reviews");
-    expect(within(within(dialog).getByRole("navigation", { name: "Versões" })).getAllByRole("button")).toHaveLength(1);
+    await pick(dialog, "Pedidos mais comuns nos reviews", "Ver versões");
+    await settle(2);
+    expect(within(within(dialog).getByRole("navigation", { name: "Versões" })).getAllByRole("listitem")).toHaveLength(
+      1,
+    );
     const updated = await r.api.artifacts.update(ORG_ID, r.a.table.id, {
       content: { kind: "table", columns: ["Pedido"], rows: [["Novo"]] },
       note: "Refiz",
@@ -523,7 +608,7 @@ describe("versions and editing", () => {
     );
     await settle(6);
     const history = within(screen().getByRole("dialog")).getByRole("navigation", { name: "Versões" });
-    expect(within(history).getAllByRole("button")).toHaveLength(2);
+    expect(within(history).getAllByRole("listitem")).toHaveLength(2);
     expect(screen().getByRole("dialog").textContent).toContain("Novo");
   });
 });
@@ -686,6 +771,24 @@ describe("Drive", () => {
     expect(screen().getByRole("button", { name: `Canal: #${home?.name}` })).toBeTruthy();
   });
 
+  test("a conversation's See all: ?in= opens the Drive on that channel's files, or a DM's, each with its chip", async () => {
+    const api = createFakeApi(seedState(), { seed: true });
+    const home = (await api.artifacts.list(ORG_ID))[0]?.channelId ?? "";
+    const channel = (await api.chat.channels(ORG_ID)).find((c) => c.id === home);
+    await goDrive({ api, path: `?in=${home}` });
+    expect(names().length).toBeGreaterThan(0);
+    expect(screen().getByRole("button", { name: `Canal: #${channel?.name}` })).toBeTruthy();
+    cleanup();
+    // A DM isn't a channel to pick in the menu: its chip names who it is with.
+    const dmApi = createFakeApi(seedState(), { seed: true });
+    const dm = (await dmApi.dms.open(ORG_ID, { agentId: ATLAS_ID })).channelId;
+    const content = { kind: "document" as const, markdown: "x" };
+    await dmApi.artifacts.create(ORG_ID, { title: "Notas da DM", channelId: dm, content });
+    await goDrive({ api: dmApi, path: `?in=${dm}` });
+    expect(names()).toEqual(["Notas da DM"]);
+    expect(screen().getByRole("button", { name: "Mensagem direta: Atlas" })).toBeTruthy();
+  });
+
   // The worst case for CI's geometry check (the capture keeps each of these screens): German words, a long channel,
   // a chip for every kind of filter, the filter menu open, then Japanese. One toolbar, on two rows only where one
   // can't hold it.
@@ -722,9 +825,8 @@ describe("Drive", () => {
     );
     // One way to upload, in the middle of the page.
     expect(screen().getAllByRole("button", { name: "Enviar arquivo" })).toHaveLength(1);
-    expect(document.querySelector(".ac-pagehead__meta")?.textContent).toBe(
-      "Tudo o que pessoas e agentes criaram ou enviaram.",
-    );
+    // No line under the title restates the page's name.
+    expect(document.querySelector(".ac-pagehead__meta")).toBeNull();
   });
 
   test("grid or list, remembered", async () => {
@@ -770,16 +872,29 @@ describe("Drive", () => {
     await click(card("Organograma do time"));
     await settle(6);
     const viewer = screen().getByRole("dialog", { name: "Organograma do time" });
-    expect(viewer.querySelector(".artifact-sheet__title")?.textContent).toBe("Organograma do time");
-    // The file itself, with its actions: no step with "Abrir" in between.
+    expect(viewer.querySelector(".ac-details__name-words")?.textContent).toBe("Organograma do time");
+    // The file itself, its name opening its actions: no step with "Abrir" in between.
     expect(document.querySelector(".drive-details")).toBeNull();
     expect(within(viewer).queryByRole("button", { name: "Abrir" })).toBeNull();
-    expect(within(viewer).getByRole("button", { name: "Mais ações: Organograma do time" })).toBeTruthy();
+    expect(within(viewer).getByRole("button", { name: "Organograma do time" }).getAttribute("aria-haspopup")).toBe(
+      "menu",
+    );
 
     // Esc closes it.
     await keyDown("Escape");
     await settle(2);
     expect(screen().queryByRole("dialog", { name: "Organograma do time" })).toBeNull();
+  });
+
+  test("the viewer's name opens the file's menu, Compartilhar and Copiar link in it; the head keeps Baixar", async () => {
+    await goDrive();
+    await click(card("Organograma do time"));
+    await settle(6);
+    const viewer = screen().getByRole("dialog", { name: "Organograma do time" });
+    const head = within(viewer.querySelector(".ac-details__actions") as HTMLElement);
+    expect(head.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Baixar"]);
+    const entries = await menuItems(viewer, "Organograma do time");
+    expect(entries.slice(0, 2)).toEqual(["Compartilhar", "Copiar link interno"]);
   });
 
   /** A file Atlas left in its DM with me, and one in the Drive only. */
@@ -805,21 +920,77 @@ describe("Drive", () => {
 
   test("a DM's file: in Privado, says only the two of us see it, and opens that DM (never a channel)", async () => {
     const { router } = await withDmFile();
-    // Its own section, last, apart from what the team sees.
-    const heads = Array.from(document.querySelectorAll(".drive-group__head .ac-grouphead__title")).map(
-      (h) => h.firstChild?.nextSibling?.textContent,
-    );
-    expect(heads.at(-1)).toBe("Privado");
+    // Its own section, last, apart from what the team sees, what it means behind its ⓘ.
+    const heads = Array.from(document.querySelectorAll(".drive-group__head .ac-grouphead__title"));
+    const last = heads.at(-1) as HTMLElement;
+    expect(last.querySelector(".ac-hintline > :first-child")?.textContent).toBe("Privado");
+    expect(within(last).getByRole("button", { name: "Sobre Privado" })).toBeTruthy();
     const privateSection = document.querySelectorAll(".drive-group")[heads.length - 1] as HTMLElement;
     expect(within(privateSection).getByRole("button", { name: "Rascunho da proposta" })).toBeTruthy();
     expect(within(privateSection).queryByRole("button", { name: "Manual do time" })).toBeNull();
+    // Who sees it: a lock beside who made it, the words in its hint, never a line of the card.
+    const lock = within(privateSection).getByRole("button", { name: "Quem vê" });
+    expect(document.getElementById(lock.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Só você e Atlas");
+    expect(lock.closest(".drive-card__meta")).not.toBeNull();
 
     await click(card("Rascunho da proposta"));
     await settle(6);
     const panel = screen().getByRole("dialog", { name: "Rascunho da proposta" });
-    await pick(panel, /^Mais ações: /, "Abrir a conversa");
+    await pick(panel, "Rascunho da proposta", "Abrir a conversa");
     await settle(4);
     expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/dm/agent/${ATLAS_ID}`);
+  });
+
+  test("a DM's file in the list: its lock in Onde, and on the line under its name where Onde folds away", async () => {
+    await withDmFile();
+    await click(within(await display()).getByRole("button", { name: "Lista" }));
+    await pressEscape();
+    const row = (title: string) => screen().getByRole("button", { name: title }).closest(".drive-row") as HTMLElement;
+    const mine = row("Rascunho da proposta");
+    expect(mine.querySelector(".drive-row__where > .ac-hint")?.getAttribute("aria-label")).toBe("Quem vê");
+    // A narrower page hides Onde: the line under the name keeps the lock.
+    expect(mine.querySelector(".drive-row__seen > .ac-hint")).not.toBeNull();
+    const team = row("Manual do time");
+    expect(team.querySelector(".drive-row__seen")).toBeNull();
+    expect(team.querySelector(".drive-row__mobile")?.textContent).toContain("Walter");
+  });
+
+  test("a private channel's file in the viewer: where it came from is a link among the words, who sees it a lock", async () => {
+    const state = seedState();
+    // Short: a name long enough to wrap the head at 320 wraps the Drive's 138px cards behind the viewer to 3+ lines
+    // too. The story PrivateFileViewer shows a long one.
+    const name = "diretoria";
+    state.channels.push({
+      id: "c-long",
+      name,
+      topic: "",
+      visibility: "private",
+      isMember: true,
+      createdAt: new Date().toISOString(),
+    });
+    const api = createFakeApi(state);
+    await api.artifacts.create(ORG_ID, {
+      title: "Orçamento do trimestre",
+      channelId: "c-long",
+      content: { kind: "table", columns: ["Item", "Valor"], rows: [["Caixa", "1"]] },
+    });
+    const { router } = await goDrive({ api });
+    await click(card("Orçamento do trimestre"));
+    await settle(6);
+    const panel = screen().getByRole("dialog", { name: "Orçamento do trimestre" });
+    // A long name wraps within the head, never past the dialog's edge: the place is a link among the line's words (a
+    // button's box took whole lines of its own); who sees it is a lock whose hint says it, the channel named once.
+    const where = within(panel).getByRole("link", { name: `#${name}` });
+    expect(where.classList).not.toContain("ac-link--action");
+    const lock = within(panel).getByRole("button", { name: "Quem vê" });
+    expect(document.getElementById(lock.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+      `Membros de #${name}`,
+    );
+    // The place opens the channel, the viewer closing behind it.
+    await click(within(panel).getByRole("link", { name: `#${name}` }));
+    await settle(4);
+    expect(router.state.location.pathname).toBe(`/org/${ORG_ID}/c/c-long`);
+    expect(screen().queryByRole("dialog", { name: "Orçamento do trimestre" })).toBeNull();
   });
 
   test("a shared link opens the viewer directly", async () => {
@@ -841,7 +1012,7 @@ describe("Drive", () => {
     expect(bar().textContent).toContain("2 selecionados");
     expect(screen().queryByRole("dialog")).toBeNull();
 
-    await click(within(bar()).getByRole("button", { name: "Copiar links" }));
+    await click(within(bar()).getByRole("button", { name: "Copiar links internos" }));
     await settle(2);
     expect(copied[0]?.split("\n")).toHaveLength(2);
     await click(within(bar()).getByRole("button", { name: "Baixar" }));
@@ -1022,22 +1193,25 @@ describe("deleting a file", () => {
     await settle(8);
     return { ...r, api, state };
   };
-  test("the viewer header: one-line title with a tooltip, Baixar ▾, Editar, … with Mover para a lixeira", async () => {
+  test("the viewer header: one-line name with a tooltip, Baixar ▾, and the name's menu with Editar and Mover para a lixeira", async () => {
     await openChannel();
     const dialog = await openCard("Pedidos mais comuns nos reviews");
-    const title = dialog.querySelector(".artifact-sheet__title") as HTMLElement;
+    const title = dialog.querySelector(".ac-details__name-words") as HTMLElement;
     expect(title.getAttribute("title")).toBe("Pedidos mais comuns nos reviews");
-    expect(within(dialog).getByRole("button", { name: "Editar" }).getAttribute("title")).toBe("Editar");
+    expect(within(dialog).getByRole("button", { name: "Baixar" }).getAttribute("title")).toBe("Baixar");
     expect(within(dialog).queryByRole("button", { name: "Baixar PDF" })).toBeNull();
+    const entries = await menuItems(dialog, "Pedidos mais comuns nos reviews");
+    expect(entries).toContain("Editar");
+    expect(entries.at(-1)).toBe("Mover para a lixeira");
   });
 
   test("Mover para a lixeira asks, naming the file; then 'Movido para a lixeira · Desfazer' restores it", async () => {
     const { state } = await goDrive();
-    // From the open file's "…".
+    // From the open file's name.
     await click(screen().getByRole("button", { name: "Organograma do time" }));
     await settle(6);
     const panel = screen().getByRole("dialog", { name: "Organograma do time" });
-    await pick(panel, /^Mais ações: /, "Mover para a lixeira");
+    await pick(panel, "Organograma do time", "Mover para a lixeira");
     const confirm = screen().getByRole("dialog", { name: "Mover “Organograma do time” para a lixeira?" });
     expect(confirm.textContent).toContain("lixeira por 30 dias");
     await click(within(confirm).getByRole("button", { name: "Mover para a lixeira" }));
@@ -1057,7 +1231,7 @@ describe("deleting a file", () => {
     const list = await api.artifacts.list(ORG_ID);
     const chart = list.find((a) => a.title === "Organograma do time") as Artifact;
     await act(async () => api.artifacts.remove(ORG_ID, chart.id));
-    await click(screen().getByRole("button", { name: "Lixeira" }));
+    await pick(document.querySelector(".ac-pagehead") as HTMLElement, "Mais opções", "Lixeira");
     await settle(4);
     expect(screen().getByRole("heading", { level: 1, name: "Lixeira do Drive" })).toBeTruthy();
     expect(screen().getByText("Organograma do time")).toBeTruthy();
@@ -1070,9 +1244,11 @@ describe("deleting a file", () => {
     const { api, state } = await goDrive();
     const chart = (await api.artifacts.list(ORG_ID)).find((a) => a.title === "Organograma do time") as Artifact;
     await act(async () => api.artifacts.remove(ORG_ID, chart.id));
-    await click(screen().getByRole("button", { name: "Lixeira" }));
+    await pick(document.querySelector(".ac-pagehead") as HTMLElement, "Mais opções", "Lixeira");
     await settle(4);
-    expect(screen().getByText(/não contam no armazenamento/)).toBeTruthy();
+    // Who may restore and the storage are the header's ⓘ, not a card over the list.
+    expect(hintOf("Lixeira do Drive").text).toContain("não contam no armazenamento");
+    expect(shownText(document.body)).not.toContain("não contam no armazenamento");
     await click(screen().getByRole("button", { name: "Apagar para sempre: Organograma do time" }));
     const confirm = screen().getByRole("dialog", { name: "Apagar “Organograma do time” para sempre?" });
     await click(within(confirm).getByRole("button", { name: "Apagar para sempre" }));
@@ -1110,6 +1286,24 @@ describe("html shim", () => {
     expect(PAGE_CSP).toContain("default-src 'none'");
     expect(PAGE_CSP).not.toContain("http");
   });
+
+  test("with scripts off the page is drawn, nothing runs, and the frame stays past the wait for a start", async () => {
+    const create = URL.createObjectURL;
+    const revoke = URL.revokeObjectURL;
+    URL.createObjectURL = () => "blob:file-page";
+    URL.revokeObjectURL = () => undefined;
+    try {
+      const { container } = render(<HtmlFrame html="<h1>x</h1>" title="card" thumbnail scripts={false} />);
+      await settle(1);
+      expect(container.querySelector("iframe")?.getAttribute("sandbox")).toBe("");
+      // Such a page never says it started: it isn't taken for one the browser refused (READY_MS, 4 s).
+      await act(() => new Promise((r) => setTimeout(r, 4500)));
+      expect(container.querySelector("iframe")?.getAttribute("src")).toBe("blob:file-page");
+    } finally {
+      URL.createObjectURL = create;
+      URL.revokeObjectURL = revoke;
+    }
+  }, 15_000);
 
   test("the card's frame loads the page behind the policy", async () => {
     const pages: Blob[] = [];

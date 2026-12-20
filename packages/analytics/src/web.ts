@@ -19,6 +19,7 @@ export interface WebHost extends Listens {
   location: { hostname: string; search: string; protocol: string };
   document: Listens & { cookie: string; referrer: string; visibilityState: string };
   screen: { width: number; height: number };
+  navigator?: { doNotTrack?: string | null; globalPrivacyControl?: boolean };
   localStorage?: StorageLike;
   sessionStorage?: StorageLike;
   self?: unknown;
@@ -47,6 +48,55 @@ export interface WebTrackerOptions {
 }
 
 const YEAR_S = 365 * 24 * 3600;
+
+const cookieNames = (p: string) => ({
+  vid: `${p}vid`,
+  sid: `${p}sid`,
+  sts: `${p}sts`,
+  ref: `${p}ref`,
+  utm: `${p}utm`,
+});
+const storageKeys = (p: string) => ({
+  visitor: `${p}visitor_id`,
+  session: `${p}session_id`,
+  sessionAt: `${p}session_timestamp`,
+  referrer: `${p}original_referrer`,
+});
+
+/** `cookieDomain` when this site is under it, else null: the browser would refuse its cookies. */
+function domainHere(host: WebHost, cookieDomain: string | null | undefined): string | null {
+  const root = cookieDomain?.replace(/^\./, "").toLowerCase();
+  const here = host.location.hostname.toLowerCase();
+  return root && (here === root || here.endsWith(`.${root}`)) ? (cookieDomain as string) : null;
+}
+
+/**
+ * Takes the visitor, the session and where the visit came from off this browser, the cookies shared with a website
+ * included: whatever comes next, there or here, is a new visitor's.
+ */
+export function forgetWebVisitor(options: Pick<WebTrackerOptions, "prefix" | "cookieDomain" | "host">) {
+  const host = options.host ?? (globalThis as unknown as WebHost);
+  const domain = domainHere(host, options.cookieDomain);
+  const keys = storageKeys(options.prefix);
+  const tries: (() => void)[] = [
+    () => host.localStorage?.removeItem(keys.visitor),
+    ...[keys.session, keys.sessionAt, keys.referrer].map((key) => () => host.sessionStorage?.removeItem(key)),
+  ];
+  if (domain) {
+    for (const name of Object.values(cookieNames(options.prefix))) {
+      tries.push(() => {
+        host.document.cookie = `${name}=; path=/; SameSite=Lax; domain=${domain}; max-age=0`;
+      });
+    }
+  }
+  for (const attempt of tries) {
+    try {
+      attempt();
+    } catch {
+      // Storage or cookies turned off: nothing is kept there.
+    }
+  }
+}
 
 /** A campaign as the cookie keeps it, in short keys (what a website's tracker on the same domain writes too). */
 interface StoredUtm {
@@ -82,7 +132,8 @@ const fromStored = (u: StoredUtm): UtmParams | null => {
  * The web app's tracker (ADR 0274): `createTracker` in a browser tab. The visitor lives a year and the session until
  * half an hour without anything, in cookies on `cookieDomain` (shared with a website there) or in the browser's storage;
  * the referrer and the campaign are the visit's first, kept for its session. A hidden tab sends the view's duration,
- * and a click counts on the view. Null in a frame: the page around it tracks itself.
+ * and a click counts on the view. Null in a frame (the page around it tracks itself) and in a browser that says Do Not
+ * Track or Global Privacy Control.
  */
 export function createWebTracker(options: WebTrackerOptions): Tracker | null {
   const host = options.host ?? (globalThis as unknown as WebHost);
@@ -92,19 +143,11 @@ export function createWebTracker(options: WebTrackerOptions): Tracker | null {
     // A sandboxed frame can't read its top.
     return null;
   }
-  const p = options.prefix;
-  // A domain this site isn't under would have its cookies refused: the browser's storage then.
-  const root = options.cookieDomain?.replace(/^\./, "").toLowerCase() || null;
-  const here = host.location.hostname.toLowerCase();
-  const domain = root && (here === root || here.endsWith(`.${root}`)) ? (options.cookieDomain as string) : null;
+  if (host.navigator?.doNotTrack === "1" || host.navigator?.globalPrivacyControl) return null;
+  const domain = domainHere(host, options.cookieDomain);
   const now = options.now ?? Date.now;
-  const names = { vid: `${p}vid`, sid: `${p}sid`, sts: `${p}sts`, ref: `${p}ref`, utm: `${p}utm` };
-  const keys = {
-    visitor: `${p}visitor_id`,
-    session: `${p}session_id`,
-    sessionAt: `${p}session_timestamp`,
-    referrer: `${p}original_referrer`,
-  };
+  const names = cookieNames(options.prefix);
+  const keys = storageKeys(options.prefix);
 
   // Storage can throw (a private window, storage turned off): a read is then nothing, a write is lost.
   const read = (storage: StorageLike | undefined, key: string) => {
@@ -254,13 +297,7 @@ export function createWebTracker(options: WebTrackerOptions): Tracker | null {
       }
     },
     resetVisitor() {
-      if (domain) {
-        for (const name of Object.values(names)) setCookie(name, "", 0);
-      }
-      write(local(), keys.visitor, null);
-      write(tab(), keys.session, null);
-      write(tab(), keys.sessionAt, null);
-      write(tab(), keys.referrer, null);
+      forgetWebVisitor({ ...options, host });
       const id = newTrackerId();
       home.setVisitor(id);
       return id;

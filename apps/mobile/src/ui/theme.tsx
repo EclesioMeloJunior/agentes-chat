@@ -12,8 +12,9 @@ import {
   useState,
 } from "react";
 import { AccessibilityInfo, Appearance, Platform, useColorScheme } from "react-native";
-import { Easing } from "react-native-reanimated";
+import { Easing, useReducedMotion as useInitialReducedMotion } from "react-native-reanimated";
 import { readValueSync, STORED, writeValue } from "@/lib/storage";
+import { type FieldEdges, fieldEdges } from "./field-surface";
 import { type AppColors, appColors, appShadows, paintSky, type Scheme, skyAccent, withAccent } from "./palette";
 import type { OS } from "./type-scale";
 
@@ -90,6 +91,10 @@ export const motion = {
 export interface Theme {
   scheme: Scheme;
   colors: AppColors;
+  /** A stronger rim when the system asks for extra contrast. Light keeps the platform's native edges. */
+  fieldEdges: FieldEdges;
+  moreContrast: boolean;
+  reducedTransparency: boolean;
   /**
    * The elevations as `boxShadow`s. On Android they have no ring and `top` (iOS's inset highlight) is empty, which a
    * `boxShadow` list after a comma skips.
@@ -104,11 +109,19 @@ export interface Theme {
   setPreference(preference: ThemePreference): void;
 }
 
-export function makeTheme(scheme: Scheme, reducedMotion = false): Omit<Theme, "preference" | "setPreference"> {
+export function makeTheme(
+  scheme: Scheme,
+  reducedMotion = false,
+  moreContrast = false,
+  reducedTransparency = false,
+): Omit<Theme, "preference" | "setPreference"> {
   const s = appShadows(scheme, os);
   return {
     scheme,
     colors: appColors(scheme, os),
+    fieldEdges: fieldEdges(scheme, moreContrast),
+    moreContrast,
+    reducedTransparency,
     shadows: { e1: boxShadow(s.e1), e2: boxShadow(s.e2), e3: boxShadow(s.e3), top: boxShadow(s.top) },
     radius: radii,
     fonts,
@@ -127,12 +140,21 @@ function storedPreference(): ThemePreference {
 
 /**
  * System light/dark, or the person's choice (kept on this phone, read synchronously: the first frame is already in
- * it), and the reduced-motion setting.
+ * it), and the system's motion and contrast settings.
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const system = useColorScheme();
   const [preference, setPref] = useState<ThemePreference>(storedPreference);
   const reducedMotion = useReducedMotionSetting();
+  const moreContrast = useAccessibilitySetting(
+    os === "android" ? "highTextContrastChanged" : "darkerSystemColorsChanged",
+    os === "android" ? AccessibilityInfo.isHighTextContrastEnabled : AccessibilityInfo.isDarkerSystemColorsEnabled,
+  );
+
+  const reducedTransparency = useAccessibilitySetting(
+    "reduceTransparencyChanged",
+    AccessibilityInfo.isReduceTransparencyEnabled,
+  );
 
   const setPreference = useCallback((next: ThemePreference) => {
     setPref(next);
@@ -148,8 +170,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const scheme: Scheme = preference === "system" ? (system === "dark" ? "dark" : "light") : preference;
   const value = useMemo<Theme>(
-    () => ({ ...makeTheme(scheme, reducedMotion), preference, setPreference }),
-    [scheme, reducedMotion, preference, setPreference],
+    () => ({ ...makeTheme(scheme, reducedMotion, moreContrast, reducedTransparency), preference, setPreference }),
+    [scheme, reducedMotion, moreContrast, reducedTransparency, preference, setPreference],
   );
   // Android's window under the screens (seen while one slides in or the keyboard resizes them): the page's color.
   const bg = value.colors.bg;
@@ -163,6 +185,18 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 export function ThemeColorsOverride({ colors, children }: { colors: AppColors; children: ReactNode }) {
   const theme = useTheme();
   const value = useMemo(() => ({ ...theme, colors }), [theme, colors]);
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+/** A fixed backdrop needs matching ink, elevations and native glass, even when the phone uses the other scheme. */
+export function ThemeSchemeOverride({ scheme, children }: { scheme: Scheme; children: ReactNode }) {
+  const theme = useTheme();
+  const accent = skyAccent();
+  const value = useMemo(() => {
+    if (scheme === theme.scheme) return theme;
+    const surface = makeTheme(scheme, theme.reducedMotion, theme.moreContrast, theme.reducedTransparency);
+    return { ...theme, ...surface, colors: withAccent(surface.colors, scheme, accent) };
+  }, [theme, scheme, accent]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
@@ -190,23 +224,37 @@ export function useTheme(): Theme {
   return useContext(ThemeContext) ?? fallback;
 }
 
-/** `AccessibilityInfo.isReduceMotionEnabled`, kept up to date. */
-export function useReducedMotionSetting(): boolean {
-  const [reduced, setReduced] = useState(false);
+function useAccessibilitySetting(
+  event: "reduceMotionChanged" | "reduceTransparencyChanged" | "highTextContrastChanged" | "darkerSystemColorsChanged",
+  read: () => Promise<boolean>,
+  initialValue = false,
+): boolean {
+  const [enabled, setEnabled] = useState(initialValue);
   useEffect(() => {
-    let alive = true;
-    AccessibilityInfo.isReduceMotionEnabled()
+    if (event === "reduceTransparencyChanged" && Platform.OS !== "ios") return;
+    let initial = true;
+    read()
       .then((v) => {
-        if (alive) setReduced(v);
+        if (initial) setEnabled(v);
       })
       .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduced);
+    const sub = AccessibilityInfo.addEventListener(event, (value) => {
+      initial = false;
+      setEnabled(value);
+    });
     return () => {
-      alive = false;
+      initial = false;
       sub.remove();
     };
-  }, []);
-  return reduced;
+  }, [event, read]);
+  return enabled;
+}
+
+export function useReducedMotionSetting(): boolean {
+  // A dock can mount before AccessibilityInfo answers. Starting a fade and then disabling it can leave
+  // the tray transparent. Reanimated has the startup setting synchronously, and the listener keeps it live.
+  const initial = useInitialReducedMotion();
+  return useAccessibilitySetting("reduceMotionChanged", AccessibilityInfo.isReduceMotionEnabled, initial);
 }
 
 /** Whether to keep things still (reads the theme's setting). */

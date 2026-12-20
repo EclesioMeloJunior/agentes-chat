@@ -1,22 +1,23 @@
-import { type ArtifactDetail, useArtifact } from "@agenteschat/client";
+import { useArtifact } from "@agenteschat/client";
 import { mediaKindOfArtifact } from "@agenteschat/client/lib/files";
-import { keepWhole } from "@agenteschat/client/lib/format";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { useIsFocused, useNavigation } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import type { VideoPlayer as Player, VideoThumbnail } from "expo-video";
-import { type MutableRefObject, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
 import {
-  ActivityIndicator,
-  type LayoutChangeEvent,
-  Platform,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+  type MutableRefObject,
+  type ReactNode,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+import { useTranslation } from "react-i18next";
+import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import {
   GestureDetector,
   GestureHandlerRootView,
@@ -37,9 +38,11 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
-import { haptics, Icon, type IconName, PressScale, padPastFold, SCREEN_X, Text, useFoldRoom, useTheme } from "@/ui";
-import { rippleOf } from "@/ui/ripple";
+import { useScreenReaderOn } from "@/lib/screen-reader";
+import { haptics, Icon, SCREEN_X, sidesPastFold, Text, TOUCH, useFoldRoom, useTheme } from "@/ui";
+import { ThemeSchemeOverride } from "@/ui/theme";
 import { useSettled } from "../chat/screen/opening";
+import type { LightboxItem } from "../lightbox/store";
 import { useMediaPins, useOpenFileTalk, useTalkFocus } from "../live-files/talk/hooks";
 import {
   commentSelection,
@@ -52,36 +55,45 @@ import {
 } from "../live-files/talk/logic";
 import { PicturePins } from "../live-files/talk/PicturePins";
 import { takeReveal, useRevealFor, useTalkAbout } from "../live-files/talk/store";
-import { FileTalkLine, TALK_LINE_H } from "../live-files/talk/TalkLine";
-import { useDirectory, useMeId, useOrgId } from "../shared/hooks";
+import { useMeId, useOrgId } from "../shared/hooks";
 import { goBack } from "../shared/parts";
-import { savedAt, useFileActions, useSavedWhen } from "./actions";
-import { decodeFileList, fileInfo, type MediaView, pageStep } from "./logic";
+import {
+  barsTookTap,
+  decodeFileList,
+  fileInfo,
+  initialViewerControls,
+  linkedRef,
+  type MediaView,
+  viewerControls,
+} from "./logic";
 import { pictureKey, standInOf, usePicture, useRemoteFile } from "./source";
 import { keptStill, ViewerVideo } from "./VideoPlayer";
+import { Chrome, useViewerBottom, ViewerBars } from "./ViewerBars";
 import type { VideoMoment } from "./video-controls";
 import { PageWait, ZoomPicture } from "./ZoomPicture";
 import { awaySpeed, type PictureTap, pullCloses, pullDirection, pulledPlacement, type Size } from "./zoom";
 
+/** The viewer pushed by a file link and the one growing out of a chat tile share the same gestures. */
+export function useViewerControls() {
+  const [{ chrome, zoomed }, update] = useReducer(viewerControls, initialViewerControls);
+  const barTouchedAt = useRef<number | null>(null);
+  const onPage = useCallback(() => update("page"), []);
+  const onZoom = useCallback((now: boolean) => update(now ? "zoom" : "fit"), []);
+  const onTap = useCallback(() => {
+    if (!barsTookTap(performance.now(), barTouchedAt.current)) update("tap");
+  }, []);
+  const onBars = useCallback(() => {
+    barTouchedAt.current = performance.now();
+  }, []);
+  const setChrome = useCallback((visible: boolean) => update(visible ? "show" : "hide"), []);
+  const reader = useScreenReaderOn();
+  return { chrome: chrome || reader, zoomed, onTap, onZoom, onPage, setChrome, onBars };
+}
+
 /**
- * Pictures and videos, full screen, as the phone's own photos: one viewer for both, wherever they open from (a
- * message, the Drive, a file's link). Black, the name, "2 de 4" and who sent it on top; pinch to zoom, double tap to
- * zoom in at that spot or back out (`ZoomPicture`: the system's own zoom on iOS); a video fills the screen under the
- * bars with our controls over it (`ViewerVideo`), playing while it is the one in sight; swipe between them on the
- * system's pager, a little black between them as they slide, or ‹ › on the sides; pull down (or up) to close, the
- * picture or video under the finger, smaller as it goes, as the black fades, and let go where it would carry on far
- * enough (a flick or a long pull) it leaves at its own speed as the viewer closes, else it springs back from that
- * speed; and Compartilhar, Enviar cópia, Salvar em Fotos, Ver no Drive at the bottom (the file screen's words and icons
- * for the same actions), the file's only actions (no "…" repeating them). A tap on a picture hides and shows the bars,
- * zooming in hides them; on a playing video the bars and its controls rest out of sight together a few seconds after
- * the last touch, a tap brings them back and the next one pauses. With reduced motion a closing picture fades instead
- * of flying off. A picture or a video has its conversation (ADR 0208), as a live file does: its line over the
- * actions, and its open comments pinned on a picture (a tap on one opens the conversation there). The conversation is
- * pushed over the viewer, its back coming back to the picture: the viewer is a screen of the stack (faded in, black),
- * not a modal, so what is pushed from it shows over it. A touch held on a picture marks that point: the conversation
- * opens about it ("About point 4 of the image" over the composer), the person's pin left on the spot while the comment
- * is unsent. From a video that has played, its line opens the conversation about the moment it is at. `focusId`: a
- * message of the conversation to open at (a link or a notice), once the viewer is up.
+ * Full-screen media opened from a file link or Drive. Shares navigation, zoom, file actions and
+ * conversation pins with the chat lightbox. A conversation pushes over this screen so Back returns
+ * to the same page. A long press marks a point on the picture, a video retains the current moment.
  */
 export function ImageViewer({
   files: rawFiles,
@@ -101,18 +113,8 @@ export function ImageViewer({
   );
 }
 
-export const WHITE = "#fff";
-export const DIM = "rgba(255,255,255,0.6)";
-export const PLATE = "rgba(255,255,255,0.14)";
-/** ‹ and ›'s plate: they sit on the picture itself, and a white chevron on a light plate vanishes on a light picture. */
-export const SCRIM = "rgba(0,0,0,0.45)";
-/** The round buttons over the picture. */
-export const ROUND = 44;
-/** Android's press on the bar over the picture: Material's state layer in its white, at the theme ripple's strength. */
-const RIPPLE = "rgba(255,255,255,0.2)";
-/** Android's top bar over the picture is Material 3's small app bar: 64 tall (AppBarSmallTokens.ContainerHeight). */
-const APP_BAR = 64;
-const ANDROID = Platform.OS === "android";
+const DIM = "rgba(255,255,255,0.76)";
+const _ANDROID = Platform.OS === "android";
 /** The black between two pictures as they slide. */
 export const GAP = 20;
 /** A pull let go short of closing: back fast from the speed it was let go at, with the slightest bounce (it was thrown). */
@@ -141,20 +143,21 @@ function Viewer({
   const { width, height } = useWindowDimensions();
   const screen = useMemo(() => ({ width, height }), [width, height]);
   const pager = useRef<PagerView>(null);
-  const files = decodeFileList(rawFiles);
-  const first = Math.min(Math.max(Number(at) || 0, 0), Math.max(files.length - 1, 0));
+  const files = useMemo(() => decodeFileList(rawFiles), [rawFiles]);
+  const first = Math.min(Math.max(Math.trunc(Number(at)) || 0, 0), Math.max(files.length - 1, 0));
   const [index, setIndex] = useState(first);
-  const [zoomed, setZoomed] = useState(false);
   const [paging, setPaging] = useState(false);
-  // Opening on a video, the picture shows alone: a tap brings the bars and its controls.
-  const [chrome, setChrome] = useState(() => files[first]?.view !== "video");
-  // How tall the bars are: a video's controls sit just over the bottom one.
-  const [bars, setBars] = useState({ top: 0, bottom: 0 });
+  const { chrome, zoomed, onTap, onZoom, onPage, setChrome, onBars } = useViewerControls();
   // A finger on a video's timeline: the pages hold still under it.
   const [holding, setHolding] = useState(false);
-  // Any touch on the bars starts a playing video's rest over (`ViewerVideo`): they go together.
+  // Any touch on the bars lets the page's tap under it go, and starts a playing video's rest over (`ViewerVideo`): they
+  // go together. A picture's pages aren't drawn again for it (a file whose kind the link doesn't say may be a video).
   const [restTick, setRestTick] = useState(0);
-  const touched = useCallback(() => setRestTick((n) => n + 1), []);
+  const videoInSight = files[index]?.view !== "image";
+  const touched = useCallback(() => {
+    onBars();
+    if (videoInSight) setRestTick((n) => n + 1);
+  }, [onBars, videoInSight]);
   // A screen pushed over the viewer (its conversation) lets the video's player go; back, it goes on from its moment.
   const focused = useIsFocused();
   // The pull to close, in finger travel (the picture follows it exactly down and up, loosely sideways), and how far a
@@ -167,6 +170,17 @@ function Viewer({
   const drag = useDerivedValue(() => pullY.value + away.value);
   const current = files[index];
   const detail = useArtifact(orgId, current?.id ?? null, current?.version).data;
+  // The strip's frames: each file as the lightbox lists its items, under its tile's key.
+  const items = useMemo<LightboxItem[]>(
+    () =>
+      files.map((f) => ({
+        key: pictureKey(f.id, f.version),
+        file: linkedRef(f, undefined),
+        version: f.version,
+        kind: f.view === "video" ? "video" : "image",
+      })),
+    [files],
+  );
   const closed = useRef(false);
   const close = useCallback(() => {
     if (closed.current) return;
@@ -214,21 +228,14 @@ function Viewer({
     else openTalk({ selection: null });
   }, [media, talkFile, pins, openTalk]);
 
-  // Zoomed in, the pager holds still (the fingers move the picture), the side buttons step aside and the bars go.
-  const onZoom = useCallback((now: boolean) => {
-    setZoomed(now);
-    if (now) setChrome(false);
-  }, []);
-  const onTap = useCallback(() => setChrome((v) => !v), []);
-
-  // The side buttons: the pager slides there, as a swipe would.
+  // The toolbar arrows page through the same gallery as a swipe.
   const turn = (to: number) => {
     if (reducedMotion) pager.current?.setPageWithoutAnimation(to);
     else pager.current?.setPage(to);
   };
 
   return (
-    <View style={styles.screen}>
+    <View style={styles.screen} onAccessibilityEscape={close}>
       <StatusBar style="light" hidden={!chrome} animated />
       {/* Black under the pages: a screen of the stack, nothing of the one under it shows through as it is pulled. */}
       <View style={[StyleSheet.absoluteFill, styles.black]} />
@@ -238,45 +245,54 @@ function Viewer({
         // either side, seen only as they slide.
         style={[styles.pager, { width: width + GAP, marginLeft: -GAP / 2 }]}
         initialPage={first}
-        scrollEnabled={!zoomed && !holding}
+        scrollEnabled={!zoomed && !holding && files.length > 1}
         overdrag
         offscreenPageLimit={1}
         onPageSelected={(e) => {
-          setIndex(Math.round(e.nativeEvent.position));
-          setZoomed(false);
+          const next = Math.round(e.nativeEvent.position);
+          if (next !== index) onPage();
+          setIndex(next);
         }}
         onPageScrollStateChanged={(e) => setPaging(e.nativeEvent.pageScrollState !== "idle")}
       >
         {files.map((f, i) => (
-          <View key={`${f.id}@${f.version ?? ""}`} style={styles.page} collapsable={false}>
+          <View
+            key={`${f.id}@${f.version ?? ""}`}
+            style={styles.page}
+            collapsable={false}
+            accessibilityElementsHidden={i !== index}
+            importantForAccessibility={i === index ? "auto" : "no-hide-descendants"}
+          >
             {/* The one in sight and one each side: they load as they come near. */}
             {Math.abs(i - index) <= 1 ? (
-              <Page
-                id={f.id}
-                {...(f.version !== undefined ? { version: f.version } : {})}
-                {...(f.view ? { view: f.view } : {})}
-                screen={screen}
-                bars={bars}
-                active={i === index}
-                focused={focused}
-                paging={paging}
-                pullX={pullX}
-                pullY={pullY}
-                away={away}
-                leaving={leaving}
-                draft={i === index ? draft : null}
-                videoClock={videoClock}
-                chrome={chrome}
-                restTick={restTick}
-                drag={drag}
-                onChrome={setChrome}
-                onHold={setHolding}
-                onTap={onTap}
-                onZoom={onZoom}
-                onClose={close}
-                onPin={openPin}
-                onMark={markHere}
-              />
+              <PageSlot visible={i === index}>
+                <Page
+                  id={f.id}
+                  {...(f.version !== undefined ? { version: f.version } : {})}
+                  {...(f.view ? { view: f.view } : {})}
+                  screen={screen}
+                  active={i === index}
+                  focused={focused}
+                  paging={paging}
+                  pullX={pullX}
+                  pullY={pullY}
+                  away={away}
+                  leaving={leaving}
+                  draft={i === index ? draft : null}
+                  pins={i === index && media === "image" ? pins : NO_PINS}
+                  videoClock={videoClock}
+                  chrome={chrome}
+                  restTick={restTick}
+                  drag={drag}
+                  onChrome={setChrome}
+                  onHold={setHolding}
+                  onTap={onTap}
+                  onZoom={onZoom}
+                  onClose={close}
+                  onPin={openPin}
+                  onMark={markHere}
+                />
+              </PageSlot>
             ) : null}
           </View>
         ))}
@@ -284,21 +300,29 @@ function Viewer({
 
       <ViewerBars
         detail={detail}
+        items={items}
         index={index}
-        count={files.length}
         chrome={chrome}
         zoomed={zoomed}
         drag={drag}
-        screenHeight={height}
+        width={width}
         onClose={close}
         onTurn={turn}
         onLine={openLine}
-        onBars={setBars}
         onTouch={touched}
       />
     </View>
   );
 }
+
+/** Leave each native pager cell in place. The tapped photo mounts first, then its neighbours at
+ * lower priority. A page selected in the meantime never waits for the background render. */
+export function PageSlot({ visible, children }: { visible: boolean; children: ReactNode }) {
+  const ready = useDeferredValue(true, visible);
+  return visible || ready ? children : null;
+}
+
+const NO_PINS: MediaPin[] = [];
 
 /**
  * One page: a picture (`ZoomPicture`) or a video (`PageVideo`, the whole screen under the bars, playing while in sight,
@@ -314,7 +338,6 @@ function Page({
   version,
   view,
   screen,
-  bars,
   active,
   paging,
   pullX,
@@ -322,6 +345,7 @@ function Page({
   away,
   leaving,
   draft,
+  pins,
   videoClock,
   focused,
   chrome,
@@ -340,7 +364,6 @@ function Page({
   /** A picture or a video, when the place it opened from knew: drawn at once, before its details load. */
   view?: MediaView;
   screen: Size;
-  bars: { top: number; bottom: number };
   active: boolean;
   paging: boolean;
   pullX: SharedValue<number>;
@@ -349,6 +372,7 @@ function Page({
   leaving: SharedValue<boolean>;
   /** The comment being written about a point of this page's picture: its pin, on the page in sight. */
   draft: MediaPin | null;
+  pins: MediaPin[];
   /** Where the page in sight tells the moment its video is at. */
   videoClock: MutableRefObject<(() => number) | null>;
   /** The viewer is the screen in front (nothing pushed over it): its video plays only then. */
@@ -373,10 +397,11 @@ function Page({
   const video = info ? info.view === "video" : view ? view === "video" : artifact.isError ? false : null;
   // A picture as its message drew it: the copy already on the phone, with no link to wait for, else the link the
   // message or the Drive holds. A video reads its own (`PageVideo`).
-  const picture = usePicture(orgId, video ? null : id, version);
+  const imageVersion = version ?? artifact.data?.shownVersion;
+  const picture = usePicture(orgId, video === false ? id : null, imageVersion);
   // The server's small copy a tile drew of it (a Drive card's): there at once, under the whole picture until that is
   // drawn over it, with no spinner meanwhile.
-  const [standIn] = useState(() => standInOf(id, version));
+  const standIn = useMemo(() => standInOf(id, imageVersion), [id, imageVersion]);
   const [whole, setWhole] = useState(false);
   const onDrawn = useCallback(() => {
     // A frame later, so the whole picture is on screen before the one under it goes.
@@ -391,7 +416,6 @@ function Page({
     [active, onZoom],
   );
   // Its open comments' pins, on a picture (ADR 0208).
-  const pins = useMediaPins(mediaKindOfArtifact(artifact.data) === "image" ? artifact.data : undefined);
   const shownPins = useMemo(() => picturePins(pins), [pins]);
   const tapped = useCallback(
     (at: PictureTap) => {
@@ -450,6 +474,11 @@ function Page({
     onDeactivate: (e) => {
       "worklet";
       if (leaving.value) return;
+      if (e.canceled) {
+        pullX.value = withSpring(0, BACK_SPRING);
+        pullY.value = withSpring(0, BACK_SPRING);
+        return;
+      }
       const travel = from.value.y + e.translationY;
       if (pullCloses(travel, e.velocityY, screen.height)) {
         leaving.value = true;
@@ -477,9 +506,9 @@ function Page({
       transform: [{ translateX: at.x }, { translateY: at.y + away.value }, { scale: at.scale }],
     };
   });
-  // A video's page: a tap goes to its player (`ViewerVideo`: the controls, then pause), else the bars come and go.
+  // Taps toggle the controls even while waiting for a link or recovering from a load error.
   const videoTap = useRef<(() => void) | null>(null);
-  const tappedVideo = useCallback(() => {
+  const tapPage = useCallback(() => {
     if (videoTap.current) videoTap.current();
     else onTap();
   }, [onTap]);
@@ -488,12 +517,12 @@ function Page({
     onDeactivate: (e) => {
       "worklet";
       if (e.canceled || leaving.value) return;
-      scheduleOnRN(tappedVideo);
+      scheduleOnRN(tapPage);
     },
   });
   // A finger that moves first is the pull; one lifted before it moved, the tap.
   const pullOrTap = useExclusiveGestures(pull, tap);
-  const key = `${id}@${version ?? "latest"}`;
+  const key = picture.key;
   if (video)
     return (
       <PageVideo
@@ -505,7 +534,6 @@ function Page({
         videoClock={videoClock}
         chrome={chrome}
         restTick={restTick}
-        barsBottom={bars.bottom}
         drag={drag}
         tapRef={videoTap}
         onChrome={onChrome}
@@ -542,7 +570,7 @@ function Page({
           cacheKey={key}
           screen={screen}
           pull={pull}
-          enabled={!paging}
+          enabled={active && !paging}
           active={active}
           onTap={tapped}
           onLongPress={active ? held : undefined}
@@ -558,7 +586,7 @@ function Page({
           }
         />
       ) : (
-        <GestureDetector gesture={pull}>
+        <GestureDetector gesture={pullOrTap}>
           <View style={screen} collapsable={false}>
             <PageWait
               failed={picture.failed}
@@ -597,7 +625,6 @@ export function PageVideo({
   handed,
   chrome,
   restTick,
-  barsBottom,
   drag,
   tapRef,
   onChrome,
@@ -621,8 +648,6 @@ export function PageVideo({
     | undefined;
   chrome: boolean;
   restTick: number;
-  /** How tall the bottom bar is: the controls sit just over it. */
-  barsBottom: number;
   drag: Readonly<SharedValue<number>>;
   /** Where the page's tap on the picture goes while a player is mounted. */
   tapRef: MutableRefObject<(() => void) | null>;
@@ -635,6 +660,7 @@ export function PageVideo({
   const { t } = useTranslation();
   const orgId = useOrgId();
   const { width } = useWindowDimensions();
+  const barsBottom = useViewerBottom();
   // The tile's link failed to play: a link of its own instead, before saying it can't play.
   const [ownLink, setOwnLink] = useState(false);
   const fromTile = handed?.source && !ownLink ? handed.source : null;
@@ -736,224 +762,6 @@ export function PageVideo({
 }
 
 /**
- * The viewer's bars over its pictures, the same wherever it opens (its screen, and the lightbox a message's pictures
- * open in): × with the name and its line on top (on Android Material's app bar: the back arrow, the name at its
- * start), ‹ › on the sides (gone while zoomed in, as the swipe is), and at the
- * bottom the file's conversation line (ADR 0208) over its actions, the file's only ones (no "…" repeating them). They
- * fade with a tap, and while a picture is pulled (`drag`). `onBars`: how tall the top and bottom bars are (a video's
- * controls sit just over the bottom one). `onTouch`: any touch on them (a playing video's controls rest with them, from
- * the last one). `onDrive`: "View in Drive" goes through it (the lightbox steps aside once the Drive is in front).
- */
-export function ViewerBars({
-  detail,
-  index,
-  count,
-  chrome,
-  zoomed,
-  drag,
-  screenHeight,
-  onClose,
-  onTurn,
-  onLine,
-  onDrive,
-  onBars,
-  onTouch,
-}: {
-  detail: ArtifactDetail | undefined;
-  index: number;
-  count: number;
-  chrome: boolean;
-  zoomed: boolean;
-  drag: Readonly<SharedValue<number>>;
-  /** The height the viewer has (‹ › stand in its middle). */
-  screenHeight: number;
-  onClose: () => void;
-  onTurn: (to: number) => void;
-  onLine: () => void;
-  onDrive?: ((go: () => void) => void) | undefined;
-  onBars: (update: (bars: { top: number; bottom: number }) => { top: number; bottom: number }) => void;
-  onTouch?: (() => void) | undefined;
-}) {
-  const { t } = useTranslation();
-  const dir = useDirectory();
-  const savedWhen = useSavedWhen();
-  const insets = useSafeAreaInsets();
-  // Folded like a book (ADR 0212), the bottom bar's line and actions keep to the half past the fold; the buttons at
-  // the screen's edges stay where they are.
-  const foldSide = useFoldRoom();
-  const actions = useFileActions(detail);
-  const talkFile = mediaKindOfArtifact(detail) ? detail : undefined;
-  const info = detail ? fileInfo(detail) : null;
-  const author = detail ? dir.nameOf(detail.createdBy) : "";
-  const place = count > 1 ? t("mobile.files.place", { index: index + 1, count }) : "";
-  const sub = detail
-    ? [place, author, savedWhen(savedAt(detail))].filter(Boolean).map(keepWhole).join(" · ")
-    : keepWhole(place);
-  const prev = pageStep(index, -1, count);
-  const next = pageStep(index, 1, count);
-  return (
-    <>
-      <Chrome
-        visible={chrome}
-        drag={drag}
-        onTouch={onTouch}
-        style={
-          ANDROID
-            ? [styles.top, styles.appBar, { paddingTop: insets.top, minHeight: insets.top + APP_BAR }]
-            : [styles.top, { paddingTop: insets.top + 8 }]
-        }
-        onHeight={(top) => onBars((b) => (b.top === top ? b : { ...b, top }))}
-      >
-        {/* A shade behind the bar, fading into the picture past it: the name and × read over any picture, and the
-            picture's edge melts into the black above it instead of meeting it in a line. */}
-        <LinearGradient pointerEvents="none" colors={SHADE_DOWN} locations={SHADE_STOPS} style={styles.shadeTop} />
-        {ANDROID ? (
-          // Android: Material 3's small app bar over the picture, the way back at its start (the arrow, as every
-          // pushed screen's) and the name after it from 56, at the bar's start, its line under it. No "…": the file's
-          // actions are the row at the bottom.
-          <>
-            <BackArrow label={t("mobile.common.back")} onPress={onClose} />
-            <View style={styles.titleStart}>
-              <Text
-                variant="title2"
-                style={[styles.titleLarge, { color: WHITE }]}
-                numberOfLines={1}
-                ellipsizeMode="middle"
-              >
-                {info?.name ?? ""}
-              </Text>
-              {sub ? (
-                <Text variant="footnote" style={[styles.labelMedium, { color: DIM }]} numberOfLines={1}>
-                  {sub}
-                </Text>
-              ) : null}
-            </View>
-          </>
-        ) : (
-          <>
-            {/* × on the left: the file's actions are the row at the bottom, never repeated in a "…" here. */}
-            <Round icon="x" label={t("mobile.common.close")} onPress={onClose} />
-            {/* The name and its line in the bar's middle, as a pushed screen's title and subtitle: one line each, a
-                long name shortened in its middle so its end (the kind of file) stays. */}
-            <View style={styles.title}>
-              <Text variant="body" style={[styles.bold, { color: WHITE }]} numberOfLines={1} ellipsizeMode="middle">
-                {info?.name ?? ""}
-              </Text>
-              {sub ? (
-                <Text variant="footnote" style={[styles.titleLine, { color: DIM }]} numberOfLines={1}>
-                  {sub}
-                </Text>
-              ) : null}
-            </View>
-            {/* A space as wide as the ×, so the title stands in the screen's middle: the conversation's one way in is
-                its line at the bottom (ADR 0208). */}
-            <View pointerEvents="none" style={styles.round} />
-          </>
-        )}
-      </Chrome>
-
-      {count > 1 ? (
-        <Chrome
-          visible={chrome && !zoomed}
-          drag={drag}
-          onTouch={onTouch}
-          style={[styles.sides, { top: screenHeight / 2 - ROUND / 2 }]}
-        >
-          {prev !== null ? (
-            <View style={[styles.side, { left: insets.left + 12 }]}>
-              <Round icon="left" label={t("mobile.files.previous")} plate={SCRIM} onPress={() => onTurn(prev)} />
-            </View>
-          ) : null}
-          {next !== null ? (
-            <View style={[styles.side, { right: insets.right + 12 }]}>
-              <Round icon="right" label={t("mobile.files.next")} plate={SCRIM} onPress={() => onTurn(next)} />
-            </View>
-          ) : null}
-        </Chrome>
-      ) : null}
-
-      <Chrome
-        visible={chrome}
-        drag={drag}
-        onTouch={onTouch}
-        style={[styles.bottom, { paddingBottom: insets.bottom + 14 }, foldSide ? padPastFold(foldSide, 0) : {}]}
-        onHeight={(bottom) => onBars((b) => (b.bottom === bottom ? b : { ...b, bottom }))}
-      >
-        <LinearGradient pointerEvents="none" colors={SHADE_UP} locations={SHADE_STOPS} style={styles.shadeBottom} />
-        {/* The file's conversation over its actions, as under a live file: a tap pushes it over the viewer. */}
-        {talkFile ? <FileTalkLine file={talkFile} bare onOpen={onLine} /> : null}
-        <View style={styles.actions}>
-          {detail?.inDrive !== false ? (
-            <Action icon="person" label={t("share.button")} disabled={!detail} onPress={actions.shareSheet} />
-          ) : null}
-          <Action
-            icon="share"
-            label={t("mobile.files.sendCopy")}
-            busy={actions.busy === "share"}
-            disabled={!detail}
-            onPress={actions.share}
-          />
-          <Action
-            icon="photos"
-            label={t("mobile.files.savePhotos")}
-            busy={actions.busy === "photos"}
-            disabled={!detail}
-            onPress={actions.savePhotos}
-          />
-          <Action
-            icon="drive"
-            label={t("mobile.files.drive")}
-            disabled={!detail}
-            onPress={() => {
-              if (onDrive) onDrive(actions.drive);
-              else actions.drive();
-            }}
-          />
-        </View>
-      </Chrome>
-    </>
-  );
-}
-
-/**
- * The bars: fade with a tap, and while the picture is dragged away. `onHeight`: how tall the bar is; `onTouch`: a
- * finger landed on it.
- */
-export function Chrome({
-  visible,
-  drag,
-  style,
-  onHeight,
-  onTouch,
-  children,
-}: {
-  visible: boolean;
-  drag: Readonly<SharedValue<number>>;
-  style: object[];
-  onHeight?: (height: number) => void;
-  onTouch?: (() => void) | undefined;
-  children: ReactNode;
-}) {
-  const shown = useSharedValue(1);
-  useEffect(() => {
-    shown.value = withTiming(visible ? 1 : 0, { duration: 180 });
-  }, [visible, shown]);
-  const anim = useAnimatedStyle(() => ({
-    opacity: shown.value * (1 - Math.min(Math.abs(drag.value) / 80, 1)),
-  }));
-  return (
-    <Animated.View
-      pointerEvents={visible ? "box-none" : "none"}
-      style={[...style, anim]}
-      onTouchStart={onTouch}
-      {...(onHeight ? { onLayout: (e: LayoutChangeEvent) => onHeight(Math.round(e.nativeEvent.layout.height)) } : {})}
-    >
-      {children}
-    </Animated.View>
-  );
-}
-
-/**
  * A video's controls in the viewer: over the picture just above the bottom bar (`bottom`, its height), on the screen's
  * sides (kept past a book fold, as the bar under them), coming and going with the bars and fading under a pull.
  */
@@ -968,15 +776,16 @@ export function VideoChrome({
   bottom: number;
   children: ReactNode;
 }) {
-  const foldSide = useFoldRoom();
+  const insets = useSafeAreaInsets();
+  const sides = sidesPastFold(insets, useFoldRoom());
   // Dark from the controls' middle down to the screen's foot (over the bottom bar's own shade, so no edge shows where
   // they meet), fading out well above them: the controls read over any video.
-  const middle = (VIDEO_SHADE_PAST + TALK_LINE_H / 2) / (VIDEO_SHADE_PAST + TALK_LINE_H + bottom);
+  const middle = (VIDEO_SHADE_PAST + TOUCH / 2) / (VIDEO_SHADE_PAST + TOUCH + bottom);
   return (
     <Chrome
       visible={visible}
       drag={drag}
-      style={[styles.videoBar, { bottom }, foldSide ? padPastFold(foldSide, SCREEN_X) : {}]}
+      style={[styles.videoBar, { bottom, paddingLeft: SCREEN_X + sides.left, paddingRight: SCREEN_X + sides.right }]}
     >
       <LinearGradient
         pointerEvents="none"
@@ -984,104 +793,16 @@ export function VideoChrome({
         locations={[0, Math.min(0.9, middle), 1]}
         style={[styles.videoShade, { bottom: -bottom }]}
       />
-      {children}
+      <ThemeSchemeOverride scheme="dark">{children}</ThemeSchemeOverride>
     </Chrome>
   );
 }
 
-/**
- * Android's way back from the viewer: Material 3's navigation icon, the arrow as an icon button with no plate (the
- * shade behind the bar keeps it readable), 48 to the touch with an icon button's 40 ripple.
- */
-function BackArrow({ label, onPress }: { label: string; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      android_ripple={rippleOf(RIPPLE, { borderless: true, radius: 20 })}
-      style={styles.navIcon}
-    >
-      <Icon name="back" size={24} color={WHITE} />
-    </Pressable>
-  );
-}
-
-/** A round button over the picture, on its light plate. */
-export function Round({
-  icon,
-  label,
-  onPress,
-  disabled = false,
-  plate = PLATE,
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-  disabled?: boolean;
-  plate?: string;
-}) {
-  return (
-    <PressScale
-      to={0.9}
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={4}
-      style={[styles.round, { backgroundColor: plate }]}
-      contentStyle={styles.center}
-    >
-      <Icon name={icon} size={20} color={WHITE} />
-    </PressScale>
-  );
-}
-
-export function Action({
-  icon,
-  label,
-  onPress,
-  busy = false,
-  disabled = false,
-}: {
-  icon: IconName;
-  label: string;
-  onPress: () => void;
-  busy?: boolean;
-  disabled?: boolean;
-}) {
-  return (
-    <PressScale
-      to={0.92}
-      onPress={onPress}
-      disabled={disabled || busy}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ busy, disabled }}
-      style={styles.action}
-      contentStyle={styles.actionIn}
-    >
-      <View style={[styles.circle, { backgroundColor: PLATE }]}>
-        {busy ? <ActivityIndicator color={WHITE} /> : <Icon name={icon} size={20} color={WHITE} />}
-      </View>
-      <Text variant="caption" style={[styles.bold, styles.actionLabel, { color: WHITE }]} numberOfLines={2}>
-        {label}
-      </Text>
-    </PressScale>
-  );
-}
-
-/** The bars' shade: dark under their words, gone past them (it fades with the bars). */
-export const SHADE_DOWN = ["rgba(0,0,0,0.72)", "rgba(0,0,0,0.4)", "rgba(0,0,0,0)"] as const;
-export const SHADE_UP = ["rgba(0,0,0,0)", "rgba(0,0,0,0.4)", "rgba(0,0,0,0.78)"] as const;
-export const SHADE_STOPS = [0, 0.55, 1] as const;
-/** How far the shade runs past a bar into the picture. */
-const SHADE_PAST = 56;
-/** The shade behind a video's controls (as tall as the conversation line): how dark under them, how far above. */
+/** The shade behind a video's controls (one touch target tall): how dark under them, how far above. */
 const VIDEO_SHADE = ["rgba(0,0,0,0)", "rgba(0,0,0,0.42)", "rgba(0,0,0,0.42)"] as const;
 const VIDEO_SHADE_PAST = 96;
 
-/** The bars' and the buttons' styles, shared with the lightbox (`Lightbox`). */
+/** The pages' and a video's controls' styles, shared with the lightbox (`Lightbox`). */
 export const viewerStyles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: "transparent" },
   black: { backgroundColor: "#000" },
@@ -1090,42 +811,9 @@ export const viewerStyles = StyleSheet.create({
   // A video's controls, over the picture, on the screen's sides.
   videoBar: { position: "absolute", left: 0, right: 0, paddingHorizontal: SCREEN_X },
   videoShade: { position: "absolute", left: 0, right: 0, top: -VIDEO_SHADE_PAST },
-  cantPlay: { gap: 10, paddingHorizontal: 32 },
+  cantPlay: { gap: 8, paddingHorizontal: 32 },
   cantPlayText: { textAlign: "center" },
-  top: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingBottom: 10,
-  },
-  title: { flex: 1, minWidth: 0, alignItems: "center" },
-  titleLine: { textAlign: "center" },
-  // Android's small app bar (AppBar.kt): 4 at its sides, the 48 arrow, then the title's box with its own 4 each side,
-  // so the name starts at 56 and stops 8 short of the end. Title Large (22/28, regular), Label Medium (12/16, medium).
-  appBar: { gap: 0, paddingHorizontal: 4, paddingBottom: 0 },
-  navIcon: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
-  titleStart: { flex: 1, minWidth: 0, paddingHorizontal: 4 },
-  titleLarge: { fontWeight: "400", letterSpacing: 0 },
-  labelMedium: { fontWeight: "500", letterSpacing: 0.5 },
-  shadeTop: { position: "absolute", top: 0, left: 0, right: 0, bottom: -SHADE_PAST },
-  shadeBottom: { position: "absolute", top: -SHADE_PAST, left: 0, right: 0, bottom: 0 },
-  bold: { fontWeight: "600" },
-  round: { width: ROUND, height: ROUND, borderRadius: ROUND / 2 },
   center: { alignItems: "center", justifyContent: "center" },
-  sides: { position: "absolute", left: 0, right: 0, height: ROUND },
-  side: { position: "absolute", top: 0 },
-  bottom: { position: "absolute", left: 0, right: 0, bottom: 0, paddingTop: 6 },
-  actions: { flexDirection: "row", gap: 8, paddingHorizontal: SCREEN_X, paddingTop: 10 },
-  // Four actions share the row evenly, a long label on two lines under its circle (a 320-point screen included).
-  action: { flex: 1 },
-  actionIn: { alignItems: "center", gap: 6 },
-  actionLabel: { textAlign: "center" },
-  circle: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
 });
 
 const styles = viewerStyles;

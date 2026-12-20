@@ -84,7 +84,7 @@ async function open(who: Who, path: string, accounts: AiAccounts["accounts"] = [
     accounts,
     ...(paired ? { options: EVERY_PROGRAM, accountsSupported: true, canManageAccounts: true } : NO_COMPUTER),
   });
-  if (path.endsWith("/usage")) {
+  if (/\/usage(\?|$)/.test(path)) {
     const usageOf = api.orgs.planUsage;
     api.orgs.planUsage = async (orgId) => ({ ...(await usageOf(orgId)), accounts: [] });
   }
@@ -179,8 +179,7 @@ describe("a plan with no agentes.chat plan in force", () => {
     }
     await pickCard(dialog, "Chave de API");
     expect(shownText(dialog)).not.toContain(HELD);
-    // Opened for Ada: the key will go on her.
-    expect(shownText(dialog)).toContain("Ada vai pensar com ela.");
+    expect(shownText(dialog)).not.toContain("pensar com ela");
   });
 
   test("Ver planos goes to the real billing page, minted on the click", async () => {
@@ -224,14 +223,14 @@ describe("the other places a plan is chosen", () => {
     expect(screen().queryByText("Use o plano de IA que você já paga")).toBeNull();
   });
 
-  test("Uso with no plan: the hold's lines in the plans' card, no invitation to connect one", async () => {
+  test("Contas de IA with no plan: the hold's lines in the plans' card, no invitation to connect one", async () => {
     const card = () => screen().getByRole("region", { name: "Contas" });
-    await open("owner", `/org/${ORG_ID}/settings/usage`);
+    await open("owner", `/org/${ORG_ID}/settings/usage?tab=accounts`);
     expect(shownText(card())).toContain(WHY);
     expect(buttonNamed(card(), PAY)).not.toBeNull();
     expect(screen().queryByText("Use o plano de IA que você já paga")).toBeNull();
     cleanup();
-    await open("selfhost", `/org/${ORG_ID}/settings/usage`);
+    await open("selfhost", `/org/${ORG_ID}/settings/usage?tab=accounts`);
     expect(shownText(card())).not.toContain(WHY);
     expect(screen().getByText("Use o plano de IA que você já paga")).toBeTruthy();
   });

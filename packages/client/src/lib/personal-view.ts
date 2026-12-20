@@ -10,12 +10,13 @@ import { isPersonal } from "./workspace-mode";
 type Org = Pick<OrgSummary, "mode"> | null | undefined;
 
 /**
- * Settings in a personal workspace (ADR 0159 §3), in this order: Your account, About you, AI and usage, Connectors,
- * Vault, Devices (the web's `devices`, the phone's `computers`). Every other section the person may open is under
- * Advanced. Ids are the settings sections' (`/settings/{id}` on the web).
+ * Settings in a personal workspace (ADR 0159 §3), in this order: Your account, Appearance (its addendum of 2026-12-13),
+ * About you, AI and usage, Connectors, Vault, Devices (the web's `devices`, the phone's `computers`). Every other
+ * section the person may open is under Advanced. Ids are the settings sections' (`/settings/{id}` on the web).
  */
 export const PERSONAL_SETTINGS = [
   "account",
+  "appearance",
   "general",
   "usage",
   "connectors",
@@ -44,6 +45,7 @@ export function personalSettingsHost(id: string, open: ReadonlySet<string>): str
  */
 const PERSONAL_SETTINGS_SHARED = [
   "account",
+  "appearance",
   "general",
   "members",
   "usage",
@@ -117,8 +119,7 @@ export interface ModeSwitchLine {
 
 /**
  * What switching a workspace `to` a mode says (ADR 0159 §4): what comes into sight going to a team's; what changes
- * going to personal, and with `others` other members, that they see it too. What stays is its own line
- * (`personalMode.<to>.stays`).
+ * going to personal, and with `others` other members, that they see it too.
  */
 export function modeSwitchLines(to: WorkspaceMode, others: number): ModeSwitchLine[] {
   if (to === "team")

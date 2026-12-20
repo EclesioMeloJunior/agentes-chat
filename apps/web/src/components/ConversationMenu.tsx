@@ -1,5 +1,5 @@
 import type { Agent, Member } from "@agenteschat/client";
-import { MoreMenu } from "@agenteschat/ui";
+import { Icon, Menu, MoreMenu } from "@agenteschat/ui";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MenuEntries } from "@/components/DesktopMenus";
@@ -49,6 +49,26 @@ export function ConversationMoreMenu({ build }: { build: () => MenuEntry[] }) {
     <MoreMenu label={label} className="channel__icon">
       <Entries build={build} />
     </MoreMenu>
+  );
+}
+
+/**
+ * A channel header's name as the trigger of the same list (`children`: its # and its name), a chevron after it: a
+ * press opens what a ⋯ held, and the right click on the name still does too.
+ */
+export function ConversationNameMenu({ build, children }: { build: () => MenuEntry[]; children: ReactNode }) {
+  return (
+    // Named by its trigger, the conversation's name (Radix labels the menu by it).
+    <Menu
+      trigger={
+        <button type="button" className="channel__name-menu">
+          {children}
+          <Icon name="chevronDown" size={16} className="channel__name-caret" />
+        </button>
+      }
+    >
+      <Entries build={build} />
+    </Menu>
   );
 }
 

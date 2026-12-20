@@ -1,17 +1,28 @@
 import type { AiAccounts, PlanAccountInfo, PlanAccountUsage, PlanUseKind } from "@agenteschat/client";
 import { keys, useApi, useModels, usePlanUsage } from "@agenteschat/client";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatPercent, formatTokensShort, formatUsd, joinNames } from "@agenteschat/client/lib/format";
-import { accountKinds } from "@agenteschat/client/lib/plan-usage";
+import { formatPercent, formatUsd, joinNames } from "@agenteschat/client/lib/format";
+import { accountKinds, apiBudgetShare, budgetLevel } from "@agenteschat/client/lib/plan-usage";
 import { planName } from "@agenteschat/client/lib/plans";
 import { AUTO, apiProviderOf } from "@agenteschat/client/lib/providers";
-import { Button, Card, CardHeader, Dialog, DialogFooter, Icon, Meter, ProviderLogo } from "@agenteschat/ui";
+import {
+  agentGradient,
+  Button,
+  Card,
+  CardHeader,
+  Dialog,
+  DialogFooter,
+  Icon,
+  Meter,
+  ProviderLogo,
+} from "@agenteschat/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
 import { useOrg } from "@/components/org-context";
+import { colorOf } from "@/components/Sky";
 import { useDirectory } from "@/hooks/useDirectory";
 import { accountName, type accountShares, accountWhose, shareCells } from "@/lib/plan-usage";
 import { useToast } from "@/lib/toast";
@@ -164,20 +175,13 @@ export function HandoffNudge({ account }: { account: PlanAccountUsage }) {
   );
 }
 
-/** "US$ 0,32 de US$ 50,00 (padrão do workspace)": the closing "(…)" wraps as one piece, not split across lines. */
-function noteWhole(text: string) {
-  const m = /^(.*\S)\s+(\(.+\))$/.exec(text);
-  if (!m) return text;
-  return (
-    <>
-      {m[1]} <span className="plan-api__note">{m[2]}</span>
-    </>
-  );
-}
-
-/** The API per agent this month: each one's share of its budget, and the money where the server sent it. */
+/**
+ * The API per agent this month: each one's share of its budget, the bar in the agent's colour beside its face, and the
+ * money where the server sent it. The rows share one grid's columns, so every bar starts and ends on one edge.
+ */
 export function ApiCard() {
   const { t, i18n } = useTranslation();
+  const locale = i18n.language;
   const { org } = useOrg();
   const data = usePlanUsage(org.id).data;
   const dir = useDirectory(org.id);
@@ -185,12 +189,20 @@ export function ApiCard() {
   if (!data || data.api.length === 0) return null;
   return (
     <Card aria-labelledby="sec-usage-api">
-      <CardHeader id="sec-usage-api" icon="key" mark={provider} title={t("usageViews.api.title")} />
-      <div className="plan-api">
+      <CardHeader
+        id="sec-usage-api"
+        icon="key"
+        mark={provider}
+        title={t("usageViews.api.title")}
+        hint={{ name: t("common.about", { label: t("usageViews.api.title") }), text: t("usageViews.api.hint") }}
+      />
+      <div className="plan-api" data-money={data.money || undefined}>
         {data.api.map((a) => {
-          const name = dir.agentById.get(a.agentId)?.name ?? a.name;
-          // The server's percent has one decimal, so a tiny spend comes as 0: the money, when sent, is exact.
-          const percent = a.costUsd !== undefined && a.budgetUsd ? (a.costUsd / a.budgetUsd) * 100 : a.budgetPercent;
+          const agent = dir.anyAgent(a.agentId);
+          const name = agent?.name ?? a.name;
+          const percent = apiBudgetShare(a);
+          const [light, deep] = agentGradient(colorOf(agent));
+          const shown = Math.min(100, percent);
           return (
             <Link
               key={a.agentId}
@@ -200,26 +212,21 @@ export function ApiCard() {
               search={{ tab: "usage" }}
             >
               <AgentAvatar agentId={a.agentId} size="sm" name={name} />
-              <span className="plan-api__name">
-                <b>{name}</b>
-                <small>{t("usageViews.tokens", { tokens: formatTokensShort(t, i18n.language, a.tokens) })}</small>
-              </span>
+              <b className="plan-api__name">{name}</b>
               <span className="plan-api__meter">
-                <Meter value={Math.min(100, percent)} max={100} label={t("settings.usageAgentMeter", { name })} />
+                <Meter value={shown} max={100} label={t("settings.usageAgentMeter", { name })} fill={{ light, deep }} />
               </span>
-              <span className="plan-api__value">
-                {t("usageViews.budgetShare", { percent: formatPercent(i18n.language, percent) })}
-                {a.costUsd !== undefined && a.budgetUsd !== undefined && (
-                  <small>
-                    {noteWhole(
-                      t(a.budgetIsDefault ? "settings.usageAgentLineDefault" : "settings.usageAgentLine", {
-                        spent: formatUsd(i18n.language, a.costUsd),
-                        budget: formatUsd(i18n.language, a.budgetUsd),
-                      }),
-                    )}
-                  </small>
-                )}
-              </span>
+              <b className="plan-api__pct" data-level={budgetLevel(percent) ?? undefined}>
+                {formatPercent(locale, percent)}
+              </b>
+              {a.costUsd !== undefined && a.budgetUsd !== undefined && (
+                <span className="plan-api__value">
+                  {t("settings.usageAgentLine", {
+                    spent: formatUsd(locale, a.costUsd),
+                    budget: formatUsd(locale, a.budgetUsd),
+                  })}
+                </span>
+              )}
             </Link>
           );
         })}
@@ -274,8 +281,9 @@ export function RemoveGrokLogins({ logins }: { logins: AiAccounts["accounts"] })
             <Button disabled={busy} onClick={() => setOpen(false)}>
               {t("common.cancel")}
             </Button>
+            {/* The title says what and how many: the button says the act alone. */}
             <Button variant="danger" loading={busy} disabled={busy} onClick={() => void remove()}>
-              {t("aiAccounts.page.removeAllGrok")}
+              {t("aiAccounts.page.removeCopies")}
             </Button>
           </DialogFooter>
         </Dialog>

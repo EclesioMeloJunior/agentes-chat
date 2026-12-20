@@ -235,7 +235,7 @@ describe("loopback cookies", () => {
       "__Secure-better-auth.session_token=a.b; Max-Age=604800; Path=/; HttpOnly; Secure; SameSite=Lax",
       "__Secure-better-auth.session_token_multi-abc=a.b; Path=/; HttpOnly; Secure; SameSite=Lax",
       "better-auth.dont_remember=; Path=/; Max-Age=0",
-      "page-x=1; Path=/api/app/surface-page; HttpOnly; Secure; SameSite=Strict",
+      "other-x=1; Path=/api/app/files; HttpOnly; Secure; SameSite=Strict",
     ])
       headers.append("set-cookie", line);
     const res = cookies.response(new Response("ok", { status: 200, headers }));
@@ -243,7 +243,7 @@ describe("loopback cookies", () => {
       "agentes-4310.session_token=a.b; Max-Age=604800; Path=/; HttpOnly; SameSite=Lax",
       "agentes-4310.session_token_multi-abc=a.b; Path=/; HttpOnly; SameSite=Lax",
       "agentes-4310.dont_remember=; Path=/; Max-Age=0",
-      "page-x=1; Path=/api/app/surface-page; HttpOnly; SameSite=Strict",
+      "other-x=1; Path=/api/app/files; HttpOnly; SameSite=Strict",
     ]);
   });
 

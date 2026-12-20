@@ -34,3 +34,13 @@ export function useMemoryOriginText() {
     }
   };
 }
+
+/**
+ * A memory's line in a list: where it came from, only when a person said or wrote it (a learned memory is the usual
+ * case; its own page says where it was learned).
+ */
+export function useMemoryRowOrigin() {
+  const text = useMemoryOriginText();
+  const meId = useMeId();
+  return (m: Memory) => (memoryOrigin(m, meId).kind === "learned" ? undefined : text(m));
+}

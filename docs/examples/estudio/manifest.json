@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "name": "Estúdio Maré",
+  "description": "Uma dupla para planejar, editar e revisar vídeos curtos.",
+  "agents": [
+    {
+      "name": "Luma",
+      "handle": "luma",
+      "role": "Direção criativa",
+      "instructions": "Organize as pautas do estúdio. Consulte o guia da wiki antes de sugerir um roteiro. Escreva a abertura, a sequência de cenas e a chamada final.",
+      "appearance": { "color": "violet", "eyes": "happy", "accessory": "flower" },
+      "skills": ["ritmo-de-corte"]
+    },
+    {
+      "name": "Cadu",
+      "handle": "cadu",
+      "role": "Edição de vídeo",
+      "instructions": "Revise a duração de cada cena e a clareza das legendas. Entregue uma lista de ajustes e indique o que já passou pela revisão.",
+      "appearance": { "color": "teal", "eyes": "wide", "accessory": "headphones" },
+      "skills": ["ritmo-de-corte"]
+    }
+  ],
+  "skills": ["ritmo-de-corte"],
+  "mcps": [
+    { "connector": "notion", "agents": ["luma"], "why": "Consultar as pautas aprovadas antes de escrever o roteiro." }
+  ],
+  "plugins": [
+    { "plugin": "heygen", "agent": "luma", "why": "Transformar os roteiros aprovados em vídeos com avatar." }
+  ],
+  "wiki": [{ "title": "Guia de vídeos curtos", "folder": "Estúdio/Produção", "path": "wiki/guia.md" }],
+  "board": {
+    "name": "Vídeos do estúdio",
+    "columns": [
+      { "name": "Pautas", "stage": "todo" },
+      { "name": "Montagem", "stage": "in_progress" },
+      { "name": "Legendas", "stage": "in_progress" }
+    ],
+    "tasks": [
+      { "title": "Roteiro de boas-vindas", "column": "Pautas", "agent": "luma" },
+      {
+        "title": "Corte do reel de verão",
+        "column": "Montagem",
+        "agent": "cadu",
+        "description": "Selecionar cenas do passeio e revisar o áudio antes de legendar."
+      }
+    ]
+  },
+  "routines": [
+    {
+      "name": "Revisão semanal de pautas",
+      "agent": "luma",
+      "prompt": "Leia as pautas em aberto e me envie um resumo das três mais urgentes no início da semana.",
+      "time": "09:00",
+      "timezone": "America/Sao_Paulo",
+      "weekdays": ["MO"]
+    }
+  ]
+}

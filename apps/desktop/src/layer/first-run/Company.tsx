@@ -90,7 +90,7 @@ export function Connect({
           value={address}
           placeholder={t("desktop.connect.placeholder")}
           aria-label={t("desktop.connect.label")}
-          aria-describedby="connect-address-hint"
+          aria-describedby={use.problem ? "connect-address-hint" : undefined}
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
@@ -100,13 +100,8 @@ export function Connect({
             use.setProblem(null);
           }}
         />
-        {use.problem ? (
-          <ProblemLine problem={use.problem.problem} host={use.problem.host} id="connect-address-hint" />
-        ) : (
-          <span className="dk-first__hint" id="connect-address-hint">
-            {t("desktop.connect.addressHint")}
-          </span>
-        )}
+        {/* The placeholder shows what an address looks like: a line under the field only when it's wrong. */}
+        {use.problem && <ProblemLine problem={use.problem.problem} host={use.problem.host} id="connect-address-hint" />}
       </form>
       {found.length > 0 && (
         <section className="dk-first__found" aria-label={t("desktop.connect.found")}>
@@ -114,9 +109,13 @@ export function Connect({
           <div className="dk-first__caption">
             <h2 className="dk-first__label">{t("desktop.connect.found")}</h2>
             {!looking && (
-              <Button size="sm" onClick={again}>
-                {t("desktop.connect.lookAgain")}
-              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="refresh"
+                aria-label={t("desktop.connect.lookAgain")}
+                onClick={again}
+              />
             )}
           </div>
           <div className="dk-first__rows">
@@ -207,7 +206,7 @@ export function Connect({
  * Installing for the team on a server (ADR 0060 §1): the one-command install in two steps, run on the computer that
  * stays on, whose last line is the link that opens it here; and the same as words to send to whoever installs it.
  */
-export function Install({ onBack, onConnect }: { onBack: () => void; onConnect: () => void }) {
+export function Install({ onBack }: { onBack: () => void }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -226,7 +225,6 @@ export function Install({ onBack, onConnect }: { onBack: () => void; onConnect: 
       place="box"
       step={t("desktop.first.companyFlow")}
       title={t("desktop.install.title")}
-      lead={t("desktop.install.lead")}
       onBack={onBack}
     >
       <ol className="dk-first__numbered">
@@ -236,12 +234,6 @@ export function Install({ onBack, onConnect }: { onBack: () => void; onConnect: 
         </li>
         <li>
           <b>{t("desktop.install.step2")}</b>
-          <small>
-            {t("desktop.install.noLink")}{" "}
-            <button type="button" className="ac-link dk-link" onClick={onConnect}>
-              {t("desktop.place.haveOneLink")}
-            </button>
-          </small>
         </li>
       </ol>
       {/* The question carries its answer: the instructions to send to whoever installs it. */}
@@ -277,12 +269,8 @@ export function LinkSheet({
   const { t } = useTranslation();
   const server = view.kind === "notALink" ? null : view.server;
   const mine = server !== null && (own.all.includes(server) || serverKind(server) === "here");
-  const kind = server ? serverKind(server) : null;
   const name = server ? (mine ? t("desktop.link.thisServer") : serverName(server)) : "";
   const cancel = <Button onClick={onCancel}>{t("desktop.common.cancel")}</Button>;
-  // What a server on a Tailscale network means, after what the sheet asks or says.
-  const tailnetHelp =
-    kind === "tailnet" && !mine ? <p className="dk-first__hint">{t("desktop.link.tailnetHelp")}</p> : null;
   let title: ReactNode = <span className="dk-linksheet__host">{name}</span>;
   let lead: ReactNode;
   let body: ReactNode;
@@ -343,12 +331,7 @@ export function LinkSheet({
   return (
     <div className="dk-linksheet" data-step="link">
       <Sheet screen="link" art={art} title={title} lead={lead} acts={acts}>
-        {(body || tailnetHelp) && (
-          <div className="dk-linksheet__body">
-            {body}
-            {tailnetHelp}
-          </div>
-        )}
+        {body && <div className="dk-linksheet__body">{body}</div>}
       </Sheet>
     </div>
   );

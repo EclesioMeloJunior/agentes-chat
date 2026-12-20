@@ -55,6 +55,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { EmptyState, GroupedFooter, GroupedHeader, GroupedList, GroupedRow, type IconName, RoleMark } from "@/ui";
+import { ROW_TILE } from "@/ui/IconTile";
 import { router } from "@/ui/navigation";
 import { openAgentAi } from "../../ai/AgentAiScreen";
 import { PlanReplies } from "../../ai/parts";
@@ -64,7 +65,7 @@ import { openTemplatesAfterAbout } from "../../right-hand/FirstRun";
 import { RowBones } from "../../roles/parts";
 import { useFailed } from "../../routines/hooks";
 import { resourceName, useConnectedById, useSetLevels } from "../../settings/hooks";
-import { SettingsPage } from "../../settings/parts";
+import { Gap, SettingsPage } from "../../settings/parts";
 import { useDirectory, useMeId, useOwnsAgent } from "../../shared/hooks";
 import { ownerRoleOf } from "../../shared/owner";
 import { pickOne } from "../../shared/PickerSheet";
@@ -187,6 +188,7 @@ function AboutYouStep({ typed }: { typed: string | null }) {
             key={area}
             label={t(`teamPlan.lifeArea.${area}`)}
             checked={picked.has(area)}
+            many
             onPress={() => toggle(area)}
           />
         ))}
@@ -221,7 +223,7 @@ function AboutYouStep({ typed }: { typed: string | null }) {
 
 /**
  * The first run's row 4, as the web's dialog: the apps the team just made would use, plug-and-play ones only, each
- * opening the same connect sheet as Apps (whose last step says which agents use it), and the whole list under them.
+ * connecting as Apps does (straight to its sign-in page, its notice saying who uses it), and the whole list under them.
  */
 function FirstRunAppsStep() {
   const { t } = useTranslation();
@@ -237,14 +239,14 @@ function FirstRunAppsStep() {
   );
   return (
     <SettingsPage title={t(modeKey(org, "agentSetup.firstRun.apps.title"))}>
-      <GroupedFooter>{t(modeKey(org, "agentSetup.firstRun.apps.desc"))}</GroupedFooter>
+      <Gap />
       {catalog.isPending || connections.isPending ? <Bones /> : null}
       {list.length > 0 ? (
         <GroupedList>
           {list.map(({ def, suggested }) => (
             <GroupedRow
               key={def.id}
-              leading={<ConnectorIcon def={def} label={connectorName(t, def)} size={30} />}
+              leading={<ConnectorIcon def={def} label={connectorName(t, def)} size={ROW_TILE} />}
               label={connectorName(t, def)}
               {...(suggested ? { sub: t("agentSetup.suggested") } : {})}
               value={t("agentSetup.firstRun.apps.connect")}
@@ -257,12 +259,14 @@ function FirstRunAppsStep() {
           ))}
         </GroupedList>
       ) : null}
+      {/* Its own group, apart from the apps above: never a card touching theirs. */}
+      {list.length > 0 ? <Gap /> : null}
       <GroupedList>
         <GroupedRow
           icon="plus"
           label={t("agentSetup.firstRun.apps.all")}
           chevron
-          onPress={() => router.push("/connectors")}
+          onPress={() => router.push("/connectors/store")}
         />
       </GroupedList>
     </SettingsPage>
@@ -341,7 +345,8 @@ function AppsStep({ agent }: { agent: Agent }) {
         disabled: !access.isSuccess,
       }}
     >
-      <GroupedFooter>{t("agentSetup.apps.desc")}</GroupedFooter>
+      {/* No lead sentence: a row that asks first says so on its level ("Read and write · asks for approval"). */}
+      <Gap />
       {access.isPending ? <Bones /> : null}
       {access.isSuccess && ordered.length === 0 ? (
         <GroupedFooter>{t(modeKey(org, "agentSetup.apps.empty"), { org: org?.name ?? "" })}</GroupedFooter>
@@ -353,16 +358,16 @@ function AppsStep({ agent }: { agent: Agent }) {
             const item = r.connectionId ? items.get(r.connectionId) : undefined;
             const l = level(r);
             const asks = asksAt(r, l).length > 0;
-            const sub = [suggestionOf(r) ? t("agentSetup.suggested") : null, asks ? t("access.asksLegend") : null]
-              .filter(Boolean)
-              .join(" · ");
             return (
               <GroupedRow
                 key={r.id}
-                leading={<ConnectorIcon def={item?.def ?? null} image={item?.image} label={name} size={30} />}
+                leading={<ConnectorIcon def={item?.def ?? null} image={item?.image} label={name} size={ROW_TILE} />}
                 label={name}
-                {...(sub ? { sub } : {})}
+                {...(suggestionOf(r) ? { sub: t("agentSetup.suggested") } : {})}
+                // That it asks first, on the level's own line ("Read and write · asks for approval"), never a line
+                // of its own under it.
                 value={t(`access.level.${l}`)}
+                {...(asks ? { valueNote: t("access.asksLegend") } : {})}
                 menu
                 onPress={() =>
                   void pickOne({
@@ -383,12 +388,13 @@ function AppsStep({ agent }: { agent: Agent }) {
           })}
         </GroupedList>
       ) : null}
+      {ordered.length > 0 ? <Gap /> : null}
       <GroupedList>
         <GroupedRow
           icon="plus"
           label={t("agentSetup.apps.connectOther")}
           chevron
-          onPress={() => router.push("/connectors")}
+          onPress={() => router.push("/connectors/store")}
         />
       </GroupedList>
     </SettingsPage>
@@ -444,6 +450,7 @@ function WhereStep({ agent }: { agent: Agent }) {
       action={{ label: ok, onPress: () => void save(), disabled: !ready }}
     >
       <GroupedFooter>{t("agentSetup.where.desc")}</GroupedFooter>
+      <Gap />
       {!ready ? <Bones /> : null}
       {ready && order.length === 0 ? <GroupedFooter>{t("newAgent.noChannels")}</GroupedFooter> : null}
       {ready && order.length > 0 ? (
@@ -457,6 +464,7 @@ function WhereStep({ agent }: { agent: Agent }) {
                 label={ch.name}
                 {...(sub ? { sub } : {})}
                 checked={picked.has(ch.id)}
+                many
                 onPress={() => toggle(ch.id)}
               />
             );
@@ -560,8 +568,8 @@ function WhoStep({ agent }: { agent: Agent }) {
           <GroupedRow
             key={mode}
             label={modeLabel(mode)}
-            sub={modeText(mode)}
-            subLines={2}
+            // Only "only the owner" says something its name doesn't (how its messages arrive).
+            {...(mode === "owner" ? { sub: modeText(mode), subLines: 0 } : {})}
             checked={audience.mode === mode}
             onPress={() => {
               tapHaptic();
@@ -585,6 +593,7 @@ function WhoStep({ agent }: { agent: Agent }) {
                 leading={<RoleMark color={r.color} icon={r.icon} size={30} />}
                 label={r.name}
                 checked={pickedRoles.has(r.id)}
+                many
                 onPress={() => flip("roleIds", r.id)}
               />
             ))}
@@ -594,6 +603,7 @@ function WhoStep({ agent }: { agent: Agent }) {
                 icon="person"
                 label={m.name}
                 checked={pickedPeople.has(m.userId)}
+                many
                 onPress={() => flip("userIds", m.userId)}
               />
             ))}

@@ -3,8 +3,16 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Artifact, Issue, IssueColumn } from "@agenteschat/client";
 import { githubLinkLabel, isGithubLink } from "@agenteschat/client/lib/github-link";
-import { conversationLine } from "@agenteschat/client/lib/issues";
-import { cardPreview, cardShape, driveSections, gridRows, kindKey, matchesType } from "../../src/features/drive/logic";
+import { conversationLine, withoutOwnNumber } from "@agenteschat/client/lib/issues";
+import {
+  cardPreview,
+  cardShape,
+  driveColumns,
+  driveSections,
+  gridRows,
+  kindKey,
+  matchesType,
+} from "../../src/features/drive/logic";
 import {
   columnChoices,
   columnOfIssue,
@@ -341,6 +349,18 @@ describe("issue row details", () => {
     expect(workLines(pt, [check("npm publish", 1, "waiting")], true).map((l) => l.text)).toEqual([
       "Rodando: npm publish",
     ]);
+    // On #129 the card drops the task's own number, as the web's does; another task's number stays.
+    const on = (n: number) =>
+      workLines(
+        en,
+        steps.map((s) => withoutOwnNumber(s, n)),
+        false,
+      ).at(-1)?.text;
+    expect(on(129)).toBe("Updated a task");
+    expect(on(130)).toBe("Updated a task · #129");
+    expect(await read("issues/IssueScreen.tsx")).toContain(
+      "shownSteps(w.steps).map((s) => withoutOwnNumber(s, i.number))",
+    );
   });
 
   test("late only while open", () => {
@@ -443,6 +463,36 @@ describe("drive", () => {
     ]);
     expect(s[2]?.label).toEqual({ kind: "month", year: 2026, month: 8 });
     expect(gridRows([1, 2, 3])).toEqual([[1, 2], [3]]);
+  });
+
+  test("a larger file name gets the whole row on a phone but the same order in a wide pane", () => {
+    expect(driveColumns(328, 1)).toBe(2);
+    expect(driveColumns(328, 1.3)).toBe(2);
+    expect(driveColumns(328, 2)).toBe(1);
+    expect(driveColumns(370, 3)).toBe(1);
+    expect(driveColumns(640, 2)).toBe(2);
+    expect(gridRows([1, 2, 3], driveColumns(328, 2))).toEqual([[1], [2], [3]]);
+  });
+
+  test("previews: a video is its still over its type's tile; a video the phone doesn't play, a file", () => {
+    const file = { kind: "file" as const, size: 1, sha256: "" };
+    expect(cardPreview("x", { ...file, name: "demo.mp4", contentType: "video/mp4" })).toEqual({
+      kind: "video",
+      ext: "MP4",
+    });
+    expect(cardPreview("x", { ...file, name: "tela.mov", contentType: "video/quicktime" })).toEqual({
+      kind: "video",
+      ext: "MOV",
+    });
+    // Its name says nothing: the title's does.
+    expect(cardPreview("Gravação.webm", { ...file, name: "gravacao", contentType: "video/webm" })).toEqual({
+      kind: "video",
+      ext: "WEBM",
+    });
+    expect(cardPreview("x", { ...file, name: "antigo.avi", contentType: "video/x-msvideo" })).toEqual({
+      kind: "file",
+      ext: "AVI",
+    });
   });
 
   test("previews: document, table, diff, file", () => {
@@ -553,11 +603,13 @@ describe("a task's number and title on one row; its conversation on the card", (
     for (const gone of ["StateLine", "CriteriaTrack", "BoardWork", "CardConversation"])
       expect(parts).not.toContain(gone);
     const facts = parts.slice(parts.indexOf("function CardFacts("), parts.indexOf("export const BoardCard"));
-    // The number first, the label the only pill (+N after it in words), the date in words with its mark, GitHub's
-    // mark with the PR and with the linked item, the mentions beside the conversation's count.
+    // The number first, the label the only pill (the others on the task's screen), the date in words with its mark,
+    // GitHub's mark with the PR and with the linked item, the mentions beside the conversation's count; what is no
+    // news (a low priority, a checklist not started, a conversation read) left out as the web's board card does.
     expect(facts.indexOf("#{i.number}")).toBeLessThan(facts.indexOf("<Chip label={label} />"));
     expect(facts.match(/<Chip\b/g)).toHaveLength(1);
-    expect(facts).toContain("+{labels.length}");
+    expect(facts).not.toContain("+{labels.length}");
+    expect(facts).toContain("cardKeeps(i, unread, mentions)");
     expect(facts).toMatch(
       /<Icon name="clock" size=\{12\}[^>]*\/>\s*<Text[^>]*>\s*\{t\("mobile\.issues\.until", \{ date: due\.text \}\)\}/,
     );
@@ -635,9 +687,9 @@ describe("a task's number and title on one row; its conversation on the card", (
     expect(column).not.toContain("ScrollView");
     expect(column).not.toContain("RefreshControl");
     // A search or a project with nothing says so, with the way to clear it; a failed load offers to try again.
-    expect(list).toContain('label={t("filters.clearSearch")} onPress={() => setQ("")}');
-    expect(list).toContain('label={t("filters.clearAll")} onPress={onAllProjects}');
-    expect(screen).toContain("<LoadFailed onRetry={() => void issues.refetch()} />");
+    expect(list.replace(/\s+/g, " ")).toContain('label={t("filters.clearSearch")} onPress={() => setQ("")}');
+    expect(list.replace(/\s+/g, " ")).toContain('label={t("filters.clearAll")} onPress={onAllProjects}');
+    expect(screen).toContain('<LoadFailed onRetry={() => void issues.refetch()} size="panel" />');
     // A project just picked loads under the views: the control stays where it is.
     expect(screen.indexOf("{issues.isLoading ? (")).toBeGreaterThan(screen.indexOf("<Segmented"));
   });
@@ -733,7 +785,7 @@ describe("a task's GitHub link", () => {
     expect(source("parts.tsx")).toMatch(/who: \{ flexDirection: "row", flexWrap: "wrap",/);
     // A state longer than the card (a stopped run's reason) wraps inside it, never past the card's clipped edge.
     expect(source("parts.tsx")).toContain('state: { flexShrink: 1, maxWidth: "100%" }');
-    expect(source("parts.tsx")).toContain("style={[styles.bold, styles.shrink,");
+    expect(source("parts.tsx")).toMatch(/style=\{\[\s*!rest && styles\.bold,\s*styles\.shrink,/);
     // A repository's link wider than the card wraps its words inside it, GitHub's mark on the first line's middle.
     expect(source("parts.tsx")).toContain('wraps: { maxWidth: "100%", alignItems: "flex-start" }');
     expect(source("parts.tsx")).toMatch(

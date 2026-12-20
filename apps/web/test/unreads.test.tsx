@@ -108,9 +108,25 @@ describe("the page", () => {
     await settle(4);
     expect(s.calls.some((c) => c.method === "dms.markRead" && c.args[1] === `dm-${ADA_ID}`)).toBe(true);
     expect(names()).toEqual(["#eng"]);
+    // One left: its own card's Marcar como lida says it, no second button over the list.
+    expect(screen().queryByRole("button", { name: "Marcar tudo como lido" })).toBeNull();
+    const eng = screen().getByRole("article", { name: "#eng" });
+    await act(async () => fireEvent.click(within(eng).getByRole("button", { name: "Marcar como lida" })));
+    await settle(4);
+    expect(s.calls.some((c) => c.method === "dms.markRead" && c.args[1] === ENG_ID)).toBe(true);
+    expect(screen().getByText("Tudo em dia")).toBeTruthy();
+    // All clear, as the inbox's calm screen: the agent stands over the words.
+    expect(document.querySelector(".ac-empty--page .ac-empty__agent")).not.toBeNull();
+  });
+
+  test("Marcar tudo como lido, over two conversations or more, reads them all", async () => {
+    const state = withUnreadEng();
+    seedDm(state, { type: "agent", id: ADA_ID }, { ago: 300, unread: 1, body: "Terminei o relatório" });
+    const { state: s } = await go(state, "unreads");
     await act(async () => fireEvent.click(screen().getByRole("button", { name: "Marcar tudo como lido" })));
     await settle(4);
     expect(s.calls.some((c) => c.method === "dms.markRead" && c.args[1] === ENG_ID)).toBe(true);
+    expect(s.calls.some((c) => c.method === "dms.markRead" && c.args[1] === `dm-${ADA_ID}`)).toBe(true);
     expect(screen().getByText("Tudo em dia")).toBeTruthy();
   });
 

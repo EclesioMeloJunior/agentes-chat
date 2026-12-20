@@ -69,6 +69,9 @@ const gapEnds = async () => {
 };
 
 const column = (channel: string) => screen().queryByRole("complementary", { name: `Membros de #${channel}` });
+/** The count on the column's Membros section. */
+const memberCount = (channel: string) =>
+  column(channel)?.querySelector(".members-side__sec .side-sec__count")?.textContent;
 const memberNames = (channel: string) =>
   [...(column(channel)?.querySelectorAll(".members-side__label") ?? [])].map((l) => l.textContent);
 const rows = () => [...document.querySelectorAll<HTMLAnchorElement>("a.sidebar__item")];
@@ -89,7 +92,7 @@ describe("Lodi made agents and channels while the app was open", () => {
     await act(async () => fireEvent.click(link as HTMLAnchorElement));
     await settle(8);
     expect(memberNames("vendas")).toContain("Iara");
-    expect(screen().getByRole("button", { name: "Membros do canal (2)" })).toBeTruthy();
+    expect(memberCount("vendas")).toBe("2");
   });
 
   test("the sidebar hears of the channel from Lodi's receipt while the agent list stays old", async () => {
@@ -127,7 +130,7 @@ describe("Lodi made agents and channels while the app was open", () => {
     app.state.channelMembers[ENG_ID]?.push({ type: "agent", id: "a-iara" });
     await app.orgEvent("channels.changed");
     expect(memberNames("eng")).toContain("Iara");
-    expect(screen().getByRole("button", { name: "Membros do canal (5)" })).toBeTruthy();
+    expect(memberCount("eng")).toBe("5");
   });
 });
 
@@ -147,14 +150,14 @@ describe("what changes elsewhere shows everywhere, without a reload", () => {
     expect(screen().getAllByRole("option")[0]?.textContent).toContain("Ada Lima");
   });
 
-  test("an archived agent leaves the column, the header's count and Agentes", async () => {
+  test("an archived agent leaves the column, its count and Agentes", async () => {
     const app = await open();
     app.state.agents = app.state.agents.filter((a) => a.id !== ADA_ID);
     app.state.channelMembers[ENG_ID] = (app.state.channelMembers[ENG_ID] ?? []).filter((m) => m.id !== ADA_ID);
     await app.orgEvent("agents.changed");
     await app.orgEvent("channels.changed");
     expect(memberNames("eng")).not.toContain("Ada");
-    expect(screen().getByRole("button", { name: "Membros do canal (3)" })).toBeTruthy();
+    expect(memberCount("eng")).toBe("3");
     expect(sidebarText()).not.toContain("Ada");
   });
 
@@ -171,7 +174,7 @@ describe("what changes elsewhere shows everywhere, without a reload", () => {
 
   test("the phone-width members sheet, open when an agent joins", async () => {
     const app = await open(seedState(), `/org/${ORG_ID}/c/${ENG_ID}`, COMPACT_QUERY);
-    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Membros do canal (4)" })));
+    await act(async () => fireEvent.click(screen().getByRole("button", { name: "Detalhes" })));
     await settle(2);
     const base = app.state.agents[0] as (typeof app.state.agents)[number];
     app.state.agents.push({ ...base, id: "a-iara", name: "Iara", handle: "iara" });

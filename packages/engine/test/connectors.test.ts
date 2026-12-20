@@ -880,7 +880,8 @@ describe("listing a server's tools", () => {
     });
     const restarted = createConnectorToolSource({ ...depsOf(f), connect });
     const started = performance.now();
-    expect((await restarted.tools(ctxOf(f))).map((t) => t.name)).toEqual(listed);
+    // Pins keep no listing order: the pinned version comes sorted by name.
+    expect((await restarted.tools(ctxOf(f))).map((t) => t.name)).toEqual([...listed].sort());
     expect(performance.now() - started).toBeLessThan(1500);
     release();
     await Bun.sleep(20);

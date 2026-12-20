@@ -1,6 +1,6 @@
+import { CURSOR_CELLS, type CursorCell, cursorCells } from "@agenteschat/client/lib/pixel-cursor";
 import { memo } from "react";
 import Svg, { Rect } from "react-native-svg";
-import { CURSOR_CELLS, type CursorCell, cursorCells } from "./pixel-cursor";
 
 /** Fixed, whatever the app's theme: it draws over the agent's desktop, never over the app. */
 const COLORS: Record<CursorCell["tone"], string> = { rim: "#ffffff", body: "#3f4bd0", light: "#8f9bff" };

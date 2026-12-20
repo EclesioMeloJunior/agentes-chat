@@ -7,7 +7,7 @@ import {
   parseDriveDrag,
 } from "@agenteschat/client/lib/drive";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { relativeTime } from "@agenteschat/client/lib/format";
+import { keepWhole, newName, relativeTime } from "@agenteschat/client/lib/format";
 import {
   Button,
   Checkbox,
@@ -108,17 +108,16 @@ function NameDialog({
   useEffect(() => {
     if (open) setName(initial);
   }, [open, initial]);
-  const empty = !name.trim();
+  const next = newName(name, initial);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()} title={title} closeLabel={t("common.close")} size="sm">
       <form
         style={{ display: "contents" }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (empty || busy) return;
-          if (name.trim() === initial.trim()) return onClose();
+          if (!next || busy) return;
           setBusy(true);
-          void onSubmit(name.trim()).finally(() => setBusy(false));
+          void onSubmit(next).finally(() => setBusy(false));
         }}
       >
         <Locked when={busy}>
@@ -139,7 +138,7 @@ function NameDialog({
           <Button onClick={onClose} disabled={busy}>
             {t("common.cancel")}
           </Button>
-          <Button type="submit" variant="primary" disabled={empty} loading={busy}>
+          <Button type="submit" variant="primary" disabled={!next} loading={busy}>
             {submitLabel}
           </Button>
         </DialogFooter>
@@ -574,8 +573,8 @@ export function FolderRow(props: FolderItemProps) {
           </button>
           <span className="drive-row__sub">
             <span className="drive-row__subtext">
-              {t("drive.folder")}
-              <span className="drive-row__mobile">{` · ${name} · ${when}`}</span>
+              {keepWhole(t("drive.folder"))}
+              <span className="drive-row__mobile">{[name, when].map((fact) => ` · ${keepWhole(fact)}`).join("")}</span>
             </span>
           </span>
         </span>

@@ -1,15 +1,20 @@
 import { retryInSeconds } from "@agenteschat/adapters";
+import { referralsLinkSecret } from "@agenteschat/config";
 import {
   APP_SCOPES,
+  type AppsServices,
   appPrincipal,
   appsUrls,
   authenticateAppBearer,
   authenticateIntegrationApp,
+  CONNECTOR_CLIENT_PATH,
+  connectorClientDocument,
   consumeIntegrationCall,
   createAppsMcpHandler,
   exchangeCode,
   type FetchAppDocument,
   INTEGRATION_RATE,
+  isAgentesCloud,
   isIntegrationBearer,
   mcpRequestHeaders,
   type OauthDeps,
@@ -25,7 +30,16 @@ import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { requestLimitIp } from "../http/client-ip";
-import type { AppDeps } from "./app/context";
+import { actionCardDeps } from "./app/actions";
+import { endpointNet } from "./app/agents";
+import { disconnectConnection } from "./app/connectors";
+import { customDepsOf } from "./app/connectors-custom";
+import { type AppDeps, hookConfig, keyTester, routineConnectorDeps, routineHookDeps } from "./app/context";
+import { integrationDepsOf } from "./app/integration-apps";
+import { mailDepsOf } from "./app/mail";
+import { pluginDepsOf } from "./app/plugins";
+import { skillDepsOf } from "./app/skills";
+import { vaultDepsOf } from "./app/vault";
 
 /**
  * agentes.chat as a remote MCP server for AI apps (ADR 0119): the discovery documents, this server's own OAuth 2.1
@@ -126,6 +140,12 @@ export function registerAppsRoot(app: OpenAPIHono, deps: AppDeps, options: AppsR
     const body = path.includes("protected-resource") ? protectedResource : authorizationServer;
     app.get(path, (c) => c.json(body, 200, cached));
   }
+
+  // Our client ID metadata document as a client of other MCP servers (CIMD, ADR 0297): not our authorization server's.
+  // Its URL is its `client_id`, so it answers here, never through a redirect.
+  const connectorClient = connectorClientDocument(deps.config.PUBLIC_URL);
+  app.use(CONNECTOR_CLIENT_PATH, publicCors);
+  app.get(CONNECTOR_CLIENT_PATH, (c) => c.json(connectorClient, 200, cached));
 
   const challenge = `Bearer resource_metadata="${urls.resourceMetadata}", scope="${APP_SCOPES.join(" ")}"`;
   const serve = mcpHandler(deps, options.version);
@@ -265,12 +285,93 @@ function mcpHandler(deps: AppDeps, version: string) {
       gifs: deps.adapters.gifs,
       context: deps.extras?.context,
       blobs: deps.extras?.artifacts?.blobs,
+      routines: {
+        db: deps.db,
+        pubsub: deps.adapters.pubsub,
+        context: deps.extras?.context,
+        mail: deps.adapters.mail,
+        hooks: hookConfig(deps.config),
+        connectors: routineConnectorDeps(deps),
+      },
+      routineHooks: routineHookDeps(deps),
+      artifacts: deps.extras?.artifacts,
+      hub: deps.extras?.sandbox?.machines?.hub ?? null,
       wakeWorkers: deps.wakeWorkers,
       report: (error, context) => deps.log?.error("mcp tool failed", { ...context, error }),
       onRefused: (error) => deps.log?.warn("mcp request refused", { error }),
+      services: appsServices(deps),
     },
     { version, maxBodyBytes: MCP_MAX_BODY },
   );
+}
+
+/** What the area tools reach beyond the database: what each app route passes the engine, built the same way. */
+function appsServices(deps: AppDeps): AppsServices {
+  const { db, config, adapters, extras } = deps;
+  const pubsub = adapters.pubsub;
+  const keyWrappers = [adapters.keyWrapper];
+  const hub = extras?.sandbox?.machines?.hub ?? null;
+  const needs = <T>(value: T | undefined | null, what: string): T => {
+    if (!value) throw new Error(`${what} is not configured on this server`);
+    return value;
+  };
+  const referrals = referralsLinkSecret(config);
+  const custom = customDepsOf(deps);
+  return {
+    secret: config.AGENTES_SECRET,
+    emailDelivers: adapters.email.delivers === true,
+    hostComputer: Boolean(config.HOST_COMPUTER_TOKEN),
+    routines: {
+      db,
+      pubsub,
+      context: extras?.context,
+      mail: adapters.mail,
+      hooks: hookConfig(config),
+      connectors: routineConnectorDeps(deps),
+    },
+    issueDeletion: { db, pubsub, hub, mail: adapters.mail },
+    search: { db, search: adapters.search, gateway: { embed: extras?.embed ?? (async () => null) } },
+    wiki: {
+      db,
+      pubsub,
+      search: { db, search: adapters.search, gateway: { embed: extras?.embed ?? (async () => null) } },
+    },
+    skills: () => skillDepsOf(deps),
+    artifacts: () => needs(extras?.artifacts, "artifacts"),
+    liveDeps: () => needs(extras?.liveDeps, "live files"),
+    live: () => needs(extras?.live, "live files"),
+    storage: () => needs(extras?.storage, "storage"),
+    hub,
+    vault: vaultDepsOf(deps),
+    databases: { db, keyWrappers, databases: adapters.databases, resolveHost: extras?.resolveHost },
+    proxies: { db, keyWrappers, pubsub, hub: hub ?? undefined, resolveHost: extras?.resolveHost },
+    platformBlobs: adapters.platformBlobs,
+    keyWrapper: adapters.keyWrapper,
+    keyWrappers,
+    keyCheck: async (userId) => {
+      const gateway = await keyTester(deps, userId);
+      return { fetch: extras?.http, net: endpointNet(deps), verify: gateway?.verifyKey, gateway };
+    },
+    billing:
+      config.BILLING_URL && config.BILLING_LINK_SECRET
+        ? { secret: config.BILLING_LINK_SECRET, baseUrl: config.BILLING_URL }
+        : null,
+    referrals: config.REFERRALS_URL && referrals ? { secret: referrals, baseUrl: config.REFERRALS_URL } : null,
+    custom,
+    catalog: {
+      oauthApps: custom.oauthApps ?? {},
+      mail: adapters.mail,
+      composio: custom.composio,
+      cloud: isAgentesCloud(config.PUBLIC_URL),
+    },
+    composioCallsPerMonth: config.COMPOSIO_CALLS_PER_MONTH,
+    disconnect: (userId, orgId, connectionId) => disconnectConnection(deps, custom, userId, orgId, connectionId),
+    mail: mailDepsOf(deps),
+    plugins: pluginDepsOf(deps),
+    integrations: integrationDepsOf(deps),
+    cards: actionCardDeps(deps),
+    sandbox: extras?.sandbox ?? null,
+  };
 }
 
 /** `/api/oauth/*`: authorize, token, register, revoke. Errors are always OAuth JSON, never an HTML 500. */

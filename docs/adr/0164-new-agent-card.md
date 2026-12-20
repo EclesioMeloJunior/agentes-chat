@@ -1,6 +1,6 @@
 # 0164. One card to create an agent
 
-- Status: Accepted (the web app; the phone app keeps its screens for now)
+- Status: Accepted (the web app; the phone app since the addendum of 2026-12-06)
 - Date: 2026-11-10
 - Amends: ADR 0155 §1 (the two steps become one card), ADR 0159 §3 (a personal workspace's "New agent" opens the card
   instead of asking the right hand in one sentence)
@@ -116,7 +116,8 @@ rail's `--sidebar-rail-face`), their framed radius and the gap to their names.
 
 ### 6. What stays
 
-`/agents/new` stays for the import and old links. The phone app keeps its screens until it gets the same card.
+`/agents/new` stays for the import and old links. The phone app keeps its screens until it gets the same card (it
+did: addendum of 2026-12-06).
 
 ### 7. An agent's proposal, reviewed on the same card
 
@@ -148,3 +149,70 @@ created from the review or in one click on the card.
 - The starter tasks and greetings are product words in every language; skills are suggested by matching role names to
   the library, which is a best effort.
 - The phone app follows later, reading the same `setup` fields.
+
+## Addendum of 2026-12-06: the phone app's card
+
+The phone app's four pushed steps (role, who it is, what it does, review) give way to the card, on two screens of the
+stack, as the web's narrow dialog: `/new-agent` lists where it starts (from scratch, then a personal workspace's
+starters or a team's ready-made roles, each row with its chevron) and a row pushes its card (`/new-agent/card`), filled
+in by it. The bar says "Create agent" alone, with no step count. The card is the agent standing in its sky, edge to edge
+behind a clear bar as on its page, over its bubble ("Hi, I'm Clara", the name and what it does typed in place, its @
+from the name, the next free one when that is taken); from scratch with no name yet, three name ideas sit there as tags,
+from what it will do. Under it: the look, the apps it uses at their levels (a level from the app's picker, "None" takes
+an app off the card, "Other app" adds a connected one; connecting new ones is left to its chat's checklist), how it
+works, who thinks, where it works (a team's, or a proposal's) and, for a proposal, its routine and Refuse. Create sends
+the same `setup` as the web (its role, the starter, `hello` and the apps), then the rest one part at a time.
+
+An example from an empty Conversas (`?what=`) and an agent's proposal (`?proposal=`) open the card itself as the
+flow's first screen. The row that brought agents from another app is gone from the list: the import stays in Settings
+› Import and export.
+
+## Addendum of 2026-12-13: three steps, New agent first
+
+The card held every choice at once, which asked too much of someone making their first agent, and its role could not
+be changed there. The dialog now takes three steps, the same at every width, each beside the agent on its stage, and
+the phone's screens follow:
+
+1. **How to start.** "New agent" (from scratch, picked when the dialog opens) leads the list, its first row across the
+   whole width, then "Or start from a template" over a personal workspace's starters or a team's roles. It stands out by
+   its tile and its name, never by its edges: its tile and words start where every face and name below do, and the
+   chosen row's ring is drawn inside its edge. A click or a tap on a row, or Continue, goes on with it, and the row
+   pointed at stands on the stage before it is picked. While nothing is chosen (New agent, nothing typed for it, no row
+   pointed at) the stage holds the workspace's right hand (ADR 0137) instead, saying a tip on making an agent, the next
+   one every 7 seconds: what it does before its name, one agent per job, what a template brings, only the apps it
+   needs, its @ in the chat, everything changeable on its page. The import stays at the footer's start.
+2. **AI and apps.** Beside the agent introducing itself in words (before it has a name, "Hi, I'm your new agent."):
+   who thinks, the apps it uses at their levels, its skills and where it works. On the web, with nothing to think with
+   yet, the step says the agent sleeps until it has an AI and offers Connect an AI there.
+3. **Make it yours.** Its name (its @ under it), its role and what it does in plain fields, and its look. From
+   scratch, what it does comes first, with names that fit it offered under its name. How it works, its instructions,
+   is a fold under them, closed on every card: what it does already says the job (from scratch, with nothing written
+   in the fold, it is what the agent works by), and a template's instructions wait inside it with the helpers that add
+   a line (what to do, what to avoid, whom to ask for help). It opens by itself while its words are too long. On the
+   phone it is a button under the role that brings the field in.
+
+**The stage** is the agent's sky, the column's height: the agent in the middle on its shadow, what it does in its own
+voice in a bubble over it, and its nameplate under it, drawn as a game draws one (pixel corners, the house's cut corner
+a single step), with its name, its role and @, and the marks of its AI and its apps. It says the fields back as they are
+typed, a picture only (hidden from screen readers, every word is in a field). While nothing can think for the agent
+its sky is night, the agent asleep and its AI's place on the plate empty; an AI connected meanwhile brings the dawn. In
+its look's choices each eye and accessory name keeps one line in every language: every tile of a row is as wide as the
+row's longest name. Where two columns don't fit the stage stands over the step's fields, and the first
+step is the list alone.
+
+The dialog is titled "Create agent" on every step, the step under the title ("Step 2 of 3 · AI and apps", the dialog's
+live subtitle). The footer holds Cancel on the first step and Back after it, then Continue, and Create on the last.
+Picks, edits and an app waiting for its provider's way back are kept while the person moves between the steps; back
+from a provider's page (`?newAgent=resume`) the dialog opens on the second step. On a narrow screen the steps are the
+same, one column each: §5's list-then-card and its back arrow go.
+
+**Its role**, the line under its name everywhere, is a field on the card: "Role", "Função" in Portuguese, as on its
+page, since "Cargos" there are people's roles (ADR 0085). It starts as its starting point's, takes up to the API's 200
+characters and stays one line (a line break typed is a space). An agent's proposal keeps its one card beside the
+proposal (§7), with the role field on it, and its list of changes names a new role with the rest.
+
+On the phone the steps are screens of the stack: `/new-agent` (the list, New agent on top with a tile a size up),
+`/new-agent/setup` (its AI and apps under the agent's cover, Continue at the foot) and `/new-agent/card`, each pushed
+over the one before, the system's back going back a step. Where the flow stands is the page's first line, as Connect
+an AI says its own, since the system's bar has no line under its title. An example from an empty Conversas (`?what=`)
+starts at its AI and apps; a proposal (`?proposal=`) opens one card with all of it.

@@ -37,12 +37,15 @@ describe("a voice message's play button", () => {
     const voice = src("features/voice/VoiceMessage.tsx");
     expect(voice).toContain("const PLAY = 36;");
     expect(voice).toContain("hitSlop={(TOUCH - PLAY) / 2}");
-    expect(voice).toContain(
-      '<Icon name={playing ? "pause" : "play"} size={17} filled color={canPlay ? c.bg : c.muted} />',
-    );
+    expect(voice).toContain("color={canPlay ? (own?.fill ?? c.bg) : c.muted}");
     expect(voice).toContain("play: { width: PLAY, height: PLAY, borderRadius: PLAY / 2 },");
-    // The words under the wave start past it.
-    expect(voice).toContain("words: { paddingLeft: PLAY + ROW_GAP, paddingBottom: 2, gap: 2 },");
+    // Its words under the wave, on the card's words' edge, three lines until "Ver mais"; in a bubble, the player 8 from
+    // the bubble's sides.
+    expect(voice).toContain("words: { paddingLeft: SPACE[1] },");
+    expect(voice).toContain("barePlayer: { marginHorizontal: -(BUBBLE_X - SPACE[2]) },");
+    expect(voice).toContain("const WORDS_FOLD = 3;");
+    expect(voice).toContain("numberOfLines={open ? undefined : WORDS_FOLD}");
+    expect(voice).toContain("{words && lines > WORDS_FOLD ? (");
   });
 });
 

@@ -219,7 +219,8 @@ export function createTracker(home: TrackerHome, options: { sessionTimeoutMs?: n
       }
       answered
         .then((answer) => {
-          if (stopped || !answer || typeof answer !== "object") return;
+          // Someone signed out meanwhile (`reset`): the answer is about the visitor before, not the new one.
+          if (stopped || visitorId !== was || !answer || typeof answer !== "object") return;
           const { visitorId: kept, resetSession } = answer as IdentifyAnswer;
           if (typeof kept === "string" && kept !== was && TRACKER_ID.test(kept)) {
             home.setVisitor(kept);

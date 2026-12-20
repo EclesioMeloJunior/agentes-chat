@@ -22,6 +22,8 @@ import {
   haptics,
   motion,
   PressScale,
+  RADIUS,
+  SCREEN_X,
   Segmented,
   Text,
   TOUCH,
@@ -31,13 +33,13 @@ import {
 } from "@/ui";
 import { ChartView } from "../chat/ChartCard";
 import { keepSize, keptHeightAfter, keptSize, PAST_RULE } from "../chat/kept-sizes";
-import { useLayoutKey } from "../chat/look";
+import { useCardWell, useLayoutKey } from "../chat/look";
 import { Table } from "../chat/MessageSpans";
 import { useRowDirectory, useRowMeId } from "../chat/row-data";
 import { useColors, useOrgId, useWhen } from "../shared/hooks";
 import { agentLook } from "../shared/logic";
 import { TextArea } from "../shared/TextArea";
-import { INLINE_HEIGHT } from "./logic";
+import { INLINE_HEIGHT, sendLine } from "./logic";
 
 type Sent = { text: string; at: string };
 /** What this person sent from a block and whether they opened it whole, kept while the app runs. */
@@ -152,7 +154,7 @@ export function SpecBlock({
     <View>
       <View style={capped ? (tall ? styles.cut : styles.unmeasured) : undefined}>
         <View
-          style={styles.body}
+          style={[styles.body, screen ? styles.screenSides : null]}
           onLayout={(e: LayoutChangeEvent) => {
             // Under the cut a clamped text fills its room, so a reading below the cut is the parts' whole height.
             const next = keptHeightAfter(height, Math.ceil(e.nativeEvent.layout.height), capped, INLINE_HEIGHT);
@@ -174,7 +176,7 @@ export function SpecBlock({
       ) : null}
       {view.send ? (
         same ? (
-          <View style={[styles.foot, { borderTopColor: c.line2 }]}>
+          <View style={[styles.foot, screen ? styles.screenSides : null, { borderTopColor: c.line2 }]}>
             <View style={styles.sent}>
               <View style={[styles.mark, { backgroundColor: c.ok }]} />
               <Text variant="footnote" tone="muted">
@@ -183,10 +185,10 @@ export function SpecBlock({
             </View>
           </View>
         ) : (
-          <View style={[styles.foot, { borderTopColor: c.line2 }]}>
+          <View style={[styles.foot, screen ? styles.screenSides : null, { borderTopColor: c.line2 }]}>
             <Text variant="footnote" tone="muted">
               {view.send.ready
-                ? `${t("mobile.blocks.goesTo", { name: agent?.name ?? "" })} ${view.send.text}`
+                ? sendLine(view.send.text, agent?.name, (name) => t("mobile.blocks.goesTo", { name }))
                 : view.send.hint}
             </Text>
             <Button
@@ -216,6 +218,7 @@ function Parts({ parts, values, accent }: { parts: BlockViewPart[]; values: Valu
 
 function Part({ part: p, values, accent }: { part: BlockViewPart; values: Values; accent: AgentColorName }) {
   const c = useColors();
+  const well = useCardWell();
   const set = (raw: unknown) => {
     const name = "name" in p ? p.name : undefined;
     if (typeof name !== "string") return;
@@ -296,7 +299,8 @@ function Part({ part: p, values, accent }: { part: BlockViewPart; values: Values
       return (
         <View style={styles.stats}>
           {p.items.map((s) => (
-            <View key={s.key} style={[styles.stat, { backgroundColor: c.sunken, borderColor: c.line }]}>
+            // A well of its card (the page's color on a message's card), as every part inside a card.
+            <View key={s.key} style={[styles.stat, { backgroundColor: well }]}>
               <Text variant="footnote" tone="muted">
                 {s.label}
               </Text>
@@ -368,8 +372,8 @@ function Part({ part: p, values, accent }: { part: BlockViewPart; values: Values
       );
       const look = [
         styles.card,
-        { backgroundColor: c.raised, borderColor: p.selected ? c.ink : c.line2 },
-        p.selected ? styles.cardOn : null,
+        { backgroundColor: well },
+        p.selected ? [styles.cardOn, { borderColor: c.ink }] : null,
       ];
       if (!p.pick) return <View style={look}>{inner}</View>;
       const pick = p.pick;
@@ -623,7 +627,7 @@ function More({
  * success only on the phone of who drew it.
  */
 function Result({ label, text, change }: { label: string; text: string; change: BlockChange | undefined }) {
-  const c = useColors();
+  const well = useCardWell();
   const meId = useRowMeId();
   const reduced = useReducedMotion();
   const y = useSharedValue(0);
@@ -645,7 +649,7 @@ function Result({ label, text, change }: { label: string; text: string; change: 
   }, [drawnAt]);
   const rolled = useAnimatedStyle(() => ({ transform: [{ translateY: y.value }], opacity: fade.value }));
   return (
-    <View style={[styles.result, { backgroundColor: c.sunken, borderColor: c.line }]}>
+    <View style={[styles.result, { backgroundColor: well }]}>
       <Text variant="footnote" tone="muted">
         {label}
       </Text>
@@ -689,6 +693,8 @@ const styles = StyleSheet.create({
   // "Ver mais" centred under the cut (a button keeps to its own width at the row's start).
   more: { flexDirection: "row", justifyContent: "center", paddingBottom: 8 },
   foot: { gap: 8, padding: 12, borderTopWidth: StyleSheet.hairlineWidth },
+  // On its own screen: the screen's margin, as the "Keep in Drive" bar under it.
+  screenSides: { paddingHorizontal: SCREEN_X },
   sent: { flexDirection: "row", alignItems: "center", gap: 8 },
   mark: { width: 5, height: 5 },
   broken: { gap: 2, padding: 14 },
@@ -717,23 +723,20 @@ const styles = StyleSheet.create({
   },
   switch: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 36 },
   stats: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  // The parts inside a block are its card's wells: 10 round, no line (ADR 0259, addendum of 2026-12-14).
   stat: {
     flexGrow: 1,
     flexBasis: 96,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    borderTopLeftRadius: 4,
-    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 8,
+    borderRadius: RADIUS.md,
   },
   result: {
     alignItems: "center",
-    paddingHorizontal: 14,
-    paddingTop: 10,
+    paddingHorizontal: 12,
+    paddingTop: 8,
     paddingBottom: 12,
-    borderRadius: 14,
-    borderTopLeftRadius: 4,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS.md,
     overflow: "hidden",
   },
   track: { height: 8, borderRadius: 999, overflow: "hidden" },
@@ -741,12 +744,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   rowItem: { flexGrow: 1, flexBasis: 140, gap: 12 },
   card: {
-    gap: 10,
-    paddingHorizontal: 14,
+    gap: 8,
+    paddingHorizontal: 12,
     paddingVertical: 12,
-    borderRadius: 14,
-    borderTopLeftRadius: 4,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: RADIUS.md,
   },
   cardOn: { borderWidth: 1.6 },
   cardHead: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", justifyContent: "space-between", gap: 8 },

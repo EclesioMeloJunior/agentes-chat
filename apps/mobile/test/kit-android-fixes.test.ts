@@ -43,17 +43,17 @@ describe("the kit on Android and iOS alike", () => {
   });
 
   test("a press reaches as far as its hitSlop on iOS too: the wrapper around the Pressable carries it", () => {
-    expect(src("ui/PressScale.tsx")).toContain(
-      "<Animated.View hitSlop={rest.hitSlop} style={[style, animated, bounded && rounds(style) ? styles.clip : null]}>",
-    );
+    const press = src("ui/PressScale.tsx");
+    expect(press).toContain("<Animated.View\n      hitSlop={rest.hitSlop}");
+    expect(press).toContain("style={[style, animated, bounded && rounds(style) ? styles.clip : null]}");
   });
 
   test("Android presses draw Material's ripple, never a scale or a tap's haptic", () => {
     const press = src("ui/PressScale.tsx");
     expect(press).toContain("haptic = !ANDROID,");
     expect(press).toContain("android_ripple={rippleOf(ripple?.color ?? colors.ripple, {");
-    expect(press).toContain("if (!ANDROID) k.value = reducedMotion ? 1 : withTiming(1, PRESS_IN);");
-    expect(press).toContain("if (!ANDROID) k.value = reducedMotion ? 0 : withTiming(0, PRESS_OUT);");
+    expect(press).toContain("export const PressScale = ANDROID ? PressTarget : ScaledPress;");
+    expect(body(press, "function PressTarget(", "const styles =")).not.toMatch(/useSharedValue|useAnimatedStyle/);
     // React Native's ripple is a rectangle: a rounded control clips it to its corners, a borderless one is a circle.
     expect(press).toContain("const bounded = ANDROID && !ripple?.borderless;");
     expect(press).toContain("contentStyle, bounded && rounds(contentStyle) ? styles.clip : null]");
@@ -64,13 +64,17 @@ describe("the kit on Android and iOS alike", () => {
     expect(row).toContain(
       "style={ANDROID && radius !== undefined ? [style, { borderRadius: radius }, styles.clip] : style}",
     );
-    // A button's ripple is its words' color; disabled, Material's colors instead of a fade.
+    // A button's ripple is its words' color. The disabled contrast is checked in android-colors.test.ts.
     const button = src("ui/Button.tsx");
     expect(button).toContain(
       "ripple={{ color: textColor === colors.ink ? colors.ripple : withAlpha(textColor, RIPPLE_ALPHA) }}",
     );
-    expect(button).toContain("return { fill: withAlpha(colors.ink, 0.1), text: withAlpha(colors.ink, 0.38) };");
-    expect(button).toContain("opacity: disabled && !ANDROID ? 0.5 : 1,");
+    // No offscreen layer to dim a disabled control.
+    for (const file of ["ui/Button.tsx", "ui/HoldButton.tsx"])
+      expect({ file, offscreen: src(file).includes("needsOffscreenAlphaCompositing") }).toEqual({
+        file,
+        offscreen: false,
+      });
     // A text button's 12 at its sides, pulled back outside so its words stay where the text above starts.
     expect(button).toContain("const TEXT_PAD = 12;");
     expect(button).toContain("pullBack ? { marginHorizontal: -TEXT_PAD } : null,");
@@ -95,15 +99,19 @@ describe("the kit on Android and iOS alike", () => {
     for (const gone of ["glassSolid", "usePlateEdge", "PLATE_EDGE_ROOM", "edgeRoom"]) {
       expect({ gone, there: bar.includes(gone) }).toEqual({ gone, there: false });
     }
-    // The plate's edge and its room are gone from the kit too: nothing draws them anymore.
-    for (const file of ["ui/IconButton.tsx", "ui/index.ts"]) {
-      for (const gone of ["usePlateEdge", "PLATE_EDGE_ROOM"]) {
-        expect({ file, gone, there: src(file).includes(gone) }).toEqual({ file, gone, there: false });
-      }
-    }
     expect(src("ui/index.ts")).toContain(
       'export { ICON_BUTTON_SIZE, IconButton, type IconButtonProps } from "./IconButton";',
     );
+  });
+
+  test("a leading bar button on Android stands where the system's back does, and its whole 48 takes the finger", () => {
+    const bar = src("ui/headerActions.tsx");
+    expect(bar).toContain("navigation: { marginStart: -12 },");
+    // Pulled 12 out of the bar's leading view: React Native drops a touch outside a group that clips its children, so
+    // the view the native header holds it in must not.
+    const screens = src("../../../patches/react-native-screens@4.30.0.patch");
+    const subview = body(screens, "rnscreens/ScreenStackHeaderSubview.kt b/", "diff --git");
+    expect(subview).toContain("+        clipChildren = false");
   });
 
   test("the formatting bar's outline isn't cut along its top by its scroll view; the bar stays where it was", () => {

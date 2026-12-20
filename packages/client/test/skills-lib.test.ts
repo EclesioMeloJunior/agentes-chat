@@ -10,6 +10,7 @@ import {
   hiddenRepoOf,
   hiddenRepoText,
   searchRepos,
+  skillBodyToRead,
   skillPendingViews,
   skillPickOf,
   skillRefusalText,
@@ -246,5 +247,19 @@ describe("a skill's waiting update (web and phone)", () => {
       "skills.waitingChipEdited",
     );
     expect(skillWaitingChip({ scripts: ["run.sh"], at: base.at, dismissed: false })).toBe("skills.waitingChip");
+  });
+});
+
+describe("a skill's text under its name", () => {
+  test("a first heading that repeats the name goes, whatever its case; any other stays", () => {
+    expect(skillBodyToRead("# PR review\n\n1. Read the diff.", "PR review")).toBe("1. Read the diff.");
+    expect(skillBodyToRead("## pr Review\nRun the tests.", "PR review")).toBe("Run the tests.");
+    expect(skillBodyToRead("# Steps\n\nRead it.", "PR review")).toBe("# Steps\n\nRead it.");
+    expect(skillBodyToRead("Intro\n# PR review", "PR review")).toBe("Intro\n# PR review");
+    expect(skillBodyToRead("# PR review", "PR review")).toBe("");
+    const long = `# a${"\t".repeat(100_000)}a\nRead it.`;
+    const started = performance.now();
+    expect(skillBodyToRead(long, "PR review")).toBe(long);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

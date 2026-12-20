@@ -138,7 +138,6 @@ test("#general's team-stalled line names the agents paused on their budget, in w
   void t.init({ lng: "pt-BR", fallbackLng: "en", resources, initAsync: false });
   expect(budgetStalledText(t.t, ["Ada"])).toBe("O orçamento de Ada acabou.");
   expect(budgetStalledText(t.t, ["Ada", "Theo"])).toBe("Os orçamentos de Ada e Theo acabaram.");
-  expect(t.t("channel.teamStalled")).toBe("Time parado");
 });
 
 test("a budget card line that stops the agent says so after the amount", () => {

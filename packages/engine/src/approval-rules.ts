@@ -72,6 +72,26 @@ export function rememberedKindOf(value: unknown): RememberedKind | null {
 }
 
 /**
+ * Why the Tool Gateway offered no "Aprovar sempre" when it asked (`approvals.approve_always_off`, ADR 0273, addendum
+ * of 2026-12-16): the agent always asks, a mailbox's tool, a run a webhook or an integration app fed, a tool whose job
+ * is asking, anything else this time only.
+ */
+export const ALWAYS_OFF_AT_ASK = ["level", "mail", "outside", "asked", "once"] as const;
+export type AlwaysOffAtAsk = (typeof ALWAYS_OFF_AT_ASK)[number];
+
+/**
+ * Why "Aprovar sempre" is off on a card for the person who may decide it: what the gateway said when it asked, or what
+ * keeps this person from approving for good (`decideApproval` refuses the same): deciding while covering someone
+ * (`cover`), a card that names who decides it (`named`), an agent handed to someone else since it asked (`owner`).
+ */
+export const APPROVE_ALWAYS_OFF = [...ALWAYS_OFF_AT_ASK, "cover", "named", "owner"] as const;
+export type ApproveAlwaysOff = (typeof APPROVE_ALWAYS_OFF)[number];
+
+/** The stored reason, read safely; null when there is none (offered, or a request from before it was kept). */
+export const alwaysOffAtAskOf = (value: unknown): AlwaysOffAtAsk | null =>
+  ALWAYS_OFF_AT_ASK.find((reason) => reason === value) ?? null;
+
+/**
  * Whether `userId` decides an agent's approvals: its owner (a person, or holding its owner role: `ownsAgent`), or who
  * holds `approve_actions`.
  */

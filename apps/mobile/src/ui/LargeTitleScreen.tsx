@@ -1,6 +1,6 @@
 import { type NativeStackNavigationOptions, Stack, useIsFocused } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { createContext, type ReactNode, useCallback, useContext, useMemo } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Platform, type ScrollEvent, StyleSheet, View } from "react-native";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import Animated, {
@@ -10,9 +10,11 @@ import Animated, {
   useAnimatedStyle,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { frameClock } from "@/agent/clock";
 import { LivePause, useStillWhileScrolling } from "@/agent/live";
 import { CoverBarBackdrop, CoverParallax, FadingHeaderTitle } from "./cover";
 import { type HeaderAction, useHeaderActionOptions } from "./headerActions";
+import { InSectionSheet } from "./inSectionSheet";
 import { LargeTitleHead, useLargeTitleScroll } from "./LargeTitleHead";
 import { useScrollUnderPushedOptions } from "./navigation";
 import { PULL_TINT, PullOrbit } from "./PullOrbit";
@@ -20,6 +22,7 @@ import { ReadableColumn, usePane, usePaneHeader } from "./pane";
 import { RefreshControl } from "./RefreshControl";
 import { SCREEN_X } from "./rhythm";
 import { SearchSwap } from "./SearchSwap";
+import { closeWaitingRows } from "./SwipeRow";
 import { pullWhileSearching } from "./search-swap";
 import { SearchSlot, type SearchSlotBar, type SearchSlotValue } from "./searchSlot";
 import { os, Text } from "./Text";
@@ -49,11 +52,6 @@ export interface LargeTitleScreenProps {
   actions?: HeaderAction[];
   /** The bar's leading item (the workspace's mark, which opens Você; the X that ends a choice). */
   left?: ReactNode;
-  /**
-   * The bar's last item, after its buttons (Android): the tab roots' workspace mark, where Material 3 puts a bar's
-   * avatar. iOS has no such place and ignores it (`useHeaderActionOptions`).
-   */
-  trail?: ReactNode;
   /** Native buttons on the bar's leading side (iOS). */
   leftActions?: HeaderAction[];
   /** Under the large title, scrolling with it (Conversas: the greeting and what changed). */
@@ -82,9 +80,7 @@ export interface LargeTitleScreenProps {
   /**
    * Drawn fixed over the screen's foot, under the bar's band and the tab foot, never scrolling: what shows as the list
    * is pulled past its end (Conversas: the team peeking up from behind the tab bar), handed the list's scroll view to
-   * read the pull from on the UI thread. With `drawnTitle`, and on Android, which always draws the title: there it
-   * holds the tab roots' floating action button (`Fab`). Only an `extended` one (the chat list's) reads the same
-   * scroll, to fold its label away; the others draw their glyph alone and leave it.
+   * read the pull from on the UI thread. Used with `drawnTitle`.
    */
   pastEnd?: (scroll: AnimatedRef<Animated.ScrollView>) => ReactNode;
   /**
@@ -165,6 +161,7 @@ function useStillList(then: {
   } = then;
   const onScrollBeginDrag = useCallback(() => {
     hold();
+    closeWaitingRows();
     began?.();
   }, [hold, began]);
   const onScrollEndDrag = useCallback(
@@ -196,7 +193,6 @@ function SystemTitleScreen({
   subtitle,
   actions,
   left,
-  trail,
   leftActions,
   below,
   children,
@@ -210,6 +206,7 @@ function SystemTitleScreen({
 }: ScreenProps) {
   const { colors } = useTheme();
   const focused = useIsFocused();
+  const inSheet = useContext(InSectionSheet);
   const foot = useContext(TabFoot);
   const bar = useScrollUnderPushedOptions();
   const searching = slot?.active ?? false;
@@ -217,7 +214,7 @@ function SystemTitleScreen({
   // The large title folds away while the search's content is in view, as for a field under it: the bar keeps one
   // height while the search's results scroll, and never grows back over them.
   const collapsed = folded || searching;
-  const actionOptions = useHeaderActionOptions(searchItems(search) ?? { right: actions, left, leftActions, trail });
+  const actionOptions = useHeaderActionOptions(searchItems(search) ?? { right: actions, left, leftActions });
   const still = useStillList({ onScrollBeginDrag, onScrollEnd });
   const headerHeight = useHeaderHeight();
   const list = useAnimatedRef<Animated.ScrollView>();
@@ -262,7 +259,10 @@ function SystemTitleScreen({
           onMomentumScrollEnd={still.onMomentumScrollEnd}
           refreshControl={pull ? <RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} /> : undefined}
           keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
+          // Inside a section sheet the stack and sheet both deliver the touch. With "handled" the
+          // scroll view can take it back from the button just to blur the field. A drag still dismisses.
+          keyboardShouldPersistTaps={inSheet ? "always" : "handled"}
+          automaticallyAdjustKeyboardInsets={inSheet}
           // The search's way back takes the list to where the root was, past what the search's content holds then
           // (React Native measures a scroll against the content it has; the root's own comes back in the same frame).
           scrollToOverflowEnabled={slot !== null}
@@ -296,7 +296,6 @@ function DrawnTitleScreen({
   subtitle,
   actions,
   left,
-  trail,
   leftActions,
   below,
   backdrop,
@@ -311,7 +310,6 @@ function DrawnTitleScreen({
   slot,
 }: ScreenProps) {
   const { colors } = useTheme();
-  const focused = useIsFocused();
   const headerHeight = useHeaderHeight();
   const safe = useSafeAreaInsets();
   const foot = useContext(TabFoot);
@@ -334,7 +332,7 @@ function DrawnTitleScreen({
   });
   const scroll = { ...titled, ...still };
   const { y } = scroll;
-  const actionOptions = useHeaderActionOptions(searchItems(search) ?? { right: actions, left, leftActions, trail });
+  const actionOptions = useHeaderActionOptions(searchItems(search) ?? { right: actions, left, leftActions });
   // The bar's plain title: the search's while it is on; the screen's, folded or under the search's content.
   const plainTitle = search?.title ?? (collapsed || searching ? title : null);
   // Stable options: `setOptions` runs when the title or the actions change, not on every render.
@@ -385,7 +383,7 @@ function DrawnTitleScreen({
   return (
     <View style={[styles.screen, { backgroundColor: grouped ? colors.grouped : colors.bg }]}>
       {pane ? null : <Stack.Screen options={options} />}
-      <LivePause paused={!focused}>
+      <TitleFocus>
         <Animated.ScrollView
           ref={scroll.ref}
           onScroll={scroll.onScroll}
@@ -444,7 +442,7 @@ function DrawnTitleScreen({
             </View>
           ) : null}
         </Animated.ScrollView>
-      </LivePause>
+      </TitleFocus>
       {/* Over the list's rows, under the team standing past its end: the rows soften under the toolbar, the agents
           standing at the foot stay whole. */}
       {slot ? <ToolbarFade color={grouped ? colors.grouped : colors.bg} /> : null}
@@ -453,6 +451,21 @@ function DrawnTitleScreen({
       {searching ? null : foot?.node}
     </View>
   );
+}
+
+/** Keep the outgoing title, cover and scroll view out of a focus change. The clock already holds the
+ * whole screen still during a push. Switch its faces to their off-screen state once that hold ends. */
+function TitleFocus({ children }: { children: ReactNode }) {
+  const focused = useIsFocused();
+  const [away, setAway] = useState(!focused);
+  useEffect(() => {
+    if (focused) setAway(false);
+    else if (!away)
+      return frameClock.watchStill((still) => {
+        if (!still) setAway(true);
+      });
+  }, [focused, away]);
+  return <LivePause paused={!focused && away}>{children}</LivePause>;
 }
 
 /**

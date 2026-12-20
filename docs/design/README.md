@@ -5,7 +5,7 @@ Fonte de verdade visual para o frontend.
 ## Conteúdo
 - `refresh-2026-10.md`: o design system atual (tokens, componentes, movimento).
 - `design-system/README.md`: regras de uso (cor, forma, tipo, voz). Leia primeiro.
-- `design-system/tokens.json` e `tokens.css`: tokens (claro/escuro via `data-theme`).
+- Tokens (claro/escuro via `data-theme`): `packages/ui/src/styles/tokens.css`, a fonte única; `@agenteschat/tokens` é gerado dele (`bun run tokens` em `packages/tokens`).
 - `design-system/bundle.css`: estilos de referência dos componentes (classes `ac-*`).
 - `design-system/<Componente>.md`: diretrizes por componente.
 - `icons/`: ícones próprios (grid 20px, traço 1.6) e o símbolo do logo.

@@ -67,7 +67,7 @@ export interface RecentPlace {
 interface Visit {
   channel_id: string;
   root_id: string | null;
-  kind: Kind | "forum";
+  kind: Kind;
   at: Date | string;
   wrote_at: Date | string | null;
 }
@@ -117,7 +117,7 @@ export async function listRecents(
   const threadAt = new Map<string, number[]>();
   for (const v of visits) if (v.root_id) threadAt.set(v.channel_id, [...(threadAt.get(v.channel_id) ?? []), ms(v.at)]);
   const places = visits
-    .filter((v) => v.kind !== "forum" && readable.has(v.channel_id))
+    .filter((v) => readable.has(v.channel_id))
     .filter(
       (v) => v.root_id || !(threadAt.get(v.channel_id) ?? []).some((t) => Math.abs(t - ms(v.at)) < BESIDE_THREAD_MS),
     )

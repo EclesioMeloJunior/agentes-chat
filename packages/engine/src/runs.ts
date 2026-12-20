@@ -1,4 +1,6 @@
 import { and, type Executor, eq, notInArray, type SQL, schema, sql } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
+import type { AppLocale } from "@agenteschat/i18n/locale";
 import { PROVIDERS, type ProviderCause, ProviderError, providerCause } from "@agenteschat/providers";
 import { wakeLineOfRun } from "./approval-order";
 import { emptyAnswer } from "./brains/failure-causes";
@@ -51,9 +53,12 @@ export const passedSql = sql<boolean>`((${agentRuns.status} = 'done' and ${agent
  * For a select over `agent_runs`: waiting for its computer, in line for room (`queued`) or for it to be back (`away`),
  * or long work waiting in the agent's line of work (`line`, ADR 0121): nobody is asked anything.
  */
-export const computerWaitSql = sql<"queued" | "away" | "line" | null>`(case when ${agentRuns.status} = 'waiting_input'
+export const computerWaitSql = sql<
+  "queued" | "away" | "line" | "offline" | "reconnecting" | null
+>`(case when ${agentRuns.status} = 'waiting_input'
   and ${agentRuns.waitingMachineId} is not null then (case when ${runState}->'waitingForBrain'->>'code' = 'busy'
-  then 'queued' else 'away' end)
+  then 'queued' when ${runState}->'waitingForBrain'->'noInternet'->>'cause' = 'ours' then 'reconnecting'
+  when ${runState}->'waitingForBrain' ? 'noInternet' then 'offline' else 'away' end)
   when ${agentRuns.status} = 'running' and ${agentRuns.waitingMachineId} is not null then 'queued'
   when ${agentRuns.status} = 'waiting_input' and ${runState}->'waitingForBrain'->>'code' = 'work_queue' then 'line' end)`;
 
@@ -66,8 +71,11 @@ export function computerWaitOf(run: Pick<AgentRun, "status" | "waitingMachineId"
   if (!run.waitingMachineId) return null;
   if (run.status === "running") return "queued" as const;
   if (run.status !== "waiting_input") return null;
-  const wait = (run.transcript as { waitingForBrain?: { code?: string } } | null)?.waitingForBrain;
-  return wait?.code === "busy" ? ("queued" as const) : ("away" as const);
+  const wait = (run.transcript as { waitingForBrain?: { code?: string; noInternet?: { cause?: string } } } | null)
+    ?.waitingForBrain;
+  if (wait?.code === "busy") return "queued" as const;
+  if (wait?.noInternet) return wait.noInternet.cause === "ours" ? ("reconnecting" as const) : ("offline" as const);
+  return "away" as const;
 }
 
 /** `r.status` as people read it (`computerWaitOf`), for a raw select over `agent_runs r`. */
@@ -147,6 +155,11 @@ export const DISK_FULL = "disk_full" as const;
  * (`platformRecovering`): its words say that it is being brought back and to send the message again then.
  */
 export const COMPUTER_RECOVERING = "computer_recovering" as const;
+/**
+ * A run's error when the AI account its agent thinks with doesn't answer the person behind the run ("Atender todos"),
+ * and no other account of the order that does could take it: another account for the agent fixes it.
+ */
+export const PLAN_NOT_SHARED = "plan_not_shared" as const;
 
 /** A run's error when its server stopped in the middle of a tool call (a deploy, a crash, a reboot). */
 export const INTERRUPTED_BY_RESTART = "Interrupted by a server restart";
@@ -197,7 +210,7 @@ const API_ERROR = /\bAPI Error:? (\d{3})\b/;
  * Code's (`ended without an answer (exit 1): …`) and the other CLIs' (`Codex exited with code 1: …`).
  */
 const ENDED =
-  /^\S.*? (?:ended without an answer \(((?:exit|signal) [^)]*)\)|exited with code (\S+?))(?::\s*([\s\S]*))?$/;
+  /^\S.*? (?:ended without an answer \(((?:exit|signal) [^)]{0,100})\)|exited with code (\S+?))(?::\s*([\s\S]*))?$/;
 /**
  * The CLI's turn ended failed and it said nothing more: Claude Code's result (`error_during_execution`, `an error`),
  * another CLI that left with exit 0 short of its answer (`ended without finishing the turn`).
@@ -396,6 +409,7 @@ export function runErrorDetail(error: string | null | undefined): {
     STUCK_ERROR,
     DISK_FULL,
     COMPUTER_RECOVERING,
+    PLAN_NOT_SHARED,
     // A Codex turn on a Windows computer where no sandbox holds its commands (the runner's own words say what to do).
     "windows_sandbox",
     // A code session's worktree isn't there for its agent's computer brain (ADR 0215): still being prepared, gone, or
@@ -500,9 +514,14 @@ export type StopActor = { type: "person"; id: string; agentId?: string } | { typ
 export const stopError = (actor: StopActor) =>
   actor.type === "system" ? actor.reason : `${CANCELED_BY}${actor.id}${actor.agentId ? `|agent:${actor.agentId}` : ""}`;
 
-/** The stop written under what the agent wrote, in the message's body; the apps say it from `meta.canceled`. */
-export const stopNote = (person?: string | null, stopper?: string | null) =>
-  `_Stopped${person ? ` by ${stopper ? `${stopper} for ` : ""}${person}` : ""}._`;
+/**
+ * The stop written under what the agent wrote, in the message's body (what a linked chat and the agent read later), in
+ * `locale`; the apps say it from `meta.canceled`. Named by the agent that stopped it, as the apps name it, else the person.
+ */
+export const stopNote = (locale: AppLocale, person?: string | null, stopper?: string | null) => {
+  const name = stopper || person;
+  return `_${name ? serverText(locale, "run.canceledBy", { name }) : serverText(locale, "run.canceled")}._`;
+};
 
 /** A person's stop read back from its run's error (`stopError`); null for any other error. */
 export function personStopOf(error: string | null | undefined) {
@@ -526,6 +545,7 @@ export const SYSTEM_STOP_REASONS = [
   "mission_stopped",
   "mission_closed",
   "mission_executor_changed",
+  "code_session_closed",
   "routine_superseded",
   "routine_waiting_plan",
   "routine_waiting_budget",
@@ -721,6 +741,7 @@ const STEP_TRIES = 20;
 const TALK_TOOLS = [
   "react",
   "ask_user",
+  "ask_location",
   "ask_choices",
   "say_now",
   // A suggested code session (ADR 0215 §11) waits for the person: the run hasn't started the change.

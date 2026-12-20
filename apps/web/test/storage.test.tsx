@@ -86,7 +86,7 @@ describe("Configurações → Armazenamento", () => {
     // The page's title names the card, so the choices come first, and the radio alone says which is in use.
     expect(s.querySelector("h2, h3")).toBeNull();
     expect(s.textContent?.indexOf("Este servidor")).toBe(0);
-    expect(text(server.closest("label"))).toBe("Este servidorOs arquivos ficam no disco dele.Nenhum arquivo");
+    expect(text(server.closest("label"))).toBe("Este servidorOs arquivos ficam no disco dele.Nenhum arquivo ainda");
     // Our storage is the Cloud's: never said where the server is someone's own.
     expect(s.textContent).not.toMatch(/nosso armazenamento|Armazenamento do agentes/);
     // No native Google Drive or OneDrive is coming (they connect through Conectores): never promised here.
@@ -126,7 +126,7 @@ describe("Configurações → Armazenamento", () => {
     const ours = within(section()).getByRole("radio", { name: /Armazenamento do agentes/ });
     expect(ours.getAttribute("aria-checked")).toBe("true");
     expect(text(ours.closest("label"))).toBe(
-      "Armazenamento do agentes.chatSeus arquivos ficam no nosso armazenamento, separados por workspace.Nenhum arquivo",
+      "Armazenamento do agentes.chatSeus arquivos ficam no nosso armazenamento, separados por workspace.Nenhum arquivo ainda",
     );
     expect(section().textContent).not.toContain("Este servidor");
   });
@@ -176,6 +176,41 @@ describe("Configurações → Armazenamento", () => {
     );
   });
 
+  test("almost out of room on the Cloud: the bigger disk another plan gives, the way there for the payer, whom to ask for others", async () => {
+    const offer = async (payer: { you: boolean; name: string | null }, use: number) => {
+      cleanup();
+      const api = createFakeApi(
+        seedState({
+          authConfig: { ...seedState().authConfig, billingUrl: "https://billing.example.com" },
+          limits: {
+            members: { used: 2, limit: 5, payer },
+            storage: { usedBytes: 0, limitBytes: null, ownStorage: false },
+            uploads: { usedBytes24h: 0, limitBytesPerDay: null },
+            biggerDisk: { gb: 1000 },
+          },
+        }),
+      );
+      fakeMachinesOf.get(api)?.setSetup({ state: "ready", machineId: "machine_1" });
+      fakeMachinesOf.get(api)?.pair({
+        name: "Computador da Acme",
+        kind: "managed",
+        os: "other",
+        disk: { freeGb: 500 * (1 - use), use, sharedGb: 2, sizeGb: 500 },
+      });
+      await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
+      await settle(5);
+      return screen().getByRole("region", { name: "Computador do workspace" });
+    };
+    // Filling up, not yet at the last line: no offer.
+    expect(text(await offer({ you: true, name: null }, 0.9))).not.toContain("1.000 GB");
+    const payer = await offer({ you: true, name: null }, 0.96);
+    expect(text(payer)).toContain("Outro plano vem com 1.000 GB de armazenamento.");
+    expect(within(payer).getByRole("button", { name: "Ver o plano" })).toBeTruthy();
+    const other = await offer({ you: false, name: "Bia" }, 0.96);
+    expect(text(other)).toContain("Outro plano vem com 1.000 GB de armazenamento. Peça a Bia, que paga o plano.");
+    expect(within(other).queryByRole("button", { name: "Ver o plano" })).toBeNull();
+  });
+
   test("the workspace computer before it measured its disk: its use, and that what takes it is being measured", async () => {
     const api = createFakeApi(seedState());
     fakeMachinesOf.get(api)?.pair({
@@ -220,7 +255,7 @@ describe("Configurações → Armazenamento", () => {
     const folder: StoragePlatform = { kind: "disk", folder: "/Users/walter/.agentes/files" };
     const empty = { platformBytes: 0, ownBucketBytes: 0, disk: { sizeBytes: 2048 * GB, freeBytes: 1.5 * 1024 * GB } };
     expect((await lines({ storagePlatform: folder, storageUsage: empty }))[1]).toBe(
-      "Nenhum arquivo · 1,5 TB livres no disco",
+      "Nenhum arquivo ainda · 1,5 TB livres no disco",
     );
     // A database or a bucket says what it holds, with no disk of the server's to tell.
     const held = (platformBytes: number) => ({ platformBytes, ownBucketBytes: 0, disk: null });
@@ -243,8 +278,48 @@ describe("Configurações → Armazenamento", () => {
     // The Cloud keeps them on its own disk too, which every workspace there shares: its server sends no disk, so the
     // line is the workspace's files alone.
     const cloudDisk = { storagePlatform: { kind: "disk", folder: null } as StoragePlatform, storageUsage: held(0) };
-    expect((await lines(cloudDisk, { cloud: true }))[1]).toBe("Nenhum arquivo");
-    expect((await lines(cloudDisk, { cloud: true, en: true }))[1]).toBe("No files");
+    expect((await lines(cloudDisk, { cloud: true }))[1]).toBe("Nenhum arquivo ainda");
+    expect((await lines(cloudDisk, { cloud: true, en: true }))[1]).toBe("No files yet");
+  });
+
+  test("storage is one bar against the plan's number: the files and the workspace computer, then what is free", async () => {
+    const api = createFakeApi(
+      withRightHand(
+        seedState({
+          storageUsage: { platformBytes: 3.2 * GB, ownBucketBytes: 0, disk: null },
+          limits: {
+            members: { used: 2, limit: null },
+            storage: { usedBytes: 3.2 * GB, limitBytes: 200 * GB, ownStorage: false },
+            uploads: { usedBytes24h: 0, limitBytesPerDay: null },
+          },
+        }),
+      ),
+    );
+    const machines = fakeMachinesOf.get(api);
+    machines?.setSetup({ state: "ready", machineId: "machine_1" });
+    const parts = { projects: 40, apps: 15, agents: 60, caches: 12.5, system: 0 };
+    machines?.pair({
+      name: "Computador da Acme",
+      kind: "managed",
+      os: "other",
+      disk: { freeGb: 60, use: 0.71, sharedGb: 2, sizeGb: 210, parts },
+    });
+    await renderApp(`/org/${ORG_ID}/settings/storage`, { api });
+    await settle(5);
+    const bar = within(section()).getByRole("meter", { name: "Armazenamento" });
+    expect(bar.querySelectorAll(".ac-meter__seg")).toHaveLength(2);
+    expect([...section().querySelectorAll(".storage-legend .plan-legend__item")].slice(0, 3).map(text)).toEqual([
+      "Arquivos 3,2 GB",
+      "Computador do workspace 150 GB",
+      "Livre 47 GB",
+    ]);
+    expect(text(section())).toContain("Vocês usaram 153 GB de 200 GB.");
+    // The computer's own card says what takes its part, with no bar, colors, size or free space of its own.
+    const card = screen().getByRole("region", { name: "Computador do workspace" });
+    expect(text(card.querySelector(".ac-card__head"))).toContain("150 GB em uso");
+    expect(within(card).queryByRole("meter")).toBeNull();
+    expect(card.querySelector(".ac-usage-swatch")).toBeNull();
+    expect(text(card)).not.toContain("Livre");
   });
 
   test("under a storage limit the meter says what the files take, and the option in use doesn't say it again", async () => {
@@ -349,8 +424,9 @@ describe("Configurações → Armazenamento", () => {
       "Chave de acesso secreta",
       "Endereço do R2",
     ]);
-    // Under each field, what Cloudflare calls it; its page opens in a new tab.
-    expect(dialog().textContent).toContain("No Cloudflare: Access Key ID");
+    // Cloudflare names the keys as the labels do: no line under them says it again. Its page opens in a new tab.
+    expect(dialog().textContent).not.toContain("No Cloudflare: Access Key ID");
+    expect(dialog().textContent).toContain("No Cloudflare: o endpoint, que termina em r2.cloudflarestorage.com.");
     const r2 = within(dialog()).getByRole("link", { name: "Abrir o R2" });
     expect(r2.getAttribute("target")).toBe("_blank");
     expect(r2.getAttribute("href")).toStartWith("https://dash.cloudflare.com/");
@@ -519,7 +595,7 @@ describe("Configurações → Armazenamento", () => {
       }),
     );
     await connectR2("acme-instavel");
-    expect(linesOf(ownStorage())).toEqual(["Cloudflare R2 · acme-instavel", "Nenhum arquivo"]);
+    expect(linesOf(ownStorage())).toEqual(["Cloudflare R2 · acme-instavel", "Nenhum arquivo ainda"]);
     await click(within(section()).getByRole("button", { name: "Copiar arquivos existentes" }));
     await settle(2);
     expect(within(section()).getByRole("meter", { name: "Progresso da cópia" })).toBeTruthy();

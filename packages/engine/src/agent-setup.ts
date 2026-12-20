@@ -1,7 +1,7 @@
 import { type BrainSpeed, isBrainSpeed } from "@agenteschat/adapters";
 import { and, type Database, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
 import { AUTO_MODEL, type ContextLimit, isAutoModel, isContextLimit } from "@agenteschat/providers";
-import { type CodingPlan, planOf } from "@agenteschat/providers/plans";
+import { type CodingPlan, isClaudeListedName, planOf } from "@agenteschat/providers/plans";
 import {
   type Agent,
   type AgentInput,
@@ -175,11 +175,14 @@ function readSetup(input: AgentSetupInput): Setup {
   };
 }
 
-/** Whether a model runs on an account: a coding plan runs its own models (and its aliases), Claude's sign-in Claude's. */
-function modelFits(kind: BrainKind, model: string | null, plan: CodingPlan | undefined) {
+/**
+ * Whether a model runs on an account: a coding plan runs its own models (and its aliases), Claude's sign-in Claude's,
+ * a one-word name its CLI lists before our aliases know it included.
+ */
+export function modelFits(kind: BrainKind, model: string | null, plan: CodingPlan | undefined) {
   if (kind !== "claude_code" || model === null || isAutoModel(model)) return true;
   if (plan) return plan.claudeCode.models.some((m) => m.id === model || m.alias === model);
-  return CLAUDE_CODE_MODELS.some((o) => o.value === model) || model.startsWith("claude-");
+  return CLAUDE_CODE_MODELS.some((o) => o.value === model) || model.startsWith("claude-") || isClaudeListedName(model);
 }
 
 const sameModel = (kind: BrainKind, a: string | null, b: string | null) =>

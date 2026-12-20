@@ -31,6 +31,7 @@ export function FileAudio({
   content,
   fallback,
   onFailed,
+  size,
   className,
 }: {
   artifactId: string;
@@ -39,6 +40,8 @@ export function FileAudio({
   fallback: ReactNode;
   /** Heard when it can't play, for a caller that redraws around it. */
   onFailed?: () => void;
+  /** `lg` in a file's own view. */
+  size?: "md" | "lg";
   className?: string;
 }) {
   const { org } = useOrg();
@@ -51,6 +54,7 @@ export function FileAudio({
   return (
     <VoicePlayer
       key={`${artifactId}:${version}`}
+      size={size}
       className={className}
       src={api.artifacts.fileUrl(org.id, artifactId, { version })}
       peaks={wave?.peaks ?? []}

@@ -297,6 +297,8 @@ describe("the toolbar", () => {
     const { view, doc } = await setup();
     act(() => select(view(), 12));
     const toolbar = within(screen().getByRole("toolbar", { name: "Ferramentas do documento" }));
+    // The "Aa" menu beside it has a name of its own, so a screen reader tells the two apart.
+    expect(toolbar.getByRole("button", { name: "Formatação do texto" })).toBeTruthy();
     const menu = await openMenu(toolbar.getByRole("button", { name: "Estilo do texto: Texto" }));
     await act(async () => fireEvent.click(menu.getByRole("menuitem", { name: /Título 2/ })));
     expect(readDocument(doc())[1]).toMatchObject({ type: "heading", id: "p1aaaaaaaa", level: 2 });

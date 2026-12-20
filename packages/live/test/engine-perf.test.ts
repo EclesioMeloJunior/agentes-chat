@@ -30,7 +30,8 @@ function readAll(b: ReturnType<typeof book>): number {
 }
 
 describe("performance", () => {
-  test("50,000 formulas compute well under a second, and one edit recomputes only its row", () => {
+  // Counted in computations, not timed: a stopwatch on a shared CI runner measures the runner. The times are logged.
+  test("50,000 formulas compute once each, one edit recomputes only its row, a row insert the sheet once", () => {
     const b = bigBook();
     const t0 = performance.now();
     const total = readAll(b);
@@ -41,7 +42,6 @@ describe("performance", () => {
     for (let i = 0; i < ROWS; i++)
       expected += 2 * i + 3 * i + 6 * i + (6 * i > 100 ? 6 * i : 0) + (6 * i > 100 ? 6 * i : 0) + 2 * i;
     expect(total).toBe(expected);
-    expect(cold).toBeLessThan(1000);
 
     const before = b.engine.computations();
     put(b, "A5001", -1);
@@ -53,12 +53,13 @@ describe("performance", () => {
 
     // A row inserted at the top moves every row: the sheet recomputes as a whole.
     b.doc.transact(() => rowsOf(b).insert(0, ["top"]));
+    const beforeInsert = b.engine.computations();
     const t2 = performance.now();
     let n = 0;
     for (let i = 1; i <= ROWS; i++) for (const c of [1, 2, 4, 5, 6]) if (b.engine.valueAt(b.first, i, c) !== null) n++;
     const structural = performance.now() - t2;
     expect(n).toBe(ROWS * 5);
-    expect(structural).toBeLessThan(1000);
+    expect(b.engine.computations() - beforeInsert).toBe(ROWS * 5);
     console.log(
       `[engine] 50k formulas: cold ${cold.toFixed(0)} ms, after one edit ${warm.toFixed(0)} ms (5 recomputed), after a row insert ${structural.toFixed(0)} ms`,
     );

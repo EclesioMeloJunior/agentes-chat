@@ -1,77 +1,45 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { tabCreateAction } from "../../src/features/tabs/logic";
+import { contrastRatio } from "../../src/lib/nav";
+import { appColors, withAccent } from "../../src/ui/palette";
 
 /**
- * Android's screens as Material 3 draws them: the tab roots create from a floating action button, selections are a
- * contextual bar, a word that only goes back or opens a screen isn't a word, docked bars are Material's bottom bar.
+ * Android's screens: creation in the top bar, contextual selection, and Material's docked action bars.
  * iOS keeps its own bar words and floating capsules.
  */
 const src = (path: string) => readFileSync(join(import.meta.dir, "../../src", path), "utf8");
 const flat = (text: string) => text.replace(/\s+/g, " ");
 
-describe("the FAB (Material 3's floating action button)", () => {
-  const fab = src("ui/Fab.tsx");
-
-  test("a 56 square with 16 corners and a 24 glyph, at Level3, 16 from the end and over the strip", () => {
-    expect(fab).toContain("export const FAB_SIZE = 56;");
-    expect(fab).toContain("const CORNER = 16;");
-    expect(fab).toContain("const GLYPH = 24;");
-    expect(fab).toContain("export const FAB_MARGIN = 16;");
-    expect(fab).toContain("export const FAB_ROOM = FAB_MARGIN + FAB_SIZE + FAB_MARGIN;");
-    expect(fab).toContain("const ELEVATION = 6;");
-    // Over the work strip when one stands at the tab root's foot.
-    expect(fab).toContain("const foot = useContext(TabFoot)?.height ?? 0;");
-    expect(fab).toContain("bottom: FAB_MARGIN + foot,");
-    expect(fab).toContain(
-      'fab: { position: "absolute", right: FAB_MARGIN, height: FAB_SIZE, borderRadius: CORNER, overflow: "hidden" },',
-    );
-    expect(src("ui/index.ts")).toContain('export { FAB_MARGIN, FAB_ROOM, FAB_SIZE, Fab, type FabProps } from "./Fab";');
-  });
-
-  test("the ink with its glyph in the page's color, a ripple in that color, and Material's disabled look", () => {
-    expect(fab).toContain("backgroundColor: disabled ? withAlpha(colors.ink, DISABLED_FILL) : colors.ink,");
-    expect(fab).toContain("const ink = disabled ? withAlpha(colors.ink, DISABLED_INK) : colors.bg;");
-    expect(fab).toContain("const DISABLED_FILL = 0.12;");
-    expect(fab).toContain("const DISABLED_INK = 0.38;");
-    expect(fab).toContain("elevation: disabled ? 0 : ELEVATION,");
-    expect(fab).toContain("android_ripple={rippleOf(withAlpha(colors.bg, RIPPLE_ALPHA))}");
-    expect(fab).not.toContain("haptics");
-  });
-
-  test("extended: 16, the glyph, 12, LabelLarge, 20; folded once the list's head has scrolled away", () => {
-    expect(fab).toContain("const EXTENDED = { start: 16, gap: 12, end: 20, minWidth: 80 } as const;");
-    expect(fab).toContain('const LABEL = { ...systemText("subhead", weights.medium), letterSpacing: 0.1 };');
-    expect(fab).toContain("const offset = useScrollOffset(scroll ?? null);");
-    expect(fab).toContain("() => offset.get() <= BAR_TITLE_TO,");
-    expect(fab).toContain("const labelled = extended && open;");
-    // Material's standard motion scheme: DefaultSpatial for the width, DefaultEffects in and FastEffects out.
-    expect(fab).toContain("const SPATIAL = springOf(0.9, 700);");
-    expect(fab).toContain("const EFFECTS_IN = springOf(1, 1600);");
-    expect(fab).toContain("const EFFECTS_OUT = springOf(1, 3800);");
-    expect(fab).toContain("layout={reducedMotion ? undefined : RESIZE}");
-  });
-
-  test("the snackbar keeps over it while its screen is in view: its top over the navigation bar and the strip", () => {
-    expect(fab).toContain("const NAVIGATION_BAR = 80;");
-    expect(fab).toContain("const focused = useIsFocused();");
-    expect(flat(fab)).toContain(
-      "useToastAnchor(focused ? { height: NAVIGATION_BAR + insets.bottom + foot + FAB_MARGIN + FAB_SIZE } : null);",
-    );
-    // A FAB set aside (Agentes while choosing) isn't drawn at all, so it takes its anchor back.
-    expect(src("features/agents/AgentsScreen.tsx")).toContain("{...(FAB_HERE && !picked");
-  });
-});
-
 describe("Android's tab roots", () => {
   const header = src("features/shared/tabHeader.tsx");
 
-  test("no '+' in the bar: the FAB creates; iOS keeps the bar's '+' to New", () => {
-    expect(header).toContain("export const FAB_HERE = ANDROID;");
-    expect(flat(header)).toContain(
-      'const actions: HeaderAction[] = FAB_HERE ? [] : [{ icon: "plus", sf: "plus", label: t("mobile.new.title"), onPress: openNew }];',
-    );
-    expect(header).toContain('export const openNew = () => router.push("/new");');
+  test("the same plain icon as its neighbours, with its name and action", () => {
+    const opened: string[] = [];
+    for (const label of ["Novo", "Criar agente"]) {
+      const action = tabCreateAction({ label, onPress: () => opened.push(label) });
+      expect(action).toEqual({ icon: "plus", sf: "plus", label, onPress: expect.any(Function) });
+      action.onPress();
+    }
+    expect(opened).toEqual(["Novo", "Criar agente"]);
+  });
+
+  test("the Drive keeps its create menu and busy state in the bar", () => {
+    const menu = [{ label: "Pasta", icon: "folder" as const, sf: "folder" as const, onPress() {} }];
+    const add = tabCreateAction({ label: "Novo", menu, disabled: true, onPress() {} });
+    expect(add.menu).toBe(menu);
+    expect(add.disabled).toBe(true);
+  });
+
+  test("the plus stays legible in either theme, including a custom workspace color", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      for (const accent of [null, "#ffef9a", "#060620", "#bd2367"]) {
+        const colors = withAccent(appColors(scheme, "android"), scheme, accent);
+        const icon = scheme === "dark" ? colors.ink2 : colors.muted;
+        expect(contrastRatio(icon, colors.bg)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
   });
 
   test("the workspace's mark is Material's 32 bar avatar with a 16 photo, in a 48 target with a ripple", () => {
@@ -84,12 +52,8 @@ describe("Android's tab roots", () => {
     expect(header).toContain('router.push("/workspaces-sheet");');
   });
 
-  test("Conversas: the extended FAB with New, folding on scroll; the view's menu shows Material's filter", () => {
+  test("Conversas shows Material's filter and keeps the iOS peek", () => {
     const chats = src("features/chats/ChatsScreen.tsx");
-    expect(chats).toContain(
-      '<Fab icon="plus" label={t("mobile.new.title")} extended scroll={scroll} onPress={openNew} />',
-    );
-    expect(chats).toContain("bottomInset: FAB_ROOM,");
     expect(chats).toContain('const VIEW_ICON = Platform.OS === "android" ? "filter" : "list";');
     expect(chats).toContain("icon: VIEW_ICON,");
     // iOS keeps the team peeking past the list's end.
@@ -100,16 +64,6 @@ describe("Android's tab roots", () => {
     const inbox = src("features/activity/ActivityScreen.tsx");
     expect(inbox).toContain('const FILTERS_ICON = Platform.OS === "android" ? "filter" : "list";');
     expect(inbox).toContain("icon: FILTERS_ICON,");
-  });
-
-  test("Agentes: a FAB for a new agent (else New), set aside while agents are chosen", () => {
-    const agents = src("features/agents/AgentsScreen.tsx");
-    expect(agents).toContain("...(creates && !FAB_HERE");
-    expect(agents).toContain("{...(FAB_HERE && !picked");
-    expect(agents).toContain(
-      '<Fab icon="plus" label={t("mobile.agents.create")} onPress={() => router.push("/new-agent")} />',
-    );
-    expect(agents).toContain('<Fab icon="plus" label={t("mobile.new.title")} onPress={openNew} />');
   });
 });
 
@@ -124,13 +78,9 @@ describe("choosing is Material 3's contextual bar on Android", () => {
     expect(agents).toContain(
       '<IconButton icon="x" label={t("mobile.common.close")} onPress={() => setPicked(null)} />',
     );
-    // The close button starts the bar; the mark, which ends it on a phone (`useTabHeader`'s `trail`), is dropped.
+    // The close button takes the avatar's place at the start of the bar.
     expect(flat(agents)).toContain(
       'left={ contextual ? ( <IconButton icon="x" label={t("mobile.common.close")} onPress={() => setPicked(null)} /> ) : ( header.left ) }',
-    );
-    expect(agents).toContain("trail={contextual ? undefined : header.trail}");
-    expect(src("features/shared/tabHeader.tsx")).toContain(
-      "return { left: trailing ? undefined : button, trail: trailing ? button : undefined, actions };",
     );
     expect(agents).toContain('BackHandler.addEventListener("hardwareBackPress", () => {');
     // iOS keeps its "Pronto".
@@ -183,22 +133,17 @@ describe("bar words Android has no word for", () => {
 
 describe("docked bars are Material 3's bottom bar on Android", () => {
   test("16 at the sides, 12 over and under (over the navigation bar's inset), the bars' tone, no line", () => {
-    const approval = flat(src("features/approvals/ApprovalSheet.tsx"));
-    expect(approval).toContain("? { backgroundColor: c.chrome, borderTopWidth: 0 }");
     const page = src("features/me/parts.tsx");
     expect(page).toContain(
       "const footerBottom = ANDROID ? insets.bottom + FOOTER_GAP : Math.max(insets.bottom, FOOTER_GAP);",
     );
-    expect(page).toContain("backgroundColor: ANDROID ? c.chrome : c.grouped");
+    expect(page).toContain("{ paddingBottom: footerBottom, backgroundColor: c.grouped }");
     expect(flat(src("features/chat/ConsultationScreen.tsx"))).toContain(
       "? { paddingTop: 12, paddingBottom: insets.bottom + 12, backgroundColor: c.chrome }",
     );
     const widget = src("features/dashboards/WidgetScreen.tsx");
     expect(widget).toContain("docked: { paddingHorizontal: 16, paddingTop: 12 },");
     expect(widget).toContain("{ paddingBottom: insets.bottom + 12, backgroundColor: c.chrome },");
-    expect(flat(src("features/agents/AgentProfileScreen.tsx"))).toContain(
-      "? { paddingTop: DOCK_PAD, paddingBottom: bottom + DOCK_PAD, backgroundColor: c.chrome }",
-    );
   });
 
   test("the floating capsules (the effort, the wallpaper's preview) dock across the screen's foot", () => {
@@ -207,7 +152,7 @@ describe("docked bars are Material 3's bottom bar on Android", () => {
     expect(ai).toContain(
       'docked: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: SCREEN_X, paddingTop: 12 },',
     );
-    expect(ai).toContain("{ paddingBottom: insets.bottom + 12, backgroundColor: colors.chrome },");
+    expect(ai).toContain("{ paddingBottom: insets.bottom + 12, backgroundColor: colors.raised },");
     const wallpaper = src("features/me/WallpaperPhotoPage.tsx");
     expect(wallpaper).toContain(
       'docked: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, gap: 14 },',
@@ -220,10 +165,6 @@ describe("docked bars are Material 3's bottom bar on Android", () => {
   test("the snackbar keeps over each docked bar while its screen is in view, from Android's leaf alone", () => {
     const anchors: [string, string][] = [
       [
-        "features/approvals/ApprovalSheet.tsx",
-        '{Platform.OS === "android" ? <ToastAnchorInView height={dockHeight - 24} /> : null}',
-      ],
-      [
         "features/me/parts.tsx",
         "{ANDROID ? <ToastAnchorInView height={footerHeight} ridesKeyboard keyboardLift={behind} /> : null}",
       ],
@@ -231,7 +172,6 @@ describe("docked bars are Material 3's bottom bar on Android", () => {
         "features/chat/ConsultationScreen.tsx",
         '{Platform.OS === "android" ? <ToastAnchorInView height={footHeight} /> : null}',
       ],
-      ["features/agents/AgentProfileScreen.tsx", "{ANDROID ? <ToastAnchorInView height={height} /> : null}"],
       [
         "features/dashboards/WidgetScreen.tsx",
         "{ANDROID ? <ToastAnchorInView height={height} ridesKeyboard keyboardLift={insets.bottom} /> : null}",
@@ -244,10 +184,7 @@ describe("docked bars are Material 3's bottom bar on Android", () => {
     ];
     for (const [file, line] of anchors)
       expect({ file, anchored: src(file).includes(line) }).toEqual({ file, anchored: true });
-    // Measured on Android only: iOS keeps the layouts it had.
-    expect(flat(src("features/agents/AgentProfileScreen.tsx"))).toContain(
-      "onLayout={ANDROID ? (e) => setHeight(Math.round(e.nativeEvent.layout.height)) : undefined}",
-    );
+    // Measured on Android only: iOS keeps the layouts it had. (An agent's page has no bar at its foot.)
     expect(flat(src("features/dashboards/WidgetScreen.tsx"))).toContain(
       "onLayout={ANDROID ? (e) => setHeight(Math.round(e.nativeEvent.layout.height)) : undefined}",
     );

@@ -1,5 +1,6 @@
 import type { ArtifactContent, ArtifactDiffFile } from "@agenteschat/client";
 import { parsePatch, patchCounts, sideBySide, sortRows } from "@agenteschat/client/lib/artifacts";
+import { can } from "@agenteschat/client/lib/permissions";
 import { Button, CloseButton, Icon, Input, Segmented } from "@agenteschat/ui";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,8 +8,10 @@ import { ChoicesCard } from "@/components/blocks/ChoicesCard";
 import { LiveBlock } from "@/components/blocks/LiveBlock";
 import { PollCard } from "@/components/blocks/PollCard";
 import { SpecBlock } from "@/components/blocks/SpecBlock";
+import { useEditAs } from "@/components/live/office/OfficePreview";
+import { useOrg } from "@/components/org-context";
 import { FileSummary, FileView } from "./FileView";
-import { HtmlFrame } from "./HtmlFrame";
+import { PageView } from "./HtmlFrame";
 import { MermaidOrCode } from "./Mermaid";
 
 /** Read-only view of one artifact version, per kind. `source`: which artifact and version (uploaded files load from it). */
@@ -24,7 +27,6 @@ export function ArtifactContentView({
   /** A picture: a finger's sideways swipe moves to the next or previous one. */
   onSwipe?: ((dir: 1 | -1) => void) | undefined;
 }) {
-  const { t } = useTranslation();
   switch (content.kind) {
     // A live file, a document included (ADR 0200), opens on its own page, never here.
     case "document":
@@ -33,7 +35,7 @@ export function ArtifactContentView({
     case "canvas":
       return null;
     case "table":
-      return <TableView columns={content.columns} rows={content.rows} />;
+      return <TableView columns={content.columns} rows={content.rows} editAs={source?.id} />;
     case "diff":
       return <DiffView files={content.files} />;
     case "diagram":
@@ -41,12 +43,7 @@ export function ArtifactContentView({
       // "Show diagram" (and Copy) where it shares the thread, so opening a big diagram can't freeze the tab there.
       return <MermaidOrCode text={content.mermaid} />;
     case "html":
-      return (
-        <div className="stack-4" style={{ gap: 8, height: "100%" }}>
-          <p className="small muted">{t("artifacts.htmlNote")}</p>
-          <HtmlFrame html={content.html} title={t("artifacts.htmlFrame", { title })} />
-        </div>
-      );
+      return <PageView html={content.html} title={title} />;
     case "block":
       if (!source) return null;
       return content.spec ? (
@@ -74,7 +71,8 @@ export function ArtifactContentView({
   }
 }
 
-export function TableView({ columns, rows }: { columns: string[]; rows: string[][] }) {
+/** An old table, sortable by column. `editAs`: the file's id, for "Editar como planilha" (a live copy beside it). */
+export function TableView({ columns, rows, editAs }: { columns: string[]; rows: string[][]; editAs?: string }) {
   const { t, i18n } = useTranslation();
   const [sort, setSort] = useState<{ col: number; dir: "asc" | "desc" } | null>(null);
   const shown = useMemo(
@@ -82,55 +80,77 @@ export function TableView({ columns, rows }: { columns: string[]; rows: string[]
     [rows, sort, i18n.language],
   );
   return (
-    <div className="artifact-table">
-      <table>
-        <thead>
-          <tr>
-            {columns.map((c, i) => {
-              const active = sort?.col === i;
-              return (
-                <th
-                  // biome-ignore lint/suspicious/noArrayIndexKey: columns can repeat; position is the identity
-                  key={i}
-                  scope="col"
-                  aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
-                >
-                  <button
-                    type="button"
-                    className="artifact-table__sort"
-                    aria-label={t("artifacts.sortBy", { column: c })}
-                    onClick={() =>
-                      setSort((s) =>
-                        s?.col === i ? { col: i, dir: s.dir === "asc" ? "desc" : "asc" } : { col: i, dir: "asc" },
-                      )
-                    }
+    <>
+      {editAs && <TableEditAs artifactId={editAs} />}
+      <div className="artifact-table">
+        <table>
+          <thead>
+            <tr>
+              {columns.map((c, i) => {
+                const active = sort?.col === i;
+                return (
+                  <th
+                    // biome-ignore lint/suspicious/noArrayIndexKey: columns can repeat; position is the identity
+                    key={i}
+                    scope="col"
+                    aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
                   >
-                    <span>{c}</span>
-                    {active && (
-                      <Icon
-                        name="chevronDown"
-                        size={16}
-                        style={sort.dir === "asc" ? { transform: "rotate(180deg)" } : undefined}
-                      />
-                    )}
-                  </button>
-                </th>
-              );
-            })}
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((r, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id
-            <tr key={i}>
-              {columns.map((_, j) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: cells by column
-                <td key={j}>{r[j] ?? ""}</td>
-              ))}
+                    <button
+                      type="button"
+                      className="artifact-table__sort"
+                      aria-label={t("artifacts.sortBy", { column: c })}
+                      onClick={() =>
+                        setSort((s) =>
+                          s?.col === i ? { col: i, dir: s.dir === "asc" ? "desc" : "asc" } : { col: i, dir: "asc" },
+                        )
+                      }
+                    >
+                      <span>{c}</span>
+                      {active && (
+                        <Icon
+                          name="chevronDown"
+                          size={16}
+                          style={sort.dir === "asc" ? { transform: "rotate(180deg)" } : undefined}
+                        />
+                      )}
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.map((r, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: rows have no id
+              <tr key={i}>
+                {columns.map((_, j) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: cells by column
+                  <td key={j}>{r[j] ?? ""}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+/** "Tabela · Editar como planilha" over an old table, for whoever may make files. */
+function TableEditAs({ artifactId }: { artifactId: string }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const editAs = useEditAs();
+  if (!can(org, "upload_files")) return null;
+  return (
+    <div className="artifact-table__bar">
+      <span className="artifact-table__kind">
+        <Icon name="spreadsheet" size={16} />
+        <span>{t("artifacts.kind.table")}</span>
+      </span>
+      <Button size="sm" loading={editAs.pending} onClick={() => editAs.edit(artifactId)}>
+        {t("live.office.editAs.workbook")}
+      </Button>
     </div>
   );
 }

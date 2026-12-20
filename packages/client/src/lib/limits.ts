@@ -1,5 +1,7 @@
+import { DATA_SERIES } from "@agenteschat/tokens/data";
 import type { TFunction } from "i18next";
-import type { WorkspaceLimits } from "../api/types";
+import type { OrgStanding, WorkspaceLimits } from "../api/types";
+import { billingHoldOf } from "./billing";
 import { formatBytes } from "./files";
 import { tooLongText } from "./message-length";
 
@@ -20,36 +22,97 @@ export function membersFull(limits: WorkspaceLimits | undefined) {
   return limit !== null && used >= limit ? { members: used, limit } : null;
 }
 
-/** "This workspace has 10 of 10 people.", or with room for one, that the plan fits 1 person. */
+/** "This workspace has 10 of 10 people.", or with room for one, that it fits 1 person. */
 export const membersFullText = (t: TFunction, members: number, limit: number) =>
   limit === 1 ? t("limits.members.fullOne") : t("limits.members.full", { members, limit });
 
+type Standing = Pick<OrgStanding, "state" | "reason"> | null | undefined;
+
+/**
+ * How whoever manages billing gets more room in a full workspace, on a server with a billing service: `upgrade`, they
+ * pay, or the workspace is on a billing hold (a plan canceled or unpaid has no payer either, and its way back is
+ * billing); `team`, no one pays (a plan the agentes.chat team set up), so they ask the team; `ask`, someone else pays
+ * and only the payer can.
+ */
+export function membersRoomWay(limits: WorkspaceLimits | undefined, standing?: Standing): "team" | "upgrade" | "ask" {
+  const payer = limits?.members.payer;
+  if (!payer) return billingHoldOf(standing) ? "upgrade" : "team";
+  return payer.you ? "upgrade" : "ask";
+}
+
 /**
  * Who makes room in a full workspace, and how. Whoever manages billing (`billing`: the permission, on a server with a
- * billing service) adds a seat below the plan's top, or changes plans at it; when the billing service says someone
- * else pays, only the payer can, so they ask the payer, by name when they see it. Anyone else asks whoever runs the
- * workspace. When the billing service says no top, as a self-hosted server never does, the general words.
+ * billing service) and pays adds a seat below the plan's top, or changes plans at it (or, with no top said, upgrades);
+ * when someone else pays, they ask the payer, by name when they see it; when no one pays, the agentes.chat team, in
+ * the support chat when one opens here (`chat`). Anyone else asks whoever runs the workspace.
  */
-export function membersFullWho(t: TFunction, limits: WorkspaceLimits | undefined, billing: boolean) {
+export function membersFullWho(
+  t: TFunction,
+  limits: WorkspaceLimits | undefined,
+  billing: boolean,
+  standing?: Standing,
+  chat = true,
+) {
   const canAddSeats = limits?.members.canAddSeats === true;
   if (!billing) return t(canAddSeats ? "limits.members.fullMemberSeat" : "limits.members.fullMember");
-  if (!canAddSeats && limits?.members.max == null) return t("limits.members.fullAdmin");
-  const payer = limits?.members.payer;
-  if (!payer || payer.you) return t(canAddSeats ? "limits.members.fullAddSeat" : "limits.members.fullTop");
-  if (payer.name) {
-    return t(canAddSeats ? "limits.members.fullAskPayerSeat" : "limits.members.fullAskPayerTop", { payer: payer.name });
+  const way = membersRoomWay(limits, standing);
+  if (way === "team") return t(chat ? "limits.members.fullTeam" : "limits.members.fullPhoneTeam");
+  if (way === "upgrade") {
+    if (canAddSeats) return t("limits.members.fullAddSeat");
+    return t(limits?.members.max == null ? "limits.members.fullAdmin" : "limits.members.fullTop");
   }
+  const payer = limits?.members.payer?.name;
+  if (payer) return t(canAddSeats ? "limits.members.fullAskPayerSeat" : "limits.members.fullAskPayerTop", { payer });
   return t(canAddSeats ? "limits.members.fullAskSeat" : "limits.members.fullAskTop");
 }
 
 /**
- * The phone's words for who makes room (App Store 3.1.1: nothing to buy, no way to a purchase): on a server with a
- * billing service, that the paid seats are taken and, to anyone but the payer, to talk to whoever pays. Without
- * one, as everywhere.
+ * Why a request to join can't be approved in a full workspace, said on its row and on its Aprovar: for whoever manages
+ * billing (`billing`, as in `membersFullWho`), the way `membersRoomWay` says; whom to ask for anyone else.
  */
-export function membersFullWhoPhone(t: TFunction, limits: WorkspaceLimits | undefined, billingService: boolean) {
+export function approveWaitsText(
+  t: TFunction,
+  limits: WorkspaceLimits | undefined,
+  billing: boolean,
+  standing?: Standing,
+  chat = true,
+) {
+  if (!billing) return t("limits.members.approveMember");
+  const way = membersRoomWay(limits, standing);
+  if (way === "upgrade") return t("limits.members.approveUpgrade");
+  if (way === "team") return t(chat ? "limits.members.approveTeam" : "limits.members.approvePhoneTeam");
+  const payer = limits?.members.payer?.name;
+  return payer ? t("limits.members.approveAskPayer", { payer }) : t("limits.members.approveAsk");
+}
+
+/**
+ * The phone's words for who makes room (App Store 3.1.1: nothing to buy, no way to a purchase): on a server with a
+ * billing service, that the paid seats are taken and, to anyone but the payer, to talk to whoever pays; when no one
+ * pays, to ask the agentes.chat team. Without one, as everywhere.
+ */
+export function membersFullWhoPhone(
+  t: TFunction,
+  limits: WorkspaceLimits | undefined,
+  billingService: boolean,
+  standing?: Standing,
+) {
   if (!billingService) return membersFullWho(t, limits, false);
-  return t(limits?.members.payer?.you ? "limits.members.fullPhonePayer" : "limits.members.fullPhone");
+  const way = membersRoomWay(limits, standing);
+  if (way === "team") return t("limits.members.fullPhoneTeam");
+  return t(way === "upgrade" ? "limits.members.fullPhonePayer" : "limits.members.fullPhone");
+}
+
+/** Why a request waits, on the phone's card: no way to a purchase (App Store 3.1.1), as `membersFullWhoPhone`. */
+export function approveWaitsPhoneText(
+  t: TFunction,
+  limits: WorkspaceLimits | undefined,
+  billing: boolean,
+  standing?: Standing,
+) {
+  if (!billing) return t("limits.members.approveMember");
+  return t(
+    membersRoomWay(limits, standing) === "team" ? "limits.members.approvePhoneTeam" : "limits.members.approvePhone",
+  );
 }
 
 /**
@@ -61,6 +124,26 @@ export function storageLevel(limits: WorkspaceLimits | undefined) {
   const { usedBytes, limitBytes } = limits.storage;
   const level = usedBytes >= limitBytes ? "full" : usedBytes >= limitBytes * STORAGE_NEAR ? "near" : "ok";
   return { usedBytes, limitBytes, level } as const;
+}
+
+/**
+ * Storage as people see it, one number (the plan's): Drive's files, none counted on the workspace's own bucket, and
+ * what its Cloud computer's disk holds (`computerStorage`'s `usedGb`). Each store is capped at the number apart, so
+ * `usedBytes` may pass it. Null without a storage limit.
+ */
+/** The storage bar's two parts' colors, each theme's, in the bar's order. */
+export const STORAGE_PARTS = [
+  { key: "files", ...DATA_SERIES[0] },
+  { key: "computer", ...DATA_SERIES[1] },
+] as const;
+
+export function storageUse(limits: WorkspaceLimits | undefined, computerGb: number | null) {
+  if (!limits || limits.storage.limitBytes === null) return null;
+  const { limitBytes } = limits.storage;
+  const filesBytes = limits.storage.ownStorage ? 0 : limits.storage.usedBytes;
+  const computerBytes = (computerGb ?? 0) * 2 ** 30;
+  const usedBytes = filesBytes + computerBytes;
+  return { filesBytes, computerBytes, usedBytes, limitBytes, freeBytes: Math.max(0, limitBytes - usedBytes) };
 }
 
 /**

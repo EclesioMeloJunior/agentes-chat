@@ -71,7 +71,7 @@ describe("a personal workspace's agent page", () => {
 
   test("Can use shows its apps; the built-in areas are in Advanced", async () => {
     await go("?tab=access");
-    expect(heading("Os seus conectores")).not.toBeNull();
+    expect(heading("Os seus apps")).not.toBeNull();
     expect(heading("Nativos do agentes")).toBeNull();
     expect(heading(/sabe fazer/)).toBeNull();
   });

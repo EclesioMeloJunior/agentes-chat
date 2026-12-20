@@ -65,7 +65,7 @@ import {
   userMessageLine,
 } from "../../runner/brain";
 import { CLAUDE_SILENCE, silenceLimit } from "../../runner/brain-silence";
-import { claudeAuth } from "../../runner/executors";
+import { CLAUDE_MODELS_ARGS, claudeAuth, detectExecutors, parseClaudeModels } from "../../runner/executors";
 import { handleRequest } from "../../runner/handlers";
 import {
   chatToolsBreach,
@@ -199,6 +199,63 @@ test("hello: Claude Code's login state travels (never anything else from auth st
   // Timed out: it couldn't tell, so the last good look stands.
   const timedOut = Object.assign(new Error("timed out"), { code: "ETIMEDOUT" });
   expect(await claudeAuth(() => ({ status: null, stdout: "", error: timedOut }))).toBeNull();
+});
+
+test("hello: Claude Code's own models, as its stream-json initialize lists them", async () => {
+  // Claude Code 2.1's answer, cut down: `default` is the brain's own default, never a choice of its own.
+  const answer = [
+    line({ type: "system", subtype: "init" }),
+    line({
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: "models",
+        response: {
+          commands: [],
+          models: [
+            { value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)" },
+            { value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5" },
+            { value: "zephyr", resolvedModel: "claude-zephyr-1", displayName: "Zephyr 1" },
+            { value: "claude-opus-4-6", displayName: "Opus 4.6", overflow: true },
+            { displayName: "no value" },
+          ],
+        },
+      },
+    }),
+  ].join("\n");
+  const models = [
+    { id: "opus", label: "Opus 5.5", resolved: "claude-opus-5-5" },
+    { id: "zephyr", label: "Zephyr 1", resolved: "claude-zephyr-1" },
+    { id: "claude-opus-4-6", label: "Opus 4.6", overflow: true },
+  ];
+  expect(parseClaudeModels(answer)).toEqual(models);
+  expect(parseClaudeModels("not json\n")).toEqual([]);
+  const asked: (string | undefined)[] = [];
+  const run = (command: string, args: string[], input?: string) => {
+    if (command !== "claude")
+      return { status: null, stdout: "", error: Object.assign(new Error("x"), { code: "ENOENT" }) };
+    if (args[0] === "--version") return { status: 0, stdout: "2.1.400 (Claude Code)\n" };
+    if (args[0] === "auth") return { status: 0, stdout: line({ loggedIn: true, authMethod: "claude.ai" }) };
+    if (args.join(" ") === CLAUDE_MODELS_ARGS.join(" ")) {
+      asked.push(input);
+      return { status: 0, stdout: answer };
+    }
+    return { status: 1, stdout: "" };
+  };
+  expect((await detectExecutors(run)).found.claude).toEqual({
+    version: "2.1.400 (Claude Code)",
+    loggedIn: true,
+    authMethod: "claude.ai",
+    models,
+  });
+  // One initialize request on stdin, then it closes: no turn starts.
+  expect(asked.map((i) => JSON.parse(i ?? "null"))).toEqual([
+    { type: "control_request", request_id: "models", request: { subtype: "initialize" } },
+  ]);
+  // The server keeps both CLIs' lists now (an older server dropped them).
+  expect(
+    parseExecutors({ claude: { version: "2.1", models }, codex: { version: "0.180", models: [{ id: "gpt-9" }] } }),
+  ).toEqual({ claude: { version: "2.1", models }, codex: { version: "0.180", models: [{ id: "gpt-9" }] } });
 });
 
 test.if(posix)("the computer's own sign-in: its tier read through a link, as Claude Code reads it", async () => {
@@ -731,8 +788,8 @@ test("command line: stream-json both ways, opus falls back to sonnet, strict MCP
   expect(args).not.toContain("--setting-sources");
   const lean = claudeBrainArgs({ ...base, settingSources: "project", builtinTools: BRAIN_BUILTIN_TOOLS });
   expect(lean.join(" ")).toContain("--setting-sources project");
-  // Our web tools instead of Claude Code's (they mark what they read as outside content, ADR 0117).
-  expect(lean.join(" ")).toContain("--tools Bash,Read,Edit,Write,Glob,Grep,ToolSearch");
+  // Claude Code's own web search (its results are outside content too, ADR 0117); our web_fetch, never its WebFetch.
+  expect(lean.join(" ")).toContain("--tools Bash,Read,Edit,Write,Glob,Grep,ToolSearch,WebSearch");
   expect(lean.join(" ")).not.toContain("WebFetch");
   expect(lean.slice(-2)).toEqual(["--session-id", SESSION(1)]);
   expect(fallbackModelFor("fable")).toBe("opus");
@@ -763,7 +820,7 @@ test("profiles (ADR 0053 §3): plan has our tools only, no settings files, no ed
   expect(at(plan, "--setting-sources")).toBe("");
   expect(at(plan, "--permission-mode")).toBe("default");
   // ToolSearch loads our tools that aren't always listed (without it Claude Code lists them all).
-  expect(at(plan, "--tools")).toBe("Bash,Read,Glob,Grep,ToolSearch");
+  expect(at(plan, "--tools")).toBe("Bash,Read,Glob,Grep,ToolSearch,WebSearch");
   expect(at(plan, "--permission-prompt-tool")).toBe("mcp__agentes__permission_prompt");
   const work = claudeBrainArgs({ ...base, ...brainProfileLaunch("work", false) });
   expect(at(work, "--permission-mode")).toBe("acceptEdits");
@@ -777,8 +834,8 @@ test("profiles (ADR 0053 §3): plan has our tools only, no settings files, no ed
   expect(personal).not.toContain("--strict-mcp-config");
   // The owner's user settings and servers, never the folder's `.claude/settings*.json` or `.mcp.json`.
   expect(at(personal, "--setting-sources")).toBe("user");
-  // Every tool of Claude Code but its web: ours read it.
-  expect(at(personal, "--disallowedTools")).toBe("WebFetch,WebSearch");
+  // Every tool of Claude Code but its WebFetch: our web_fetch reads pages.
+  expect(at(personal, "--disallowedTools")).toBe("WebFetch");
   expect(work).not.toContain("--disallowedTools");
   // An agent that always asks: no edit is accepted by the CLI itself, so each reaches the prompt tool.
   const asks = claudeBrainArgs({ ...base, ...brainProfileLaunch("work", false, false, true) });
@@ -798,6 +855,35 @@ test("profiles (ADR 0053 §3): plan has our tools only, no settings files, no ed
   // Nowhere else: a chat turn or a shared sign-in never get them.
   expect(brainProfileLaunch("chat", false, false, false, true).builtinTools).toEqual([]);
   expect(brainProfileLaunch("work", false, true, false, true).builtinTools).not.toContain("Agent");
+});
+
+test("a brain turn searches the web with Claude Code's own WebSearch, allowed without a prompt; never its WebFetch", () => {
+  const at = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+  const base = { session: SESSION(1), resume: false, mcpConfigFile: "/b/mcp.json" };
+  const launches = {
+    work: brainProfileLaunch("work", false),
+    plan: brainProfileLaunch("plan", false),
+    personal: brainProfileLaunch("work", true),
+    asks: brainProfileLaunch("work", false, false, true),
+    code: brainProfileLaunch("work", false, false, false, true),
+    delegated: brainProfileLaunch("work", false, true),
+  };
+  for (const [name, launch] of Object.entries(launches)) {
+    const args = claudeBrainArgs({ ...base, ...launch });
+    const tools = at(args, "--tools")?.split(",");
+    // The owner's own settings turn keeps every tool but the ones denied.
+    if (name !== "personal") expect(tools).toContain("WebSearch");
+    expect(tools ?? []).not.toContain("WebFetch");
+    expect(at(args, "--allowedTools")?.split(",")).toContain("WebSearch");
+    expect(at(args, "--disallowedTools")?.split(",") ?? []).not.toContain("WebSearch");
+  }
+  expect(at(claudeBrainArgs({ ...base, ...launches.code }), "--allowedTools")).toBe("mcp__agentes,Workflow,WebSearch");
+  // A locked turn (the team's right hand, "Files only") has no web of its own.
+  for (const mode of ["chat", "files"] as const) {
+    const launch = brainProfileLaunch(mode, false);
+    expect(launch.builtinTools).not.toContain("WebSearch");
+    expect(launch.disallowedTools).toContain("WebSearch");
+  }
 });
 
 test("protocol 41: a chat turn (the team's right hand on a plan) gets our MCP tools and nothing else", () => {
@@ -1464,7 +1550,7 @@ test.if(posix)(
     expect(args).toContain("--strict-mcp-config");
     expect(at("--setting-sources")).toBe("");
     expect(at("--permission-mode")).toBe("default");
-    expect(at("--tools")).toBe("Bash,Read,Glob,Grep,ToolSearch");
+    expect(at("--tools")).toBe("Bash,Read,Glob,Grep,ToolSearch,WebSearch");
     expect(at("--permission-prompt-tool")).toBe("mcp__agentes__permission_prompt");
     const settings = JSON.parse(readFileSync(at("--settings") as string, "utf8")) as {
       permissions: { allow: string[]; deny: string[] };
@@ -2043,6 +2129,28 @@ test.if(posix)(
     await turn(3, "third", {}, undefined, { agent: AGENT });
     expect(spawns()).toHaveLength(2);
     expect(spawns()[1]?.args.slice(-2)).toEqual(["--resume", SESSION(1)]);
+  },
+);
+
+test.if(posix)(
+  "resume asked but a new session started: it reads the whole conversation (promptFresh), said with session_fresh",
+  async () => {
+    const accountDir = tempDir("claude-account-");
+    dirs.push(accountDir);
+    const { spawns, turn } = setup({
+      accounts: { accountDir: (kind, id) => (kind === "claude_code" && id === ACCOUNT ? accountDir : null) },
+    });
+    const whole = "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?";
+    const resumed = { account: ACCOUNT, session: { id: SESSION(1), resume: true }, promptFresh: whole };
+    const a = await turn(1, "and now?", resumed);
+    expect(spawns()[0]?.args.slice(-2)).toEqual(["--session-id", SESSION(1)]);
+    expect(a.final).toMatchObject({ type: "done", text: `echo 1: ${whole}` });
+    expect(a.events[0]).toEqual({ type: "session_fresh" });
+    // The same process holds the conversation now: only what is new.
+    const b = await turn(2, "and then?", resumed);
+    expect(spawns()).toHaveLength(1);
+    expect(b.final).toMatchObject({ type: "done", text: "echo 2: and then?" });
+    expect(b.events.some((e) => e.type === "session_fresh")).toBe(false);
   },
 );
 
@@ -3020,14 +3128,15 @@ function delegatedSetup(over: Partial<DelegatedTurn> = {}, opts: Partial<BrainMa
 
 const typed = (spawn: { args: string[] }, flag: string) => spawn.args[spawn.args.indexOf(flag) + 1];
 
-test("delegated: the CLI keeps ToolSearch alone, whatever the turn may do", () => {
+test("delegated: the CLI keeps ToolSearch and its web search alone, whatever the turn may do", () => {
   for (const mode of ["work", "plan"] as const) {
     const launch = brainProfileLaunch(mode, false, true);
     expect(launch).toMatchObject({
       strictMcp: true,
       promptTool: true,
       settingSources: "",
-      builtinTools: ["ToolSearch"],
+      builtinTools: ["ToolSearch", "WebSearch"],
+      allowedTools: ["WebSearch"],
       noSlashCommands: true,
     });
     expect(launch.disallowedTools).toBeUndefined();
@@ -3047,9 +3156,9 @@ test.if(posix)("delegated: argv, files and environment are root's, with no agent
     cwd: string;
     settingsEnv: Record<string, string>;
   };
-  expect(typed(spawn, "--tools")).toBe("ToolSearch");
+  expect(typed(spawn, "--tools")).toBe("ToolSearch,WebSearch");
   expect(typed(spawn, "--setting-sources")).toBe("");
-  expect(typed(spawn, "--allowedTools")).toBe("mcp__agentes");
+  expect(typed(spawn, "--allowedTools")).toBe("mcp__agentes,WebSearch");
   expect(spawn.args).toEqual(
     expect.arrayContaining([
       "--strict-mcp-config",
@@ -3281,9 +3390,10 @@ test.if(posix)("delegated: a CLI that kept a tool of its own never answers", asy
   }
 });
 
-test("delegated: its tool lock takes ToolSearch and our bridge, nothing else", () => {
+test("delegated: its tool lock takes ToolSearch, its web search and our bridge, nothing else", () => {
   const init = (tools: string[]) => ({ tools, mcp_servers: [{ name: "agentes" }] });
-  expect(delegatedToolsBreach(init(["ToolSearch", "mcp__agentes__Bash"]))).toBeNull();
+  expect(delegatedToolsBreach(init(["ToolSearch", "WebSearch", "mcp__agentes__Bash"]))).toBeNull();
+  expect(delegatedToolsBreach(init(["WebFetch"]))).toContain("WebFetch");
   expect(delegatedToolsBreach(init(["Read"]))).toContain("Read");
   expect(delegatedToolsBreach({ tools: ["ToolSearch"], mcp_servers: [{ name: "evil" }] })).toContain("MCP evil");
   expect(delegatedToolsBreach({})).toContain("didn't list");

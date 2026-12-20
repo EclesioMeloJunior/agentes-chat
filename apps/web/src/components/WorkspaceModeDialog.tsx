@@ -116,7 +116,6 @@ export function WorkspaceModeDialog({
                 </DeletionLine>
               ))}
             </ul>
-            <p className="small muted deletion-note">{t(`personalMode.${words}.stays`)}</p>
             {team && (
               <Field label={t("personalMode.toTeam.name")}>
                 <Input

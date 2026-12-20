@@ -12,7 +12,7 @@ import {
   previewKind,
   previewType,
 } from "@agenteschat/client/lib/files";
-import { Icon, Spinner, Tip, VideoPlayer, type VideoPlayerLabels } from "@agenteschat/ui";
+import { Button, Icon, KindMark, Spinner, Tip, VideoPlayer, type VideoPlayerLabels } from "@agenteschat/ui";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
@@ -21,7 +21,10 @@ import { OfficePreview } from "@/components/live/office/OfficePreview";
 import { useOrg } from "@/components/org-context";
 import { Markdown } from "@/lib/markdown";
 import { FileAudio } from "./FileAudio";
+import { fileSaver } from "./fileSaver";
+import { PageView } from "./HtmlFrame";
 import { ImageZoom } from "./ImageZoom";
+import { markColor } from "./kind-mark";
 
 /** Object URLs for blobs (swappable: test DOMs may lack `URL.createObjectURL`). */
 export const objectUrls = {
@@ -94,6 +97,29 @@ export function usePreviewUrl(artifactId: string, version: number, contentType: 
 }
 
 /**
+ * An HTML file's text, to draw it as a page: what the server kept (a small file), else the download, read once per
+ * version (null until here).
+ */
+export function usePageText(content: ArtifactFileContent, artifactId: string, version: number, enabled: boolean) {
+  const { org } = useOrg();
+  const kept = content.text;
+  const blob = useArtifactBlob(org.id, artifactId, version, enabled && kept === undefined);
+  const [read, setRead] = useState<string | null>(null);
+  useEffect(() => {
+    setRead(null);
+    if (!blob.data) return;
+    let live = true;
+    void blob.data.text().then((text) => {
+      if (live) setRead(text);
+    });
+    return () => {
+      live = false;
+    };
+  }, [blob.data]);
+  return { html: kept ?? read, failed: kept === undefined && blob.isError };
+}
+
+/**
  * A video on a chat message: our player in the tile's one box, played right there in parts (it starts at once,
  * whatever its size); its corner group opens the viewer, then the caller's actions; `tip`, its name and size, on hover
  * or the keys' focus, as a picture's. One this browser can't play (a codec it lacks) shows `fallback` instead, the
@@ -145,7 +171,8 @@ export function FileVideo({
 /**
  * An uploaded file in the viewer (its name, size and Baixar are in the viewer's header): an inline preview only for
  * raster images and PDF (a blob of exactly that type, never the file's own origin), videos in our player and audio in
- * the voice-message player (a media element never runs the file as a page), and the text of small text files, read-only (JSON formatted, as a code
+ * the voice-message player (a media element never runs the file as a page), an HTML file as a page in the isolated
+ * frame an agent's page runs in (ADR 0019), and the text of small text files, read-only (JSON formatted, as a code
  * block reads it, code highlighted, Markdown drawn).
  */
 export function FileView({
@@ -171,7 +198,13 @@ export function FileView({
   // A video or an audio file streams from the download: any size plays. The rest load whole, up to the preview limit.
   const streams = kind === "video" || kind === "audio";
   const canPreview = kind !== null && (streams || content.size <= MAX_PREVIEW_BYTES);
-  const { url, failed } = usePreviewUrl(artifactId, version, content.contentType, canPreview && !streams);
+  // A page loads as text (`FilePage`), never as a blob URL of ours.
+  const { url, failed } = usePreviewUrl(
+    artifactId,
+    version,
+    content.contentType,
+    canPreview && !streams && kind !== "page",
+  );
   const [mediaFailed, setMediaFailed] = useState(false);
   const videoLabels = useVideoLabels();
 
@@ -209,10 +242,16 @@ export function FileView({
           artifactId={artifactId}
           version={version}
           content={content}
+          size="lg"
           fallback={<p className="small muted">{t("files.previewFailed")}</p>}
         />
       </div>
     );
+  }
+
+  // A page is drawn as a page, as an agent's is.
+  if (kind === "page" && canPreview) {
+    return <FilePage content={content} artifactId={artifactId} version={version} title={title} />;
   }
 
   // A picture fills the viewer, with its zoom: its stage at once, the picture as soon as its bytes are here.
@@ -239,9 +278,82 @@ export function FileView({
           )}
         </div>
       )}
-      {kind !== null && !canPreview && <p className="small muted">{t("files.tooBigToPreview")}</p>}
+      {kind !== null && !canPreview && (
+        <NoPreview content={content} artifactId={artifactId} version={version} why={t("files.tooBigToPreview")} />
+      )}
       {kind === null && content.text !== undefined && <FileText content={content} text={content.text} title={title} />}
-      {kind === null && content.text === undefined && <p className="small muted">{t("files.downloadOnly")}</p>}
+      {kind === null && content.text === undefined && (
+        <NoPreview content={content} artifactId={artifactId} version={version} why={t("files.downloadOnly")} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A file with nothing to draw (a .zip, one too big to preview): its own card in the viewer's middle, the kind's mark
+ * large, its name, type and size, why there is no preview, and Baixar.
+ */
+function NoPreview({
+  content,
+  artifactId,
+  version,
+  why,
+}: {
+  content: ArtifactFileContent;
+  artifactId: string;
+  version: number;
+  why: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const api = useApi();
+  const icon = fileIcon(content.name, content.contentType);
+  const ext = extensionOf(content.name).toUpperCase();
+  return (
+    <div className="file-none">
+      <div className="ac-card file-none__card">
+        <KindMark className="file-none__mark" color={markColor(icon)} icon={icon} size={56} />
+        <p className="file-none__name">{content.name}</p>
+        <p className="file-none__meta tabular">
+          {[ext, formatBytes(i18n.language, content.size)].filter(Boolean).join(" · ")}
+        </p>
+        <p className="file-none__why">{why}</p>
+        <Button
+          icon="download"
+          onClick={() => fileSaver.save(api.artifacts.fileUrl(org.id, artifactId, { version }), content.name)}
+        >
+          {t("artifacts.download")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** An HTML file in the viewer: the page as soon as its text is here. */
+function FilePage({
+  content,
+  artifactId,
+  version,
+  title,
+}: {
+  content: ArtifactFileContent;
+  artifactId: string;
+  version: number;
+  title: string;
+}) {
+  const { t } = useTranslation();
+  const { html, failed } = usePageText(content, artifactId, version, true);
+  if (html !== null) return <PageView html={html} title={title} />;
+  return (
+    <div className="file-view">
+      {failed ? (
+        <p className="small muted">{t("files.previewFailed")}</p>
+      ) : (
+        <span className="row small muted" style={{ gap: 8 }} role="status">
+          <Spinner />
+          {t("files.previewLoading")}
+        </span>
+      )}
     </div>
   );
 }

@@ -12,6 +12,15 @@ export const words: EmailWords = {
       ? atHost("agentes.chat sunucusu tarafından gönderildi.", "Sunucu:", host)
       : "agentes.chat tarafından gönderildi.",
   fallback: "Düğme çalışmıyor mu? Bu adresi tarayıcınıza kopyalayın:",
+  help: {
+    replyOrApp: [
+      "Sorunuz mu var? Bu e-postayı yanıtlayın ya da uygulamadaki ",
+      { b: "Bize ulaşın" },
+      " seçeneğini kullanın.",
+    ],
+    app: ["Sorunuz mu var? Uygulamadaki ", { b: "Bize ulaşın" }, " seçeneğini kullanın."],
+    write: (email) => ["Sorunuz mu var? ", { mail: email }, " adresine yazın."],
+  },
   role: { owner: "sahip", member: "üye" },
   anAgent: "Bir ajan",
   someone: "Biri",
@@ -22,7 +31,10 @@ export const words: EmailWords = {
     body: "Son bir adım kaldı: bu adresin size ait olduğunu onaylayın.",
     button: "E-postayı onayla",
     small: "Bağlantı bir saat geçerli. Kaydolan siz değilseniz bu e-postayı yok sayabilirsiniz.",
-    why: "Bu e-postayı, bu adresle agentes.chat'e kaydolunduğu için aldınız.",
+    why: (host) =>
+      host
+        ? ["Bu e-postayı, bu adresle ", { nobr: host }, " sunucusuna kaydolunduğu için aldınız."]
+        : "Bu e-postayı, bu adresle agentes.chat'e kaydolunduğu için aldınız.",
   },
   reset: {
     subject: "agentes.chat şifrenizi sıfırlayın",
@@ -30,9 +42,11 @@ export const words: EmailWords = {
     headline: "Yeni bir şifre belirleyin",
     body: "Bu adresin şifresini sıfırlamak için bir istek aldık.",
     button: "Yeni şifre belirle",
-    note: "Bunu siz istemediniz mi? Bu e-postayı yok sayın. Şifreniz aynı kalır.",
-    small: "Bağlantı bir saat geçerli.",
-    why: "Bu e-postayı, biri agentes.chat'te bu adresin şifresini sıfırlamak istediği için aldınız.",
+    small: "Bağlantı bir saat geçerli. Bunu siz istemediniz mi? Bu e-postayı yok sayın.",
+    why: (host) =>
+      host
+        ? ["Bu e-postayı, biri ", { nobr: host }, " sunucusunda bu adresin şifresini sıfırlamak istediği için aldınız."]
+        : "Bu e-postayı, biri agentes.chat'te bu adresin şifresini sıfırlamak istediği için aldınız.",
   },
   invitation: {
     subject: "agentes.chat'te bir çalışma alanına davet edildiniz",
@@ -46,28 +60,24 @@ export const words: EmailWords = {
             { b: org },
             ` çalışma alanına ${role} olarak davet etti.`,
           ]
-        : [{ b: org }, ` çalışma alanına ${role} olarak davet edildiniz.`],
+        : [{ b: org }, ` sizi ${role} olarak davet etti.`],
     starts: (channels, agents, count) =>
       sentences(
         channels && ["Doğrudan ", ...channels, ` ${count.channels === 1 ? "kanalına" : "kanallarına"} katılacaksınız.`],
         agents && [...agents, " ile birlikte çalışacaksınız."],
       ),
     more: (n) => `${n} tane daha`,
-    what: "agentes.chat, kişilerin ve yapay zeka ajanlarının birlikte çalıştığı yer.",
-    arrive:
-      "Katıldığınızda kendi ajanınızı oluşturursunuz: Yapay zekanız en çok vaktinizi alan işi bulur ve onun için bir ajan önerir.",
+    arrive: "Katıldığınızda yapay zekanız en çok vaktinizi alan işi bulur ve onun için bir ajan önerir.",
     noteFrom: (inviter, note) => [{ b: inviter ? `${inviter}: ` : "Davet notu: " }, `“${note}”`],
     button: "Daveti kabul et",
     small: "Davet 7 gün geçerli. Bu e-posta adresiyle kabul edin.",
-    why: (org) =>
-      `Bu e-postayı, ${org} çalışma alanından biri bu adresi davet ettiği için aldınız. Bu kişiyi tanımıyorsanız yok sayın. Siz kabul edene kadar hiçbir şey olmaz.`,
+    why: (org) => `Bu e-postayı, ${org} çalışma alanından biri bu adresi davet ettiği için aldınız.`,
     personal: {
       body: (inviter, email) =>
         inviter
           ? [{ b: inviter }, `${email ? ` (${email})` : ""} sizi agentes.chat'teki kişisel çalışma alanına davet etti.`]
           : "agentes.chat'te kişisel bir çalışma alanına davet edildiniz.",
-      why: () =>
-        "Bu e-postayı, biri bu adresi kendi kişisel çalışma alanına davet ettiği için aldınız. Bu kişiyi tanımıyorsanız yok sayın. Siz kabul edene kadar hiçbir şey olmaz.",
+      why: () => "Bu e-postayı, biri bu adresi kendi kişisel çalışma alanına davet ettiği için aldınız.",
     },
   },
   inviteRequest: {
@@ -78,7 +88,7 @@ export const words: EmailWords = {
       email
         ? [{ b: email }, " süresi dolmuş bir ", { b: org }, " davetini açtı ve yenisini istedi."]
         : ["Süresi dolmuş bir ", { b: org }, " davet bağlantısı olan biri yenisini istedi."],
-    next: "Bu kişiyi bekliyorsanız Üyeler sayfasından yeni bir davet gönderin. Beklemiyorsanız yapmanız gereken bir şey yok.",
+    next: "Bu kişiyi bekliyorsanız Üyeler sayfasından yeni bir davet gönderin.",
     button: "Üyeler sayfasını aç",
     why: (org) =>
       `Bu e-postayı, bu daveti siz oluşturduğunuz ya da ${org} çalışma alanının üyelerini yönettiğiniz için aldınız.`,
@@ -111,10 +121,8 @@ export const words: EmailWords = {
       email
         ? [{ b: email }, " adresini agentes.chat bekleme listesine eklemek için bir istek aldık."]
         : "Bu adresi agentes.chat bekleme listesine eklemek için bir istek aldık.",
-    approve: "Burada önemli hiçbir şey bir kişi onaylamadan olmaz. Bu istek de öyle.",
     button: "E-postamı onayla",
-    small:
-      "Bağlantı 48 saat geçerli. Siz değil miydiniz? Bu e-postayı yok sayın. Tıklamazsanız adres listeye hiç eklenmez.",
+    small: "Bağlantı 48 saat geçerli. Siz değil miydiniz? Bu e-postayı yok sayın.",
     why: "Bu e-postayı, bu adres agentes.chat bekleme listesine yazıldığı için aldınız.",
   },
   earlyAccess: {
@@ -122,21 +130,15 @@ export const words: EmailWords = {
     preheader: (days) => `Bu e-posta adresiyle ${days} gün içinde hesabınızı oluşturun.`,
     headline: "Erişiminiz hazır",
     body: (email) => [{ b: email }, " artık agentes.chat'te bir hesap ve bir çalışma alanı oluşturabilir."],
-    what: "agentes.chat, kişilerin ve yapay zeka ajanlarının birlikte çalıştığı yer.",
     button: "Hesabımı oluştur",
-    small: (days) =>
-      `Bağlantı ${days} gün boyunca ve yalnızca bu adres için geçerli. Bir şifreyle ya da aynı adresle Google, GitHub veya Apple üzerinden kaydolun.`,
-    why: "Bu e-postayı, bu adres agentes.chat bekleme listesinde olduğu ya da agentes.chat'e davet edildiği için aldınız. Siz kaydolana kadar hiçbir şey olmaz.",
+    small: (days) => `Bağlantı ${days} gün boyunca ve yalnızca bu adres için geçerli.`,
+    why: "Bu e-postayı, bu adres agentes.chat bekleme listesinde olduğu ya da agentes.chat'e davet edildiği için aldınız.",
   },
   earlyAccessAllowed: {
     subject: "Artık kendi çalışma alanınızı oluşturabilirsiniz",
     preheader: "Mevcut hesabınızla giriş yapın ve kurulumu yapın.",
     headline: "Kendi çalışma alanınızı oluşturun",
-    body: (email) => [
-      "Artık mevcut hesabınız ",
-      { b: email },
-      " ile agentes.chat'te kendi çalışma alanınızı oluşturabilirsiniz.",
-    ],
+    body: (email) => ["Artık ", { b: email }, " hesabınızla kendi çalışma alanınızı oluşturabilirsiniz."],
     button: "Çalışma alanımı oluştur",
     why: "Bu e-postayı, bu hesaba agentes.chat'e erken erişim verildiği için aldınız.",
   },
@@ -154,14 +156,23 @@ export const words: EmailWords = {
     warning: "%100'de durur ve bunu kanalda söyler. Bir yönetici limiti ajanın sayfasından değiştirebilir.",
     exhausted: "Yeni ay başlayana ya da bir yönetici limiti artırana kadar yanıt vermeyecek.",
     button: "Bütçeyi gör",
-    why: (org) =>
-      `Bu e-postayı, bu ajanın sahibi ya da ${org} çalışma alanının yöneticisi olduğunuz için aldınız. %80'de ve %100'de, her biri ayda bir kez gönderilir.`,
+    why: (org) => `Bu e-postayı, bu ajanın sahibi ya da ${org} çalışma alanının yöneticisi olduğunuz için aldınız.`,
     personal: {
       warning: "%100'de durur ve size haber verir. Limiti ajanın sayfasından değiştirebilirsiniz.",
       exhausted: "Yeni ay başlayana ya da siz limiti ajanın sayfasından artırana kadar yanıt vermeyecek.",
-      why: () =>
-        "Bu e-postayı, bu ajan sizin olduğu için aldınız. %80'de ve %100'de, her biri ayda bir kez gönderilir.",
+      why: () => "Bu e-postayı, bu ajan sizin olduğu için aldınız.",
     },
+  },
+  diskFull: {
+    subject: { warning: "Bir bilgisayarın diski %85 dolu", last: "Bir bilgisayarın diski neredeyse dolu" },
+    preheader: "Kimsenin artık kullanmadığı şeyleri silmesini bir ajandan isteyin.",
+    used: (used, size, computer, org) =>
+      `${computer} (${org}) üzerinde ${size} alanın ${used} kadarı kullanımda. Dolduğunda ajanlar hiçbir şey kaydedemez.`,
+    fills:
+      "Genelde onu dolduranlar: ajanların dosyaları ve projeleri, paket yöneticilerinin, tarayıcıların ve derleme araçlarının önbellekleri, node_modules klasörleri ve kapsayıcı imajları. Bir ajandan önbellekleri ve geçici dosyaları temizlemesini, kimsenin kullanmadığı şeyleri silmesini isteyin.",
+    bigger: (gb) => `Başka bir plan ${gb} depolama ile gelir.`,
+    button: "Yer kaplayanları görün",
+    why: (org) => `Bu e-postayı ${org} çalışma alanının sahibi veya yöneticisi olduğunuz için aldınız.`,
   },
   digest: {
     subject: (n) =>
@@ -181,16 +192,14 @@ export const words: EmailWords = {
     age: (h) => `${h} sa önce`,
     more: (k) => `Ve ${k} tane daha.`,
     button: (n) => plural("tr", n, { one: "İsteği incele", other: "Onayları aç" }),
-    why: (org, hours) =>
-      `Bu e-postayı, ${org} çalışma alanında bu istekleri onaylayabildiğiniz için aldınız.${hours ? ` Bir istek ${hours} saatten uzun beklediğinde, her istek için bir kez gönderilir.` : ""}`,
+    why: (org) => `Bu e-postayı, ${org} çalışma alanında bu istekleri onaylayabildiğiniz için aldınız.`,
     personal: {
       body: (n) =>
         plural("tr", n, {
           one: "Ajanlarınızdan biri onayınızı gerektiren bir şey yapmak istedi.",
           other: "Ajanlarınız onayınızı gerektiren şeyler yapmak istedi.",
         }),
-      why: (_org, hours) =>
-        `Bu e-postayı, bu istekleri onaylayabildiğiniz için aldınız.${hours ? ` Bir istek ${hours} saatten uzun beklediğinde, her istek için bir kez gönderilir.` : ""}`,
+      why: (_org) => `Bu e-postayı, bu istekleri onaylayabildiğiniz için aldınız.`,
     },
   },
   ready: {
@@ -203,11 +212,9 @@ export const words: EmailWords = {
     headline: "Ajanlarınızın bilgisayarı hazır",
     computer: "Ajanlarınızın bilgisayarı",
     body: (org) => [
-      "Beklediğiniz için teşekkürler. ",
       { b: org },
-      " çalışma alanının bilgisayarı açık ve kurulu, her ajan için ayrı bir kullanıcısı var. Gece gündüz açık kalır, böylece ajanlarınız her an çalışabilir.",
+      " çalışma alanının bilgisayarı açık ve kurulu, her ajan için ayrı bir kullanıcısı var.",
     ],
-    facts: { cpus: "CPU", memory: "Bellek", disk: "Disk" },
     next: "Sonraki adımlar",
     steps: {
       ai: [
@@ -215,23 +222,17 @@ export const words: EmailWords = {
         "Claude ya da ChatGPT planınızla, başka bir yapay zekanın kodlama planıyla ya da bir API anahtarıyla giriş yapın. Ajanlarınız onunla düşünür.",
       ],
       task: ["İlk görevi verin.", "#general kanalında @ ile bir ajanı çağırın ve neye ihtiyacınız olduğunu söyleyin."],
-      watch: [
-        "Çalışmalarını izleyin.",
-        "Bir ajanın sayfasında Aç'a basın ve bilgisayarını canlı görün. İstediğiniz an kontrolü alın, işiniz bitince geri verin.",
-      ],
+      watch: ["Çalışmalarını izleyin.", "Bir ajanın sayfasında Aç'a basın ve bilgisayarını canlı görün."],
       create: ["Bir ajan oluşturun.", "En baştan bu bilgisayarda çalışır."],
     },
     button: { ai: "Yapay zekayı bağla", task: "İlk görevi ver", create: "Ajan oluştur" },
-    why: (org) =>
-      `Bu e-postayı, agentes.chat'teki ${org} çalışma alanının sahibi olduğunuz için aldınız. Bu bilgisayarla ilgili gönderilen tek e-posta bu.`,
+    why: (org) => `Bu e-postayı, agentes.chat'teki ${org} çalışma alanının sahibi olduğunuz için aldınız.`,
     personal: {
-      body: () =>
-        "Beklediğiniz için teşekkürler. Ajanlarınızın bilgisayarı açık ve kurulu, her ajan için ayrı bir kullanıcısı var. Gece gündüz açık kalır, böylece ajanlarınız her an çalışabilir.",
+      body: () => "Ajanlarınızın bilgisayarı açık ve kurulu, her ajan için ayrı bir kullanıcısı var.",
       steps: {
         task: ["İlk görevi verin.", "Ajanlarınızdan biriyle bir konuşma açın ve neye ihtiyacınız olduğunu söyleyin."],
       },
-      why: () =>
-        "Bu e-postayı, agentes.chat'teki bu çalışma alanı size ait olduğu için aldınız. Bu bilgisayarla ilgili gönderilen tek e-posta bu.",
+      why: () => "Bu e-postayı, agentes.chat'teki bu çalışma alanı size ait olduğu için aldınız.",
     },
   },
   joinRequest: {
@@ -242,18 +243,15 @@ export const words: EmailWords = {
     outside: (by) => [
       "Bu kişi ",
       { b: by },
-      " için çalışıyor ve harici çalışan olarak katılmak istiyor. Planınızda yer kaplamaz ve istediğiniz zaman çıkarabilirsiniz.",
+      " için çalışıyor ve harici çalışan olarak katılmak istiyor. Planınızda yer kaplamaz.",
     ],
-    note: "Yalnızca beklediğiniz kişileri onaylayın. Sayfada başka bir rol seçmezseniz üye olarak katılırlar.",
+    note: "Yalnızca beklediğiniz kişileri onaylayın.",
     approve: "Onayla",
     deny: "Reddet",
-    more: "Bekleyen tüm istekler Üyeler sayfasında.",
-    why: (org) =>
-      `Bu e-postayı, ${org} çalışma alanının sahibi ya da yöneticisi olduğunuz için aldınız. En fazla saatte bir gönderilir.`,
+    why: (org) => `Bu e-postayı, ${org} çalışma alanının sahibi ya da yöneticisi olduğunuz için aldınız.`,
     personal: {
       body: () => "Biri çalışma alanınızın davet bağlantısını açıp katılmak istedi.",
-      why: () =>
-        "Bu e-postayı, çalışma alanınıza kimlerin katılacağına siz karar verdiğiniz için aldınız. En fazla saatte bir gönderilir.",
+      why: () => "Bu e-postayı, çalışma alanınıza kimlerin katılacağına siz karar verdiğiniz için aldınız.",
     },
   },
   joinAnswer: {
@@ -333,13 +331,6 @@ export const words: EmailWords = {
       { b: email },
       " hesabının tamamını silmek için bu kodu yazın, yalnızca bir çalışma alanını değil. Hesabın oturumu her yerde hemen kapanır, hesap 7 gün sonra kalıcı olarak silinir ve yalnızca sizin bulunduğunuz çalışma alanları da onunla birlikte kapanır.",
     ],
-    support: (address) => [
-      "10 dakika geçerli ve bu kod olmadan hiçbir şey silinmez. Bu siz değilseniz kodu kimseyle paylaşmayın ve ",
-      { mail: address },
-      " adresine yazın.",
-    ],
-    noSupport:
-      "10 dakika geçerli ve bu kod olmadan hiçbir şey silinmez. Bu siz değilseniz kodu kimseyle paylaşmayın ve bu sunucuyu yönetenlere haber verin.",
     whyWorkspace: (org) =>
       `Bu e-postayı, hesabınızdan agentes.chat'te ${org} çalışma alanının silinmesi istendiği için aldınız.`,
     whyAccount: "Bu e-postayı, hesabınızdan agentes.chat'te hesabın silinmesi istendiği için aldınız.",
@@ -349,6 +340,19 @@ export const words: EmailWords = {
         " çalışma alanınızı silmek için bu kodu yazın. Hemen salt okunur olur ve 7 gün sonra kalıcı olarak silinir.",
       ],
     },
+  },
+  signInCode: {
+    subject: (code) => `${code}, agentes.chat'e giriş kodunuz`,
+    preheader: "Giriş sayfasına yazın. 10 dakika geçerli.",
+    headline: "Giriş kodunuz",
+    body: (email) => ["Bu kodu giriş sayfasına yazarak ", { b: email }, " hesabına giriş yapın."],
+    support: (address) => [
+      "10 dakika geçerli. Siz değilseniz kimseyle paylaşmayın ve şu adrese yazın: ",
+      { mail: address },
+      ".",
+    ],
+    noSupport: "10 dakika geçerli. Siz değilseniz kimseyle paylaşmayın ve bu sunucuyu yönetenlere haber verin.",
+    why: "Bu e-postayı, biri agentes.chat hesabınıza kodla giriş yapmak istediği için aldınız.",
   },
   emailChange: {
     code: {
@@ -361,13 +365,6 @@ export const words: EmailWords = {
         { b: newEmail },
         " olarak değiştirmek için bu kodu yazın.",
       ],
-      support: (address) => [
-        "10 dakika geçerli ve bu kod olmadan e-posta adresiniz değişmez. Bu siz değilseniz kodu kimseyle paylaşmayın ve ",
-        { mail: address },
-        " adresine yazın.",
-      ],
-      noSupport:
-        "10 dakika geçerli ve bu kod olmadan e-posta adresiniz değişmez. Bu siz değilseniz kodu kimseyle paylaşmayın ve bu sunucuyu yönetenlere haber verin.",
       why: "Bu e-postayı, hesabınızdan agentes.chat'te e-posta adresinin değiştirilmesi istendiği için aldınız.",
     },
     link: {
@@ -384,10 +381,8 @@ export const words: EmailWords = {
       preheader: "Bu siz değilseniz bu adresi 7 gün içinde geri alabilirsiniz.",
       headline: "E-posta adresiniz değişti",
       body: (email, newEmail) => [{ b: email }, " hesabı artık ", { b: newEmail }, " ile giriş yapıyor."],
-      notYou:
-        "Siz değil miydiniz? 7 gün içinde düğmeye basın. Bu adres geri gelir, tüm oturumlar kapatılır, yapay zekâ uygulamalarının bağlantısı kesilir ve o zamandan beri eklenen giriş yolları artık çalışmaz. Şifre de silinir, sonrakini “Şifremi unuttum” ile belirlersiniz.",
+      notYou: "Siz değil miydiniz? 7 gün içinde düğmeye basın.",
       button: "Bu ben değildim",
-      small: "Bunu siz yaptıysanız bir şey yapmanıza gerek yok.",
       why: "Bu e-postayı, bu adres bir agentes.chat hesabının e-posta adresi olduğu için aldınız.",
     },
   },
@@ -401,7 +396,6 @@ export const words: EmailWords = {
       { b: org },
       ` çalışma alanını sildi. Şu anda salt okunur ve ${day} ${time} itibarıyla kalıcı olarak silinecek.`,
     ],
-    owner: "Fikrinizi mi değiştirdiniz? O zamana kadar geri yükleyin.",
     button: "Çalışma alanını geri yükle",
     member: "Bir yanlışlık varsa bir sahipten geri yüklemesini isteyin.",
     why: (org) => `Bu e-postayı, agentes.chat'te ${org} çalışma alanında bulunduğunuz için aldınız.`,
@@ -414,7 +408,7 @@ export const words: EmailWords = {
     subject: "Bulunduğunuz bir çalışma alanı geri geldi",
     preheader: "Bir sahip geri yükledi. Yeniden çalışıyor.",
     headline: "Çalışma alanı geri geldi",
-    body: (by, org) => [{ b: by }, ", ", { b: org }, " çalışma alanını geri yükledi. Yeniden çalışıyor."],
+    body: (by, org) => [{ b: by }, ", ", { b: org }, " çalışma alanını geri yükledi."],
     button: "Çalışma alanını aç",
     why: (org) => `Bu e-postayı, agentes.chat'te ${org} çalışma alanında bulunduğunuz için aldınız.`,
     personal: {
@@ -496,12 +490,11 @@ export const words: EmailWords = {
       noiseTokens: "Token sayıları",
       noiseCostNanoUsd: "Maliyetleri",
     },
-    value: (today, average) => `${today} · 7 günlük ortalama ${average}`,
+    average: (average) => `7 günlük ortalama ${average}`,
     topStalls: "En çok takılanlar",
     topNoise: "En çok boşa çalışanlar, maliyetleriyle",
-    none: "Çalışma alanı yok.",
-    table: (day) => `Tablonun tamamı: bun run report:autonomy --day ${day}`,
-    why: "Bu e-postayı, bu adres bu sunucudaki OPS_REPORT_EMAIL içinde olduğu için aldınız. Günde bir kez gönderilir.",
+    table: (command) => ["Tablonun tamamı: ", command],
+    why: "Bu e-postayı, bu adres bu sunucudaki OPS_REPORT_EMAIL içinde olduğu için aldınız.",
   },
   accountOpened: {
     subject: (plan) => `${plan} hesabını daha fazla kişi kullanabilir`,
@@ -513,8 +506,6 @@ export const words: EmailWords = {
       { b: account },
       ` için kimlerin kullanabileceğini değiştirdi. Onunla yapılanlar planını ve limitlerini kullanır.`,
     ],
-    account: "Hesap",
-    by: "Değiştiren",
     setting: "İzin",
     use: "Ajanlarda kullan",
     reply: "Herkese yanıt ver",
@@ -524,7 +515,6 @@ export const words: EmailWords = {
     admins: "Sen ve yöneticiler",
     onlyYou: "Yalnızca sen",
     agentOwner: "Yalnızca ajanın sahibi",
-    note: "Geri almak için hesabı Yapay zekâ ve kullanım bölümünde aç ve izinlerini değiştir.",
     button: "Yapay zekâ hesaplarını aç",
     why: (org) =>
       `Bu e-postayı, ${org} içinde bu yapay zekâ hesabını bağladığın ve başka biri onu kimlerin kullanabileceğini değiştirdiği için aldın.`,
@@ -543,40 +533,17 @@ export const words: EmailWords = {
       { b: agent },
       ` ile daha fazla kişinin konuşmasına izin verdi. Onların konuşmaları ${plan} planını ve limitlerini kullanır.`,
     ],
-    agent: "Ajan",
-    by: "Değiştiren",
     was: "Önce",
     now: "Şimdi",
     everyone: "Workspace'teki herkes",
     onlyYou: "Yalnızca sen",
     you: "Sen",
-    note: "Geri almak için ajanın sayfasında Kimler konuşabilir ayarını değiştir.",
     button: "Kimlerin konuşabildiğini gör",
     why: (org) =>
       `Bu e-postayı, ${org} içindeki bir ajanın senin planınla düşündüğü ve başka biri onunla kimlerin konuşabileceğini değiştirdiği için aldın.`,
     personal: {
       why: () =>
         "Bu e-postayı, ajanlarından biri senin planınla düşündüğü ve başka biri onunla kimlerin konuşabileceğini değiştirdiği için aldın.",
-    },
-  },
-  planLent: {
-    subject: (plan) => `${plan} planın artık başka bir ajan için düşünüyor`,
-    preheader: (plan) => `Onun konuşmaları ${plan} planını ve limitlerini kullanır. Geri alabilirsin.`,
-    headline: "Biri planını bir ajana bağladı",
-    body: (by, agent, plan) => [
-      { b: by },
-      ` ${plan} planını `,
-      { b: agent },
-      " ajanına bağladı. Onun konuşmaları planını ve limitlerini kullanır.",
-    ],
-    agent: "Ajan",
-    by: "Bağlayan",
-    plan: "Plan",
-    note: "Bildirimlerinden tek tıkla geri al, ajan artık planınla düşünmez.",
-    button: "Bildirimleri aç",
-    why: (org) => `Bu e-postayı ${org} içinde biri planını bir ajana bağladığı için aldın.`,
-    personal: {
-      why: () => "Bu e-postayı çalışma alanında biri planını bir ajana bağladığı için aldın.",
     },
   },
   planWaiting: {
@@ -592,8 +559,7 @@ export const words: EmailWords = {
         : `${a} ve ${c} hazır. Başlamak için bir agentes.chat planı gerekiyor.`;
     },
     button: "agentes.chat planlarını gör",
-    why: (org) =>
-      `Bu e-postayı agentes.chat üzerinde ${org} alanını yönettiğin için aldın. Bu bildirimden yalnızca iki tane gönderiyoruz.`,
+    why: (org) => `Bu e-postayı agentes.chat üzerinde ${org} alanını yönettiğin için aldın.`,
     personal: {
       subject: "Ajanların bekliyor",
       headline: "Ajanların bekliyor",
@@ -602,8 +568,7 @@ export const words: EmailWords = {
         const r = plural("tr", routines, { one: `1 rutin`, other: `${routines} rutin` });
         return `Hazır: ${routines > 0 ? `${a} ve ${r}` : a}. Eksik olan tek şey bir agentes.chat planı.`;
       },
-      why: () =>
-        "Bu e-postayı, agentes.chat'teki bu çalışma alanı sana ait olduğu için aldın. Bu bildirimden yalnızca iki tane gönderiyoruz.",
+      why: () => "Bu e-postayı, agentes.chat'teki bu çalışma alanı sana ait olduğu için aldın.",
     },
     picked: {
       first: {
@@ -638,7 +603,6 @@ export const words: EmailWords = {
           today > 0
             ? [{ b: agent }, ", ", { b: org }, " için ilk gün şunları teslim edecek:"]
             : [{ b: agent }, " başlamak için hâlâ ", { b: org }, " planını bekliyor."],
-        start: (agent) => ["Bugün işe alırsan ", { b: agent }, " bugün başlar."],
         button: "Ekibi işe al",
         personal: {
           body: (agent, _feminine, today) =>
@@ -661,7 +625,6 @@ export const words: EmailWords = {
     notYou:
       "Siz değil miydiniz? 7 gün içinde düğmeye basın. GitHub hesabının bağlantısı kaldırılır ve hesabınızın tüm oturumları kapatılır.",
     button: "Bu ben değildim",
-    small: "Bunu siz yaptıysanız bir şey yapmanıza gerek yok.",
     why: "Bu e-postayı, agentes.chat hesabınıza bir GitHub hesabı bağlandığı için aldınız.",
   },
   surface: {
@@ -677,7 +640,6 @@ export const words: EmailWords = {
       ],
       notYou: "Sen değil misin? Bağlantıyı kaldır. Oradan gelen mesajlar hesabına hemen ulaşmaz olur.",
       button: "Bağlantıyı kaldır",
-      small: "Sensen yapman gereken bir şey yok. Bağlantıyı istediğin zaman Ayarlar'dan kaldırabilirsin.",
       why: (surface) => `Bu e-postayı ${surface} agentes.chat hesabına bağlandığı için aldın.`,
       picture: "Asistanın, artık telefonunda da",
     },
@@ -690,26 +652,62 @@ export const words: EmailWords = {
       why: (surface) => `Bu e-postayı ${surface} agentes.chat hesabına bağlı olduğu için aldın.`,
       picture: "Asistanın, artık telefonunda değil",
     },
-    pinReset: {
-      subject: (surface) => `${surface} PIN'ini seç`,
-      preheader: "Sohbet uygulamandan işlemleri onaylayan PIN'i seç.",
-      headline: (surface) => `${surface} PIN'ini seç`,
-      body: (surface) =>
-        `${surface} üzerinden işlemleri onaylamak için kullandığın PIN'i seçmek üzere bir bağlantı istendi. Sen istediysen, bu düğmenin açtığı sayfada seç.`,
-      button: "PIN'imi seç",
-      small: "Bağlantı bir saat boyunca bir kez çalışır. Sen değilsen bu e-postayı yok say. Hiçbir şey değişmez.",
+    request: {
+      subject: (surface) => `Biri ${surface} ile agentes.chat hesabını bağlamak istedi`,
+      preheader: "Uygulamada yalnızca az önce sen istediysen onayla.",
+      headline: (surface) => `${surface} hesabına bağlansın mı?`,
+      body: (surface, display) => [{ b: display }, ` (${surface}) senin adına asistanınla konuşmak istedi.`],
+      onlyYou: (surface) =>
+        `Yalnızca bu sensen ve şu anda ${surface} açıksa onayla. Oradaki sohbette iki rakam görünür. Bağlamak için bu rakamları uygulamaya yaz.`,
+      button: "Onaylamak için uygulamayı aç",
+      small: "İstek 10 dakika geçerlidir ve tek deneme hakkı vardır. Sen değilsen bu e-postayı yok say.",
+      why: (surface) => `Bu e-postayı, biri ${surface} üzerinden agentes.chat hesabını bağlamak istediği için aldın.`,
+    },
+    shared: {
+      subject: (surface) => `${surface} başka bir hesaba daha bağlandı`,
+      preheader: "Senin bağlantın eskisi gibi çalışıyor. Sen değilsen kendi bağlantını kaldır.",
+      headline: (surface) => `${surface} başka bir hesaba daha bağlandı`,
+      body: (surface, display) => [
+        { b: display },
+        ` (${surface}) asistanınla konuşuyor ve az önce başka bir agentes.chat hesabına da bağlandı. Oradan yazan kişi hangi hesapla konuşacağını seçer.`,
+      ],
+      notYou: "Sen değil misin? Kendi bağlantını kaldır. Oradan gelen mesajlar hesabına hemen ulaşmaz olur.",
+      button: "Bağlantımı kaldır",
       why: (surface) => `Bu e-postayı ${surface} agentes.chat hesabına bağlı olduğu için aldın.`,
     },
-    pinLocked: {
-      subject: (surface) => `${surface} PIN'in kilitlendi`,
-      preheader: "Üst üste üç yanlış PIN. Sohbet uygulamandan onaylama şimdilik duraklatıldı.",
-      headline: (surface) => `${surface} PIN'in kilitlendi`,
-      body: (surface, time) =>
-        `Biri ${surface} üzerinden bir işlemi onaylamak için üst üste üç kez yanlış PIN girdi. ${surface} üzerinden onaylama ${time} boyunca duraklatıldı.`,
-      lockedFor: ["15 dakika", "1 saat", "24 saat"],
-      small: (surface) =>
-        `Sen girdiysen daha sonra tekrar dene. Sen değilsen, kimse oradan onaylayamasın diye bildirim ayarlarından ${surface} bağlantısını kaldır.`,
-      button: "Bildirim ayarlarını aç",
+    code: {
+      preheader: "Hesabını oluşturmak için sohbete yaz. 10 dakika geçerli.",
+      body: (surface, display) => [
+        { b: display },
+        ` (${surface}) bu adresle bir agentes.chat hesabı oluşturmak istedi. Bu sensen kodu oradaki sohbete yaz.`,
+      ],
+      small: "10 dakika geçerli. Kimseyle paylaşma. Sen değilsen bu e-postayı yok say.",
+      why: (surface) =>
+        `Bu e-postayı, biri ${surface} üzerinden agentes.chat hesabı oluşturmak için bu adresi yazdığı için aldın.`,
+    },
+    codeAccount: {
+      preheader: "Hesabını bağlamak için sohbete yaz. 10 dakika geçerli.",
+      body: (surface, display) => [
+        { b: display },
+        ` (${surface}) senin adına asistanınla konuşmak istedi. Bu sensen kodu oradaki sohbete yaz.`,
+      ],
+      small: "10 dakika geçerli. Kimseyle paylaşma. Sen değilsen bu e-postayı yok say.",
+      why: (surface) => `Bu e-postayı, biri ${surface} üzerinden agentes.chat hesabını bağlamak istediği için aldın.`,
+    },
+    unavailable: {
+      subject: (surface) => `Asistanın henüz ${surface} üzerinden seninle konuşamıyor`,
+      preheader: "Hiçbir şey bağlanmadı. Çalışma alanının bir yöneticisi bunu değiştirebilir.",
+      headline: (surface) => `${surface} bağlanmadı`,
+      body: (surface, display) => [
+        { b: display },
+        ` (${surface}) senin adına asistanınla konuşmak istedi. Çalışma alanlarında asistan sana açık değil, bu yüzden hiçbir şey bağlanmadı.`,
+      ],
+      askAdmin:
+        "Kullanmak için çalışma alanının bir yöneticisinden asistanın seninle konuşmasına izin vermesini iste. Sonra sohbetten yeniden iste.",
+      button: "agentes.chat'i aç",
+      small: "Sen değilsen bu e-postayı yok say.",
+      why: (surface) => `Bu e-postayı, biri ${surface} üzerinden agentes.chat hesabını bağlamak istediği için aldın.`,
+      picture: "Asistanın, henüz telefonunda değil",
     },
   },
   supportReply: {
@@ -723,9 +721,18 @@ export const words: EmailWords = {
       resolved: "Bildirdiğiniz sorun düzeltildi.",
       handed_over: "Talebinizle artık bir kişi ilgileniyor ve size yanıt verecek.",
     },
-    from: (host) =>
-      host ? atHost("agentes.chat sunucusunu yönetenler yanıtladı.", "Sunucu:", host) : "agentes.chat yanıtladı.",
-    ai: "Bu yanıtı bir yapay zeka asistanı yazdı.",
+    from: (host, ai) =>
+      host
+        ? atHost(
+            ai
+              ? "Bu yanıtı, agentes.chat sunucusunu yönetenler adına bir yapay zeka asistanı yazdı."
+              : "agentes.chat sunucusunu yönetenler yanıtladı.",
+            "Sunucu:",
+            host,
+          )
+        : ai
+          ? "Bu yanıtı agentes.chat'in yapay zeka asistanı yazdı."
+          : "agentes.chat yanıtladı.",
     reply: (address) => ["Yanıtlamak için ", { mail: address }, " adresine yazın."],
     why: "Bu e-postayı, agentes.chat'te yardım istediğiniz için aldınız.",
   },

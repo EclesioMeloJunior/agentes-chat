@@ -35,6 +35,8 @@ export function createValueStore({ prefix, fast, secure, secrets }: ValueStoreOp
   const key = (name: string) => `${prefix}.${name}`;
   /** Where the fast store marks a name as moved out of SecureStore (read there once, deleted there). */
   const movedKey = (name: string) => `${prefix}~moved.${name}`;
+  /** In-memory mirror for non-secret keys backed by the fast store so repeated sync reads never cross the bridge. */
+  const cache = new Map<string, string | null>();
 
   const secureGet = (name: string): string | null => {
     try {
@@ -76,8 +78,16 @@ export function createValueStore({ prefix, fast, secure, secrets }: ValueStoreOp
   function readValueSync(name: string): string | null {
     const store = fast();
     if (!store || secrets.has(name)) return secureGet(name);
+    if (cache.has(name)) return cache.get(name) ?? null;
     try {
-      return store.getString(key(name)) ?? moveOnce(store, name);
+      const hit = store.getString(key(name));
+      if (hit !== undefined) {
+        cache.set(name, hit);
+        return hit;
+      }
+      const moved = moveOnce(store, name);
+      if (moved !== null || store.contains(movedKey(name))) cache.set(name, moved);
+      return moved;
     } catch {
       return null;
     }
@@ -100,6 +110,7 @@ export function createValueStore({ prefix, fast, secure, secrets }: ValueStoreOp
       if (!store || secrets.has(name)) secure.setItem(key(name), value);
       else {
         store.set(key(name), value);
+        cache.set(name, value);
         settle(store, name);
       }
     } catch {
@@ -118,10 +129,12 @@ export function createValueStore({ prefix, fast, secure, secrets }: ValueStoreOp
       }
       if (value !== null) {
         store.set(key(name), value);
+        cache.set(name, value);
         settle(store, name);
         return;
       }
       store.remove(key(name));
+      cache.set(name, null);
       // Gone from SecureStore too when it never moved: a sign-out leaves nothing of it anywhere.
       if (!store.contains(movedKey(name))) {
         store.set(movedKey(name), true);

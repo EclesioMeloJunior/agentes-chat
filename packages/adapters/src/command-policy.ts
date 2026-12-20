@@ -383,6 +383,18 @@ export const AGENT_BROWSER_PROFILE = ".agentes/browser";
 export const inBrowserProfile = (p: string) => /(^|[\\/])\.agentes[\\/]browser([\\/]|$)/i.test(p);
 
 /**
+ * Plugins (ADR 0280): their sessions and keys, and the programs' own stores (WhatsApp's link, X's tokens, a person's
+ * own HeyGen sign-in).
+ */
+const PLUGIN_DIRS = [".agentes-plugins", ".local/state/wacli", ".wacli", ".xurl", ".asc", ".gplay", ".heygen"] as const;
+/** Where plugins' programs go, under the agent's home: not secret (the agent runs them). */
+export const PLUGIN_BIN = ".local/share/agentes-plugins/bin";
+/**
+ * The launchers, under the program's name: of programs that ask the server for short-lived tokens and of programs that
+ * run with variables of their own. Ahead of `PLUGIN_BIN` wherever both are searched, so a name runs its launcher.
+ */
+export const PLUGIN_RUN = ".local/share/agentes-plugins/run";
+/**
  * Folders that hold keys and tokens, anywhere (the runner's own home and its agents' workers' too): nothing
  * under them is read. One list for the server's checks (`SECRET_PATH`) and Claude Code's own rules
  * (`SECRET_READ_DENY_RULES`).
@@ -404,6 +416,7 @@ const SECRET_DIRS = [
   SYSTEM_RUNNER_HOME.slice(1),
   ".config/gh",
   ".config/gcloud",
+  ...PLUGIN_DIRS,
 ] as const;
 /**
  * Files that hold tokens, anywhere (a project's `.npmrc` or service account too; Claude Code's own sign-in;
@@ -453,9 +466,19 @@ const SECRET_ENV_FILES = [
   ".env.old",
 ] as const;
 /** Keys and certificates, by name. */
-const SECRET_KEY_FILES = ["*.pem", "*.key", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"] as const;
+const SECRET_KEY_FILES = ["*.pem", "*.key", "*.p8", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"] as const;
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+/**
+ * The secret folders by path. `~/.ssh` holds private keys under any name, but where to connect (`config`), the hosts it
+ * trusts (`known_hosts`) and public keys (`*.pub`) are no secret: ssh reads them to connect, and people read them to
+ * set a connection up. `authorized_keys` stays one, as a write there lets another machine sign in. Such a file ends at
+ * the word's end or where a command sent to another machine goes on (`ssh host 'cat ~/.ssh/config; ls'`).
+ */
+const SECRET_DIR_PATTERN = `(^|/)(${SECRET_DIRS.filter((d) => d !== ".ssh")
+  .map(escapeRe)
+  .join("|")})(/|$)|(^|/)\\.ssh($|/(?!(config|known_hosts(\\.old)?|[^/\\s;|&'"(){},]+\\.pub)($|[\\s;|&)'"])))`;
 
 /** The system's own secrets, by absolute path: password hashes, sudo rules, ssh host keys, a process's environment. */
 const SYSTEM_SECRETS = [
@@ -472,15 +495,30 @@ const SYSTEM_SECRETS = [
  * scan from every `/` of a long word to its end.
  */
 const SECRET_PATH = new RegExp(
-  `(^|/)(${SECRET_DIRS.map(escapeRe).join("|")})(/|$)|^~/(${HOME_SECRETS.map(escapeRe).join("|")})(/|$)|(^|/)(${SECRET_FILES.map(escapeRe).join("|")}|\\.env(\\.(?!(example|sample|template|dist|defaults)$)[\\w.-]+)?|id_[a-z0-9]+(\\.pub)?|[^/]*\\.pem|[^/]*\\.key)$|(^|/)(${SECRET_SIGN_IN_FILES.map((f) => escapeRe(f).replaceAll("\\*", "[^/]+")).join("|")})$|${SYSTEM_SECRETS.join("|")}`,
+  `${SECRET_DIR_PATTERN}|^~/(${HOME_SECRETS.map(escapeRe).join("|")})(/|$)|(^|/)(${SECRET_FILES.map(escapeRe).join("|")}|\\.env(\\.(?!(example|sample|template|dist|defaults)$)[\\w.-]+)?|id_[a-z0-9]+|[^/]*\\.pem|[^/]*\\.key|[^/]*\\.p8)$|(^|/)(${SECRET_SIGN_IN_FILES.map((f) => escapeRe(f).replaceAll("\\*", "[^/]+")).join("|")})$|${SYSTEM_SECRETS.join("|")}`,
   "i",
 );
 
 /** Whether a path, as written or relative to a folder, is one of those. */
 export const isSecretRead = (p: string) => SECRET_PATH.test(p);
 
+/**
+ * A file of a skill or a plugin in an AI account's folder (`accounts/<kind>/<id>/skills/…`, `…/plugins/cache/…`):
+ * instructions the CLI installed and tells its model to read, no sign-in (those sit at the folder's top,
+ * `SECRET_SIGN_IN_FILES`). Only by a literal absolute path without `..`: a shell pattern can expand to `..` (`.?`,
+ * `.[.]` and `.*` match it in bash before 5.2 and in sh, `{..,x}` everywhere). A secret by its own name stays one.
+ * Writes there stay refused (`writeProblem`), so no one plants a link to a sign-in.
+ */
+const ACCOUNT_SKILL_FILE = /\/accounts\/[^/]+\/[^/]+\/(skills|plugins\/cache)\/(.+)$/;
+const accountSkillFile = (p: string | null) => {
+  if (p === null || !/^\/[\w./@+,=:% -]*$/.test(p) || p.split("/").includes("..")) return false;
+  const inside = ACCOUNT_SKILL_FILE.exec(p)?.[2];
+  return inside !== undefined && !SECRET_PATH.test(inside);
+};
+
 function secretPath(scope: CommandScope, p: string) {
   const r = resolveIn(scope, p);
+  if (accountSkillFile(r)) return false;
   const home = scope.home;
   return (
     r === null ||
@@ -508,14 +546,22 @@ const bareWord = (w: string) => {
 
 /**
  * A path or pattern names a secret (resolved in the scope when there is one, if it can leave the folder it
- * runs in; a bare one is tested as written).
+ * runs in; a bare one is tested as written). `braces`: its `{a,b}` are expanded, as a shell's text or a glob's;
+ * a word parsed plainly has none left unquoted (`shellWords`).
  */
-const namesSecret = (p: string, scope?: CommandScope) =>
-  pathsOf(p).some(
-    (q) =>
-      SECRET_PATH.test(q) ||
-      (scope !== undefined && (absolutePath(q) || q.startsWith("~") || q.includes("..")) && secretPath(scope, q)),
+const namesSecret = (p: string, scope?: CommandScope, braces?: "shell" | "glob") => {
+  const words = braces === "shell" ? shellExpansions(p) : braces ? expandBraces(p, false) : [p];
+  return (
+    words === null ||
+    [p, ...words].some((w) =>
+      pathsOf(w).some(
+        (q) =>
+          (SECRET_PATH.test(q) && !accountSkillFile(q)) ||
+          (scope !== undefined && (absolutePath(q) || q.startsWith("~") || q.includes("..")) && secretPath(scope, q)),
+      ),
+    )
   );
+};
 
 /** Names a wildcard may stand for in a secret's path (`~/.s?h`, `id_*`, `.env*`): the secret folders' and files' own. */
 const SECRET_NAMES = [
@@ -528,46 +574,224 @@ const SECRET_NAMES = [
   ]),
 ];
 
-/**
- * A path segment's wildcards as a pattern; like the shell, `*` and `?` don't match a leading dot. A set with a
- * reversed range (`[n-1]`, common in inline scripts) is no valid pattern: like the shell's, it matches nothing.
- */
-const globPattern = (seg: string) => {
-  try {
-    return new RegExp(
-      `^${seg.startsWith(".") ? "" : "(?!\\.)"}${seg.replace(/\[(!?)([^\][]*)\]|[*?]|[^*?[]+|\[/g, (m, not, set) =>
-        m === "*"
-          ? "[^/]*"
-          : m === "?"
-            ? "[^/]"
-            : set !== undefined
-              ? `[${not ? "^" : ""}${set.replace(/[\\\]^]/g, "\\$&")}]`
-              : escapeRe(m),
-      )}$`,
-    );
-  } catch {
-    return /(?!)/;
-  }
+/** The system secrets' own names (`/proc/self/env*`, `/etc/sh*`): a wildcard in an absolute path may stand for any. */
+const SYSTEM_NAMES = ["environ", "shadow", "gshadow", "sudoers", "sudoers.d", "master.passwd", "secrets", "ssh_host_x"];
+const LONGEST_NAME = Math.max(...[...SECRET_NAMES, ...SYSTEM_NAMES].map((n) => n.length));
+
+/** POSIX classes in a bracket set (`[[:alpha:]]`), as a JavaScript class's body. */
+const POSIX_CLASSES: Record<string, string> = {
+  alpha: "a-zA-Z",
+  digit: "0-9",
+  alnum: "a-zA-Z0-9",
+  upper: "A-Z",
+  lower: "a-z",
+  xdigit: "0-9a-fA-F",
+  word: "\\w",
+  space: "\\s",
+  blank: " \\t",
+  punct: "!-\\/:-@\\[-`{-~",
+  graph: "!-~",
+  print: " -~",
+  cntrl: "\\x00-\\x1f\\x7f",
 };
+
+/**
+ * A shell bracket set: `!` or `^` to negate, a `]` first as a character (`[]s]`), POSIX classes (`[[:alpha:]]`),
+ * a character's equivalence class or collating symbol (`[[=s=]]`, `[[.s.]]`, read as the character itself). Any
+ * other `[` ends it, so each set is read in one pass (a set with one inside, `[a[b]`, is read in `globPattern`).
+ */
+const BRACKET = String.raw`\[([!^]?)(\]?(?:\[:\w+:\]|\[=[^\]]=\]|\[\.[^\]]\.\]|[^\][])*)\]`;
+const BRACKET_AT = new RegExp(BRACKET, "y");
+const GLOB_PLAIN = /[^*?[]+/y;
+const GLOB_WILDCARDS = new RegExp(`${BRACKET}|[*?]`, "g");
+
+/**
+ * A bracket set as a JavaScript class. One that isn't valid as written (a reversed range `[n9-0]`, an unknown class)
+ * stands for any one character: a set the shell reads differently must never hide a name the check would see.
+ */
+function bracketClass(not: string, set: string): string {
+  let unknown = false;
+  const body = set.replace(/\[:(\w+):\]|\[[=.]([^\]])[=.]\]|[\\\]^[]/g, (m, cls?: string, char?: string) => {
+    if (char !== undefined) return char.replace(/[\\\]^[-]/g, "\\$&");
+    if (cls === undefined) return `\\${m}`;
+    const known = POSIX_CLASSES[cls];
+    if (known === undefined) unknown = true;
+    return known ?? "";
+  });
+  if (unknown) return "[^/]";
+  const cls = `[${not ? "^" : ""}${body}]`;
+  try {
+    new RegExp(cls);
+    return cls;
+  } catch {
+    return "[^/]";
+  }
+}
+
+/**
+ * A path segment's wildcards as a pattern; like the shell, `*` and `?` don't match a leading dot. Null when every
+ * name it can match is longer than any secret's, so a long segment is read only as far as that.
+ */
+function globPattern(seg: string): RegExp | null {
+  let re = seg.startsWith(".") ? "" : "(?!\\.)";
+  let shortest = 0;
+  const lastClose = seg.lastIndexOf("]");
+  const classes = new Map<string, string>();
+  for (let i = 0; i < seg.length; ) {
+    if (shortest > LONGEST_NAME) return null;
+    const c = seg[i] as string;
+    if (c !== "*") shortest++;
+    if (c === "*" || c === "?") {
+      // A run of `*` is one: each more would multiply the ways a name that doesn't match is tried.
+      if (c === "?") re += "[^/]";
+      else if (seg[i - 1] !== "*") re += "[^/]*";
+      i++;
+      continue;
+    }
+    if (c !== "[") {
+      GLOB_PLAIN.lastIndex = i;
+      const plain = GLOB_PLAIN.exec(seg)?.[0] ?? c;
+      re += escapeRe(plain);
+      shortest += plain.length - 1;
+      i += plain.length;
+      continue;
+    }
+    BRACKET_AT.lastIndex = i;
+    const set = BRACKET_AT.exec(seg);
+    if (set?.[2]) {
+      const key = set[0];
+      const cls = classes.get(key) ?? bracketClass(set[1] ?? "", set[2]);
+      classes.set(key, cls);
+      re += cls;
+      i += set[0].length;
+    } else if (i + 1 < lastClose) {
+      // A set this reading can't take apart (`[a[b]`, `[]x]`): one character, whichever.
+      re += "[^/]";
+      i = seg.indexOf("]", i + 2) + 1;
+    } else {
+      re += "\\[";
+      i++;
+    }
+  }
+  return new RegExp(`^${re}$`);
+}
+
+/** A bracket set standing for at most this many characters is as good as one of them (`[s]`, `[sS]`, `[r-t]`). */
+const NARROW_SET = 4;
+const PRINTABLE = Array.from({ length: 95 }, (_, n) => String.fromCharCode(32 + n));
+
+/** More own letters than any secret name has: counting stops there. */
+const OWN_ENOUGH = 64;
+
+/** A wildcard segment's own letters: its plain characters, and one for each narrow bracket set. */
+function ownLetters(seg: string): number {
+  let own = seg.replace(GLOB_WILDCARDS, "").length;
+  for (const m of seg.matchAll(GLOB_WILDCARDS)) {
+    if (own >= OWN_ENOUGH) break;
+    const set = m[2] !== undefined && !m[1] ? new RegExp(bracketClass("", m[2])) : null;
+    if (set !== null && PRINTABLE.filter((c) => set.test(c)).length <= NARROW_SET) own++;
+  }
+  return own;
+}
 
 /**
  * The paths a word may name, for the secret checks: as written, with Windows' backslashes as slashes, and with each
  * wildcard segment replaced by the secret names it matches with at least half of their letters its own (`.s?h`,
- * `id_*`, `.env*`; `*`, `.*` and `*.json` stay ordinary globs).
+ * `id_*`, `.env*`; `*`, `.*` and `*.json` stay ordinary globs), and in an absolute path by the system's secret names.
  */
 function pathsOf(word: string): string[] {
   const forms = word.includes("\\") ? [word, word.replaceAll("\\", "/")] : [word];
   return forms.flatMap((w) => {
     if (!/[*?[]/.test(w)) return [w];
+    const system = w.startsWith("/");
     let out = [""];
     for (const [i, seg] of w.split("/").entries()) {
-      const own = /[*?[]/.test(seg) ? seg.replace(/\[[^\][]*\]|[*?]/g, "").length : 0;
-      const names = own >= 2 ? SECRET_NAMES.filter((n) => own * 2 >= n.length && globPattern(seg).test(n)) : [];
+      const wild = /[*?[]/.test(seg);
+      const own = wild ? ownLetters(seg) : 0;
+      const candidates = wild
+        ? [...(own >= 2 ? SECRET_NAMES.filter((n) => own * 2 >= n.length) : []), ...(system ? SYSTEM_NAMES : [])]
+        : [];
+      const pattern = candidates.length ? globPattern(seg) : null;
+      const names = pattern ? candidates.filter((n) => pattern.test(n)) : [];
       const parts = names.length ? names : [seg];
       out = out.flatMap((o) => parts.map((part) => (i === 0 ? part : `${o}/${part}`))).slice(0, 64);
     }
     return [w, ...out];
   });
+}
+
+/**
+ * A shell word's brace expansions without its quotes and escapes (`~/.s{s,x}"h"`, `.e{n,x}\\v`, `$'s'`) and the
+ * marks around it (`$(`, `)`, `<`), as the command gets them; null when there are too many to check.
+ */
+const shellExpansions = (word: string) =>
+  expandBraces(word, true)?.map((w) =>
+    bareWord(w.replace(/\$(?=['"])|['"]|\\(.)/g, (_, c?: string) => c ?? "")).replace(/^\d*[<>]+&?/, ""),
+  ) ?? null;
+
+/** Brace characters the shell leaves as they are: quoted, escaped, a variable's (`'{a,b}'`, `\{`, `${x,,}`). */
+const KEPT_BRACES: Record<string, string> = { "{": "\uE000", "}": "\uE001", ",": "\uE002" };
+const keepBraces = (s: string) => s.replace(/[{},]/g, (c) => KEPT_BRACES[c] as string);
+const KEPT_BACK: Record<string, string> = { "\uE000": "{", "\uE001": "}", "\uE002": "," };
+/** The most words a brace expansion is checked as; more read as a secret. */
+const BRACE_WORDS = 256;
+/**
+ * The longest word whose braces are expanded; a longer one reads as a secret. No path is longer (Linux's PATH_MAX),
+ * and expanding never lengthens a word, so a check builds at most `BRACE_WORDS` times this much text a round.
+ */
+const BRACE_CHARS = 4096;
+
+/** What one `{…}` stands for (`a,b`, `,.local`, `a..e`, `1..9`), or null when the shell leaves it as written. */
+function braceAlternatives(body: string): string[] | null {
+  if (body.includes(",")) return body.split(",");
+  const seq = /^(-?\d+|[a-zA-Z])\.\.(-?\d+|[a-zA-Z])(\.\.-?\d+)?$/.exec(body);
+  if (!seq) return null;
+  const numeric = /\d/.test(seq[1] as string);
+  const [a, b] = [seq[1], seq[2]].map((x) => (numeric ? Number(x) : (x as string).charCodeAt(0))) as [number, number];
+  // A long count is a loop's, not a name's: any text stands for it.
+  if (Math.abs(b - a) >= BRACE_WORDS) return ["*"];
+  const out: string[] = [];
+  for (let n = Math.min(a, b); n <= Math.max(a, b); n++) out.push(numeric ? String(n) : String.fromCharCode(n));
+  return out;
+}
+
+/**
+ * The words the shell's brace expansion makes of a word (`.e{n,x}v`, `.env{,.local}`, `~/.s{r..t}h`), the word
+ * itself when it has none; quotes in it are a shell's (`shell`), else plain characters (a Glob tool's pattern).
+ * Null when there are too many to check.
+ */
+function expandBraces(word: string, shell: boolean): string[] | null {
+  if (!word.includes("{") || !word.includes("}")) return [word];
+  let text = "";
+  for (let i = 0; i < word.length; i++) {
+    const c = word[i] as string;
+    // An unclosed quote: the word was cut at a space inside it, so the rest is quoted too.
+    const closing = shell && (c === "'" || c === '"') ? word.indexOf(c, i + 1) : -1;
+    const quote = shell && (c === "'" || c === '"') ? (closing < 0 ? word.length - 1 : closing) : -1;
+    const variable = shell && c === "$" && word[i + 1] === "{" ? word.indexOf("}", i) : -1;
+    const end = quote >= 0 ? quote : variable >= 0 ? variable : shell && c === "\\" ? i + 1 : -1;
+    if (end < 0) {
+      text += c;
+      continue;
+    }
+    text += keepBraces(word.slice(i, end + 1));
+    i = end;
+  }
+  if (text.length > BRACE_CHARS && /\{[^{}]*\}/.test(text)) return null;
+  let words = [text];
+  for (let round = 0; words.some((w) => /\{[^{}]*\}/.test(w)); round++) {
+    if (round === 64) return null;
+    words = words.flatMap((w) => {
+      const kept = w.replace(/\{([^{}]*)\}/g, (m, body: string) => (braceAlternatives(body) ? m : keepBraces(m)));
+      // Kept braces can leave a new innermost pair that isn't an expansion: the next round keeps it.
+      const m = /\{([^{}]*)\}/.exec(kept);
+      const alts = m ? braceAlternatives(m[1] as string) : null;
+      if (!m || !alts) return [kept];
+      return alts.map((alt) => kept.slice(0, m.index) + alt + kept.slice(m.index + m[0].length));
+    });
+    if (words.length > BRACE_WORDS) return null;
+  }
+  return words.map((w) => w.replace(/[\uE000-\uE002]/g, (c) => KEPT_BACK[c] as string));
 }
 
 /**
@@ -608,7 +832,7 @@ export function secretRead(
 ): boolean {
   const i = input ?? {};
   const keys = Object.hasOwn(FILE_READ_TOOLS, toolName) ? FILE_READ_TOOLS[toolName] : undefined;
-  if (keys) return keys.some((k) => typeof i[k] === "string" && namesSecret(i[k] as string, scope));
+  if (keys) return keys.some((k) => typeof i[k] === "string" && namesSecret(i[k] as string, scope, "glob"));
   const call = commandCall(toolName, i);
   if (call === null) return false;
   // PowerShell's text as `badActorReason` reads it: its backslash separates a path (`.\.env`), it escapes nothing.
@@ -616,17 +840,73 @@ export function secretRead(
   if (SECRET_VARIABLE.test(command)) return true;
   const cmds = simpleCommands(command);
   if (cmds) {
-    return cmds.some(
-      (s) =>
-        s.argv.slice(1).some((a, n) => !sshKeyArg(s.argv, n + 1) && namesSecret(a, scope)) ||
-        s.reads.some((r) => namesSecret(r, scope)),
-    );
+    return cmds.some((s) => {
+      const left = findExclusions(s.argv);
+      return (
+        s.argv.slice(1).some((a, n) => !sshKeyArg(s.argv, n + 1) && !left.has(n + 1) && namesSecret(a, scope)) ||
+        s.reads.some((r) => namesSecret(r, scope))
+      );
+    });
   }
   // Not plainly readable: any word that names a secret.
   return commandParts(command).some((part) => {
-    const words = part.split(" ");
-    return words.slice(1).some((w, n) => !sshKeyArg(words, n + 1) && namesSecret(bareWord(w), scope));
+    // A redirect's file is a word too, written against the command (`cat<file`).
+    const words = part.split(/ |(?=[<>])/);
+    return words.slice(1).some(
+      (w, n) =>
+        !sshKeyArg(words, n + 1) &&
+        // Braces and quotes are read in the word as written, where its quotes still say which braces the shell leaves.
+        (namesSecret(bareWord(w), scope) || namesSecret(w, scope, "shell")),
+    );
   });
+}
+
+/**
+ * The names `find` leaves out (`! -iname '*token*'`, `-not -name 'id_*'`), by their index in its words: they only keep
+ * files away, so nothing they match is read, however much they look like a secret's name. Each name test's polarity is
+ * read through every `!`, `-not` and negated group (`! ! -name x` and `! \( ! -name x \)` look for `x`). Only an
+ * expression of primaries whose values are known is read; any other (`-exec`, `-fprintf`, an unknown one) leaves
+ * nothing out, so a value can never pass for an operator. With an action of its own (`-print`, `-prune`), a name with
+ * an `-o`, `,` or `-prune` after it is no longer left out: the action may be reached, or a folder searched, only where
+ * the name matched. Nor is any name with an action inside a group: `! \( -name K -print \)` prints K alone.
+ */
+const FIND_NAME_TESTS = /^-(i?name|i?path|i?wholename|i?regex|i?lname)$/;
+const FIND_ONE_VALUE =
+  /^-(x?type|maxdepth|mindepth|newer|perm|user|group|uid|gid|size|[amc]time|[amc]min|inum|links|samefile|fstype|regextype)$/;
+const FIND_ACTION = /^-(print0?|ls|prune|quit)$/;
+const FIND_NO_VALUE =
+  /^-(print0?|prune|empty|true|false|readable|writable|executable|nouser|nogroup|depth|xdev|mount|follow|noleaf|ls|quit|daystart|[HLP])$/;
+function findExclusions(argv: readonly string[]): Set<number> {
+  const out = new Set<number>();
+  if (baseName(argv[0] ?? "") !== "find") return out;
+  const groups = [false];
+  let not = false;
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i] ?? "";
+    const top = groups.at(-1) as boolean;
+    if (a === "!" || a === "-not") not = !not;
+    else if (a === "(" || a === "\\(") {
+      groups.push(top !== not);
+      not = false;
+    } else if (a === ")" || a === "\\)") {
+      if (groups.length < 2) return new Set();
+      groups.pop();
+      not = false;
+    } else if (/^(-o|-or|-a|-and|,)$/.test(a) || FIND_NO_VALUE.test(a)) {
+      if (groups.length > 1 && FIND_ACTION.test(a)) return new Set();
+      not = false;
+    } else if (FIND_NAME_TESTS.test(a)) {
+      if (top !== not) out.add(i + 1);
+      not = false;
+      i++;
+    } else if (FIND_ONE_VALUE.test(a)) {
+      not = false;
+      i++;
+    } else if (a.startsWith("-")) return new Set();
+  }
+  // With an action of its own, find acts only where the action is reached: `! -name K -o -print` prints K alone.
+  if (!argv.some((a) => FIND_ACTION.test(a))) return out;
+  return new Set([...out].filter((at) => !argv.slice(at + 1).some((a) => /^(-o|-or|,|-prune)$/.test(a))));
 }
 
 /** ssh, scp and sftp read the key they are given (`-i`, `-o IdentityFile=`) to sign in; it never leaves the computer. */
@@ -1089,6 +1369,15 @@ export function readOnlyCall(
 }
 
 /**
+ * A plugin program's rules (ADR 0280): as typed (`wacli send …`) and by the path the agent is told to run it from
+ * (`~/.local/share/agentes-plugins/bin/wacli send …`), which Claude Code's own rules read as written; our checks read
+ * the program's name either way (`normalizedCommand`).
+ */
+function pluginRules(program: string, tails: readonly string[]): string[] {
+  return tails.flatMap((tail) => [`Bash(${program} ${tail})`, `Bash(*/${program} ${tail})`]);
+}
+
+/**
  * What a person approves first, by kind, with the words a refusal names it by (ADR 0053 §3, amended
  * 2026-10-30). Never judged and never run alone: Claude Code checks deny before asking, and the runner's
  * prompt tool, its commands and background tasks, and the server refuse a match at once. Pushes aren't
@@ -1151,13 +1440,113 @@ const SENSITIVE_KINDS: ReadonlyArray<{ what: string; rules: readonly string[] }>
     what: "This calls the GitHub API directly, which can merge, delete or change settings",
     rules: ["Bash(gh api *)"],
   },
+  // Plugins (ADR 0280): what they do outside, by the program's own name or the path the agent is told to run.
+  {
+    what: "This sends a WhatsApp message or changes the WhatsApp account",
+    rules: pluginRules("wacli", [
+      "send *",
+      "--json send *",
+      "groups create*",
+      "groups join*",
+      "groups leave*",
+      "groups rename*",
+      "groups participants*",
+      "profile *",
+      "auth logout*",
+    ]),
+  },
+  {
+    what: "This posts, deletes or changes something on X",
+    rules: pluginRules("xurl", [
+      ...["POST", "PUT", "PATCH", "DELETE"].flatMap((m) => [
+        `-X ${m}*`,
+        `* -X ${m}*`,
+        `--method ${m}*`,
+        `* --method ${m}*`,
+      ]),
+      "-d *",
+      "* -d *",
+      "--data*",
+      "* --data*",
+      "media *",
+      "auth *",
+      ...["post", "reply", "quote", "delete", "like", "unlike", "repost", "unrepost", "follow", "unfollow"].map(
+        (verb) => `${verb} *`,
+      ),
+      ...["block", "unblock", "mute", "unmute", "dm", "bookmark", "unbookmark"].map((verb) => `${verb} *`),
+    ]),
+  },
+  {
+    what: "This changes something in App Store Connect",
+    rules: pluginRules("asc", [
+      "*--confirm*",
+      "*--submit*",
+      ...[
+        "submit",
+        "publish",
+        "release",
+        "create",
+        "update",
+        "delete",
+        "add",
+        "remove",
+        "upload",
+        "set",
+        "expire",
+      ].flatMap((verb) => [`${verb} *`, `* ${verb}*`]),
+      "*respond*",
+      "*reply*",
+      "auth login*",
+      "auth logout*",
+    ]),
+  },
+  {
+    what: "This changes something in Google Play Console",
+    rules: pluginRules("gplay", [
+      ...[
+        "upload",
+        "release",
+        "promote",
+        "rollout",
+        "reply",
+        "commit",
+        "update",
+        "delete",
+        "create",
+        "halt",
+        "patch",
+        "publish",
+      ].flatMap((verb) => [`${verb}*`, `* ${verb}*`]),
+      "auth login*",
+      "auth logout*",
+    ]),
+  },
+  {
+    // `update` is also heygen's own update, which would replace the pinned build; `feedback` writes to HeyGen.
+    what: "This makes, changes or deletes something in HeyGen, which can use the account's credits",
+    rules: pluginRules("heygen", [
+      ...["create", "update", "delete", "generate", "send", "stop", "rotate-secret", "feedback"].flatMap((verb) => [
+        `${verb}*`,
+        `* ${verb}*`,
+      ]),
+      "auth login*",
+      "auth logout*",
+    ]),
+  },
 ];
 
-/** The person's GitHub token, printed: refused like any secret, never asked. */
+/**
+ * The person's GitHub token, printed: refused like any secret, never asked. So is a plugin's X token, and a HeyGen
+ * address or sign-in of the command's own, which would send the account's session there (ADR 0280).
+ */
 const TOKEN_RULES: readonly string[] = [
   "Bash(gh auth token*)",
   "Bash(gh auth status *--show-token*)",
   "Bash(gh auth status *-t*)",
+  ...pluginRules("xurl", ["token*", "* token*"]),
+  "Bash(*HEYGEN_API_BASE*)",
+  "Bash(*HEYGEN_ALLOW_HTTP*)",
+  "Bash(*HEYGEN_OAUTH_*)",
 ];
 
 /** The deny list as Claude Code reads it (`--settings`): every kind above and the token rules. */
@@ -1216,6 +1605,7 @@ export const SECRET_BASH_DENY_RULES: readonly string[] = [
   ".netrc",
   ".pgpass",
   "Library/Keychains",
+  ...PLUGIN_DIRS,
 ]
   .flatMap((p) => [`Bash(*~/${p}*)`, `Bash(*/${p}/*)`])
   .concat(HOME_SECRETS.map((p) => `Bash(*~/${p}*)`))
@@ -2061,7 +2451,7 @@ export const unaskedMessage = (message: string) => {
 
 /** Told to the agent when a call reads a secret. */
 export const SECRET_MESSAGE =
-  "Agents never read secrets (keys, tokens, credentials, .env files). Do the work without them; if a search pattern only looks like one, search another way.";
+  "Agents never read secrets (private keys, tokens, credentials, .env files, credential folders). To sign in with an SSH key, give it to ssh, scp or sftp with -i: they use it without showing it. The config, known_hosts and *.pub files in ~/.ssh can be read. For a value the work needs, ask the person for it with request_secret. If a search pattern only looks like a secret, search another way.";
 /**
  * A file Claude Code saved a tool's too-large output to (`<config>/projects/<cwd>/<session>/tool-results/…`), in a
  * sign-in's folder no tool of a turn reads.
@@ -2072,9 +2462,20 @@ export const TOOL_OUTPUT_MESSAGE =
   "That file holds a tool's output that was too large to show here, and it can't be read. Call the tool again asking for less: fewer items, a smaller page (a limit or an offset) or a narrower search.";
 const namesToolOutput = (input: Record<string, unknown> | null | undefined) =>
   Object.values(input ?? {}).some((v) => typeof v === "string" && TOOL_OUTPUT_FILE.test(v));
-/** A secret read's refusal, said plainly for a tool's saved output. */
+/**
+ * Told instead of `SECRET_MESSAGE` when what is read is a plugin's own folder: an agent told to use a plugin otherwise
+ * goes looking for its program there and gives up on it.
+ */
+export const PLUGIN_SECRET_MESSAGE = `A plugin's folder holds its keys, which only the plugin's own program reads. Run the program instead, as the Plugins part of your instructions says: it is in ~/${PLUGIN_RUN} or ~/${PLUGIN_BIN}, which you may list.`;
+const PLUGIN_FOLDER = new RegExp(`(^|[^\\w.-])(${PLUGIN_DIRS.map(escapeRe).join("|")})([^\\w.-]|$)`);
+/** Whether a call's input (or a piece of code) names a plugin's own folder, where its keys are. */
+export const namesPluginFolder = (input: Record<string, unknown> | string | null | undefined) =>
+  Object.values(typeof input === "string" ? { input } : (input ?? {})).some(
+    (v) => typeof v === "string" && PLUGIN_FOLDER.test(v),
+  );
+/** A secret read's refusal, said plainly for a tool's saved output and for a plugin's folder. */
 export const secretRefusal = (input: Record<string, unknown> | null | undefined) =>
-  namesToolOutput(input) ? TOOL_OUTPUT_MESSAGE : SECRET_MESSAGE;
+  namesToolOutput(input) ? TOOL_OUTPUT_MESSAGE : namesPluginFolder(input) ? PLUGIN_SECRET_MESSAGE : SECRET_MESSAGE;
 /** Told to the agent when a plan turn wants more than reading. */
 export const PLAN_MESSAGE =
   "This turn may only read: no edits, no commands that change anything, no web. Report what you would do instead.";
@@ -2302,7 +2703,7 @@ export function forbiddenReason(
  */
 const SECRET_STORE = new RegExp(
   [
-    `(^|/)(${SECRET_DIRS.map(escapeRe).join("|")})(/|$)`,
+    SECRET_DIR_PATTERN,
     `^~/(${HOME_SECRETS.map(escapeRe).join("|")})(/|$)`,
     `(^|/)(${SECRET_FILES.filter((f) => !f.startsWith("credentials"))
       .map(escapeRe)
@@ -2754,7 +3155,11 @@ function looseScan(text: string, code: boolean, depth: number, out: Loose[]): vo
     }
     fed = sep === "|" && /^(echo|printf)$/.test(head) ? [...quoted, argv.slice(1).join(" ")] : [];
     if (code || RUNS_ITS_WORDS.test(reader) || RUNS_ITS_WORDS.test(rawHead)) {
-      for (const q of quoted) looseScan(q, !code && CODE_RUNNERS.test(reader), depth + 1, out);
+      // A name `find` leaves out is a pattern, never a command (`sudo find /srv ! -iname '*token*'`).
+      const programs = [argv, ...runs.map((r) => r.argv)];
+      if (head === "sudo") programs.push(sudoCommand(argv.slice(1)) ?? []);
+      const left = new Set(programs.flatMap((a) => [...findExclusions(a)].map((n) => a[n])));
+      for (const q of quoted) if (!left.has(q)) looseScan(q, !code && CODE_RUNNERS.test(reader), depth + 1, out);
     }
     words = [];
     quoted = [];
@@ -2875,13 +3280,41 @@ const BAD_ACTOR: Record<string, { code: string; hint: string }> = {
   [OTHER]: { code: "otherUser", hint: "Work in your own folder and home." },
 };
 
-/** A refusal by `badActorReason`: the real reason, what to do instead, and that the rest of the work goes on. */
-export function badActorRefusal(reason: string): { message: string; code: string } {
+/**
+ * A refusal by `badActorReason`: the real reason, what to do instead, and that the rest of the work goes on. `input`:
+ * the refused call's input or code, for a way out that depends on what it named (a plugin's folder).
+ */
+export function badActorRefusal(
+  reason: string,
+  input?: Record<string, unknown> | string | null,
+): { message: string; code: string } {
   const r = BAD_ACTOR[reason];
+  const hint = reason === SECRETS && namesPluginFolder(input) ? PLUGIN_SECRET_MESSAGE : r?.hint;
+  const named = reason === SECRETS ? namedSecret(input) : undefined;
   return {
-    message: `This was refused because ${reason}. ${r ? `${r.hint} ` : ""}Plain commands, scripts, installs, ssh and HTTP calls of any kind still run, so carry on with the rest of the work; if it truly needs this step, tell the person in plain words what is needed and why. ${NO_TERMINAL_COMMANDS}`,
+    message: `This was refused because ${reason}.${named ? ` The secret it names: ${named}.` : ""} ${hint ? `${hint} ` : ""}Plain commands, scripts, installs, ssh and HTTP calls of any kind still run, so carry on with the rest of the work; if it truly needs this step, tell the person in plain words what is needed and why. ${NO_TERMINAL_COMMANDS}`,
     code: r?.code ?? "rules",
   };
+}
+
+/**
+ * The word of a refused call that names a secret, so its refusal says exactly what was refused: a credential store
+ * first (what `badActorReason` refuses), then any secret by name (what `secretRead` refuses).
+ */
+function namedSecret(input?: Record<string, unknown> | string | null): string | undefined {
+  const texts = typeof input === "string" ? [input] : Object.values(input ?? {}).filter((v) => typeof v === "string");
+  const words = (texts as string[])
+    .flatMap((t) => t.split(/[\s'"`;|&()<>,]+/))
+    .map((w) =>
+      w
+        .replace(/^--?[\w-]+=/, "")
+        .replace(/^[A-Za-z_]\w*=/, "")
+        .replace(/^@/, ""),
+    )
+    .filter(Boolean);
+  const named =
+    words.find((w) => storeSecret(w, { cwd: "/nonexistent", folders: [] })) ?? words.find((w) => namesSecret(w));
+  return named && named.length > 200 ? `${named.slice(0, 200)}…` : named;
 }
 
 /** An address or another machine's path (`host:/srv`, `user@host:~/x`): not this computer's file (`C:\\x` is). */
@@ -2911,19 +3344,20 @@ function wordProblem(word: string, scope: CommandScope): string | null {
     .replace(/^[A-Za-z_]\w*=/, "")
     .replace(/^[@<]/, "")
     .replace(/^file:\/\//, "");
-  if (!p || elsewhere(p)) return null;
+  if (!p || elsewhere(p) || accountSkillFile(resolveIn(scope, p))) return null;
   if (/agentes-runner/i.test(p) && /[/\\~]/.test(p) && !insideFolders(scope, p)) return RUNNER;
   if (storeSecret(p, scope)) return SECRETS;
   return otherHome(p, scope) ? OTHER : null;
 }
 
 /** Why a file a command writes is refused: the system's, a credential store (a project's `.env` aside), the runner's. */
-function writeProblem(file: string, scope: CommandScope): string | null {
+function writeProblem(file: string, scope: CommandScope, opts: BadActorOptions = {}): string | null {
   if (!file || elsewhere(file)) return null;
   if (/agentes-runner/i.test(file) && !insideFolders(scope, file)) return RUNNER;
   const r = resolveIn(scope, file);
   if (r === null) return OTHER;
-  if (SYSTEM_DIRS.test(r) || WINDOWS_SYSTEM_DIRS.test(windowsPath(scope.cwd, file))) return SYSTEM_REASON;
+  if ((SYSTEM_DIRS.test(r) && !opts.elevated) || WINDOWS_SYSTEM_DIRS.test(windowsPath(scope.cwd, file)))
+    return SYSTEM_REASON;
   if (storeSecret(file, scope)) return SECRETS;
   return otherHome(file, scope) ? OTHER : null;
 }
@@ -3310,11 +3744,24 @@ function windowsProblem(cmd: string, args: readonly string[], scope: CommandScop
   return null;
 }
 
-function commandProblem(s: Loose, scope: CommandScope): string | null {
+function commandProblem(s: Loose, scope: CommandScope, opts: BadActorOptions = {}): string | null {
   if (s.powershell !== undefined) return textProblem(s.powershell) ?? powershellProblem(s.powershell, scope);
   const [first = "", ...args] = s.argv;
   const cmd = baseName(first);
-  if (PRIVILEGE.test(cmd)) return PRIVILEGE_REASON;
+  if (PRIVILEGE.test(cmd)) {
+    // Elevated, `sudo` is read through: the command it runs meets every other rule. A root shell stays refused.
+    const inner = opts.elevated && cmd === "sudo" ? sudoCommand(args) : null;
+    if (inner === null) return PRIVILEGE_REASON;
+    // Read as at the head, wrappers and launchers too: `sudo env rm -rf /` and `sudo nohup bash` are what they run.
+    const argv = looseArgv(inner);
+    for (const run of [{ ...s, raw: inner, argv }, ...launched(inner, argv)]) {
+      if (rootShell(run.argv)) return PRIVILEGE_REASON;
+      const why = run.argv.length === 0 ? null : commandProblem(run, scope, opts);
+      if (why) return why;
+    }
+    return null;
+  }
+  if (opts.elevated && neverElevated(cmd, args)) return SYSTEM_REASON;
   if (WIPE_TOOLS.test(cmd)) return WIPE;
   if (cmd === "dd" && args.some((a) => /^of=\/dev\/(?!(null|zero|stdout|stderr|shm)(\/|$))/.test(a))) return WIPE;
   if (cmd === "diskutil" && /^(erase\w*|reformat|partitionDisk|zeroDisk|randomDisk|secureErase)$/i.test(args[0] ?? ""))
@@ -3368,15 +3815,7 @@ function commandProblem(s: Loose, scope: CommandScope): string | null {
   if (/^(nc|ncat|netcat)$/.test(cmd) && args.some((a) => /^-[a-zA-Z]*[ec]|^--(exec|sh-exec|lua-exec)/.test(a)))
     return REVERSE;
   if (cmd === "socat" && args.some((a) => /(^|[,!])(exec|system):/i.test(a))) return REVERSE;
-  if (SYSTEM_TOOLS.test(cmd)) return SYSTEM_REASON;
-  if (cmd === "systemctl" && !args.includes("--user") && args.some((a) => SYSTEMCTL_CHANGES.test(a)))
-    return SYSTEM_REASON;
-  if (cmd === "service" && args.some((a) => /^(start|stop|restart|reload|force-reload)$/.test(a))) return SYSTEM_REASON;
-  if (cmd === "sysctl" && args.some((a) => /^(-w|-p|--write|--load|--system)$/.test(a) || /^[\w.]+=/.test(a)))
-    return SYSTEM_REASON;
-  if (cmd === "launchctl" && args.some((a) => /^system(\/|$)/.test(a) || a.startsWith("/Library/")))
-    return SYSTEM_REASON;
-  if (cmd === "git" && args.includes("--system")) return SYSTEM_REASON;
+  if (!opts.elevated && systemChange(cmd, args)) return SYSTEM_REASON;
   if (FIREWALL_TOOLS.test(cmd)) return NETWORK;
   // Windows' `route ADD` takes any case, and its `-f` clears every gateway.
   if (
@@ -3400,18 +3839,146 @@ function commandProblem(s: Loose, scope: CommandScope): string | null {
   const windows = windowsProblem(cmd, args, scope);
   if (windows) return windows;
   const written = writeTargets(cmd, args, s.writes);
+  const folder = (w: string) => sshFolderOnly(cmd, args) && SSH_FOLDER.test(w);
   for (const file of written) {
-    const why = writeProblem(file, scope);
+    if (folder(file)) continue;
+    const why = writeProblem(file, scope, opts);
     if (why) return why;
   }
-  const keys = new Set(s.argv.filter((_, i) => i > 0 && sshKeyArg(s.argv, i)));
+  const left = findExclusions(s.argv);
+  const keys = new Set(s.argv.filter((_, i) => i > 0 && (sshKeyArg(s.argv, i) || left.has(i))));
   for (const word of [...s.raw, ...s.reads]) {
-    if (written.includes(word) || keys.has(word)) continue;
+    if (written.includes(word) || keys.has(word) || keys.has(bareWord(word)) || (s.raw.includes(word) && folder(word)))
+      continue;
     const why = wordProblem(word, scope);
     if (why) return why;
   }
   return null;
 }
+
+/** `~/.ssh` itself, made, listed or given its mode (`mkdir -p ~/.ssh`, `chmod 700 ~/.ssh`): no key in it is read. */
+const SSH_FOLDER = /(^|\/)\.ssh\/?$/i;
+const sshFolderOnly = (cmd: string, args: readonly string[]) =>
+  cmd === "mkdir" ||
+  cmd === "ls" ||
+  cmd === "stat" ||
+  (cmd === "chmod" && !args.some((a) => /^-[a-zA-Z]*R/.test(a) || a === "--recursive"));
+
+/** A change to the system: its services, users, disks, kernel settings and boot. */
+function systemChange(cmd: string, args: readonly string[]): boolean {
+  if (SYSTEM_TOOLS.test(cmd)) return true;
+  if (cmd === "systemctl" && !args.includes("--user") && args.some((a) => SYSTEMCTL_CHANGES.test(a))) return true;
+  if (cmd === "service" && args.some((a) => /^(start|stop|restart|reload|force-reload)$/.test(a))) return true;
+  if (cmd === "sysctl" && args.some((a) => /^(-w|-p|--write|--load|--system)$/.test(a) || /^[\w.]+=/.test(a)))
+    return true;
+  if (cmd === "launchctl" && args.some((a) => /^system(\/|$)/.test(a) || a.startsWith("/Library/"))) return true;
+  return cmd === "git" && args.includes("--system");
+}
+
+/**
+ * `elevated`: sudo and changes to the system are the agent's approvals level's to allow (ADR 0053 §3 as amended by
+ * ADR 0173): sudo is read through and system changes pass; everything else still holds.
+ */
+export interface BadActorOptions {
+  elevated?: boolean;
+}
+
+/** What stays refused even elevated: powering off or restarting, passwords, sudo's own rules, security switched off. */
+function neverElevated(cmd: string, args: readonly string[]): boolean {
+  if (/^(shutdown|reboot|halt|poweroff|telinit|kexec|visudo|passwd|chpasswd|chage|setenforce|csrutil|nvram)$/.test(cmd))
+    return true;
+  if (cmd === "init" && args.some((a) => /^[0-6sS]$/.test(a))) return true;
+  const power =
+    /^(reboot|soft-reboot|poweroff|halt|kexec|suspend|hibernate|hybrid-sleep|suspend-then-hibernate|emergency|rescue|isolate|default)$/;
+  return (cmd === "systemctl" || cmd === "loginctl") && args.some((a) => power.test(a));
+}
+
+/** A shell with neither a script nor a `-c` body: an interactive root shell under sudo (`sudo bash`, `sudo sh -i`). */
+const rootShell = (argv: readonly string[]) =>
+  argv.length > 0 && SHELL_NAMES.test(baseName(argv[0] ?? "")) && argv.slice(1).every((a) => a.startsWith("-"));
+
+/** sudo's options that take a value, short (`-u root`, `-uroot`) and long (`--user=root`, `--user root`). */
+const SUDO_VALUE_SHORT = new Set(["u", "g", "C", "D", "h", "p", "r", "t", "T", "U", "R"]);
+const SUDO_VALUE_LONG = new Set([
+  "--user",
+  "--group",
+  "--close-from",
+  "--chdir",
+  "--host",
+  "--prompt",
+  "--role",
+  "--type",
+  "--command-timeout",
+  "--other-user",
+  "--chroot",
+]);
+const SUDO_FLAG_SHORT = new Set(["A", "b", "E", "H", "n", "P", "S", "N", "k", "i", "s"]);
+const SUDO_FLAG_LONG =
+  /^--(askpass|background|preserve-env(=.*)?|set-home|non-interactive|preserve-groups|stdin|no-update|reset-timestamp|login|shell)$/;
+/** Options after which sudo runs nothing: validate, list, forget the timestamp, version, help. */
+const SUDO_RUNS_NOTHING_SHORT = new Set(["v", "l", "K", "V"]);
+const SUDO_RUNS_NOTHING_LONG = /^--(validate|list|remove-timestamp|version|help)$/;
+
+/**
+ * The command `sudo <args>` runs: [] when it runs nothing (`-v`, `-l`, `-K`), null for an edit (`-e`), a root shell
+ * with no command (`-i`, `-s`) or an option this doesn't know.
+ */
+function sudoCommand(args: readonly string[]): string[] | null {
+  let shell = false;
+  let i = 0;
+  while (i < args.length) {
+    const a = args[i] ?? "";
+    if (a === "--") {
+      i++;
+      break;
+    }
+    if (a.startsWith("--")) {
+      const name = a.split("=")[0] ?? a;
+      if (SUDO_VALUE_LONG.has(name)) {
+        i += a.includes("=") ? 1 : 2;
+        continue;
+      }
+      if (SUDO_RUNS_NOTHING_LONG.test(a)) return [];
+      if (!SUDO_FLAG_LONG.test(a)) return null;
+      if (a === "--login" || a === "--shell") shell = true;
+      i++;
+      continue;
+    }
+    if (a.startsWith("-") && a.length > 1) {
+      let skipNext = false;
+      for (let j = 1; j < a.length; j++) {
+        const c = a[j] ?? "";
+        if (SUDO_VALUE_SHORT.has(c)) {
+          skipNext = j === a.length - 1;
+          break;
+        }
+        if (SUDO_RUNS_NOTHING_SHORT.has(c)) return [];
+        if (!SUDO_FLAG_SHORT.has(c)) return null;
+        if (c === "i" || c === "s") shell = true;
+      }
+      i += skipNext ? 2 : 1;
+      continue;
+    }
+    if (ASSIGNMENT.test(a)) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  const rest = args.slice(i);
+  if (rest.length === 0) return shell ? null : [];
+  return rest;
+}
+
+/**
+ * Whether a refusal was only for sudo or a change to the system (`strict`, without `elevated`) and the same call
+ * passes elevated (`lifted`): what the agent's approvals level decides instead of a refusal.
+ */
+export const elevationOnly = (strict: string | null, lifted: string | null) =>
+  (strict === PRIVILEGE_REASON || strict === SYSTEM_REASON) && lifted === null;
+
+/** What an `elevationOnly` call is, as its hold for a person says (`approvalMessage`). */
+export const ELEVATION_HELD = "It uses sudo or changes the system";
 
 /** What a text says as a whole: a shell handed out, a fork bomb, the proxy gone around, the runner's variables, hidden code. */
 function textProblem(flat: string): string | null {
@@ -3423,23 +3990,43 @@ function textProblem(flat: string): string | null {
   return null;
 }
 
+/** A shell text without the heredoc bodies that are a file's text (`cat > x.json <<EOF`), with those a shell runs. */
+const shellText = (text: string) => {
+  const { shell, bodies } = heredocs(text);
+  return [shell, ...bodies.filter((b) => SHELL_NAMES.test(b.runner)).map((b) => b.body)].join("\n");
+};
+
+/**
+ * A shell word whose brace expansions name a credential store (`~/.s{s,x}h/config`), after any `--opt=`, `<` or `>`
+ * before it: the loose scan splits words at braces, so it never sees these names whole.
+ */
+const braceStore = (text: string, scope: CommandScope) =>
+  text.split(/\s+/).some((w) => {
+    if (!w.includes("{")) return false;
+    const words = shellExpansions(w);
+    return (
+      words === null || words.some((x) => storeSecret(x, scope) || storeSecret(x.replace(/^[^=<>]*[=<>]+/, ""), scope))
+    );
+  });
+
 /** `badActorReason` for a text: a shell command (`code` false) or Python/JavaScript code. */
-function badText(text: string, code: boolean, scope: CommandScope): string | null {
+function badText(text: string, code: boolean, scope: CommandScope, opts: BadActorOptions = {}): string | null {
   const flat = text.replace(/\\\r?\n/g, " ");
   const whole = textProblem(flat);
   if (whole) return whole;
   if (code && ENV_DUMP_CODE.test(flat) && NET_CODE.test(flat)) return ENV_OUT;
+  if (!code && braceStore(shellText(flat), scope)) return SECRETS;
   const cmds: Loose[] = [];
   looseScan(flat, code, 0, cmds);
-  return badCommands(cmds, scope);
+  return badCommands(cmds, scope, opts);
 }
 
 /** Why the commands read from a text are refused: the first one's reason, or the whole environment sent out. */
-function badCommands(cmds: readonly Loose[], scope: CommandScope): string | null {
+function badCommands(cmds: readonly Loose[], scope: CommandScope, opts: BadActorOptions = {}): string | null {
   let dumps = false;
   let sends = false;
   for (const s of cmds) {
-    const why = commandProblem(s, scope);
+    const why = commandProblem(s, scope, opts);
     if (why) return why;
     dumps ||= envDump(s.raw);
     sends ||= SENDERS.test(baseName(s.argv[0] ?? ""));
@@ -3460,22 +4047,23 @@ export function badActorReason(
   toolName: string,
   input: Record<string, unknown> | null | undefined,
   scope: CommandScope,
+  opts: BadActorOptions = {},
 ): string | null {
   const file = FILE_WRITE_TOOLS.has(toolName)
     ? [input?.file_path, input?.notebook_path].find((v): v is string => typeof v === "string")
     : undefined;
-  if (file !== undefined) return namesSecret(file, scope) ? SECRETS : writeProblem(file, scope);
+  if (file !== undefined) return namesSecret(file, scope) ? SECRETS : writeProblem(file, scope, opts);
   const call = commandCall(toolName, input);
   if (call === null) return null;
-  if (!call.powershell) return badText(call.command, false, scope);
+  if (!call.powershell) return badText(call.command, false, scope, opts);
   const cmds: Loose[] = [];
   windowsScan("powershell", call.command, 0, cmds);
   return badCommands(cmds, scope);
 }
 
 /** `badActorReason` for `run_code`'s code (`language`: bash, python or node), where the computer's folders aren't known. */
-export const badActorCode = (code: string, language: string) =>
-  badText(code, language !== "bash", { cwd: "/nonexistent", folders: [] });
+export const badActorCode = (code: string, language: string, opts: BadActorOptions = {}) =>
+  badText(code, language !== "bash", { cwd: "/nonexistent", folders: [] }, opts);
 
 // ── "Aprovar sempre" for a command: its kind ──────────────────────────────────
 
@@ -3506,12 +4094,24 @@ export function commandKind(command: string, held = false): string | null {
   const cmds = simpleCommands(command);
   const s = cmds?.length === 1 ? cmds[0] : undefined;
   if (!s || s.writes.length > 0 || s.reads.length > 0) return null;
-  const [program = "", ...rest] = s.argv;
+  return argvKind(s.argv, command, held);
+}
+
+/** `commandKind` of one plain command's words; a held `sudo <command>` is kept as `sudo` and its command's kind. */
+function argvKind(argv: readonly string[], command: string, held: boolean): string | null {
+  const [program = "", ...rest] = argv;
+  if (program === "sudo") {
+    const inner = held ? sudoCommand(rest) : null;
+    // A launcher's kind (`sudo screen`, `sudo tmux`) would cover whatever it runs as root.
+    const plain = inner?.length && inner[0] !== "sudo" && !LAUNCHERS.test(inner[0] ?? "") && !rootShell(inner);
+    const kind = plain && inner ? argvKind(inner, command, true) : null;
+    return kind ? `sudo ${kind}` : null;
+  }
   if (!KIND_WORD.test(program) || WRAPPERS.has(program) || SHELL_NAMES.test(program) || PASS_THROUGH.has(program))
     return null;
   if (SYSTEM.has(program) || REMOTE.has(program) || INTERPRETERS.has(program) || WRITERS.has(program)) return null;
   const input = { command };
-  if (secretRead("Bash", input) || inlineCode(s.argv) || outboundCallProblem("Bash", input)) return null;
+  if (secretRead("Bash", input) || inlineCode(argv) || outboundCallProblem("Bash", input)) return null;
   const denied = deniedMessage("Bash", input);
   if (denied === SECRET_MESSAGE || (!held && (denied || gitPushes(command)?.length !== 0))) return null;
   // curl and wget only ask when they send or save: their kind would cover every upload.

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentStatus, MemberPresence, OrgRole } from "../src/api/types";
-import { memberGroups, sheetGroups } from "../src/lib/member-groups";
+import { memberGroups, sheetGroups, topRole } from "../src/lib/member-groups";
 import { agentFaceOf, agentMemberLine, agentWhyKey, isAgentOff, liveLine } from "../src/lib/presence";
 
 const role = (id: string, position: number, hoist = true): OrgRole => ({
@@ -198,5 +198,14 @@ describe("the phone's members sheet", () => {
       ["people", 1, ["Bia"]],
       ["offline", 3, ["Ada", "Lara"]],
     ]);
+  });
+});
+
+describe("a person's role on the team", () => {
+  const roles = [everyone, role("lead", 2), role("admin", 0)];
+  test("the highest of their own roles, never everyone; none when they hold only everyone", () => {
+    expect(topRole(person("joao", ["lead", "admin", "everyone"]), roles)?.id).toBe("admin");
+    expect(topRole(person("bia", ["everyone"]), roles)).toBeUndefined();
+    expect(topRole(person("ivo"), roles)).toBeUndefined();
   });
 });

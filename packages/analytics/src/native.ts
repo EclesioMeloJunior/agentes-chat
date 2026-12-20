@@ -42,6 +42,11 @@ export interface NativeTracker extends Tracker {
   flushQueue(): Promise<void>;
 }
 
+/** Takes the visitor, the session and the calls waiting off the phone. */
+export function forgetNativeVisitor(storage: NativeStorage) {
+  for (const key of ["visitor", "session", "session-at", "queue"] as const) storage.write(key, null);
+}
+
 /** A call that didn't get through, kept to try again. */
 interface Queued {
   id: string;
@@ -120,7 +125,7 @@ export function createNativeTracker(options: NativeTrackerOptions): NativeTracke
       storage.write("session-at", null);
     },
     resetVisitor() {
-      for (const key of ["session", "session-at", "queue"] as const) storage.write(key, null);
+      forgetNativeVisitor(storage);
       const id = newTrackerId();
       storage.write("visitor", id);
       return id;

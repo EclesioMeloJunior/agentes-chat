@@ -65,7 +65,7 @@ export class DesktopChannel implements RfbChannel {
  * A person's socket to an agent's desktop whose mode may change in place (ADR 0058 §17): noVNC gets a channel of
  * its own for each RFB session, all on this socket. The stream's first text frame says it does, and its mode; each
  * one after it is the computer's mark where a session ends: the channel in use takes nothing more, the socket says
- * it took the switch, and what follows waits for the next channel. A stream that never says so (an older server or
+ * it took the switch, and what follows waits for the next channel. A stream that never says so (an older
  * computer) is one session on this socket, like a plain one. It listens from the tick the socket is made: the
  * computer speaks first, and what reaches a socket before anyone listens is lost.
  */

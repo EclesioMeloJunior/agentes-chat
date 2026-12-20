@@ -4,11 +4,21 @@ import { Image } from "expo-image";
 import { useRootNavigationState } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import type { VideoThumbnail } from "expo-video";
-import { type MutableRefObject, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BackHandler, type LayoutChangeEvent, Platform, StyleSheet, useWindowDimensions, View } from "react-native";
+import {
+  type MutableRefObject,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { BackHandler, type LayoutChangeEvent, StyleSheet, useWindowDimensions, View } from "react-native";
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from "react-native-gesture-handler";
 import PagerView from "react-native-pager-view";
 import Animated, {
+  cancelAnimation,
   measure,
   ReduceMotion,
   type SharedValue,
@@ -23,9 +33,11 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { haptics, useReducedMotion } from "@/ui";
-import { GAP, PageVideo, PLAYED_S, ViewerBars, viewerStyles } from "../files/ImageViewer";
+import { requestComposerReply } from "../chat/composer-request";
+import { GAP, PageSlot, PageVideo, PLAYED_S, useViewerControls, viewerStyles } from "../files/ImageViewer";
 import { pictureKey, pictureWasDrawn, standInOf, usePicture } from "../files/source";
 import { keptStill } from "../files/VideoPlayer";
+import { ViewerBars } from "../files/ViewerBars";
 import type { VideoMoment } from "../files/video-controls";
 import { PageWait, ZoomPicture } from "../files/ZoomPicture";
 import type { PictureTap } from "../files/zoom";
@@ -107,20 +119,17 @@ export function Lightbox() {
   );
 }
 
-/** One spring for opening and closing: slow and settling without overshoot (lighter on Android's faster frames). */
-const SPRING = { mass: Platform.OS === "ios" ? 1.25 : 0.75, damping: 300, stiffness: 800, overshootClamping: true };
+/** A quick, nearly critically damped lift. Stop at the target so the crop never overshoots its tile. */
+const SPRING = { mass: 1, damping: 60, stiffness: 1100, overshootClamping: true };
 /** A pull let go short of closing springs back from the speed it was let go at. */
-const BACK_SPRING = { stiffness: 700, damping: 50, mass: 1 };
+const BACK_SPRING = { stiffness: 800, damping: 50, mass: 1, overshootClamping: true };
 /** Fading in and out with no tile to grow from or land in, or with reduced motion (an opacity change, kept then). */
-const FADE = { duration: 200, reduceMotion: ReduceMotion.Never };
+const FADE = { duration: 140, reduceMotion: ReduceMotion.Never };
 /** Stepping aside for a screen pushed from it, and coming back as the screen it opened over slides back in. */
 const ASIDE_OUT = { duration: 120, reduceMotion: ReduceMotion.Never };
 const ASIDE_IN = { duration: 220, reduceMotion: ReduceMotion.Never };
 /** How the bars' fade follows the opening (`Chrome`'s drag: gone at 80, so they come in over the spring's last 20%). */
 const BARS_FOLLOW = 400;
-/** The bars' heights, kept for the next opening: a video's controls sit over the bottom one from its first frame. */
-let lastBars = { top: 0, bottom: 0 };
-
 // The worklets below run on the UI thread. Each helper is declared above the worklets that call it (a module's worklet
 // captures what it calls when it is defined), none has a default parameter, and none throws: an error on the UI thread
 // ends the app, so a view that went away is skipped.
@@ -164,8 +173,8 @@ function measureIn(ref: ViewRef | null, host: ViewRef): Box | null {
 }
 
 /**
- * Opens: the tile measured, then the spring, two UI frames later (a first frame that arrives late would carry a
- * missed vsync's time and make the spring jump). A close asked for meanwhile wins.
+ * The first UI frame after layout has both the host and the tile in the same coordinate space.
+ * Measure and start on that frame's clock. A close asked for meanwhile wins.
  */
 function startOpening(
   ref: ViewRef | null,
@@ -177,13 +186,11 @@ function startOpening(
   animated: boolean,
 ) {
   "worklet";
-  const box = animated ? measureIn(ref, host) : null;
-  tiles.value = { [index]: box };
   requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      if (closing.value) return;
-      progress.value = box ? withSpring(1, SPRING) : withTiming(1, FADE);
-    });
+    if (closing.value) return;
+    const box = animated ? measureIn(ref, host) : null;
+    tiles.value = { [index]: box };
+    progress.value = box ? withSpring(1, SPRING) : withTiming(1, FADE);
   });
 }
 
@@ -221,18 +228,18 @@ function LightboxView({
   const pager = useRef<PagerView>(null);
   const { items } = open;
   const [index, setIndex] = useState(open.index);
-  const [zoomed, setZoomed] = useState(false);
   const [paging, setPaging] = useState(false);
-  const [chrome, setChrome] = useState(true);
-  const [bars, setBars] = useState(lastBars);
+  const { chrome, zoomed, onTap, onZoom, onPage, setChrome, onBars } = useViewerControls();
   // A finger on a video's timeline: the pages hold still under it.
   const [holding, setHolding] = useState(false);
-  // Any touch on the bars starts a playing video's rest over (`ViewerVideo`): they go together.
+  // Any touch on the bars lets the page's tap under it go, and starts a playing video's rest over (`ViewerVideo`): they
+  // go together. A picture's pages aren't drawn again for it.
   const [restTick, setRestTick] = useState(0);
-  const touched = useCallback(() => setRestTick((n) => n + 1), []);
-  useEffect(() => {
-    lastBars = bars;
-  }, [bars]);
+  const videoInSight = items[index]?.kind === "video";
+  const touched = useCallback(() => {
+    onBars();
+    if (videoInSight) setRestTick((n) => n + 1);
+  }, [onBars, videoInSight]);
   // 0 at the tile, 1 open; closing once.
   const openProgress = useSharedValue(0);
   const closing = useSharedValue(false);
@@ -241,7 +248,7 @@ function LightboxView({
   // A pull of the finger (the page in sight follows it); closing, it stays where it was let go.
   const pullX = useSharedValue(0);
   const pullY = useSharedValue(0);
-  // The tiles' views, by page, looked up again as the person pages (a deck's card, a row that came into the list).
+  // The tiles' views, by page, looked up again as the person pages (an album tile, a row that came into the list).
   // biome-ignore lint/correctness/useExhaustiveDependencies: read again on each page
   const refs = useMemo(() => items.map((it) => tileOf(it.key)?.ref ?? null), [items, index]);
   const animated = !reduced;
@@ -256,8 +263,9 @@ function LightboxView({
     },
   );
 
+  // Start just once, from the original tile. Swiping to another item keeps the viewer open.
   // biome-ignore lint/correctness/useExhaustiveDependencies: opened once, from the tile it opened at
-  useEffect(() => {
+  useLayoutEffect(() => {
     scheduleOnUI(
       startOpening,
       refs[open.index] ?? null,
@@ -269,9 +277,45 @@ function LightboxView({
       animated,
     );
   }, []);
-  const requestClose = useCallback(() => {
-    scheduleOnUI(startClosing, refs[index] ?? null, hostRef, tileBoxes, index, openProgress, closing, animated);
-  }, [refs, index, hostRef, tileBoxes, openProgress, closing, animated]);
+  // `away`: it goes to another screen as it closes (the album's conversation), so it fades where it is rather than
+  // landing in a tile that leaves with its screen.
+  const requestClose = useCallback(
+    (away = false) => {
+      scheduleOnUI(
+        startClosing,
+        refs[index] ?? null,
+        hostRef,
+        tileBoxes,
+        index,
+        openProgress,
+        closing,
+        animated && !away,
+      );
+    },
+    [refs, index, hostRef, tileBoxes, openProgress, closing, animated],
+  );
+  const close = useCallback(() => requestClose(), [requestClose]);
+
+  // The message the pictures came with (ADR 0208's viewer): Reply answers it in its conversation, which takes the quote
+  // and the focus once it is in front (over it already, or back from the album's screen); "Show in conversation" goes
+  // back there from the album.
+  const from = open.from;
+  const reply = useMemo(() => {
+    if (!from || from.message.local) return undefined;
+    return () => {
+      requestComposerReply(from.message);
+      requestClose(Boolean(from.back));
+      from.back?.();
+    };
+  }, [from, requestClose]);
+  const show = useMemo(() => {
+    const back = from?.back;
+    if (!back) return undefined;
+    return () => {
+      requestClose(true);
+      back();
+    };
+  }, [from, requestClose]);
 
   // How much of it shows: all of it, but for a screen pushed from it (its conversation, the Drive).
   const shown = useSharedValue(1);
@@ -349,11 +393,11 @@ function LightboxView({
   useEffect(() => {
     if (aside) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      requestClose();
+      close();
       return true;
     });
     return () => sub.remove();
-  }, [requestClose, aside]);
+  }, [close, aside]);
 
   const backdrop = useAnimatedStyle(() => {
     const pulled = Math.min(Math.abs(pullY.value) / (screen.height / 2), 1);
@@ -398,11 +442,6 @@ function LightboxView({
     });
   }, [media, talkFile, pins, openTalk, leave]);
 
-  const onZoom = useCallback((now: boolean) => {
-    setZoomed(now);
-    if (now) setChrome(false);
-  }, []);
-  const onTap = useCallback(() => setChrome((v) => !v), []);
   const turn = (to: number) => {
     if (reduced) pager.current?.setPageWithoutAnimation(to);
     else pager.current?.setPage(to);
@@ -410,7 +449,13 @@ function LightboxView({
   const full = useMemo(() => ({ x: 0, y: 0, width: screen.width, height: screen.height }), [screen]);
 
   return (
-    <Animated.View style={[StyleSheet.absoluteFill, showing]} pointerEvents={hidden ? "none" : "box-none"}>
+    <Animated.View
+      style={[StyleSheet.absoluteFill, showing]}
+      pointerEvents={hidden ? "none" : "box-none"}
+      onAccessibilityEscape={close}
+      accessibilityElementsHidden={hidden}
+      importantForAccessibility={hidden ? "no-hide-descendants" : "auto"}
+    >
       {hidden ? null : <StatusBar style="light" hidden={!chrome} animated />}
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.black, backdrop]} />
       <PagerView
@@ -425,65 +470,75 @@ function LightboxView({
         onPageSelected={(e) => {
           const next = Math.round(e.nativeEvent.position);
           setIndex(next);
-          setZoomed(false);
-          open.onIndexChange?.(next);
+          if (next !== index) onPage();
         }}
         onPageScrollStateChanged={(e) => setPaging(e.nativeEvent.pageScrollState !== "idle")}
       >
         {items.map((it, i) => (
-          <View key={it.key} style={viewerStyles.page} collapsable={false}>
+          <View
+            key={it.key}
+            style={viewerStyles.page}
+            collapsable={false}
+            accessibilityElementsHidden={i !== index}
+            importantForAccessibility={i === index ? "auto" : "no-hide-descendants"}
+          >
             {Math.abs(i - index) <= 1 ? (
-              <Page
-                item={it}
-                pageIndex={i}
-                active={i === index && !aside}
-                screen={screen}
-                area={full}
-                paging={paging}
-                openProgress={openProgress}
-                closing={closing}
-                tileBoxes={tileBoxes}
-                tileRef={refs[i] ?? null}
-                hostRef={hostRef}
-                pullX={pullX}
-                pullY={pullY}
-                animated={animated}
-                draft={i === index ? draft : null}
-                pins={i === index && it.kind === "image" ? pins : NO_PINS}
-                videoClock={videoClock}
-                chrome={chrome}
-                restTick={restTick}
-                barsBottom={bars.bottom}
-                drag={drag}
-                onChrome={setChrome}
-                onHold={setHolding}
-                onTap={onTap}
-                onZoom={onZoom}
-                onPin={openPin}
-                onMark={markHere}
-              />
+              <PageSlot visible={i === index}>
+                <Page
+                  item={it}
+                  pageIndex={i}
+                  active={i === index && !aside}
+                  screen={screen}
+                  area={full}
+                  paging={paging}
+                  openProgress={openProgress}
+                  closing={closing}
+                  tileBoxes={tileBoxes}
+                  tileRef={refs[i] ?? null}
+                  hostRef={hostRef}
+                  pullX={pullX}
+                  pullY={pullY}
+                  animated={animated}
+                  draft={i === index ? draft : null}
+                  pins={i === index && it.kind === "image" ? pins : NO_PINS}
+                  videoClock={videoClock}
+                  chrome={chrome}
+                  restTick={restTick}
+                  drag={drag}
+                  onChrome={setChrome}
+                  onHold={setHolding}
+                  onTap={onTap}
+                  onZoom={onZoom}
+                  onPin={openPin}
+                  onMark={markHere}
+                />
+              </PageSlot>
             ) : null}
           </View>
         ))}
       </PagerView>
       <ViewerBars
         detail={detail}
+        items={items}
         index={index}
-        count={items.length}
         chrome={chrome}
         zoomed={zoomed}
         drag={drag}
-        screenHeight={screen.height}
-        onClose={requestClose}
+        width={screen.width}
+        message={from?.message ?? null}
+        onClose={close}
         onTurn={turn}
         onLine={openLine}
         onDrive={leave}
-        onBars={setBars}
         onTouch={touched}
+        onReply={reply}
+        onShow={show}
       />
     </Animated.View>
   );
 }
+
+const STILL_FRAME = { ...restingFrame(AT_REST), growing: false, fades: false };
 
 /**
  * One page. The page in sight follows a pull of the finger (at 1×, and not while the pages slide); let go far or fast
@@ -514,7 +569,6 @@ function Page({
   videoClock,
   chrome,
   restTick,
-  barsBottom,
   drag,
   onChrome,
   onHold,
@@ -543,7 +597,6 @@ function Page({
   /** The bars show: a video's controls show and rest with them. */
   chrome: boolean;
   restTick: number;
-  barsBottom: number;
   drag: Readonly<SharedValue<number>>;
   onChrome: (shown: boolean) => void;
   onHold: (holding: boolean) => void;
@@ -561,7 +614,9 @@ function Page({
   const contain = tile?.contain ?? false;
   const [zoomed, setZoomed] = useState(false);
   const [aspect, setAspect] = useState<number | null>(tile?.aspect ?? null);
-  const picture = usePicture(orgId, video ? null : file.id, version);
+  // A tile opened as latest can still supply the precise revision it drew.
+  const imageVersion = version ?? file.detail?.shownVersion;
+  const picture = usePicture(orgId, video ? null : file.id, imageVersion);
   // A video's cover (what its tile showed, else the one read for it before), its tile's link while it has life, and
   // the moment the tile was at (its player goes on from there).
   const [handed] = useState(() =>
@@ -589,7 +644,7 @@ function Page({
   // it is drawn itself, with no spinner over it meanwhile.
   const small = video
     ? null
-    : ((tile?.image as Exclude<TileImage, VideoThumbnail> | null | undefined) ?? standInOf(file.id, version));
+    : ((tile?.image as Exclude<TileImage, VideoThumbnail> | null | undefined) ?? standInOf(file.id, imageVersion));
   const still = video ? (handed?.frame ?? null) : (small ?? picture.source ?? null);
   const standIn = pictureWasDrawn(small?.cacheKey);
   // The viewer's own picture has drawn (a frame later, so it is on screen): the window under it goes.
@@ -613,32 +668,42 @@ function Page({
     takeReveal(file.id);
   }, [waiting, video, file.id]);
 
+  // Catch a returning picture where it is. The opening transform already interpolates towards
+  // the pulled placement, so even a quick pull during the lift follows the finger continuously.
+  const from = useSharedValue({ x: 0, y: 0 });
   const pull = usePanGesture({
     enabled: active && !zoomed && !paging,
     activeOffsetY: [-10, 10],
     failOffsetX: [-10, 10],
     maxPointers: 1,
+    onActivate: () => {
+      "worklet";
+      if (closing.value) return;
+      cancelAnimation(pullX);
+      cancelAnimation(pullY);
+      from.value = { x: pullX.value, y: pullY.value };
+    },
     onUpdate: (e) => {
       "worklet";
-      if (openProgress.value !== 1 || closing.value) return;
-      pullX.value = e.translationX;
-      pullY.value = e.translationY;
+      if (closing.value) return;
+      pullX.value = from.value.x + e.translationX;
+      pullY.value = from.value.y + e.translationY;
     },
     onDeactivate: (e) => {
       "worklet";
-      if (openProgress.value !== 1 || closing.value) return;
-      if (pullCloses(e.translationY, e.velocityY)) {
+      if (closing.value) return;
+      if (pullCloses(from.value.y + e.translationY, e.velocityY, e.canceled)) {
         // Closing from where it was let go: the pull stays, the spring carries it back into its tile.
         startClosing(tileRef, hostRef, tileBoxes, pageIndex, openProgress, closing, animated);
         return;
       }
-      pullX.value = withSpring(0, { ...BACK_SPRING, velocity: e.velocityX });
-      pullY.value = withSpring(0, { ...BACK_SPRING, velocity: e.velocityY });
+      pullX.value = withSpring(0, { ...BACK_SPRING, velocity: e.canceled ? 0 : e.velocityX });
+      pullY.value = withSpring(0, { ...BACK_SPRING, velocity: e.canceled ? 0 : e.velocityY });
     },
   });
-  // A video's page: a tap goes to its player (`ViewerVideo`: the controls, then pause), else the bars come and go.
+  // Taps toggle the controls even while waiting for a link or recovering from a load error.
   const videoTap = useRef<(() => void) | null>(null);
-  const tappedVideo = useCallback(() => {
+  const tapPage = useCallback(() => {
     if (videoTap.current) videoTap.current();
     else onTap();
   }, [onTap]);
@@ -646,8 +711,8 @@ function Page({
     enabled: active && !paging,
     onDeactivate: (e) => {
       "worklet";
-      if (e.canceled || openProgress.value !== 1 || closing.value) return;
-      scheduleOnRN(tappedVideo);
+      if (e.canceled || closing.value) return;
+      scheduleOnRN(tapPage);
     },
   });
   // A finger that moves first is the pull; one lifted before it moved, the tap.
@@ -655,10 +720,11 @@ function Page({
 
   // Its frame this moment: growing or landing (the window crops it), or at rest or under the pull.
   const frame = useDerivedValue<Frame & { growing: boolean; fades: boolean }>(() => {
+    if (!active) return STILL_FRAME;
     const p = openProgress.value;
-    const placed: Placement = active ? pulledPlacement(pullX.value, pullY.value, screen, radius) : AT_REST;
+    const placed: Placement = pulledPlacement(pullX.value, pullY.value, screen, radius);
     const box = tileBoxes.value[pageIndex];
-    if (active && p < 1 && box && aspect) {
+    if (p < 1 && box && aspect) {
       return {
         ...frameAt(p, shownBox(box, aspect, contain), area, aspect, placed, radius),
         growing: true,
@@ -744,10 +810,8 @@ function Page({
           ) : null}
         </Animated.View>
       </Animated.View>
-      {/* Open: the viewer's own page, at the same pixels. */}
-      <Animated.View style={[StyleSheet.absoluteFill, resting]} pointerEvents="box-none">
-        {content}
-      </Animated.View>
+      {/* Keep touch targets mounted and hittable throughout the lift. Only their contents fade. */}
+      {content}
     </Animated.View>
   );
 
@@ -764,7 +828,6 @@ function Page({
           handed={handed}
           chrome={chrome}
           restTick={restTick}
-          barsBottom={barsBottom}
           drag={drag}
           tapRef={videoTap}
           onChrome={onChrome}
@@ -781,6 +844,7 @@ function Page({
                         styles.window,
                         { left: whole.x, top: whole.y, width: whole.width, height: whole.height },
                         videoCorners,
+                        resting,
                       ]}
                       collapsable={false}
                     >
@@ -801,7 +865,8 @@ function Page({
               cacheKey={picture.key}
               screen={screen}
               pull={pull}
-              enabled={!paging}
+              pictureStyle={resting}
+              enabled={active && !paging}
               active={active}
               onTap={tapped}
               onLongPress={active ? held : undefined}
@@ -817,14 +882,16 @@ function Page({
               }
             />
           ) : (
-            <GestureDetector gesture={pull}>
+            <GestureDetector gesture={pullOrTap}>
               <View style={StyleSheet.absoluteFill} collapsable={false}>
-                <PageWait
-                  failed={picture.failed}
-                  retrying={picture.retrying}
-                  standIn={standIn}
-                  onRetry={picture.retry}
-                />
+                <Animated.View style={[StyleSheet.absoluteFill, resting]}>
+                  <PageWait
+                    failed={picture.failed}
+                    retrying={picture.retrying}
+                    standIn={standIn}
+                    onRetry={picture.retry}
+                  />
+                </Animated.View>
               </View>
             </GestureDetector>
           ),

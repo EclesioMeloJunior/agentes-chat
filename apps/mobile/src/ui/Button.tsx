@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useContext } from "react";
 import { ActivityIndicator, Text as RNText, StyleSheet, type TextStyle, View } from "react-native";
-import type { IconName } from "./Icon";
+import { DecisionKeys } from "./Decision";
+import { Icon, type IconName } from "./Icon";
 import { PressScale } from "./PressScale";
-import { type AppColors, withAlpha } from "./palette";
-import { controlRadius } from "./radius";
+import { disabledButton, withAlpha } from "./palette";
+import { controlRadius, RADIUS } from "./radius";
 import { TOUCH } from "./rhythm";
 import { os, systemText } from "./Text";
 import { type Theme, useTheme } from "./theme";
@@ -18,8 +19,7 @@ export interface ButtonProps {
   variant: ButtonVariant;
   size?: ButtonSize;
   /**
-   * Kept for callers, never drawn: a button is its words (the design language has no icons inside buttons; a brand's
-   * mark, which is a name and not a picture, goes in `leading`).
+   * Kept for callers, never drawn. Only a brand name (`leading`) or a disclosure state (`expanded`) accompanies the label.
    */
   icon?: IconName;
   /** Drawn before the label instead of an icon (a brand's mark), given the label's color. */
@@ -34,12 +34,18 @@ export interface ButtonProps {
    * pressed again meanwhile.
    */
   loading?: boolean;
+  /** A disclosure button: the chevron and the screen reader follow the content it opens. */
+  expanded?: boolean;
   /** What a screen reader hears after the label: the state the label is too short to say. */
   hint?: string;
   /** The label wraps instead of being cut: it carries a name the server sets, of any length. */
   wrap?: boolean;
   /** A destructive action said as words (`text`): in the danger color, as the system's destructive buttons. */
   danger?: boolean;
+  /** A notification's primary action can use its agent's accessible action tone under white text. */
+  tint?: string | undefined;
+  /** A quiet action said as words (`ghost`, `text`), in the muted color: a request's Decline beside its main one. */
+  muted?: boolean;
 }
 
 /** A button's size: its height, corner, side padding and its words' style, weight and (Android) tracking. */
@@ -53,7 +59,7 @@ export interface ButtonMetrics {
   tracking?: number;
 }
 
-export type ButtonSize = "md" | "card" | "sm" | "bar";
+export type ButtonSize = "md" | "card" | "sm" | "bar" | "ask";
 
 /**
  * In a card or a row: 34 tall, its target grown to 44 past it (`slopOf`), sized for a finger rather than a pointer.
@@ -81,6 +87,19 @@ const ANDROID_SMALL: ButtonMetrics = {
   tracking: 0.1,
 };
 
+/**
+ * A request's decision (ADR 0273, addendum of 2026-12-14, the second round): 40 tall, its corner the card's less the 8
+ * it stands from the card's edges (`RADIUS.md`), 12 at its sides. On Android Material's small button with that corner.
+ */
+const ASK: ButtonMetrics = {
+  height: 40,
+  radius: RADIUS.md,
+  padding: 12,
+  text: "subhead",
+  weight: weights.semibold,
+};
+const ANDROID_ASK: ButtonMetrics = { ...ANDROID_SMALL, radius: RADIUS.md };
+
 const SIZES: Record<OS, Record<ButtonSize, ButtonMetrics>> = {
   ios: {
     md: { height: 50, radius: controlRadius(50), padding: 22, text: "headline", weight: weights.semibold },
@@ -89,6 +108,7 @@ const SIZES: Record<OS, Record<ButtonSize, ButtonMetrics>> = {
     sm: SMALL,
     // A word in a screen's top bar (Salvar, Concluir).
     bar: SMALL,
+    ask: ASK,
   },
   android: {
     md: {
@@ -103,6 +123,7 @@ const SIZES: Record<OS, Record<ButtonSize, ButtonMetrics>> = {
     sm: ANDROID_SMALL,
     // Material's bar button is its small one (filled buttons are allowed in its top app bars).
     bar: ANDROID_SMALL,
+    ask: ANDROID_ASK,
   },
 };
 
@@ -136,13 +157,8 @@ export function primaryLook(theme: Pick<Theme, "colors">) {
   };
 }
 
-/**
- * A disabled button on Android, Material 3's: its fill the ink at 10% (DisabledContainerOpacity) and its words the ink
- * at 38% (DisabledLabelTextOpacity), whatever its variant. iOS dims the whole button instead.
- */
-export function disabledLook(colors: Pick<AppColors, "ink">) {
-  return { fill: withAlpha(colors.ink, 0.1), text: withAlpha(colors.ink, 0.38) };
-}
+/** White text on an agent's action color in a notification or in the composer. */
+export const TINT_TEXT = "#ffffff";
 
 /** The ripple's strength, the theme's own (`colors.ripple` is the ink at it), for words in another color. */
 const RIPPLE_ALPHA = 0.2;
@@ -155,9 +171,10 @@ const TEXT_PAD = 12;
 
 /**
  * The kit's button, touch first: 50 tall wide or in a form, 34 in a row, its corner 30% of its height, that gives under the finger with a light
- * haptic. Primary is the ink, solid; secondary a tonal fill (`tonal`); ghost and text the ink's words with no fill. On
- * Android it is Material 3's (`BUTTON_SIZES`): it keeps its size and ripples in its words' color, with no haptic, and
- * disabled it takes Material's colors (`disabledLook`) rather than fading.
+ * haptic. Primary is the ink, solid; secondary a tonal fill
+ * (`tonal`); ghost and text the ink's words (or the muted color's, `muted`) with no fill. A request's decision in the
+ * conversation is its own size (`ask`), its buttons the ink and keys inside one (`DecisionKeys`). On Android it is
+ * Material 3's (`BUTTON_SIZES`): it keeps its size and ripples in its words' color, with no haptic.
  */
 export function Button({
   variant,
@@ -168,21 +185,44 @@ export function Button({
   wide = false,
   disabled = false,
   loading = false,
+  expanded,
   hint,
   wrap = false,
   danger = false,
+  tint,
+  muted = false,
 }: ButtonProps) {
   const theme = useTheme();
   const { colors } = theme;
   const s = BUTTON_SIZES[size];
   const primary = variant === "primary";
   const look = primaryLook(theme);
-  const off = ANDROID && disabled ? disabledLook(colors) : null;
-  const textColor = off ? off.text : primary ? look.text : danger ? colors.danger : colors.ink;
-  const fill = primary ? colors.ink : variant === "secondary" ? colors.tonal : null;
+  const off = disabledButton(colors, disabled, loading);
+  // In a request's decision: the main one the ink, the others with words its keys, each filling its room.
+  const keys = useContext(DecisionKeys);
+  const decision = size === "ask" ? keys : null;
+  const key = decision && (variant === "secondary" || variant === "ghost") ? decision : null;
+  const textColor = off
+    ? primary || variant === "secondary" || key
+      ? off.text
+      : colors.faint
+    : primary
+      ? tint
+        ? TINT_TEXT
+        : look.text
+      : key
+        ? colors.ink
+        : danger
+          ? colors.danger
+          : muted
+            ? colors.muted
+            : colors.ink;
+  const fill = primary ? (tint ?? colors.ink) : key ? key.fill : variant === "secondary" ? colors.tonal : null;
   // `text`'s words start where the text above does: no side room on iOS; Material's, pulled back outside, on Android.
   const pullBack = ANDROID && variant === "text";
   const sides = variant === "text" ? (pullBack ? TEXT_PAD : 0) : s.padding;
+  const stretch = wide || Boolean(decision && (primary || key));
+  const labelColor = loading ? "transparent" : textColor;
   return (
     <PressScale
       onPress={onPress}
@@ -192,16 +232,17 @@ export function Button({
       accessibilityRole="button"
       accessibilityLabel={label}
       {...(hint ? { accessibilityHint: hint } : {})}
-      accessibilityState={{ disabled: disabled || loading, busy: loading }}
+      accessibilityState={{ disabled: disabled || loading, busy: loading, expanded }}
       hitSlop={slopOf(s.height)}
       ripple={{ color: textColor === colors.ink ? colors.ripple : withAlpha(textColor, RIPPLE_ALPHA) }}
       style={[
         {
           borderRadius: s.radius,
-          alignSelf: wide ? "stretch" : "flex-start",
-          opacity: disabled && !ANDROID ? 0.5 : 1,
+          alignSelf: stretch ? "stretch" : "flex-start",
         },
         pullBack ? { marginHorizontal: -TEXT_PAD } : null,
+        // A key's lift, outside its face (the face clips what it holds).
+        key?.lift && !off ? { boxShadow: key.lift } : null,
       ]}
     >
       <View
@@ -211,14 +252,19 @@ export function Button({
           fill ? { backgroundColor: off ? off.fill : fill } : null,
         ]}
       >
-        {leading ? leading(loading ? "transparent" : textColor) : null}
+        {leading ? leading(labelColor) : null}
         <RNText
           numberOfLines={wrap ? 0 : 1}
           maxFontSizeMultiplier={CHROME_MAX_SCALE}
-          style={[buttonLabel(s), { color: loading ? "transparent" : textColor }, wrap ? styles.wrap : null]}
+          style={[buttonLabel(s), { color: labelColor }, wrap ? styles.wrap : null]}
         >
           {label}
         </RNText>
+        {expanded !== undefined ? (
+          <View style={expanded ? styles.turned : null}>
+            <Icon name="chev" size={14} color={labelColor} />
+          </View>
+        ) : null}
         {loading ? (
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.spinner]}>
             <ActivityIndicator size="small" color={textColor} />
@@ -241,5 +287,6 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   wrap: { flexShrink: 1, textAlign: "center", paddingVertical: 8 },
+  turned: { transform: [{ rotate: "180deg" }] },
   spinner: { alignItems: "center", justifyContent: "center" },
 });

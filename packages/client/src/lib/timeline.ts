@@ -11,6 +11,7 @@ import {
 } from "./notices";
 import { quoteExcerpt, replyOf } from "./reply";
 import { isRoutineCall, routineReplyOf } from "./routines";
+import { sameByline } from "./via";
 import { listedText, voiceOf } from "./voice";
 
 type Timed = { createdAt: string; id: string; local?: Message["local"] };
@@ -205,14 +206,15 @@ export function buildTimeline(messages: Message[], approvals: Approval[], runs: 
       out.push({
         ...entry.item,
         // A reply that quotes a message starts its own block, its face under the quote; a fast reply while it works
-        // shows its header ("enquanto trabalha").
+        // shows its header ("enquanto trabalha"). The app or the person behind a message lives on that header too.
         grouped:
           !context &&
           !replyOf(m.meta) &&
           !routine &&
           !prevRoutine &&
           !isTalkerReply(m.meta) &&
-          groupsWith(prev, m.author, m.createdAt),
+          groupsWith(prev, m.author, m.createdAt) &&
+          sameByline(prev?.meta, m.meta),
         ...(context ? { context } : {}),
       });
       prev = m;

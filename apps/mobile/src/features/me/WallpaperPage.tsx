@@ -12,7 +12,6 @@ import {
   type WallpaperHue,
   wallpaperHueOf,
 } from "@agenteschat/client/lib/wallpaper";
-import { isPersonal } from "@agenteschat/client/lib/workspace-mode";
 import type { AgentColorName } from "@agenteschat/ui/agent/engine";
 import { WALLPAPER_LIFT, WALLPAPER_PAGE } from "@agenteschat/ui/sky/wallpaper";
 import { useState } from "react";
@@ -20,7 +19,6 @@ import { useTranslation } from "react-i18next";
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
-  GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
@@ -149,8 +147,8 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
   const ownHue: WallpaperHue | null = !dm ? null : agent ? wallpaperHueOf(color) : sampleHue;
   // For every conversation "auto" follows each one: its tile shows a band of a few agents' colors.
   const autoBands = !one;
-  const { style, tone } = chatLookOf(prefs, dm, isPersonal(org), "phone");
-  const mine = bubbleFill(dm ? color : "sky", tone, colors.bg, scheme === "dark");
+  const { style, tone } = chatLookOf(prefs, dm);
+  const mine = bubbleFill(dm ? color : "sky", tone, colors, scheme === "dark");
   const others = defaultWallpaperOf(prefs);
   const own = one ? conversationWallpaperOf(prefs, one) : undefined;
   // What is checked: this conversation's own choice (none: "Same as other conversations"), or the one for all.
@@ -185,7 +183,6 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
 
   const name = dmRow ? dmRow.with.name : channel ? `#${channel.name}` : "";
   const title = t("settings.account.chat.wallpaper.title");
-  const sub = one ? t("settings.account.chat.wallpaper.onlyHere", { name }) : t("settings.account.chat.wallpaper.help");
   const skyHelp = !one
     ? t("settings.account.chat.wallpaper.skyAutoHelp")
     : dm
@@ -196,10 +193,15 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
   return (
     <PushedLargeTitle title={title} grouped>
       <View style={styles.body}>
-        <Text variant="subhead" tone="faint">
-          {sub}
-        </Text>
-        <View style={styles.previewGap} />
+        {/* One chat's wallpaper says whose it is; the page for all of them needs no line. */}
+        {one ? (
+          <>
+            <Text variant="subhead" tone="faint">
+              {t("settings.account.chat.wallpaper.onlyHere", { name })}
+            </Text>
+            <View style={styles.previewGap} />
+          </>
+        ) : null}
         <ChatPreview style={style} tone={tone} size={textSizeOf(prefs)} dm={dm} wallpaper={shown} color={color} />
         <View style={styles.listGap} />
         <GroupedList>
@@ -222,7 +224,19 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
         </GroupedList>
         {FAMILIES.map((family) => (
           <View key={family.key}>
-            <GroupedHeader>{t(`settings.account.chat.wallpaper.${family.key}`)}</GroupedHeader>
+            {/* How the sky's first tile follows the day, behind the header's ⓘ. */}
+            <GroupedHeader
+              {...(family.key === "sky"
+                ? {
+                    hint: {
+                      name: t("common.about", { label: t(`settings.account.chat.wallpaper.${family.key}`) }),
+                      text: skyHelp,
+                    },
+                  }
+                : {})}
+            >
+              {t(`settings.account.chat.wallpaper.${family.key}`)}
+            </GroupedHeader>
             <View style={styles.grid} accessibilityRole="radiogroup">
               {family.tiles.map((w) => (
                 <Tile
@@ -236,7 +250,6 @@ export function WallpaperPage({ target }: { target: WallpaperTarget }) {
                 />
               ))}
             </View>
-            {family.key === "sky" ? <GroupedFooter>{skyHelp}</GroupedFooter> : null}
           </View>
         ))}
         <GroupedHeader>{t("settings.account.chat.wallpaper.photos")}</GroupedHeader>

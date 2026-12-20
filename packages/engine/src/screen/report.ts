@@ -78,6 +78,7 @@ function stepLine(r: StepReport, kind: ScreenKind): string {
             : `${DONE[r.step.do]}${r.note ? ` ${r.note}` : ""}`;
   const extra = [
     r.dismissed ? `closed ${r.dismissed} first: it covered the ${SCREEN_NOUN[kind]}` : null,
+    r.cleared ?? null,
     r.via === "image" ? "found on the screen image" : null,
     r.expected?.met === true ? `✓ ${JSON.stringify(r.step.expect?.trim() ?? "")}` : null,
   ].filter(Boolean);

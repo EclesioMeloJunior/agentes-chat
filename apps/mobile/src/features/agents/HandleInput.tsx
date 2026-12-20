@@ -68,5 +68,6 @@ const styles = StyleSheet.create({
     minHeight: GROUPED_ROW.minHeight,
     paddingHorizontal: GROUPED_ROW.padX,
   },
-  input: { flex: 1, paddingVertical: GROUPED_ROW.tallPadY },
+  // No side padding of the system's own: the handle starts right after its "@" ("@ ada" before).
+  input: { flex: 1, paddingVertical: GROUPED_ROW.tallPadY, paddingHorizontal: 0 },
 });

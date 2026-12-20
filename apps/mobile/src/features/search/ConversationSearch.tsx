@@ -17,6 +17,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, type TextInputInstance, View } from "react-native";
 import { STORED } from "@/lib/storage";
 import { SearchField, SHEET_X } from "@/ui";
+import { focusSearchField } from "@/ui/SearchField";
 import { useOrgId } from "../shared/hooks";
 import { SheetTitle } from "../shared/PromptForm";
 import { useRecentSearches, useSearchDirectory } from "./hooks";
@@ -101,7 +102,7 @@ export function ConversationSearch({ place, onPick }: { place: SearchPlace; onPi
             ops={scope.ops}
             onInsert={(word) => {
               setQ(word);
-              field.current?.focus();
+              focusSearchField(field.current);
             }}
             recent={recent}
             onPickRecent={pickRecent}

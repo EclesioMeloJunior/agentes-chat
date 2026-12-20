@@ -14,6 +14,7 @@ import {
   alignOf,
   drawGrid,
   fillOf,
+  forgetMeasures,
   type GridTheme,
   luminance,
   mix,
@@ -303,16 +304,23 @@ function theme(dark: boolean): GridTheme {
 /** A 2D context that remembers what was drawn, with every character 7 px wide. */
 function recorder() {
   const calls: { op: string; args: unknown[]; fill: string }[] = [];
-  const ctx: Record<string, unknown> = { fillStyle: "", strokeStyle: "", font: "", lineWidth: 1 };
+  const ctx: Record<string, unknown> = {
+    fillStyle: "",
+    strokeStyle: "",
+    font: "",
+    lineWidth: 1,
+    textBaseline: "alphabetic",
+  };
   for (const op of ["fillRect", "strokeRect", "fillText", "save", "restore", "beginPath", "rect", "clip"]) {
     ctx[op] = (...args: unknown[]) => calls.push({ op, args, fill: String(ctx.fillStyle) });
   }
   ctx.setTransform = () => {};
   ctx.setLineDash = () => {};
+  // As a browser does, the box is measured from the current baseline.
   ctx.measureText = (text: string) => ({
     width: text.length * 7,
-    actualBoundingBoxAscent: 10,
-    actualBoundingBoxDescent: 3,
+    actualBoundingBoxAscent: ctx.textBaseline === "middle" ? 6 : 10,
+    actualBoundingBoxDescent: ctx.textBaseline === "middle" ? 7 : 3,
   });
   const texts = () =>
     calls.filter((c) => c.op === "fillText").map((c) => ({ text: c.args[0], x: c.args[1], fill: c.fill }));
@@ -415,6 +423,30 @@ describe("drawing the visible window", () => {
     const strong = calls.filter((c) => c.op === "fillRect" && c.fill === theme(false).lineStrong);
     expect(strong.some((c) => c.args[1] === 24 + 24 - 1 && c.args[3] === 2)).toBe(true);
     expect(strong.some((c) => c.args[0] === 48 + 100 - 1 && c.args[2] === 2)).toBe(true);
+  });
+
+  test("a cell's text keeps its place when the measures are taken again after a frame (a font loaded)", () => {
+    const { source } = sheetDoc([["Item"]]);
+    const { ctx, calls } = recorder();
+    const frame = {
+      source: source(),
+      view: view(),
+      dpr: 1,
+      theme: theme(false),
+      selection: null,
+      fillHandle: false,
+      fillTo: null,
+      marks: [],
+      editing: null,
+    };
+    const itemY = () => calls.filter((c) => c.op === "fillText" && c.args[0] === "Item").map((c) => c.args[2]);
+    forgetMeasures();
+    drawGrid(ctx, frame);
+    forgetMeasures();
+    drawGrid(ctx, frame);
+    const [first, second] = itemY();
+    expect(first).toBeDefined();
+    expect(second).toBe(first);
   });
 
   test("wrapped text breaks between words to fit", () => {

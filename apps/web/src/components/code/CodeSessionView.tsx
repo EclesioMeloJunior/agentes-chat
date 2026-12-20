@@ -6,6 +6,7 @@ import {
   useChannelMembers,
   useCloseCodeSession,
   useCodeSession,
+  useNewCodeConversation,
   useRetryCodeSession,
   useThreadInfo,
 } from "@agenteschat/client";
@@ -18,54 +19,67 @@ import {
   AvatarStack,
   Button,
   CloseButton,
+  Dialog,
+  DialogFooter,
   EventPill,
   EventPillMore,
+  focusAtEnd,
   Icon,
-  Menu,
   MenuItem,
   MoreMenu,
+  mayTakeFocus,
+  Notice,
   Popover,
-  planLevel,
   planLine,
+  ResizeHandle,
 } from "@agenteschat/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { type CSSProperties, useCallback, useEffect, useMemo, useState } from "react";
+import { useBlocker, useNavigate } from "@tanstack/react-router";
+import type { TFunction } from "i18next";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useActors } from "@/components/actors";
 import { ModelPickerButton } from "@/components/ai/ModelPicker";
 import { ScreenPanelContext } from "@/components/browser/screen-panel";
 import { useOrg } from "@/components/org-context";
 import { useDirectory } from "@/hooks/useDirectory";
+import { usePageTitle } from "@/lib/page-title";
 import { useToast } from "@/lib/toast";
 import { ChannelPage, ChannelSkeleton } from "@/pages/ChannelPage";
 import { CodeFileTab } from "./CodeFileTab";
-import { GitDiff, type GitOpened } from "./CodeGit";
-import { CodeGutter, useStoredSize } from "./CodeGutter";
-import { CodePanel, useCodeTab } from "./CodePanel";
+import { GitDiff } from "./CodeGit";
+import { CodeMediaTab } from "./CodeMediaTab";
+import { CodeOverview } from "./CodePanel";
 import { CodePlanCard } from "./CodePlan";
 import { CodeDockSky } from "./CodeSky";
-import { useCodeKey } from "./shortcuts";
-import { endKeptTerminal, TerminalPane } from "./TerminalPane";
+import {
+  type CodeSessionTabs,
+  captureTabId,
+  isCaptureTab,
+  isTerminalTab,
+  TALK_TAB,
+  terminalTabKeep,
+  useCodeLayout,
+  useSessionPanel,
+} from "./layout";
+import { conversationKey, conversationName, isConversationKey, SessionTabs } from "./SessionTabs";
+import { TerminalPane } from "./TerminalPane";
 
 /**
- * One code session (ADR 0215): the conversation with its agent under the session's header (its name), the chat's own
- * thread screen (tool rows, steering, stop, approvals), and the side panel. Under the header, tabs: the conversation,
- * each file opened from the Files tab (an editor), each diff opened from the Git tab and each terminal opened there; the ones off screen stay as they
- * are (what was typed, a shell's output). The gutter between them drags (double
- * click puts it back). The screen is the panel's: the conversation's browser cards are a line that opens it, and it
- * turns to the screen as the agent starts using it.
+ * One code session (ADR 0215): its conversations with its agent under the session's header (its name), each the
+ * chat's own thread screen (tool rows, steering, stop, approvals), and the overview beside them. Under the header,
+ * tabs: the conversations, each file opened from Files (an editor), each diff opened from Changes, each terminal and
+ * each phone capture; the ones off screen stay as they are (what was typed, a shell's output), and a conversation off
+ * screen reads nothing as read. The gutter between the columns drags (double click puts it back). The screens are the
+ * overview's: the conversations' browser, desktop and phone cards are a line that brings one into view
+ * (`SessionPanel`), and it does so as the agent starts using one.
  */
 export function CodeSessionView({ sessionId }: { sessionId: string }) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const session = useCodeSession(org.id, sessionId);
-  const talk = useStoredSize("code:talkWidth", 360, 1100, 620);
-  const [tab, setTab] = useCodeTab();
-  const screen = useMemo(() => ({ show: () => setTab("screen") }), [setTab]);
-  const tabs = useSessionTabs(sessionId);
-  // ⌘P: the Files tab, whose search opens with it (`CodeFiles`).
-  useCodeKey("files", () => setTab("files"));
+  // "Corrigir o login · Código · Acme".
+  usePageTitle([session.data?.title, t("codeSessions.title")]);
   if (session.isPending) return <ChannelSkeleton thread panel />;
   if (!session.data)
     return (
@@ -73,303 +87,212 @@ export function CodeSessionView({ sessionId }: { sessionId: string }) {
         <p className="code-empty">{session.error ? errorText(t, session.error) : t("codeSessions.view.gone")}</p>
       </div>
     );
-  const s = session.data;
-  return (
-    <div className="code-session" style={{ "--code-talk": `${talk.size}px` } as CSSProperties}>
-      <div className="code-panes">
-        <section className="code-pane code-pane--talk">
-          <CodeHeader session={s} />
-          <SessionTabs session={s} tabs={tabs} />
-          {s.worktree.state === "failed" && <FailedBar session={s} />}
-          <div className="code-tabview" hidden={tabs.active !== TALK}>
-            <CodePlanCard session={s} />
-            <ScreenPanelContext.Provider value={screen}>
-              <CodeConversation session={s} />
-            </ScreenPanelContext.Provider>
-          </div>
-          {tabs.open.map((key) => (
-            <div key={key} className="code-tabview" hidden={tabs.active !== key}>
-              {tabs.diffs.get(key) ? (
-                <GitDiff session={s} opened={tabs.diffs.get(key) as GitOpened} onOpenFile={tabs.openFile} />
-              ) : isTerminal(key) ? (
-                <>
-                  <TerminalPane
-                    orgId={org.id}
-                    agentId={s.agentId}
-                    machineId={s.machineId}
-                    sessionId={s.id}
-                    focused={tabs.active === key}
-                    keep={terminalKeep(key)}
-                  />
-                  {/* As under the conversation's composer: what the agent thinks with and its plan's limits, which
-                      are the ones its CLI typed here uses. */}
-                  <div className="code-termfoot">
-                    <AgentStatus session={s} />
-                  </div>
-                </>
-              ) : (
-                <CodeFileTab
-                  session={s}
-                  path={key}
-                  active={tabs.active === key}
-                  asking={tabs.asking === key}
-                  onDirty={(dirty) => tabs.setDirty(key, dirty)}
-                  onClose={() => tabs.close(key, true)}
-                  onStay={() => tabs.stay()}
-                />
-              )}
-            </div>
-          ))}
-        </section>
-        <CodeGutter label={t("codeSessions.view.resize")} size={talk} />
-        <CodePanel
-          session={s}
-          tab={tab}
-          onTab={setTab}
-          openFile={tabs.openFile}
-          openDiff={tabs.openDiff}
-          shownFile={tabs.active}
-        />
-      </div>
-    </div>
-  );
+  // Each session has its own tabs, panes and guard: another one opened from the list starts them afresh.
+  return <SessionPage key={session.data.id} session={session.data} />;
 }
 
-/** The conversation's tab. No file is named so: a path never starts with a colon. */
-const TALK = ":talk";
-/** A terminal's tab, by the name its shell is kept under on the computer (":term:<name>"). */
-const isTerminal = (key: string) => key.startsWith(":term:");
-const terminalKeep = (key: string) => key.slice(":term:".length);
-/** A name nobody else's terminal has. */
-const newTerminalKey = () => `:term:${crypto.randomUUID()}`;
-
-interface Tabs {
-  /** The tabs after the conversation's: a file's path, or a terminal's key. */
-  open: string[];
-  active: string;
-  /** The file whose close waits for an answer (something unsaved in it). */
-  asking: string | null;
-  dirty: Set<string>;
-  show: (key: string) => void;
-  openFile: (path: string) => void;
-  /** What each diff's tab shows, by its key. */
-  diffs: Map<string, GitOpened>;
-  openDiff: (opened: GitOpened) => void;
-  openTerminal: () => void;
-  /** Closes a tab; one with something unsaved asks first, unless `sure`. */
-  close: (key: string, sure?: boolean) => void;
-  stay: () => void;
-  setDirty: (key: string, dirty: boolean) => void;
-}
-
-/** A diff's tab: one per change, commit, or the whole branch. */
-const diffKey = (o: GitOpened) =>
-  o.kind === "change" ? `:diff:${o.change.path}` : o.kind === "commit" ? `:commit:${o.commit.sha}` : ":all";
-
-const tabsKey = (sessionId: string) => `code:tabs:${sessionId}`;
-
-/**
- * The files and terminals a session had open on this browser: a terminal's shell stays on the computer for a while
- * with nobody watching, so its tab comes back to it (a diff is read again from the Git tab).
- */
-function keptFiles(sessionId: string): string[] {
-  try {
-    const kept: unknown = JSON.parse(localStorage.getItem(tabsKey(sessionId)) ?? "[]");
-    return Array.isArray(kept)
-      ? kept.filter(
-          (p): p is string => typeof p === "string" && (!p.startsWith(":") || /^:term:[A-Za-z0-9-]{8,64}$/.test(p)),
-        )
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-/** A session's tabs: which are open and which is on screen; its open files come back with the session. */
-function useSessionTabs(sessionId: string): Tabs {
-  const [state, setState] = useState(() => ({ sessionId, open: keptFiles(sessionId), active: TALK }));
-  const [asking, setAsking] = useState<string | null>(null);
-  const [dirty, setDirtySet] = useState<Set<string>>(() => new Set());
-  const [diffs, setDiffs] = useState<Map<string, GitOpened>>(() => new Map());
-  // Another session on the same screen: its own tabs.
-  if (state.sessionId !== sessionId) {
-    setState({ sessionId, open: keptFiles(sessionId), active: TALK });
-    setAsking(null);
-    setDirtySet(new Set());
-    setDiffs(new Map());
-  }
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        tabsKey(state.sessionId),
-        JSON.stringify(state.open.filter((k) => !k.startsWith(":") || isTerminal(k))),
-      );
-    } catch {}
-  }, [state.sessionId, state.open]);
-  const show = useCallback((key: string) => setState((s) => ({ ...s, active: key })), []);
-  const openFile = useCallback(
-    (path: string) =>
-      setState((s) => ({ ...s, open: s.open.includes(path) ? s.open : [...s.open, path], active: path })),
-    [],
-  );
-  const openDiff = useCallback((opened: GitOpened) => {
-    const key = diffKey(opened);
-    // The row as it is now: a change's letter and a commit's words are the tab's.
-    setDiffs((was) => new Map(was).set(key, opened));
-    setState((s) => ({ ...s, open: s.open.includes(key) ? s.open : [...s.open, key], active: key }));
-  }, []);
-  const openTerminal = useCallback(
-    () =>
-      setState((s) => {
-        const key = newTerminalKey();
-        return { ...s, open: [...s.open, key], active: key };
-      }),
-    [],
-  );
-  const setDirty = useCallback(
-    (key: string, now: boolean) =>
-      setDirtySet((was) => {
-        if (was.has(key) === now) return was;
-        const next = new Set(was);
-        if (now) next.add(key);
-        else next.delete(key);
-        return next;
-      }),
-    [],
-  );
-  const close = useCallback(
-    (key: string, sure = false) => {
-      if (!sure && dirty.has(key)) {
-        setState((s) => ({ ...s, active: key }));
-        setAsking(key);
-        return;
-      }
-      setAsking(null);
-      setDirty(key, false);
-      // Its shell ends with its tab.
-      if (isTerminal(key)) endKeptTerminal(terminalKeep(key));
-      setState((s) => {
-        const at = s.open.indexOf(key);
-        const open = s.open.filter((k) => k !== key);
-        // The tab on screen closed: the one that takes its place, else the one before it.
-        const active = s.active !== key ? s.active : (open[at] ?? open[at - 1] ?? TALK);
-        return { ...s, open, active };
-      });
-    },
-    [dirty, setDirty],
-  );
-  const stay = useCallback(() => setAsking(null), []);
-  return {
-    open: state.open,
-    active: state.active,
-    asking,
-    dirty,
-    diffs,
-    show,
-    openFile,
-    openDiff,
-    openTerminal,
-    close,
-    stay,
-    setDirty,
-  };
-}
-
-/** The session's tabs, under its header: the conversation, the open files and terminals, and "+" for a new one (a terminal). */
-function SessionTabs({ session, tabs }: { session: CodeSession; tabs: Tabs }) {
-  const { t } = useTranslation();
-  let terminals = 0;
-  return (
-    <div className="code-tabs" role="tablist" aria-label={t("codeSessions.tabs.label")}>
-      <button
-        type="button"
-        role="tab"
-        className="code-tabs__tab"
-        aria-selected={tabs.active === TALK}
-        onClick={() => tabs.show(TALK)}
-      >
-        <Icon name="message" size={14} />
-        <span className="code-tabs__name">{t("codeSessions.tabs.talk")}</span>
-      </button>
-      {tabs.open.map((key) => {
-        const term = isTerminal(key);
-        if (term) terminals += 1;
-        const diff = tabs.diffs.get(key);
-        const name = diff
-          ? diff.kind === "change"
-            ? diff.change.path.slice(diff.change.path.lastIndexOf("/") + 1)
-            : diff.kind === "commit"
-              ? diff.commit.short
-              : t("codeSessions.gitTab.all", { base: session.baseBranch ?? "main" })
-          : term
-            ? terminals > 1
-              ? t("codeSessions.tabs.terminalN", { n: terminals })
-              : t("codeTerminal.label")
-            : key.slice(key.lastIndexOf("/") + 1);
-        return (
-          <span key={key} className="code-tabs__tab" data-selected={tabs.active === key || undefined}>
-            <button
-              type="button"
-              role="tab"
-              className="code-tabs__open"
-              aria-selected={tabs.active === key}
-              title={
-                diff?.kind === "change"
-                  ? diff.change.path
-                  : diff?.kind === "commit"
-                    ? diff.commit.subject
-                    : term
-                      ? undefined
-                      : key
-              }
-              onClick={() => tabs.show(key)}
-            >
-              <Icon name={diff ? "gitPull" : term ? "codeBlock" : "file"} size={14} />
-              <span className="code-tabs__name">{name}</span>
-              {tabs.dirty.has(key) && (
-                <span className="code-tabs__dot" role="img" aria-label={t("codeSessions.files.unsaved")} />
-              )}
-            </button>
-            <button
-              type="button"
-              className="code-tabs__x"
-              aria-label={t("codeSessions.tabs.close", { name })}
-              title={t("codeSessions.tabs.close", { name })}
-              onClick={() => tabs.close(key)}
-            >
-              <Icon name="close" size={14} />
-            </button>
-          </span>
-        );
-      })}
-      <Menu
-        align="start"
-        label={t("codeSessions.tabs.add")}
-        trigger={
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="plus"
-            iconOnly
-            className="code-tabs__new"
-            aria-label={t("codeSessions.tabs.add")}
-            title={t("codeSessions.tabs.add")}
-          />
-        }
-      >
-        <MenuItem icon="codeBlock" disabled={session.worktree.state !== "ready"} onSelect={tabs.openTerminal}>
-          {t("codeTerminal.label")}
-        </MenuItem>
-      </Menu>
-    </div>
-  );
-}
-
-/** The conversation: the thread at the session's root, as the chat draws a task's conversation (no header of its own). */
-function CodeConversation({ session }: { session: CodeSession }) {
+function SessionPage({ session: s }: { session: CodeSession }) {
   const { t } = useTranslation();
   const { org } = useOrg();
-  const info = useThreadInfo(org.id, session.rootId);
+  const toast = useToast();
+  const layout = useCodeLayout(s);
+  const tabs = layout.tabs;
+
+  // The session panel (ADR 0215 §18): one object for the page's life, so a line that brings a screen into view once
+  // per run never does it again on a new render.
+  const panel = useSessionPanel(layout);
+
+  // Leaving with a file not saved asks first (a reload or closing the window: the browser's own question). Opening a
+  // thread or an agent's page changes only the search, which asks nothing. Closing the session lets it go.
+  const dirty = tabs.dirty.size;
+  const unsaved = useRef(false);
+  const leaving = useRef(false);
+  unsaved.current = dirty > 0;
+  const blocker = useBlocker({
+    shouldBlockFn: ({ current, next }) => !leaving.current && unsaved.current && current.pathname !== next.pathname,
+    enableBeforeUnload: () => !leaving.current && unsaved.current,
+    withResolver: true,
+  });
+
+  // Its conversations (ADR 0215 §16): the main one, then the others by number.
+  const others = (s.conversations ?? []).filter((c) => c.n > 1 && !c.closed).sort((a, b) => a.n - b.n);
+  const conversations = [
+    { key: TALK_TAB, rootId: s.rootId, n: 1 },
+    ...others.map((c) => ({ key: conversationKey(c.rootId), rootId: c.rootId, n: c.n })),
+  ];
+  const shown =
+    conversations.some((c) => c.key === tabs.active) || tabs.open.includes(tabs.active) ? tabs.active : TALK_TAB;
+  // A conversation's pane mounts the first time it is shown, then stays, hidden, with what was typed in it.
+  const [visited, setVisited] = useState<ReadonlySet<string>>(() => new Set([TALK_TAB]));
+  if (isConversationKey(shown) && !visited.has(shown)) setVisited(new Set([...visited, shown]));
+
+  // "+ Conversation": its tab opens, and its box takes the cursor once its pane has one (its thread is read first).
+  const created = useNewCodeConversation(org.id, s.id);
+  const [focusOn, setFocusOn] = useState<string | null>(null);
+  const newConversation = () =>
+    created.mutate(undefined, {
+      onSuccess: ({ rootId }) => {
+        tabs.show(conversationKey(rootId));
+        setFocusOn(conversationKey(rootId));
+      },
+      onError: (error) => toast.show(errorText(t, error), "error"),
+    });
+  const talkPane = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!focusOn) return;
+    let frame = 0;
+    const until = Date.now() + 5000;
+    const look = () => {
+      const box = talkPane.current?.querySelector<HTMLTextAreaElement>(
+        `[data-conversation="${focusOn}"] .ac-composer textarea`,
+      );
+      if (box && !box.disabled) {
+        if (mayTakeFocus()) focusAtEnd(box);
+        setFocusOn(null);
+      } else if (Date.now() < until) frame = requestAnimationFrame(look);
+      else setFocusOn(null);
+    };
+    look();
+    return () => cancelAnimationFrame(frame);
+  }, [focusOn]);
+
+  return (
+    <div className="code-session" style={{ "--code-talk": `${layout.talk.size}px` } as CSSProperties}>
+      <ScreenPanelContext.Provider value={panel}>
+        <div className="code-panes">
+          <section className="code-pane code-pane--talk" ref={talkPane}>
+            <CodeHeader
+              session={s}
+              dirty={dirty}
+              onClosed={() => {
+                leaving.current = true;
+                tabs.forget();
+              }}
+            />
+            <SessionTabs session={s} tabs={tabs} onNewConversation={s.conversations ? newConversation : undefined} />
+            {s.worktree.state === "failed" && <FailedBar session={s} />}
+            {conversations
+              .filter((c) => visited.has(c.key))
+              .map((c) => (
+                <div key={c.key} className="code-tabview" data-conversation={c.key} hidden={shown !== c.key}>
+                  {/* The plan and where the session came from belong to its main conversation. */}
+                  {c.key === TALK_TAB && <CodePlanCard session={s} />}
+                  <CodeConversation session={s} rootId={c.rootId} n={c.n} away={shown !== c.key} />
+                </div>
+              ))}
+            {tabs.open.map((key) => (
+              <div key={key} className="code-tabview" hidden={shown !== key}>
+                <TabBody session={s} tabs={tabs} tabKey={key} shown={shown === key} />
+              </div>
+            ))}
+          </section>
+          <ResizeHandle
+            axis="x"
+            variant="gutter"
+            className="code-gutter"
+            value={layout.talk.size}
+            min={layout.talk.min}
+            max={layout.talk.max}
+            onResize={layout.talk.set}
+            onCommit={layout.talk.commit}
+            onReset={layout.talk.reset}
+            label={t("codeSessions.view.resize")}
+          />
+          <CodeOverview session={s} layout={layout} />
+        </div>
+      </ScreenPanelContext.Provider>
+      <Dialog
+        open={blocker.status === "blocked"}
+        onOpenChange={(o) => !o && blocker.reset?.()}
+        title={t("codeSessions.leave.title")}
+        description={t("codeSessions.leave.text", { count: dirty })}
+        closeLabel={t("common.close")}
+        size="sm"
+      >
+        <DialogFooter>
+          <Button onClick={() => blocker.reset?.()}>{t("codeSessions.files.keepEditing")}</Button>
+          <Button variant="danger" onClick={() => blocker.proceed?.()}>
+            {t("codeSessions.files.discard")}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+    </div>
+  );
+}
+
+/** What a tab after the conversations shows: a diff, a terminal, a phone's capture or a file's editor. */
+function TabBody({
+  session: s,
+  tabs,
+  tabKey: key,
+  shown,
+}: {
+  session: CodeSession;
+  tabs: CodeSessionTabs;
+  tabKey: string;
+  shown: boolean;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const diff = tabs.diffs.get(key);
+  if (diff) return <GitDiff session={s} opened={diff} onOpenFile={tabs.openFile} />;
+  if (isTerminalTab(key))
+    return (
+      <>
+        <TerminalPane
+          orgId={org.id}
+          agentId={s.agentId}
+          machineId={s.machineId}
+          sessionId={s.id}
+          focused={shown}
+          keep={terminalTabKeep(key)}
+        />
+        {/* As under the conversation's composer: what the agent thinks with and its plan's limits, which are the
+            ones its CLI typed here uses. */}
+        <div className="code-termfoot">
+          <AgentStatus session={s} />
+        </div>
+      </>
+    );
+  if (isCaptureTab(key)) {
+    const media = tabs.media[captureTabId(key)];
+    return media ? <CodeMediaTab media={media} /> : <p className="code-empty">{t("files.previewFailed")}</p>;
+  }
+  // A key of the page's own (a colon first) that lost what it showed: nothing, until it closes.
+  if (key.startsWith(":")) return null;
+  return (
+    <CodeFileTab
+      session={s}
+      path={key}
+      active={shown}
+      asking={tabs.asking === key}
+      onDirty={(on) => tabs.setDirty(key, on)}
+      onClose={() => tabs.close(key, true)}
+      onStay={() => tabs.stay()}
+    />
+  );
+}
+
+/**
+ * One of the session's conversations (ADR 0215 §16): the thread at its root, as the chat draws a task's conversation
+ * (no header of its own). Off screen (`away`) it marks nothing read and keeps its notices, so a reply there still
+ * reaches the person.
+ */
+function CodeConversation({
+  session,
+  rootId,
+  n,
+  away,
+}: {
+  session: CodeSession;
+  rootId: string;
+  /** Its number: 1 for the main one. */
+  n: number;
+  away: boolean;
+}) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const info = useThreadInfo(org.id, rootId);
   const thread = info.data;
   if (!thread) return <ChannelSkeleton thread panel />;
   return (
@@ -388,14 +311,46 @@ function CodeConversation({ session }: { session: CodeSession }) {
         // The page's header is the session's own, above the conversation.
         header: () => null,
         composerLabel: t("codeSessions.view.composer"),
-        composerNote: <AgentStatus session={session} />,
+        composerNote: <ComposerNote session={session} n={n} />,
         composerSky: <CodeDockSky />,
-        ...(session.from ? { top: <CodeOrigin from={session.from} /> } : {}),
+        ...(n === 1 && session.from ? { top: <CodeOrigin from={session.from} /> } : {}),
         panel: true,
         openThread: false,
         task: true,
+        away,
       }}
     />
+  );
+}
+
+/**
+ * Under a conversation's composer: its agent's status line or, while another conversation or a task changes the
+ * worktree's files (ADR 0215 §15), that this one only reads until that is done.
+ */
+/** The conversation that changes the files now, by its name (its number when the session's read doesn't have it). */
+const writerName = (t: TFunction, session: CodeSession, n: number) => {
+  const c = session.conversations?.find((x) => x.n === n);
+  return c ? conversationName(t, c) : t("codeSessions.tabs.conversationN", { n });
+};
+
+function ComposerNote({ session, n }: { session: CodeSession; n: number }) {
+  const { t } = useTranslation();
+  const { org } = useOrg();
+  const dir = useDirectory(org.id);
+  const writer = session.writer;
+  if (!writer || (writer.kind === "conversation" && writer.n === n)) return <AgentStatus session={session} />;
+  // The sentence names its agent: nothing until the directory knows it, as with the status line.
+  const agent = dir.agentById.get(session.agentId)?.name;
+  if (!agent) return null;
+  // Plain words, where the composer's other hints start (the status line sits 8 in, under the composer's buttons).
+  return (
+    <>
+      {writer.kind === "task"
+        ? t("codeSessions.writer.task", { title: writer.title, agent })
+        : writer.n === 1
+          ? t("codeSessions.writer.main", { agent })
+          : t("codeSessions.writer.other", { name: writerName(t, session, writer.n), agent })}
+    </>
   );
 }
 
@@ -452,7 +407,7 @@ function AgentStatus({ session }: { session: CodeSession }) {
           meter?.line ? (
             <span
               className="code-status__limit"
-              data-level={planLevel(meter.top?.used ?? 0, meter.state === "limited")}
+              data-level={meter.level}
               title={[meter.title, meter.alert].filter(Boolean).join(" · ")}
             >
               {meter.line}
@@ -566,19 +521,40 @@ function SessionPeople({ session }: { session: CodeSession }) {
 
 /**
  * The session's header: its name, who is in it and its menu. Its state is the list's and the line over the composer's,
- * its branch the Git tab's: said once each, not here again.
+ * its branch the overview's: said once each, not here again. Closing it with files not saved asks first (ADR 0215
+ * §17), and its hint says whether the computer keeps what wasn't committed.
  */
-function CodeHeader({ session }: { session: CodeSession }) {
+function CodeHeader({
+  session,
+  dirty,
+  onClosed,
+}: {
+  session: CodeSession;
+  /** Open files with changes not saved. */
+  dirty: number;
+  /** It closed: the page lets the person go, and forgets the session's tabs. */
+  onClosed: () => void;
+}) {
   const { t } = useTranslation();
   const { org } = useOrg();
   const navigate = useNavigate();
   const toast = useToast();
   const close = useCloseCodeSession(org.id);
+  const [asking, setAsking] = useState(false);
+  const closeNow = () =>
+    close.mutate(session.id, {
+      onSuccess: () => {
+        onClosed();
+        void navigate({ to: "/org/$orgId/code", params: { orgId: org.id } });
+      },
+      onError: (error) => {
+        setAsking(false);
+        toast.show(errorText(t, error), "error");
+      },
+    });
   return (
     <header className="code-head">
-      <h1 className="code-head__t" title={session.title}>
-        {session.title}
-      </h1>
+      <h1 className="code-head__t">{session.title}</h1>
       <div className="code-head__r">
         <SessionPeople session={session} />
         <MoreMenu label={t("codeSessions.view.more")}>
@@ -590,18 +566,30 @@ function CodeHeader({ session }: { session: CodeSession }) {
           <MenuItem
             icon="archive"
             danger
-            description={t("codeSessions.view.closeHint")}
-            onSelect={() =>
-              close.mutate(session.id, {
-                onSuccess: () => void navigate({ to: "/org/$orgId/code", params: { orgId: org.id } }),
-                onError: (error) => toast.show(errorText(t, error), "error"),
-              })
-            }
+            description={t(session.savesOnClose ? "codeSessions.view.closeHintKeeps" : "codeSessions.view.closeHint")}
+            onSelect={() => (dirty > 0 ? setAsking(true) : closeNow())}
           >
             {t("codeSessions.view.close")}
           </MenuItem>
         </MoreMenu>
       </div>
+      <Dialog
+        open={asking}
+        onOpenChange={(o) => !o && !close.isPending && setAsking(false)}
+        title={t("codeSessions.view.closeDirtyTitle")}
+        description={t("codeSessions.view.closeDirty", { count: dirty })}
+        closeLabel={t("common.close")}
+        size="sm"
+      >
+        <DialogFooter>
+          <Button disabled={close.isPending} onClick={() => setAsking(false)}>
+            {t("codeSessions.files.keepEditing")}
+          </Button>
+          <Button variant="danger" loading={close.isPending} onClick={closeNow}>
+            {t("codeSessions.view.close")}
+          </Button>
+        </DialogFooter>
+      </Dialog>
     </header>
   );
 }
@@ -612,15 +600,18 @@ function FailedBar({ session }: { session: CodeSession }) {
   const { org } = useOrg();
   const retry = useRetryCodeSession(org.id, session.id);
   return (
-    <div className="code-failed" role="alert">
-      <Icon name="alert" size={16} />
-      <span className="code-failed__t">
-        <b>{t("codeSessions.view.failed")}</b>{" "}
-        {session.worktree.errorCode === "github_access" ? t("codeSessions.view.githubAccess") : session.worktree.error}
-      </span>
-      <Button size="sm" loading={retry.isPending} onClick={() => retry.mutate()}>
-        {t("codeSessions.view.retry")}
-      </Button>
-    </div>
+    <Notice
+      tone="danger"
+      icon="alert"
+      className="code-failed"
+      title={t("codeSessions.view.failed")}
+      action={
+        <Button size="sm" loading={retry.isPending} onClick={() => retry.mutate()}>
+          {t("codeSessions.view.retry")}
+        </Button>
+      }
+    >
+      {session.worktree.errorCode === "github_access" ? t("codeSessions.view.githubAccess") : session.worktree.error}
+    </Notice>
   );
 }

@@ -32,7 +32,6 @@
 .wd .wd__body {
   flex: 1 1 auto;
   gap: 20px;
-  padding-bottom: var(--dialog-pad);
 }
 /* Its title renamed in place: a soft plate under the pointer; the pencil among the head's actions, shown on hover. */
 .wd__title {
@@ -180,9 +179,6 @@
   margin: 0;
   font-size: 13px;
   color: var(--muted);
-}
-.wd__end {
-  display: flex;
 }
 
 /* What a board's notice lets the person do where it shows (Home, the inbox): Publish, Resolve, Open widget. */

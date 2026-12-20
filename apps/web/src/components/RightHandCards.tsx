@@ -8,9 +8,7 @@ import type {
 } from "@agenteschat/client";
 import {
   CardVia,
-  keys,
   useActionCard,
-  useAgentActions,
   useAgentProposal,
   useAuthConfig,
   useCardProposals,
@@ -40,26 +38,28 @@ import {
   memberRowsBlocked,
   memberRowText,
   type OpenPageCard,
+  openPageWords,
   type RuleChoiceCard,
   rolesAfter,
   ruleChoiceDecision,
   ruleChoicePicked,
+  ruleChoiceQuestion,
   type SettingsProposalCard,
 } from "@agenteschat/client/lib/action-cards";
 import { APP_PAGES, appPagePath } from "@agenteschat/client/lib/app-pages";
 import { errorText } from "@agenteschat/client/lib/errors";
-import { formatTime } from "@agenteschat/client/lib/format";
+import { formatTime, joinNames } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { can } from "@agenteschat/client/lib/permissions";
 import { settingsSectionNameKey } from "@agenteschat/client/lib/personal-view";
-import { proposalWhy, removalOf, reviewWords, settingLineText } from "@agenteschat/client/lib/proposals";
-import { Button, EventPillAction, Icon } from "@agenteschat/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { changeView, proposalWhy, removalOf, reviewWords, settingLineText } from "@agenteschat/client/lib/proposals";
+import { Button, Icon } from "@agenteschat/ui";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AgentProposalCardView } from "@/components/ActionCard";
-import { AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
+import { ActorWho, AgentAvatar, PersonAvatar } from "@/components/AgentAvatar";
+import { ChangeInChat } from "@/components/ChangeLine";
 import {
   isReviewing,
   ProposalAction,
@@ -69,7 +69,7 @@ import {
 } from "@/components/ChatCards";
 import { useOrg } from "@/components/org-context";
 import { RemoveMemberDialog } from "@/components/RemoveMember";
-import { type RequestAnswer, RequestCard, RequestOpen } from "@/components/RequestCard";
+import { type RequestAnswer, RequestCard, RequestNote } from "@/components/RequestCard";
 import { DelegateNote, DelegateUndo, useDelegateLine } from "@/components/RightHandDelegate";
 import { useDirectory } from "@/hooks/useDirectory";
 import { inlineWords } from "@/lib/markdown";
@@ -81,23 +81,25 @@ import "./proposals.css";
  * The right hand's card of a teammate's settings (ADR 0137): a request per row (one agent, one decider), each applied
  * as whoever clicks.
  */
-export function SettingsProposalCardView({ message, card }: { message: Message; card: SettingsProposalCard }) {
+export function SettingsProposalCardView({ card }: { card: SettingsProposalCard }) {
   const { org } = useOrg();
   const rows = useCardProposals(org.id, card.proposalIds);
+  if (!card.delegate && changeView(rows) !== "card") return <ChangeInChat rows={rows} />;
   const removal = removalOf(rows);
-  if (removal) return <RemovalCard rows={rows} message={message} removal={removal} />;
+  if (removal) return <RemovalCard rows={rows} removal={removal} />;
   return (
     <>
       {rows.map((p, i) => (
-        <SettingsRow key={p.id} p={p} message={message} delegate={card.delegate} first={i === 0} />
+        <SettingsRow key={p.id} p={p} delegate={card.delegate} first={i === 0} />
       ))}
     </>
   );
 }
 
 /**
- * The right hand's card of a rule for every agent, or of agents' instructions that disagree: a button per choice for
- * the person it is for, nothing applied before they pick. Picked, how it ended and Undo while what it applied can go back.
+ * The right hand's card of a rule for every agent, or of agents' instructions that disagree (with what each
+ * agent's say): a question with a button per choice for the person it is for, nothing
+ * applied before they pick. Picked, how it ended and Undo while what it applied can go back.
  */
 export function RuleChoiceCardView({ message, card }: { message: Message; card: RuleChoiceCard }) {
   const { t, i18n } = useTranslation();
@@ -107,16 +109,13 @@ export function RuleChoiceCardView({ message, card }: { message: Message; card: 
   const rows = useCardProposals(org.id, card.proposalIds);
   const decide = useDecideProposals(org.id);
   if (rows.length < card.proposalIds.length) return null;
-  const handles = (ids: string[]) =>
-    ids.map((id) => {
-      const a = dir.anyAgent(id);
-      return a ? `@${a.handle}` : t("channel.unknownAgent");
-    });
+  const nameOf = (id: string) => dir.anyAgent(id)?.name ?? t("channel.unknownAgent");
+  const names = (ids: string[]) => joinNames(ids.map(nameOf), t);
   const wordsOf = (c: RuleChoiceCard["choices"][number]) =>
     c.key === "all"
       ? t("rightHand.rules.applyAll")
       : c.key === "just"
-        ? t("rightHand.rules.justAgent", { agent: handles(c.agentIds).join(" ") })
+        ? t("rightHand.rules.justAgent", { agent: names(c.agentIds) })
         : c.label;
   const conflict = card.choices.some((c) => c.key === "line");
   const label = t(conflict ? "rightHand.rules.conflictTitle" : "rightHand.rules.spreadTitle");
@@ -133,7 +132,7 @@ export function RuleChoiceCardView({ message, card }: { message: Message; card: 
       : picked.key === "all"
         ? t("rightHand.rules.appliedAll")
         : picked.key === "just"
-          ? t("rightHand.rules.keptFor", { agent: handles(picked.agentIds).join(" ") })
+          ? t("rightHand.rules.keptFor", { agent: names(picked.agentIds) })
           : t("rightHand.rules.picked", { label: picked.label });
     const at = rows.map(proposalEndedAt).filter(Boolean).sort().at(-1);
     const undoable = applied.length > 0 && applied.every((p) => p.undoable);
@@ -157,43 +156,45 @@ export function RuleChoiceCardView({ message, card }: { message: Message; card: 
   return (
     <RequestCard
       id={card.proposalIds[0] as string}
-      kind="proposal"
+      kind="question"
       agent={dir.anyAgent(message.author.id ?? "")}
       label={label}
       mine={mine}
       answer={answer}
+      lead={ruleChoiceQuestion(t, message, card, names(card.choices.flatMap((c) => c.agentIds)))}
       body={
         conflict && (
           <ul className="proposal-rows">
             {card.choices.map((c) => (
-              <li key={c.line} className="proposal-row ac-mediarow ac-mediarow--row">
-                <span className="ac-mediarow__head">
-                  <b className="proposal-row__name">{handles(c.agentIds).join(", ")}</b>
+              <li key={c.line} className="proposal-row">
+                <span className="proposal-row__who">
+                  {c.agentIds.map((id) => (
+                    <span key={id}>
+                      <ActorWho actor={{ type: "agent", id }} name={nameOf(id)} size="sm" />
+                    </span>
+                  ))}
                 </span>
-                <span className="ac-mediarow__body">
-                  <span className="proposal-change">{c.line}</span>
-                </span>
+                <span className="proposal-change">{inlineWords(c.line, "rule")}</span>
               </li>
             ))}
           </ul>
         )
       }
       actions={
-        mine && (
-          <>
-            {card.choices.map((c) => (
-              <Button
-                key={`${c.key}:${c.line}`}
-                size="sm"
-                variant={c.key === "all" ? "primary" : "default"}
-                disabled={decide.isPending}
-                onClick={() => decide.mutate(ruleChoiceDecision(card, c), { onError: failed })}
-              >
-                {wordsOf(c)}
-              </Button>
-            ))}
-          </>
-        )
+        mine &&
+        card.choices.map((c) => (
+          <Button
+            key={`${c.key}:${c.line}`}
+            size="sm"
+            // A rule for every agent is the card's one main action. Versions that disagree weigh the same: keys of one
+            // look, as a question's choices, none of them the one strong button (ADR 0273, addendum's second round).
+            variant={c.key === "all" ? "primary" : "default"}
+            disabled={decide.isPending}
+            onClick={() => decide.mutate(ruleChoiceDecision(card, c), { onError: failed })}
+          >
+            {wordsOf(c)}
+          </Button>
+        ))
       }
       what={label}
     />
@@ -202,64 +203,27 @@ export function RuleChoiceCardView({ message, card }: { message: Message; card: 
 
 /**
  * "Archive 5 agents?" (`propose_remove_agents`): the agents listed, each saying how it ended. Nobody decides it here
- * (ADR 0219): the agent's review archives (or deletes) each as someone who may, or leaves it out with why, and each
- * archived one has its Undo. A card a person decided keeps Undo on its receipts (a deleted agent doesn't come back).
+ * (ADR 0219): the agent's review archives each as someone who may, or leaves it out with why. All of them made, it is
+ * their lines (`ChangeInChat`); a delete waits there for a person's click.
  */
-function RemovalCard({
-  rows,
-  message,
-  removal,
-}: {
-  rows: Proposal[];
-  message?: Message;
-  removal: "archive" | "delete";
-}) {
+function RemovalCard({ rows, removal }: { rows: Proposal[]; removal: "archive" | "delete" }) {
   const { t, i18n } = useTranslation();
   const { org, me } = useOrg();
   const dir = useDirectory(org.id);
-  const actions = useAgentActions(org.id, message?.channelId ?? "");
-  const toast = useToast();
-  const qc = useQueryClient();
   const [first] = rows;
   if (!first) return null;
   const del = removal === "delete";
-  const failed = (e: unknown) => toast.show(errorText(t, e), "error");
   const nameOf = (p: Proposal) => dir.anyAgent(p.agentId)?.name ?? t("channel.unknownAgent");
   const label = t(del ? "rightHand.remove.deleteTitle" : "rightHand.remove.archiveTitle", { count: rows.length });
   const reviewing = rows.some(isReviewing);
-  // What the agent's review decided, or was put back since, has Undo on its own row.
-  const reviewed = rows.some((p) => p.reviewed || p.status === "undone");
-
-  // Decided: the same card, its rows saying how each ended, and how it ended, when and Undo in the footer.
-  let answer: RequestAnswer | undefined;
-  if (!reviewing) {
-    const outcome = proposalsOutcome(t, rows, me.user.id);
-    const receipts = reviewed ? [] : (message?.actions ?? []).filter((a) => rows.some((p) => p.undoActionId === a.id));
-    const undoable = receipts.some((a) => !a.undoneAt && a.undoableUntil && Date.parse(a.undoableUntil) > Date.now());
-    const undone = receipts.length > 0 && receipts.every((a) => a.undoneAt);
-    const at = proposalEndedAt(first);
-    answer = {
-      done: rows.some((p) => p.status === "accepted" && !p.stale) && !undone,
-      text: undone ? `${outcome} · ${t("rightHand.card.undone")}` : outcome,
-      time: at ? formatTime(i18n.language, at) : undefined,
-      action: undoable ? (
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={actions.undoAll.isPending}
-          onClick={() =>
-            message &&
-            actions.undoAll.mutate(message.id, {
-              onSuccess: () => void qc.invalidateQueries({ queryKey: keys.agents(org.id) }),
-              onError: failed,
-            })
-          }
-        >
-          {t("rightHand.card.undo")}
-        </Button>
-      ) : undefined,
-    };
-  }
+  const at = proposalEndedAt(first);
+  const answer: RequestAnswer | undefined = reviewing
+    ? undefined
+    : {
+        done: rows.some((p) => p.status === "accepted" && !p.stale),
+        text: proposalsOutcome(t, rows, me.user.id),
+        time: at ? formatTime(i18n.language, at) : undefined,
+      };
 
   return (
     <RequestCard
@@ -268,7 +232,7 @@ function RemovalCard({
       agent={dir.anyAgent(first.proposedByAgentId ?? first.agentId)}
       label={label}
       mine={false}
-      waitingFor={reviewing ? t("proposals.reviewing") : undefined}
+      waitingFor={reviewing ? proposalsOutcome(t, rows, me.user.id) : undefined}
       answer={answer}
       lead={del && !answer ? `${proposalWhy(t, first)} ${t("rightHand.remove.deleteHelp")}` : proposalWhy(t, first)}
       body={
@@ -290,7 +254,8 @@ function RemovalCard({
                     </span>
                   )}
                 </span>
-                <span className="ac-mediarow__end">
+                {/* How it ended and Undo drop under the row's words in a narrow card (the list is the size container). */}
+                <span className="ac-mediarow__end ac-mediarow__end--wrap ac-acts">
                   <span className="proposal-row__status">{proposalOutcome(t, p, me.user.id)}</span>
                   {p.reviewed && <ProposalAction p={p} />}
                 </span>
@@ -312,17 +277,14 @@ function RemovalCard({
 /**
  * One row: "Proposes a change", the agent in the well, "Model: Haiku → Sonnet" a line each. Nobody decides it here
  * (ADR 0219): while the agent's review weighs it the header says so; then one line with how it ended, the review's why
- * under it and Undo while it may be put back. A row a person decided keeps who did it and Undo on its receipt while it
- * lasts.
+ * under it and Undo while it may be put back.
  */
 function SettingsRow({
   p,
-  message,
   delegate,
   first = true,
 }: {
   p: Proposal;
-  message?: Message;
   /** The right hand looked at the card for the person it is for (ADR 0139): one decision, Desfazer on the first row. */
   delegate?: CardDelegate | null;
   first?: boolean;
@@ -333,9 +295,7 @@ function SettingsRow({
   const modelLabel = useModelLabel();
   const channels = useChannels(org.id).data ?? [];
   const redo = useSendDm(org.id);
-  const actions = useAgentActions(org.id, message?.channelId ?? "");
   const toast = useToast();
-  const qc = useQueryClient();
   const agent = dir.anyAgent(p.agentId);
   const proposer = dir.anyAgent(p.proposedByAgentId ?? p.agentId);
   const name = agent?.name ?? t("channel.unknownAgent");
@@ -359,43 +319,28 @@ function SettingsRow({
   if (p.status !== "pending") {
     // The agent's review decided it, or it was put back since: its why, and its own Undo (ADR 0219).
     const reviewed = !byRightHand && (p.reviewed || p.status === "undone");
-    const receipt = reviewed ? undefined : message?.actions?.find((a) => a.id === p.undoActionId);
     const who = byRightHand ? delegated : proposalOutcome(t, p, me.user.id);
-    const undoable =
-      receipt && !receipt.undoneAt && receipt.undoableUntil && Date.parse(receipt.undoableUntil) > Date.now();
     const at = proposalEndedAt(p);
-    const undoChange = <ProposalAction p={p} />;
-    const undoReceipt = undoable && (
-      <Button
-        size="sm"
-        variant="ghost"
-        disabled={actions.undo.isPending}
-        onClick={() =>
-          actions.undo.mutate(receipt.id, {
-            onSuccess: () => void qc.invalidateQueries({ queryKey: keys.agents(org.id) }),
-            onError: failed,
-          })
-        }
-      >
-        {t("rightHand.card.undo")}
-      </Button>
-    );
     answer = {
-      done: p.status === "accepted" && !receipt?.undoneAt && delegate?.state !== "undone",
-      text: receipt?.undoneAt ? `${who} · ${t("rightHand.card.undone")}` : who,
+      done: p.status === "accepted" && delegate?.state !== "undone",
+      text: who,
       note: byRightHand && delegate?.reason ? inlineWords(delegate.reason) : reviewed ? reviewWords(t, p) : undefined,
       time: at ? formatTime(i18n.language, at) : undefined,
-      action: byRightHand
-        ? (first && <DelegateUndo d={delegate} agentId={p.agentId} />) || undefined
-        : reviewed
-          ? undoChange
-          : undoReceipt,
+      action: byRightHand ? (
+        (first && <DelegateUndo d={delegate} agentId={p.agentId} />) || undefined
+      ) : (
+        <ProposalAction p={p} />
+      ),
     };
   }
 
   // Nobody decides it here (ADR 0219): while the agent's review weighs it, the header says so. Out of date, the person
   // who asked may have the right hand redo it.
-  const state = p.stale ? t("rightHand.card.stale") : p.status === "pending" ? t("proposals.reviewing") : undefined;
+  const state = p.stale
+    ? t("rightHand.card.stale")
+    : p.status === "pending"
+      ? proposalOutcome(t, p, me.user.id)
+      : undefined;
   const decision = p.stale && mine && proposer && (
     <Button
       size="sm"
@@ -482,6 +427,7 @@ function ChangeRequestProposal({ n }: { n: AppNotification }) {
   const rows = useCardProposals(org.id, proposalId ? [proposalId] : []);
   const agentCard = useAgentProposal(org.id, proposalId ? null : (n.source.messageId ?? null)).data;
   const [p] = rows;
+  if (p && changeView(rows) !== "card") return <ChangeInChat rows={rows} />;
   const removal = removalOf(rows);
   if (p && removal) return <RemovalCard rows={rows} removal={removal} />;
   if (p) return <SettingsRow p={p} />;
@@ -592,12 +538,13 @@ function MemberChanges({ message, card }: { message: Message; card: MemberChange
 }
 
 /**
- * The right hand's "Open" offer (`offer_open_page`) as a pill: the screen's name, its line under it, and "Open", which
- * goes there; the screen asks what it always asks (a deletion's code and typed name, Stripe, our key dialogs) and
- * checks who may. Who can't reads it under the pill.
+ * The right hand's offer to open a screen (`offer_open_page`), in its turn as one of its messages: the step the person
+ * takes there in its words (`openPageWords`), then a button that names where it goes. The screen asks what it always
+ * asks (a deletion's code and typed name, Stripe, our key dialogs) and checks who may: who can't reads it beside the
+ * button, which stays off.
  */
-export function OpenPageCardView({ card }: { card: OpenPageCard }) {
-  const { t } = useTranslation();
+export function OpenPageCardView({ message, card }: { message: Message; card: OpenPageCard }) {
+  const { t, i18n } = useTranslation();
   const { org } = useOrg();
   const dir = useDirectory(org.id);
   const channels = useChannels(org.id);
@@ -612,41 +559,36 @@ export function OpenPageCardView({ card }: { card: OpenPageCard }) {
     section && page.label === `settings.section.${section.id}`
       ? t(settingsSectionNameKey(org, section.id))
       : t(page.label as never);
-  const title =
+  const screen =
     card.page === "agent"
       ? (dir.anyAgent(card.agentId ?? "")?.name ?? t("channel.unknownAgent"))
       : card.page === "channel"
-        ? `#${channels.data?.find((c) => c.id === card.channelId)?.name ?? ""}`
+        ? (channels.data?.find((c) => c.id === card.channelId)?.name ?? "")
         : named;
   const path = appPagePath(page.web, card);
   const allowed = section
     ? section.allowed(org, server) && (!page.may || can(org, page.may))
     : !page.may || can(org, page.may);
-  const go = allowed && path ? () => void navigate({ href: `/org/${org.id}${path}` }) : null;
-  // An offer to go somewhere, not a decision: it never pulses, its "Open" is the soft primary.
+  const go = allowed && path ? () => void navigate({ href: `/org/${org.id}${path}` }) : undefined;
+  const agent = dir.anyAgent(message.author.id ?? "");
+  const { lead, button } = openPageWords(t, card, message, {
+    screen,
+    locale: i18n.language,
+  });
   return (
-    <RequestOpen
-      mine={false}
-      icon="external"
-      label={title}
-      action={
-        go ? (
-          <EventPillAction primary onClick={go}>
-            {t("rightHand.open.open")}
-          </EventPillAction>
-        ) : undefined
+    <RequestNote
+      agent={agent}
+      label={t("chat.body.action_open_page")}
+      lead={lead}
+      actions={
+        <>
+          <Button size="sm" variant="primary" wrap disabled={!go} onClick={go}>
+            {button}
+          </Button>
+          {!go && <span className="rq__waits">{t("rightHand.open.notAllowed")}</span>}
+        </>
       }
-      below={
-        card.why || !go ? (
-          <>
-            {card.why && <p>{inlineWords(card.why)}</p>}
-            {!go && <p>{t("rightHand.open.notAllowed")}</p>}
-          </>
-        ) : undefined
-      }
-    >
-      {title}
-    </RequestOpen>
+    />
   );
 }
 

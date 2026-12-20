@@ -11,7 +11,7 @@ import { useToast } from "@/lib/toast";
 import { CardHead, useAgentEdit } from "./context";
 
 /**
- * Ferramentas e acesso → Aprovado sempre: what the agent runs without asking, approved for good from a request
+ * Aplicativos → Aprovado sempre: what the agent runs without asking, approved for good from a request
  * ("Aprovar sempre"). Shown only when there is something. Admins and the agent's owner take one back with its ×,
  * at once, outside the page's save bar.
  */

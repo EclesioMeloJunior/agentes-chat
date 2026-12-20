@@ -1,5 +1,5 @@
 import { ApiError, githubAppChanged, useCompleteOAuth } from "@agenteschat/client";
-import { errorCode, oauthReturnText } from "@agenteschat/client/lib/errors";
+import { cancelledReturn, errorCode, oauthReturnText } from "@agenteschat/client/lib/errors";
 import { safeRedirect } from "@agenteschat/client/lib/guards";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -23,11 +23,14 @@ export function DesktopConnectorPage({
   org,
   state,
   code,
+  iss,
   error,
 }: {
   org?: string;
   state?: string;
   code?: string;
+  /** RFC 9207's, passed on: a sign-in through the computer is checked again where it finishes (ADR 0299). */
+  iss?: string;
   error?: string;
 }) {
   const { t } = useTranslation();
@@ -45,7 +48,7 @@ export function DesktopConnectorPage({
     // `reason`: why, as the callbacks say it (oauthReturnText), or the API's code (and what it names) when finishing
     // here failed.
     const fail = (reason: string, params?: Record<string, unknown>) => {
-      toast.show(oauthReturnText(t, reason, params), "error");
+      toast.show(oauthReturnText(t, reason, params), cancelledReturn(reason) ? "info" : "error");
       go(org ? `/org/${encodeURIComponent(org)}/settings/connectors` : "/");
     };
     if (state === DESKTOP_MAIL_STATE) {
@@ -71,7 +74,7 @@ export function DesktopConnectorPage({
     if (error?.startsWith("connector.")) return fail(error);
     if (!org || error || !state || !code) return fail(error && error !== "missing_code" ? "cancelled" : "failed");
     complete.mutate(
-      { state, code },
+      { state, code, ...(iss ? { iss } : {}) },
       {
         onSuccess: (done) => {
           const to = safeRedirect(done.returnTo) ?? `/org/${encodeURIComponent(org)}/settings/connectors`;
@@ -82,7 +85,7 @@ export function DesktopConnectorPage({
           fail(errorCode(failed) ?? "failed", failed instanceof ApiError ? failed.params : undefined),
       },
     );
-  }, [org, state, code, error, complete, navigate, toast, t, qc]);
+  }, [org, state, code, iss, error, complete, navigate, toast, t, qc]);
 
   return (
     <AuthShell>

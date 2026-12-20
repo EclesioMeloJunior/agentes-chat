@@ -43,7 +43,7 @@ export function routingLineOf(status: AiStatus | undefined, modelLabel: (id: str
 
 /** Why the agent was picked, as the receipt's last line: the rule it followed (ADR 0074). */
 export interface Decider {
-  rule: Exclude<Extract<DecidedBy, { step: "rule" }>["rule"], "coordinator" | "alone">;
+  rule: Exclude<Extract<DecidedBy, { step: "rule" }>["rule"], "alone">;
   text: string;
 }
 
@@ -61,9 +61,7 @@ export function deciderOf(t: TFunction, view: ReceiptView, names: { agent: (id: 
       ? status.agents[0]
       : undefined;
   if (by?.step !== "rule" || by.rule === "alone" || first === undefined) return null;
-  // A coordinator's pick (before ADR 0137) reads as the default it was.
-  const rule = by.rule === "coordinator" ? "default" : by.rule;
-  return { rule, text: t(`receipts.by.${rule}`, agentGrammar(names.agent(first))) };
+  return { rule: by.rule, text: t(`receipts.by.${by.rule}`, agentGrammar(names.agent(first))) };
 }
 
 /**

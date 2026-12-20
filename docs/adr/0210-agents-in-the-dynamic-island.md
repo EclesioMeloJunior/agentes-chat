@@ -179,3 +179,30 @@ after the first start, the next work could even start a second activity beside t
 
 - **The app** needs a new build: the registration's `broadcast`, and the patched `expo-widgets`. Older builds register
   without `broadcast` and keep getting a token of their own.
+
+## Addendum (2026-12-07): only for long work nobody is watching
+
+The activity started 1.5 seconds after any run of the person's, a three-second answer included, with the system's
+alert, said "done" and ended, and then the answer's own push came. A request waiting started one too, beside its
+push. Every exchange lit the phone twice.
+
+1. **Long work starts it.** A push-to-start goes only when a run of the person's has been at work for
+   `LIVE_ACTIVITY_START_AFTER_MS` (one minute): not queued, not paused on its plan or budget
+   (`liveActivityStartable`). Before that the refresh asks to be run again when the minute is up. A quick answer
+   reaches the person as its push alone.
+2. **A request alone never starts it.** It already rang as a push (ADR 0071). Once an activity is on, it shows
+   requests first, as before.
+3. **Not while they are watching.** No start while the person has an app open in any of their workspaces (a realtime
+   connection, the same signal that holds pushes, ADR 0071 §7; the phone's socket stops in the background). It is
+   looked at again every `LIVE_ACTIVITY_LOOKING_RECHECK_MS` (30 seconds), so leaving the app with work still going
+   starts it.
+4. **"Done" stays, then the end.** With nothing left, one update says "done" and the end follows
+   `LIVE_ACTIVITY_LINGER_MS` (two minutes) later, removing it at once. Work that comes back meanwhile updates the same
+   activity, so back-to-back work is one activity with one alert. An app open when "done" would be said, or while it
+   shows, ends it at once.
+5. **Fewer updates.** Content changes go at most every `LIVE_ACTIVITY_UPDATE_EVERY_MS`, now 15 seconds; a change of
+   tone (a request came or went, the work ended) still goes at once.
+
+Consequences: a person with the web or desktop app open on a computer gets no activity on the phone while it is open,
+as their pushes already wait for them there. Work made of several short runs handed from agent to agent, each under a
+minute, starts none. No change to the app or to the relay.

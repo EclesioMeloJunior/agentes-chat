@@ -145,6 +145,10 @@ export function formatSpan(t: TFunction, seconds: number): string {
   return t("missions.span.d", { count: Math.floor(h / 24) });
 }
 
+/** How long ago a mission started, on its header: "now" in its first minute (never a clock at "0 s"), then "12 min ago". */
+export const missionSince = (t: TFunction, seconds: number) =>
+  seconds < 60 ? t("common.now") : t("missions.pinned.since", { span: formatSpan(t, seconds) });
+
 /** How long a task has run (or ran), in seconds. */
 export function taskSeconds(task: Pick<MachineTask, "seconds" | "startedAt" | "status">, now = Date.now()): number {
   if (task.status === "running" && task.startedAt) return Math.max(0, (now - Date.parse(task.startedAt)) / 1000);

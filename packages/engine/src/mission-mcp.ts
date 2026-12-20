@@ -292,7 +292,7 @@ export function createMissionRunToolSource(deps: Omit<MissionDeps, "db">): ToolS
           if (tool === PERMISSION_TOOL) {
             if (live) return { content: await handlePermissionPrompt(d, live, asTask(live), masked(input) as never) };
             const granted = await grantedScopeKeys(c.db, c.orgId, c.agentId).catch(() => new Set<string>());
-            const asksFirst = (await approvalsLevelOf(c.db, c.orgId, c.agentId)) === "always";
+            const level = await approvalsLevelOf(c.db, c.orgId, c.agentId);
             const canRun = granted.has(grantKey(null, SANDBOX_SCOPE));
             // A tool of the owner's own MCP servers: a card per the agent's approvals level, waited on. They follow
             // their own setting, not Run code: a turn loads them only when it is on (ADR 0252 addendum 2026-12-03).
@@ -303,7 +303,7 @@ export function createMissionRunToolSource(deps: Omit<MissionDeps, "db">): ToolS
             );
             if (local) return { content: local };
             const filesOnly = !canRun && granted.has(grantKey(null, SANDBOX_FILES_SCOPE));
-            return { content: runPermissionPrompt(input, { canRun, asksFirst, filesOnly }) };
+            return { content: runPermissionPrompt(input, { canRun, level, filesOnly }) };
           }
           if (!live) return refused("mission.not_allowed", "This conversation has no open mission.");
           // Like its other tools: only a run its owner or a decider is behind, or one it woke, makes the mission act.

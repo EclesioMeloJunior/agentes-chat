@@ -12,7 +12,7 @@ We want a phone app with the same identity and behavior as the web. Today all cl
 
 **1. Expo + React Native in `apps/mobile`. Logic is shared, UI is not.**
 - Screens and components are native (Expo Router, `View`/`Text`) and follow the same design system. No react-native-web or universal UI kit.
-- Verification runs in CI (lint, typecheck, unit tests on pure logic). Builds and device installs go through EAS (`.github/workflows/mobile.yml`, needs the `EXPO_TOKEN` secret).
+- Verification runs in CI (lint, typecheck, unit tests on pure logic). Builds and device installs go through the Android and iOS build workflows (`.github/workflows/android.yml`, `ios.yml`).
 
 **2. Shared packages.** The web imports them too and must not change behavior.
 - `@agenteschat/client` (`packages/client`): API types, `ApiError`, the HTTP client, query keys, query options and the React Query hooks, realtime (`RealtimeConnection`, frames, streams, consultations), and the DOM-free helpers from `apps/web/src/lib`. React is allowed (hooks run on both platforms). DOM, `react-dom`, `window`, `document`, `localStorage` and `@agenteschat/ui` are not, and a guard test enforces this. Platform effects come in as options (for example `onAgentReaction` instead of calling `playAgentReaction`).
@@ -20,7 +20,7 @@ We want a phone app with the same identity and behavior as the web. Today all cl
   - `realtimeUrl(base: string | { protocol: string; host: string }, orgId)` and `RealtimeConnection({ url, createSocket, ... })`, where `createSocket` is injected (the app passes a factory that adds headers).
   - Subpath exports: `@agenteschat/client` (root: api, types, keys, queries, realtime) and `@agenteschat/client/lib/<name>` for each moved helper.
 - `@agenteschat/i18n` (`packages/i18n`): `ptBR`, `en`, `type Translations`, and `resources` (i18next shape, one namespace). It keeps the parity guard.
-- `@agenteschat/tokens` (`packages/tokens`): `light` and `dark` color maps with the CSS variable names in camelCase (`bg`, `raised`, `sunken`, `glass`, `line`, `line2`, `ink`, `ink2`, `muted`, `faint`, `agent`, `agent2`, `ok`, `warn`, `danger`, …), `shadows` (`e1`, `e2`, `e3` as layer lists `{ x, y, blur, spread, color }`), `radius`, `fonts` (`sans` Onest, `display` Funnel Display, `dot` Doto) and `motion` (bezier curves, spring). `docs/design/design-system/tokens.css` stays the source of truth, and a test keeps the TS values equal to it.
+- `@agenteschat/tokens` (`packages/tokens`): `light` and `dark` color maps with the CSS variable names in camelCase (`bg`, `raised`, `sunken`, `glass`, `line`, `line2`, `ink`, `ink2`, `muted`, `faint`, `agent`, `agent2`, `ok`, `warn`, `danger`, …), `shadows` (`e1`, `e2`, `e3` as layer lists `{ x, y, blur, spread, color }`), `radius`, `fonts` (`sans` Onest, `display` Funnel Display, `dot` Doto) and `motion` (bezier curves, spring). `packages/ui/src/styles/tokens.css` is the source of truth; the TS values are generated from it (`bun run tokens`).
 - The agent engine stays single. `@agenteschat/ui` exports `./agent/engine` (the existing `engine.js`) and the DOM-free sky math. The app draws through a small adapter from the engine's `Ctx2D` subset to React Native Skia. The sky and the fuse in the app are a Skia shader whose output a test compares against the shared math.
 
 **3. App sessions without browser CSRF.**
@@ -55,7 +55,7 @@ We want a phone app with the same identity and behavior as the web. Today all cl
 - One place for API contracts, translations and tokens, so web and app cannot drift.
 - The CSRF change widens `/api/app` to non-browser clients carrying a valid session. Sessions from the app show up in the session list and can be revoked.
 - The app has two drawing paths for the sky (Canvas on the web, a shader in the app), held together by a test.
-- `apps/mobile` brings React Native into the workspace install. CI installs it but tests only its pure logic. Builds run on EAS.
+- `apps/mobile` brings React Native into the workspace install. CI installs it but tests only its pure logic. Builds run in the Android and iOS build workflows.
 
 ## Addendum (2026-11-11): a browser sign-in is tied to the app that started it
 
@@ -66,6 +66,7 @@ Adds to decision 3. The browser that runs a provider's page is not the app: it s
 - The callback of a sign-in that goes back to the app sets no cookie in the browser: a session the app asked for is the app's alone.
 - With a challenge, the link back carries a one-time code (5 minutes) in place of the session, in the `cookie` parameter the Expo client already reads, so the app keeps it and sends it with its next request. `POST /api/auth/phone/redeem { verifier }` trades the code and the verifier for the session the callback made. The code is spent on its first try. The code alone (what another app that takes the link sees) signs in nobody, and neither does the verifier alone (what someone holds who started a sign-in and sent another person its link).
 - The app asks for the trade after every browser sign-in. A server from before this answers 404 and has already sent the session in the link, so a new app signs in on an old server as before.
+- A refusal comes back the same way (2026-12-10): its code (what the web's sign-in page gets as `?error=`) is kept under a one-time code of its own, and the trade answers `{ signedIn: false, refused }`, so the app says why in the web's words. With no code to trade the answer is `refused: null`: nothing came back because the browser was closed. The app shows nothing for that cancel, nor for a no at the provider (`access_denied`). An answer with no `refused`, from a server before this, still reads "didn't finish".
 
 **Apps from before the challenge.** They send none and expect the session in the link, so the server still sends it there while `LEGACY_PHONE_SIGN_IN` (same file) is `true`. Their browser gets no session either. What stays as it was for them: the link back carries the session, so another app on the same phone that takes the `agenteschat://` scheme could read it. Setting the constant to `false` retires them: the proxy refuses a sign-in without a challenge and no link carries a session; a person on an old build then updates the app or signs in another way. Apple's native sign-in on iOS never goes through the browser and is unchanged.
 
@@ -302,3 +303,65 @@ gesture, so it carries nothing else around it (`features/you-sky`).
   pull, and You comes in with the push's crossfade, with no cover.
 - **Switch.** `SWIPE_TO_YOU` in `features/you-sky/logic.ts` turns it off, which brings back the plain push from the
   mark. It also stays off where the device can't compile the shader. The mark stays the screen reader's way to You.
+
+## Addendum (2026-12-07): Android's crashes on a pop and on coming back to the foreground
+
+Four of five crash reports on the Play Store (45 of 55 from November to December 6) were "The specified child already
+has a parent", from mounting a view's move (react-native-screens#5202). A popped screen holds its subtree in view
+transitions so that its content stays during the exit animation, and that starts on a `post` that runs before the frame
+mounting the transactions pulled just before the pop. expo-router dispatches `back()` one commit after the state update
+of the same press, so a press that changes a wrapper's `pointerEvents` or style (Fabric flattens or unflattens it, which
+moves its child) or reorders keyed children, then goes back, left the moved view held by its old parent. Upstream keeps
+it in Stack v4, so our react-native-screens patch handles it:
+
+- **Moves are known before they mount.** The screen removal listener, which already reads every pulled transaction,
+  tells Java of each view a transaction removes and inserts again without deleting it (`PendingMoves`). The popped
+  screen leaves such a view out of its transition while its move isn't mounted: a move to another parent until the
+  view is that parent's child, a move within one parent for a second. Only that view can leave the exit animation
+  early, and only in that race. No screen has to keep its views from moving around a back.
+- **Finish each transition on the parent that started it.** Fabric can remove a child while its screen slides out.
+  Walking the children still present when the animation ends misses the removed views. Android then keeps them in
+  the old parent's transition list. The screen records each parent and child it actually transitions, including
+  toolbar children, and releases them in reverse order. This releases descendants before their parents and leaves
+  the moves excluded by `PendingMoves` alone.
+- **The tabs wait for the FragmentManager.** Coming back to the foreground, a tab's fragment sends an event from
+  `onStart`, Reanimated mounts at once and the tabs' selection would commit while the FragmentManager is still
+  running that start ("FragmentManager is already executing transactions", react-native-screens#4199). The tabs'
+  update then runs on the next turn of the main thread.
+- **Proof on the emulator.** `app/preview/pop` (measuring builds) pushes a screen and leaves it in the same turn as an
+  update that moves one of its views, 24 times; android.yml's `screens` with `tours: preview/pop` runs it, and the walk
+  says "pop-end" only if the app is still up.
+- **Readable reports.** The production build sends R8's map with the bundle: without it the Play Store showed renamed
+  classes and filed one crash under two issues.
+
+## Addendum (2026-12-09): the conversation dissolves under its bars
+
+A conversation on the iPhone read as cut, not as passing under its header and field: the page's color stood solid
+through the header's height and faded in 28 points, the field was three shapes with send as the darkest spot on the
+screen, and a message carried boxes of its own.
+
+- **The soft edge.** `ui/EdgeBlur` lays a blur that grows toward the screen's edge under a wash of the page's color.
+  iOS draws no variable blur a view can ask for, and a blur under a gradient mask loses its effect, so the band is
+  cut into twelve thin strips of the system's blur (`EDGE_STRIPS`), each a step stronger toward the edge, the last too
+  faint to show where it stops. Layers stacked from the edge (the first build) left a line where each one ended. At
+  the top it runs 44 points past the header, the wash strong only behind the status bar (`edgeWash`), so the header's
+  glass shows what passes behind it; the list draws it under its floating day, which stays sharp. At the foot it
+  runs from 32 points above the field's ground to where that ground is solid. Over a background the blur alone, under
+  the background's own band. The system's soft edge (react-native-screens' `scrollEdgeEffects`) wasn't used: it applies to the scroll
+  view the screen finds, and under the toolbar it found none (addendum of 2026-12-01). Android keeps Material's
+  opaque bar and plain fade; with Reduce Transparency only the wash. One switch turns the blur off (`EDGE_BLUR`).
+- **One capsule.** On iOS the "+" is inside the field at its start, a quiet button as the mic is at its end, with no
+  circle of its own; Android keeps Material's tonal circle beside the field. In a conversation with an agent, send
+  (and stop) takes the agent's color in its deep tone (`actionTone`, white passing AA on it, as on the approval
+  buttons); elsewhere it stays in ink.
+- **No boxes in a message.** A collapsed block (ADR 0147) has no outline: its summary is a quiet, regular line of its
+  words with the chevron right after them. A link to a message or a file the reader can't open is a quiet, regular
+  line after a lock, with no plate (`UnreachableRef`; the web's `.message-ref--none`), so it never reads as a pill to
+  tap; a link that opens keeps its pill. Web and phone alike.
+
+## Addendum (2026-12-13) on iPhone thread headers
+
+A thread puts both its title and its context in the navigation bar. Starting the fade at the status bar let scrolling
+messages show through both lines. Keep the page color or wallpaper solid to the measured bottom of the thread bar,
+then fade across the eight points before the first row. This works with Reduce Transparency enabled. Conversations
+with portraits keep their longer blur through the name below the bar.

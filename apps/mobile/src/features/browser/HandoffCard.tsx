@@ -16,7 +16,7 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import { Button, LineIcon, PressScale, Text, useToast } from "@/ui";
 import { AskButtons, AskCard, AskFoot, useAskStore } from "../chat/asks";
-import { useMessageCardFrame } from "../chat/look";
+import { useCardWell, useMessageCardFrame } from "../chat/look";
 import { openComputer } from "../computer/AgentComputerRow";
 import { IconTile } from "../connectors/ConnectorIcon";
 import { useColors, useDirectory, useMeId, useOrgId, useWhen } from "../shared/hooks";
@@ -59,6 +59,8 @@ export function HandoffCard({ handoff: fromMessage }: { handoff: BrowserHandoff 
   const opensScreen = drivesOnDesktop(h, screenQ.data);
   // Someone else helps: their page shows here only once this person asks to watch (Watch), as on the web.
   const [watching, setWatching] = useState(false);
+  // Where it asks for help, in words, as the web's card says it ("In Ada's browser").
+  const where = (name: string) => t(desktop ? "desktop.card.where" : "browser.card.where", agentGrammar(name));
 
   // Over: the same request card, what was asked still its words, and how it ended and who did it where its buttons were.
   if (state === "done" || state === "failed" || state === "expired" || state === "cancelled" || state === "withdrawn") {
@@ -72,20 +74,29 @@ export function HandoffCard({ handoff: fromMessage }: { handoff: BrowserHandoff 
         kind={desktop ? "desktop" : "browser"}
         agentId={h.agentId}
         waitsFor={null}
+        // "Needed you in the browser" for whom it was asked or who helped.
+        mine={meId !== null && (h.requestedForUserId === meId || h.controllerUserId === meId)}
+        // What it asked stays, the step in the agent's words (it has no other), and where.
         lead={h.instructions}
-        well={{ tile: <IconTile name={desktop ? "laptop" : "globe"} size={20} bare />, title: name, detail: null }}
+        well={{
+          tile: <IconTile name={desktop ? "laptop" : "globe"} size={20} bare />,
+          title: where(name),
+          detail: null,
+        }}
         answer={{
           done: state === "done" || state === "withdrawn",
           words:
             state === "done"
               ? h.controllerUserId === meId
                 ? t(desktop ? "desktop.card.doneByYou" : "browser.card.doneByYou", { ...g, time, agent: name })
-                : t(desktop ? "desktop.card.doneBy" : "browser.card.doneBy", {
-                    ...g,
-                    time,
-                    agent: name,
-                    name: helper ?? "",
-                  })
+                : helper
+                  ? t(desktop ? "desktop.card.doneBy" : "browser.card.doneBy", {
+                      ...g,
+                      time,
+                      agent: name,
+                      name: helper,
+                    })
+                  : t(desktop ? "desktop.card.doneAt" : "browser.card.doneAt", { ...g, time, agent: name })
               : state === "failed"
                 ? t("browser.card.failed")
                 : state === "cancelled"
@@ -137,8 +148,13 @@ export function HandoffCard({ handoff: fromMessage }: { handoff: BrowserHandoff 
             ? t("browser.card.helpingYou")
             : t("browser.card.helping", { name: helper ?? t("channel.unknownPerson") })
         }
+        mine={mine}
         lead={h.instructions}
-        well={{ tile: <IconTile name={desktop ? "laptop" : "globe"} size={20} bare />, title: name, detail: null }}
+        well={{
+          tile: <IconTile name={desktop ? "laptop" : "globe"} size={20} bare />,
+          title: where(name),
+          detail: null,
+        }}
         foot={
           mine || watching ? null : (
             <AskFoot>
@@ -236,7 +252,7 @@ function HandoffAsk({
       lead={h.instructions}
       well={{
         tile: <IconTile name={desktop ? "laptop" : "globe"} size={20} bare />,
-        title: name,
+        title: t(desktop ? "desktop.card.where" : "browser.card.where", agentGrammar(name)),
         detail: null,
         more: desktop
           ? null
@@ -249,10 +265,9 @@ function HandoffAsk({
         <AskFoot>
           {mine ? (
             <AskButtons
-              primary={
-                <Button variant="primary" size="card" wide label={t("mobile.browser.card.open")} onPress={take} />
-              }
-              secondary={<Button variant="secondary" size="card" wide label={t("approval.notNow")} onPress={notNow} />}
+              request
+              primary={<Button variant="primary" size="ask" label={t("mobile.browser.card.open")} onPress={take} />}
+              secondary={<Button variant="ghost" size="ask" muted label={t("approval.notNow")} onPress={notNow} />}
             />
           ) : null}
         </AskFoot>
@@ -266,8 +281,10 @@ function ScreenPeek({ agentId, name, color }: { agentId: string; name: string; c
   const c = useColors();
   // A small look before taking it: a frame a second is enough (ADR 0040 §7.1).
   const live = useLiveConnection(agentId, true, BROWSER_FPS.preview);
+  // Until its first frame, a well of the card it sits on.
+  const well = useCardWell();
   return (
-    <View style={[styles.peek, { backgroundColor: c.sunken }]}>
+    <View style={[styles.peek, { backgroundColor: well }]}>
       {live.frame ? (
         <FrameView
           frame={live.frame}

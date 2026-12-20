@@ -18,7 +18,11 @@ import {
   Input,
   Locked,
   RoleMark,
+  ScrollArea,
   Select,
+  SettingRow,
+  SettingRows,
+  Switch,
   Token,
   TokenList,
 } from "@agenteschat/ui";
@@ -27,6 +31,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useApi } from "@/api/context";
+import { useCalls } from "@/calls/CallProvider";
 import { usePersonalView } from "@/hooks/usePersonalView";
 import { GroupFace } from "./GroupFace";
 import { memberOf, PeoplePicker, type PickKey } from "./MemberPicker";
@@ -92,11 +97,15 @@ export function ChannelAccessChoice({
         id={`${idPrefix}-vis`}
         hint={{
           name: t("common.about", { label: t("newChannel.visibility") }),
-          text: t(desc(value.mode)),
+          // The roles' rule is said here once: who holds one joins, who loses it leaves.
+          text:
+            value.mode === "roles"
+              ? t("common.joinSentences", { a: t(desc("roles")), b: t("newChannel.rolesLeave") })
+              : t(desc(value.mode)),
         }}
         labelAside={
           value.mode === "roles" && (
-            <button type="button" className="ac-link ac-link--muted small" onClick={() => setChoosing(true)}>
+            <button type="button" className="ac-link ac-link--muted" onClick={() => setChoosing(true)}>
               {pickedRoles.length > 0 ? t("newChannel.rolesChange") : t("newChannel.rolesChoose")}
             </button>
           )
@@ -130,10 +139,8 @@ export function ChannelAccessChoice({
           ))}
         </TokenList>
       )}
-      {value.mode === "roles" && (
-        <span className={`small ${showError && !accessValid(value) ? "ac-field__error" : "muted"}`}>
-          {showError && !accessValid(value) ? t("newChannel.rolesNeeded") : t("newChannel.rolesLeave")}
-        </span>
+      {value.mode === "roles" && showError && !accessValid(value) && (
+        <span className="small ac-field__error">{t("newChannel.rolesNeeded")}</span>
       )}
       {choosing && (
         <ChannelRolesDialog
@@ -172,13 +179,11 @@ function ChannelRolesDialog({
       open
       onOpenChange={(open) => !open && onClose()}
       title={t("newChannel.rolesPick")}
-      description={t("newChannel.rolesDesc")}
       closeLabel={t("common.close")}
       size="sm"
     >
       <DialogBody>
-        {/* biome-ignore lint/a11y/useSemanticElements: a scroll region, not a fieldset */}
-        <div className="people-picker__results" role="region" aria-label={t("newChannel.rolesPick")}>
+        <ScrollArea className="people-picker__results" role="region" aria-label={t("newChannel.rolesPick")}>
           {roles.length === 0 && loaded ? (
             <p className="small muted">{t("newChannel.rolesNone")}</p>
           ) : (
@@ -196,8 +201,7 @@ function ChannelRolesDialog({
               }
             />
           )}
-        </div>
-        <span className="small muted">{t("newChannel.rolesLeave")}</span>
+        </ScrollArea>
       </DialogBody>
       <DialogFooter>
         <Button onClick={onClose}>{t("common.cancel")}</Button>
@@ -283,6 +287,8 @@ export function NewChannelDialog({
   const [groupId, setGroupId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<PickKey>>(new Set());
   const [touched, setTouched] = useState(false);
+  const [voice, setVoice] = useState(false);
+  const callsOn = Boolean(useCalls()?.available);
   const create = useMutation({
     mutationFn: async () => {
       return api.chat.createChannel(org.id, {
@@ -291,6 +297,7 @@ export function NewChannelDialog({
         ...accessInput(access),
         ...(groupId ? { groupId } : {}),
         ...(selected.size > 0 ? { members: [...selected].map(memberOf) } : {}),
+        ...(voice && callsOn ? { voice: true } : {}),
       });
     },
     onSuccess: async (channel) => {
@@ -325,7 +332,11 @@ export function NewChannelDialog({
     <Field
       label={t("newChannel.name")}
       id="ch-name"
-      example={personal ? undefined : t("newChannel.nameHelp", { name: name || "canal" })}
+      hint={
+        personal
+          ? undefined
+          : { name: t("common.about", { label: t("newChannel.name") }), text: t("newChannel.nameInvalid") }
+      }
       error={
         touched || (name && error === "taken")
           ? error === "invalid"
@@ -378,6 +389,13 @@ export function NewChannelDialog({
                 placeholder={t("newChannel.topicPlaceholder")}
               />
             </Field>
+            {callsOn && !personal && (
+              <SettingRows dialog>
+                <SettingRow title={t("newChannel.voice")} status={t("newChannel.voiceDesc")}>
+                  <Switch checked={voice} onCheckedChange={setVoice} />
+                </SettingRow>
+              </SettingRows>
+            )}
             {sectors.length > 0 && (
               <Field
                 label={t("agentGroups.group")}
@@ -406,7 +424,11 @@ export function NewChannelDialog({
         <DialogFooter bar note={t("newChannel.selected", { count: selected.size })}>
           <Button onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
           <Button type="submit" variant="primary" disabled={create.isPending} loading={create.isPending}>
-            {personal ? t("newChannel.createPersonal") : t("newChannel.create", { name: name || "canal" })}
+            {personal
+              ? t("newChannel.createPersonal")
+              : name
+                ? t("newChannel.create", { name })
+                : t("newChannel.title")}
           </Button>
         </DialogFooter>
       </form>

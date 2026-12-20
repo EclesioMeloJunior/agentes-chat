@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import type { LayoutChangeEvent } from "react-native";
 
 /** A bubble's padding over and under what it holds (`lookRows.bubble`). */
-export const BUBBLE_PAD_V = 12;
+export const BUBBLE_PAD_V = 8;
 
 /** The room a cap leaves over the content: within it the content fits as it is; reaching it, the content grew. */
 export const BUBBLE_CAP_SLACK = 2;
@@ -40,6 +40,9 @@ export function useBubbleCap() {
   const pending = useRef(false);
   const check = useCallback(() => {
     if (pending.current) return;
+    if (!(box.current > 0) || !(content.current > 0)) return;
+    // Fast path: 99%+ of messages fit inside their bubble — skip scheduling an rAF on every row mount/layout.
+    if (bubbleCapAfter(capNow.current, box.current, content.current, BUBBLE_PAD_V) === capNow.current) return;
     pending.current = true;
     requestAnimationFrame(() => {
       pending.current = false;

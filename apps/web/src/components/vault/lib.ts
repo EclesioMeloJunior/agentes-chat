@@ -96,5 +96,5 @@ export function sortItems(items: VaultItem[], locale: string): VaultItem[] {
 /** The largest CSV file an import takes (the server's 2 MB). */
 export const CSV_MAX_BYTES = 2 * 1024 * 1024;
 
-/** The match a login starts with: one address. */
-export const DEFAULT_MATCH: VaultMatch = "exact";
+/** The match a login starts with: the whole site. */
+export const DEFAULT_MATCH: VaultMatch = "site";

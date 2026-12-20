@@ -8,13 +8,15 @@
  * another page's scroller that happens to sit at the same place in the DOM.
  * `selectors` goes to the router's `scrollToTopSelectors`, `track` to its `onBeforeLoad` event.
  */
+import { queryVisible } from "@/lib/activity-dom";
+
 export function pageScrollReset() {
   let pathChanged = true;
   return {
     selectors: [
-      () => (pathChanged ? document.querySelector("main.shell__main") : null),
-      () => (pathChanged ? document.querySelector("div.onb") : null),
-      () => (pathChanged ? document.querySelector("main.shell__main .page-split > :last-child") : null),
+      () => (pathChanged ? queryVisible("main.shell__main") : null),
+      () => (pathChanged ? queryVisible("div.onb") : null),
+      () => (pathChanged ? queryVisible("main.shell__main .page-split > :last-child") : null),
     ],
     track: (e: { pathChanged: boolean }) => {
       pathChanged = e.pathChanged;

@@ -46,6 +46,7 @@ import { useTranslation } from "react-i18next";
 import { type LayoutChangeEvent, type StyleProp, StyleSheet, View, type ViewStyle } from "react-native";
 import { type SharedValue, useDerivedValue } from "react-native-reanimated";
 import { useTheme } from "@/ui";
+import { DOCK_FADE } from "./dock-height";
 import { AUTO_BANDS, photoCover, skyPixels, wallpaperKey } from "./wallpaper-logic";
 import { useWallpaperPhoto } from "./wallpaper-photo";
 
@@ -335,13 +336,6 @@ export const ChatWallpaper = memo(ChatWallpaperView, sameProps);
 /** From solid to clear under the bar, as the conversation's own fade (alpha only: the colors are the background's). */
 const BAND_ALPHA = ["rgba(0,0,0,1)", "rgba(0,0,0,1)", "rgba(0,0,0,0)"];
 
-/**
- * How tall the conversation's fade is above the composer's box (points): above it the conversation shows, below it the
- * box is solid. The box's first line (who is working, the reply bar) sits right under it, never over the words of a
- * message passing behind (a fade down the box's top third ran right through that line).
- */
-export const DOCK_FADE = 16;
-
 function WallpaperBandView({
   wallpaper,
   width,
@@ -380,8 +374,9 @@ function WallpaperBandView({
             </Rect>
           }
         >
-          {/* A photo still on its way: the page's own fade until it is here. */}
-          {picture ? <Picture picture={picture} /> : <Fill color={colors.bg} />}
+          {/* The page stays behind a loading photo and any transparent parts of the wallpaper. */}
+          <Fill color={colors.bg} />
+          {picture ? <Picture picture={picture} /> : null}
         </Mask>
       </Canvas>
     </View>
@@ -396,10 +391,12 @@ function WallpaperBandView({
 export const WallpaperBand = memo(WallpaperBandView);
 
 /**
- * From clear to solid in the first points of the composer's box's ground (`DOCK_FADE` from the box's top, or down the
- * field's last line on iOS 26's glass: `DockBox`), as the conversation's own fade under it; solid past them.
+ * From clear to solid in the first points of the composer's box's ground (`DOCK_FADE` from the box's top, `DockBox`),
+ * as the conversation's own fade under it; solid past them.
  */
 const UNDER_ALPHA = ["rgba(0,0,0,0)", "rgba(0,0,0,1)"];
+const UNDER_FROM = vec(0, 0);
+const UNDER_TO = vec(0, DOCK_FADE);
 
 function WallpaperUnderView({
   wallpaper,
@@ -409,8 +406,6 @@ function WallpaperUnderView({
   box,
   keyboard,
   lift,
-  from,
-  fade,
 }: {
   wallpaper: Wallpaper;
   /** The screen's size: what shows under the box is the same picture, cut where the box is. */
@@ -423,10 +418,6 @@ function WallpaperUnderView({
   keyboard: { height: SharedValue<number>; progress: SharedValue<number> };
   /** How much of the box's bottom padding hides behind the open keyboard (the sticky view's offset). */
   lift: number;
-  /** Where the ground starts, in points from the box's top (`DockBox`); the box's top when not given. */
-  from?: SharedValue<number>;
-  /** How long it fades in from there (`DockBox`); `DOCK_FADE` when not given. */
-  fade?: SharedValue<number>;
 }) {
   const { scheme, colors } = useTheme();
   const picture = useWallpaperPicture(wallpaper, width, height, scheme === "dark", strength, false, AUTO_BANDS);
@@ -437,8 +428,6 @@ function WallpaperUnderView({
     () => [{ translateY: -(height - box.get() + keyboard.height.get() + keyboard.progress.get() * lift) }],
     [height, lift],
   );
-  const fadeFrom = useDerivedValue(() => vec(0, from ? from.get() : 0), [from]);
-  const fadeTo = useDerivedValue(() => vec(0, (from ? from.get() : 0) + (fade ? fade.get() : DOCK_FADE)), [from, fade]);
   return (
     <View
       pointerEvents="none"
@@ -453,7 +442,7 @@ function WallpaperUnderView({
             mode="alpha"
             mask={
               <Rect x={0} y={0} width={width} height={tall}>
-                <LinearGradient start={fadeFrom} end={fadeTo} colors={UNDER_ALPHA} />
+                <LinearGradient start={UNDER_FROM} end={UNDER_TO} colors={UNDER_ALPHA} />
               </Rect>
             }
           >

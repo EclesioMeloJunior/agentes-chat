@@ -5,6 +5,7 @@ import { publishApproval } from "./approvals";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
 import { recordAudit } from "./audit";
 import { personOfMessage } from "./authority";
+import { codeSessionQueueToKick } from "./code-session-write";
 import { lineMachineOf, publishQueueChanged } from "./computer-queue";
 import { INBOX_JOB } from "./dispatch";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors";
@@ -15,8 +16,9 @@ import { cancelOrgTasks, type TaskCall } from "./machine-tasks";
 import { insertMessage, type Message, messageView } from "./messages";
 import { resolveQuestionNotifications } from "./notification-producers";
 import { can, type Membership, requireActiveMembership } from "./organizations";
-import { jobsOfRun } from "./outbox";
+import { enqueue, jobsOfRun } from "./outbox";
 import { type AgentQuestionRow, publishQuestion, syncQuestionMessage } from "./questions";
+import { lineLocale } from "./requester";
 import { isRightHandId } from "./right-hand";
 import { seatScopes } from "./right-hand-seats";
 import { closeRoutineRun } from "./routine-ledger";
@@ -382,7 +384,7 @@ export async function stopRun(
           ...(sent
             ? { body: held, createdAt: new Date(sent.createdAt.getTime() - 1) }
             : {
-                body: `${held}\n\n${stopNote(person?.name, stopper?.name)}`,
+                body: `${held}\n\n${stopNote(await lineLocale(tx, orgId, null, moved.id), person?.name, stopper?.name)}`,
                 meta: {
                   canceled: {
                     byUserId: actor.id,
@@ -439,6 +441,10 @@ export async function stopRun(
       for (const r of closedSecrets) await syncSecretMessage(tx, r);
       // Jobs of this run that haven't started never will.
       await tx.delete(outbox).where(and(jobsOfRun(run.id), eq(outbox.status, "pending")));
+      // Its code session closed (ADR 0215 §17): nothing runs there any more, so what it was sent and didn't read goes
+      // with it. Left in its inbox, its worker's stop or the ended-inbox sweep would hand it on to a run there.
+      if (error === "code_session_closed")
+        await tx.update(agentRuns).set({ pendingMessageIds: [], afterMessageIds: [] }).where(eq(agentRuns.id, run.id));
       await recordAudit(tx, {
         orgId,
         // The right hand's stop is its own, on behalf of the person whose word it acted on.
@@ -570,9 +576,26 @@ export async function stopRun(
       const { onConsultedRunStopped } = await import("./consultations");
       await onConsultedRunStopped(deps, run, error).catch(() => null);
     }
+    // The code session's write it held is free now (ADR 0215 §15): a write task queued behind it starts. A running
+    // run's worker frees it when the run ends (`afterMissionRunEnded`).
+    const kick = await codeSessionQueueToKick(db, run).catch(() => null);
+    if (kick) {
+      await enqueue(db, {
+        orgId: run.orgId,
+        kind: "machine.queue_retry",
+        payload: { machineId: kick },
+        dedupeKey: `machine.queue_retry:${kick}:run:${run.id}`,
+      }).catch(() => null);
+    }
     // Nobody executes it: what was sent to it and not read gets a run of its own now, unless its workspace
-    // or its agent's end stopped it (that run would only fail too), or a person said not to run its catch-up.
-    if (!standingErrorDetail(error) && dropped !== "all" && error !== "agent_archived") {
+    // or its agent's end stopped it (that run would only fail too), a person said not to run its catch-up, or its
+    // code session closed (ADR 0215 §17: nothing runs in a closed session).
+    if (
+      !standingErrorDetail(error) &&
+      dropped !== "all" &&
+      error !== "agent_archived" &&
+      error !== "code_session_closed"
+    ) {
       const exclude = [...(options.stopMessageId ? [options.stopMessageId] : []), ...dropped];
       await releaseInbox(db, deps.pubsub, run, { reason: "canceled", ...(exclude.length ? { exclude } : {}) }).catch(
         () => null,

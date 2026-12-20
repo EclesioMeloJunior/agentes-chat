@@ -8,6 +8,7 @@ import {
   ownersBack,
   ownersBefore,
   sectorsBefore,
+  sectorToStart,
   splitByRight,
 } from "@agenteschat/client/lib/agents-bulk";
 import { managesAgent } from "@agenteschat/client/lib/audience";
@@ -239,7 +240,14 @@ function SectorDialog({
   const run = useRun(onClose);
   const toast = useUndoToast();
   const { can, cannot } = splitByRight(picked, managesAgent);
-  const [group, setGroup] = useState(groups[0]?.id ?? NO_GROUP);
+  // Starts where the picked agents already are: Apply waits for a change.
+  const [group, setGroup] = useState(() =>
+    sectorToStart(
+      groups,
+      can.map((a) => a.id),
+      NO_GROUP,
+    ),
+  );
   const groupId = group === NO_GROUP ? null : group;
   // Already there: moving it again would only send it to the end of its sector.
   const ids = can.map((a) => a.id).filter((id) => (groupOf(groups, id)?.id ?? null) !== groupId);

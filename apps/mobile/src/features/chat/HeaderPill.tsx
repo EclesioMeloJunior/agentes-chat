@@ -18,12 +18,15 @@ import { Glass, haptics, motion, PressScale, Text, useReducedMotion, useTheme } 
 import { usePane } from "@/ui/pane";
 import { rippleOf } from "@/ui/ripple";
 import { useFontScale } from "@/ui/text-scale";
-import { centredRoom, materialPanePill, panePillRoom, pillRoom } from "./pill-room";
+import { WordCutText } from "@/ui/WordCutText";
+import { type StatusWords, wordsOf } from "../status/logic";
+import { StatusWordsText } from "../status/StatusWords";
+import { centredRoom, materialBarTitleRoom, materialPanePill, panePillRoom, pillRoom } from "./pill-room";
 
 /** iOS 26's bar, whose buttons are the system's glass ones; before it our own 44-point buttons side by side. */
 const LIQUID = Platform.OS === "ios" && !needsHeaderBlur(Platform.OS, Platform.Version);
 /** The face's box: the pill's lead, and on Android Material 3's app bar avatar (AppBarTokens.AvatarSize). */
-const LEAD = 32;
+export const LEAD = 32;
 const HEIGHT = 44;
 const BORDER = StyleSheet.hairlineWidth;
 /**
@@ -34,6 +37,10 @@ const PAD_LEFT = (HEIGHT - LEAD) / 2 - BORDER;
 const PAD_RIGHT = 16;
 const GAP = 9;
 const TRAILING_GAP = 2;
+/** Android's title: from the face to the words, a list item's 16. */
+const BAR_GAP = 16;
+/** Android's title: the room a mark before the name takes ("#" in Title Large and the space after it). */
+const MARK_ROOM = 18;
 const MIN_WIDTH = 120;
 /**
  * The lead's corner: a circle, as the notice island's closed pill has at its end, so the face's tile and its aura
@@ -87,8 +94,15 @@ const rollOut: EntryExitAnimationFunction = () => {
 
 export interface HeaderPillProps {
   lead?: ReactNode;
+  /** Android: the lead's side when it is not the 32-point face (a DM's face, as tall as the name and its line). */
+  leadSize?: number;
+  /** Android: from the lead to the words, when not a list item's 16 (a bigger face sits closer). */
+  leadGap?: number;
+  /** Android: drawn before the name, in its line (a channel's "#"). */
+  mark?: ReactNode;
   title: string;
-  subtitle?: string | undefined;
+  /** Its quiet line: an agent's status in it leads with our icon (`IconWords`). */
+  subtitle?: StatusWords | undefined;
   working?: boolean;
   /** Only the lead, in a circle (reading far up the conversation); the words fade and come back with the width. */
   collapsed?: boolean;
@@ -224,7 +238,7 @@ function GlassPill({
         </Text>
         {subtitle ? (
           <Text variant="caption" numberOfLines={1} maxFontSizeMultiplier={PILL_MAX} onLayout={measured(setLineWidth)}>
-            {subtitle}
+            <StatusWordsText words={subtitle} variant="caption" color={colors.muted} cap={PILL_MAX} />
           </Text>
         ) : null}
       </View>
@@ -256,12 +270,12 @@ function GlassPill({
             importantForAccessibility="no-hide-descendants"
             pointerEvents="none"
           >
-            <Text variant="callout" numberOfLines={1} maxFontSizeMultiplier={PILL_MAX} style={styles.title}>
+            <WordCutText room={room - chrome} variant="callout" maxFontSizeMultiplier={PILL_MAX} style={styles.title}>
               {title}
-            </Text>
+            </WordCutText>
             {subtitle ? (
               <StatusLine
-                text={subtitle}
+                words={subtitle}
                 natural={lineWidth}
                 // Closed, the line is faded out: no sliding to read it.
                 box={(closed ? room : (target ?? room)) - chrome}
@@ -284,16 +298,21 @@ function GlassPill({
 
 /**
  * The title on Android: Material 3's small app bar title, with no container (AppBarSmallTokens, AppBarTokens). From the
- * bar's start past the back arrow: the face (`LEAD`, the avatar's 32), 16 of room (a list item's, from its avatar to
- * its words), then the name in Title Large (22/28, regular) over its line in Label Medium (12/16, medium, +0.5,
- * muted), each on one line and cut at its end. It takes the room the native bar gives a title, from the back arrow to
- * the buttons, so it needs no `pillRoom`; in a pane it stands in the pane's middle (`materialPanePill`). One ripple
+ * bar's start past the back arrow: the face (`LEAD`, the avatar's 32, or `leadSize`: a DM's face, as tall as the name
+ * and its line, 12 off them), 16 of room (a list item's, from its avatar to its words), then the name in Title Large
+ * (22/28, regular; a channel's "#" before it, `mark`) over its line in Label Medium (12/16, medium, +0.5,
+ * muted), each on one line, the name cut after its last whole word (`WordCutText`), before the bar's buttons
+ * (`materialBarTitleRoom`: the native bar laid a long title, a thread's first words, out under "⋮"); in a pane it
+ * stands in the pane's middle (`materialPanePill`). One ripple
  * over the whole block answers a tap, and a hold (the conversation switcher) with the system's long-press tick; a tap
  * gives none. What only the glass pill does stays on iOS: closing to the face while reading up, a step that rolls in,
  * and a channel's faces after its name (its line here says who is in).
  */
 function BarTitle({
   lead,
+  leadSize = LEAD,
+  leadGap = BAR_GAP,
+  mark,
   title,
   subtitle,
   onPress,
@@ -307,9 +326,16 @@ function BarTitle({
   // In a pane (ADR 0212) there is no back button beside it: the pane's bar holds it centred on the pane, by Material's
   // numbers (its keyline, its 48-point icon buttons), and clear of the buttons when the pane is short of room.
   const pane = usePane();
+  const { width: screen } = useWindowDimensions();
+  const inset = useSafeAreaInsets();
   const box = pane ? materialPanePill(pane.width, extraActions, leadRoom) : null;
+  const room = pane ? null : materialBarTitleRoom(screen - inset.left - inset.right, extraActions, leadRoom);
+  const words = (box ? box.room : (room ?? 0)) - (lead ? leadSize + leadGap : 0) - (mark ? MARK_ROOM : 0);
   return (
-    <View style={box ? [styles.centred, { width: box.room, marginLeft: box.shift }] : null} pointerEvents="box-none">
+    <View
+      style={box ? [styles.centred, { width: box.room, marginLeft: box.shift }] : { maxWidth: room ?? undefined }}
+      pointerEvents="box-none"
+    >
       <Pressable
         onPress={onPress}
         disabled={!onPress && !onHold}
@@ -326,13 +352,16 @@ function BarTitle({
         accessibilityRole={onPress ? "button" : "header"}
         accessibilityLabel={label}
         accessibilityHint={holdHint}
-        style={styles.bar}
+        style={[styles.bar, leadGap !== BAR_GAP && { gap: leadGap }]}
       >
-        {lead ? <View style={styles.lead}>{lead}</View> : null}
+        {lead ? <View style={[styles.lead, { width: leadSize }]}>{lead}</View> : null}
         <View style={styles.barWords} importantForAccessibility="no-hide-descendants">
-          <Text variant="title2" numberOfLines={1} maxFontSizeMultiplier={PILL_MAX} style={styles.barName}>
-            {title}
-          </Text>
+          <View style={styles.barNameRow}>
+            {mark}
+            <WordCutText room={words} variant="title2" maxFontSizeMultiplier={PILL_MAX} style={styles.barName}>
+              {title}
+            </WordCutText>
+          </View>
           {subtitle ? (
             <Text
               variant="caption"
@@ -341,7 +370,7 @@ function BarTitle({
               maxFontSizeMultiplier={PILL_MAX}
               style={styles.barLine}
             >
-              {subtitle}
+              <StatusWordsText words={subtitle} variant="caption" color={colors.muted} cap={PILL_MAX} />
             </Text>
           ) : null}
         </View>
@@ -352,13 +381,13 @@ function BarTitle({
 
 /** The quiet line: each new one rolls in over the last. `still`: it never slides to show its end. */
 function StatusLine({
-  text,
+  words,
   natural,
   box,
   reduced,
   still,
 }: {
-  text: string;
+  words: StatusWords;
   natural: number;
   box: number;
   reduced: boolean;
@@ -369,8 +398,12 @@ function StatusLine({
   return (
     <View style={[styles.lineBox, { height }]}>
       <LayoutAnimationConfig skipEntering>
-        <Animated.View key={text} {...(reduced ? {} : { entering: rollIn, exiting: rollOut })} style={styles.line}>
-          <SlidingText text={text} natural={natural} box={box} still={reduced || still} />
+        <Animated.View
+          key={wordsOf(words)}
+          {...(reduced ? {} : { entering: rollIn, exiting: rollOut })}
+          style={styles.line}
+        >
+          <SlidingText words={words} natural={natural} box={box} still={reduced || still} />
         </Animated.View>
       </LayoutAnimationConfig>
     </View>
@@ -381,7 +414,18 @@ function StatusLine({
  * A line longer than the pill slides once to its end and back, so all of it gets read; it rests with "…". `still`
  * (reduced motion, an agent's passing step): it only rests.
  */
-function SlidingText({ text, natural, box, still }: { text: string; natural: number; box: number; still: boolean }) {
+function SlidingText({
+  words,
+  natural,
+  box,
+  still,
+}: {
+  words: StatusWords;
+  natural: number;
+  box: number;
+  still: boolean;
+}) {
+  const { colors } = useTheme();
   const x = useSharedValue(0);
   const [free, setFree] = useState(false);
   const over = natural - box;
@@ -414,7 +458,7 @@ function SlidingText({ text, natural, box, still }: { text: string; natural: num
   return (
     <Animated.View style={[free && { width: natural + 2 }, moved]}>
       <Text variant="caption" tone="muted" numberOfLines={1} maxFontSizeMultiplier={PILL_MAX}>
-        {text}
+        <StatusWordsText words={words} variant="caption" color={colors.muted} cap={PILL_MAX} />
       </Text>
     </Animated.View>
   );
@@ -446,10 +490,11 @@ const styles = StyleSheet.create({
   line: { position: "absolute", top: 0, left: 0, right: 0 },
   trailing: { flexDirection: "row", alignItems: "center", marginLeft: TRAILING_GAP },
   // Android's title: the face, 16, the words; at least a finger's 48 tall, its ripple over all of it.
-  bar: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 48 },
+  bar: { flexDirection: "row", alignItems: "center", gap: BAR_GAP, minHeight: 48 },
   // Their own width, cut at the bar's end (a growing basis of zero would squeeze them to nothing in a row as wide as
   // its content).
   barWords: { flexShrink: 1, minWidth: 0 },
+  barNameRow: { flexDirection: "row", alignItems: "center", minWidth: 0 },
   barName: { fontWeight: "400", letterSpacing: 0 },
   barLine: { fontWeight: "500", letterSpacing: 0.5 },
 });

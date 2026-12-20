@@ -12,7 +12,8 @@
   aspect-ratio: 1280 / 900;
   max-height: 560px;
   margin: 0 auto;
-  border-radius: 8px;
+  /* Concentric with the card (`--msg-card-r`) round the stage's 10px padding. */
+  border-radius: calc(var(--msg-card-r) - 10px);
   overflow: hidden;
   background: var(--screen-bg);
   box-shadow: var(--e2);
@@ -84,18 +85,18 @@
   margin-top: calc((var(--control-h-sm) - 22px) / 2);
 }
 /*
- * The window keeps one line's room for it (the phone's sheet and full screen don't, and let it wrap): its words stay
- * one line, cut short only in a window too small for them. It is as tall as that room, a tablet's 40 px too, its words
- * on its middle where no Keyboard button leads them (watching), as they are on the button's.
+ * The window and its full screen keep one line's room for it (the phone's sheet doesn't, and lets it wrap): its words
+ * stay one line, cut short only in a window too small for them. It is as tall as that room, a tablet's 40 px too, its
+ * words on its middle where no Keyboard button leads them (watching), as they are on the button's.
  */
 @media (min-width: 721px) {
-  .cmp-dialog:not(.is-screen-only) .dsk-line {
+  .cmp-dialog .dsk-line {
     min-height: var(--cmp-line);
   }
-  .cmp-dialog:not(.is-screen-only) .dsk-line > :first-child:not(.ac-btn) {
+  .cmp-dialog .dsk-line > :first-child:not(.ac-btn) {
     margin-top: calc((var(--cmp-line) - 22px) / 2);
   }
-  .cmp-dialog:not(.is-screen-only) .dsk-words {
+  .cmp-dialog .dsk-words {
     display: flex;
     flex-wrap: wrap;
     column-gap: 4px;
@@ -103,10 +104,10 @@
     height: 22px;
     overflow: hidden;
   }
-  .cmp-dialog:not(.is-screen-only) .dsk-words > * {
+  .cmp-dialog .dsk-words > * {
     min-width: 0;
   }
-  .cmp-dialog:not(.is-screen-only) .dsk-words .muted {
+  .cmp-dialog .dsk-words .muted {
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;

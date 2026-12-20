@@ -126,8 +126,8 @@ describe("rows that measure themselves come back at their size", () => {
     expect(reach).toContain("export const OPEN_DRAW_DISTANCE = 100;");
     // Then a screen's height, a step per idle moment once it is placed and the push has ended; a drag takes it there
     // at once, so a fling never outruns the rows.
-    expect(chat).toMatch(/if \(!placed \|\| !settled \|\| reachStep >= REACH_LAST\) return;\s*return whenIdle\(/);
-    expect(chat).toMatch(/dragging\.current = true;\s*setReachStep\(REACH_LAST\);/);
+    expect(chat).toMatch(/if \(!placed \|\| !settled \|\| reachStep >= lastStep\) return;\s*return whenIdle\(/);
+    expect(chat).toMatch(/dragging\.current = true;\s*setReachStep\(lastStep\);/);
   });
 
   test("the list's reach grows from the opening one to a screen's height, ending where it always did", () => {

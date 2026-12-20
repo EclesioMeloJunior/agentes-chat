@@ -6,7 +6,8 @@ import { canonicalResource } from "./oauth-mcp";
  * OAuth with Dynamic Client Registration (no app of ours to register). Each
  * was checked (2026-10-15, and 2026-10-28 from GitLab on): the server
  * answers 401 with OAuth, its authorization server publishes a
- * `registration_endpoint` and PKCE S256.
+ * `registration_endpoint` and PKCE S256, or, with no registration, takes our
+ * client ID metadata document (CIMD, ADR 0297: ElevenLabs).
  * They connect like any custom MCP server; after the OAuth, our suggested
  * classification (read tools free, writes approved, destructive ones need
  * approval) is applied at once, and admins can change it.
@@ -14,14 +15,25 @@ import { canonicalResource } from "./oauth-mcp";
  * A preset marked `soon` is one whose vendor doesn't accept the registration
  * yet (its redirect URI or client name, or registration itself is limited to
  * clients the vendor approved); it stays `soon` until the vendor does. Meta
- * Ads isn't: it takes an admin's own Meta app (ADR 0016, 2026-11-21).
+ * Ads isn't: it takes an admin's own Meta app (ADR 0016, 2026-11-21). One that
+ * refuses only our https return address and takes an app on the person's
+ * computer is also `returnsToComputer` (ADR 0299): Canva, Intercom, Square,
+ * Vercel, Mercado Pago, Semrush. Their registration takes this computer's
+ * address (checked 2026-12-12), but no sign-in has gone through to a tool call
+ * yet: each stays `soon` until one does, while its address typed in signs in
+ * through the computer. Asana (no registration, no CIMD), Dropbox and
+ * RevenueCat (registration closed; CIMD offered, ADR 0297), Gamma (refuses this
+ * computer's address too) and Figma (refuses every registration) stay `soon`
+ * whatever the computer does.
  * Calendly accepts only letters, digits, hyphens and spaces in the client
  * name: `ensureOAuthClient` registers it again without the dot.
  *
  * Left out as servers of their own: HubSpot (its authorization server has
  * no dynamic registration: it needs an app registered with HubSpot). Slack,
- * Zendesk, Box, Render, PagerDuty, Front, Pipedrive, Shopify and Microsoft 365
- * also need an app registered with them.
+ * Zendesk, Box, PagerDuty, Front, Shopify and Microsoft 365 also need an app
+ * registered with them. Pipedrive registers clients (DCR) but lets them sign
+ * in only from hosts on its own list, which ours isn't on. Render registers
+ * none, so its preset connects with an API key.
  *
  * A preset with a `composio` way (ADR 0107) also connects through Composio, on
  * Composio's own OAuth app only (`ComposioWay.auth`): a service with no server
@@ -46,6 +58,14 @@ export interface McpPreset {
    * Postgres user). Every other tool keeps our usual suggestion.
    */
   readTools?: readonly string[];
+  /**
+   * Tools that ask for approval whatever their name or the server's hints say: they spend credits or money, reach
+   * people, change the account at once, or run any call they are given. A name asks with `preset_ask`; a pattern with
+   * its own `reason`, the one the tools' screen shows. Suggested, not locked: admins may let one run.
+   */
+  askTools?: readonly (string | { match: RegExp; reason: "spends_money" | "verb_write" })[];
+  /** The scopes its sign-in asks for, instead of all the server lists: a narrower grant than the vendor offers. */
+  scopes?: readonly string[];
   /** The vendor hasn't approved agentes.chat yet: listed greyed out ("Em breve"), not connectable in one click. */
   soon?: true;
   /**
@@ -59,6 +79,22 @@ export interface McpPreset {
    * workspace connects its own data, which is what those tokens are for, so the key stays.
    */
   cloudOAuthOnly?: true;
+  /** Its server takes only a sign-in, here and self-hosted: a key would be kept and refused at every call. */
+  oauthOnly?: true;
+  /**
+   * Signs in with our client ID metadata document (CIMD, ADR 0297) even where its registration (DCR) answers: a vendor
+   * that lets in a dynamically registered client only to refuse it later, and lists clients by their document's URL.
+   * Set only once a real sign-in proved it. Servers added by its address get it too (`presetForServer`).
+   */
+  prefersCimd?: true;
+  /**
+   * Its vendor lets in only the apps it listed, and every app on a person's own computer, by the return address
+   * (RFC 8252 loopback): it signs in through the desktop app (ADR 0299), whose address `127.0.0.1` or, where the
+   * vendor takes only that spelling, `localhost`. Composio's own app goes first where this server has Composio: it
+   * needs no app on a computer. Servers added by its address get it too (`computerReturn`). A preset still `soon`
+   * stays out of the catalog's ways until a real sign-in through the computer proved it.
+   */
+  returnsToComputer?: true | "localhost";
   /** How its server takes an API key in `Authorization` (Semrush: `Apikey <key>`); default `Bearer`. */
   keyScheme?: string;
   /**
@@ -447,7 +483,10 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     description: "Intercom conversations and contacts.",
     icon: "intercom",
     serverUrl: "https://mcp.intercom.com/mcp",
+    // Its registration refuses our https callback ("not in the allowlist") and takes this computer's address in both
+    // spellings (checked 2026-12-12): it signs in through the desktop app.
     soon: true,
+    returnsToComputer: true,
     cloudOAuthOnly: true,
     composio: {
       toolkit: "intercom",
@@ -478,7 +517,10 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     description: "Intercom conversations and contacts, for Intercom workspaces hosted in the EU (app.eu.intercom.com).",
     icon: "intercom",
     serverUrl: "https://mcp.eu.intercom.com/mcp",
+    // Its registration refuses our https callback ("not in the allowlist") and takes this computer's address in both
+    // spellings (checked 2026-12-12): it signs in through the desktop app.
     soon: true,
+    returnsToComputer: true,
     cloudOAuthOnly: true,
   },
   {
@@ -522,7 +564,10 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     description: "Square payments, orders and catalog.",
     icon: "square",
     serverUrl: "https://mcp.squareup.com/mcp",
+    // Its registration refuses our https callback ("domain not in allowlist") and takes this computer's address in both
+    // spellings (checked 2026-12-12): it signs in through the desktop app.
     soon: true,
+    returnsToComputer: true,
     composio: {
       toolkit: "square",
       version: "20260721_00",
@@ -580,8 +625,10 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     icon: "canva",
     serverUrl: "https://mcp.canva.com/mcp",
     // Its server registers any client, then refuses the sign-in of one whose redirect URI Canva hasn't listed
-    // ("Invalid redirect URI." at `/authorize`, checked 2026-11-22).
+    // ("Invalid redirect URI." at `/authorize`, checked 2026-11-22): it signs in through the desktop app, whose
+    // address its registration takes in both spellings (checked 2026-12-12).
     soon: true,
+    returnsToComputer: true,
     // Left out: deleting assets and folders, and uploads from a file (an image comes in by its address).
     composio: {
       toolkit: "canva",
@@ -610,6 +657,29 @@ export const MCP_PRESETS: readonly McpPreset[] = [
         "CANVA_POST_DESIGNS_DESIGNID_COMMENTS_THREADID_REPLIES",
       ],
     },
+  },
+  {
+    id: "elevenlabs",
+    category: "marketing",
+    label: "ElevenLabs",
+    description: "ElevenLabs voices, speech and voice agents.",
+    icon: "elevenlabs",
+    // No registration: its authorization server takes our CIMD document (checked 2026-12-12). Its hosted server
+    // answers any API key with "OAuth bearer token required for the hosted MCP."
+    serverUrl: "https://api.elevenlabs.io/v1/mcp",
+    oauthOnly: true,
+    // Its docs describe the tools but don't name them: matched by word. Generating speech, sound, music, images or
+    // video spends the account's credits; an agent's update publishes at once, with no draft.
+    askTools: [
+      {
+        match: /^(?!(?:list|get|search|read|fetch)_).*(speech|tts|sound|music|image|video|dub|clone|compose|generate)/i,
+        reason: "spends_money",
+      },
+      {
+        match: /(^|_)(create|update|delete|duplicate|add|remove|edit|publish|deploy|merge|run)(_|$)/i,
+        reason: "verb_write",
+      },
+    ],
   },
   {
     // `gitlab` is the git host (ADR 0227): repositories and merge requests through our proxy.
@@ -659,7 +729,10 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     description: "Vercel projects, deployments and logs.",
     icon: "vercel",
     serverUrl: "https://mcp.vercel.com",
+    // Its registration refuses our https callback ("not approved for use by this authorization server") and takes this
+    // computer's address in both spellings (checked 2026-12-12): it signs in through the desktop app.
     soon: true,
+    returnsToComputer: true,
   },
   {
     id: "railway",
@@ -789,7 +862,10 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     description: "Figma designs, components and variables.",
     icon: "figma",
     serverUrl: "https://mcp.figma.com/mcp",
+    // Its remote server takes only the clients Figma lists: its registration refuses every return address, this
+    // computer's too (403, checked 2026-12-12). Marked so it says so in our words once the desktop app can't help.
     soon: true,
+    returnsToComputer: true,
     composio: {
       toolkit: "figma",
       version: "20261010_00",
@@ -884,7 +960,10 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     description: "Mercado Pago payments, documentation and integration checks.",
     icon: "mercadopago",
     serverUrl: "https://mcp.mercadopago.com/mcp",
+    // Its registration refuses our https callback ("redirect_uri not in allowed list") and takes this computer's
+    // address in both spellings (checked 2026-12-12): it signs in through the desktop app.
     soon: true,
+    returnsToComputer: true,
   },
   {
     id: "revenuecat",
@@ -1112,7 +1191,10 @@ export const MCP_PRESETS: readonly McpPreset[] = [
     description: "Semrush keyword, domain and backlink data.",
     icon: "semrush",
     serverUrl: "https://mcp.semrush.com/v2/mcp",
+    // Its registration refuses our https callback ("is not allowed") and takes this computer's address in both
+    // spellings (checked 2026-12-12): it signs in through the desktop app.
     soon: true,
+    returnsToComputer: true,
     keyScheme: "Apikey",
   },
   {
@@ -1406,6 +1488,353 @@ export const MCP_PRESETS: readonly McpPreset[] = [
       ],
     },
   },
+  // Checked 2026-12-12: each answers with protected-resource metadata and registers our https callback (DCR), or
+  // takes our CIMD document; Render alone registers none.
+  {
+    id: "descript",
+    category: "marketing",
+    label: "Descript",
+    description: "Descript video and podcast projects, edited through their transcripts.",
+    icon: "descript",
+    serverUrl: "https://api.descript.com/v2/mcp",
+    // Its editing agent and social clips spend the account's AI credits.
+    askTools: ["prompt_project_agent", "create_social_clips"],
+  },
+  {
+    id: "runway",
+    category: "marketing",
+    label: "Runway",
+    description: "Runway video, image and audio generation.",
+    icon: "runway",
+    serverUrl: "https://mcp.runwayml.com/mcp",
+    // Each spends the account's credits (names as its hosted server lists them).
+    askTools: [
+      "generate_video",
+      "generate_image",
+      "generate_multishot_video",
+      "generate_product_marketing_video",
+      "generate_sound_effect",
+      "generate_speech",
+      "generate_music",
+      "edit_video",
+      "expand_video",
+      "upscale_video",
+      "stitch_videos",
+      "create_ad",
+      "convert_video_to_hdr",
+      "enhance_frame_rate",
+      "enhance_video_draft",
+    ],
+  },
+  {
+    id: "huggingface",
+    category: "dev",
+    label: "Hugging Face",
+    description: "Hugging Face models, datasets, Spaces and papers.",
+    icon: "huggingface",
+    serverUrl: "https://huggingface.co/mcp?login",
+    // Reading only: its other scopes push to repositories and run paid Jobs.
+    scopes: ["openid", "profile", "read-mcp", "read-repos"],
+  },
+  {
+    id: "apollo",
+    category: "sales",
+    label: "Apollo.io",
+    description: "Apollo.io people and company search, enrichment, contacts and sequences.",
+    icon: "apollo",
+    serverUrl: "https://mcp.apollo.io/mcp",
+    // They email people, buy mailboxes, or spend enrichment credits or write in bulk (names as Composio's mirror of
+    // this server lists them).
+    askTools: [
+      "apollo_emailer_campaigns_approve",
+      "apollo_emailer_campaigns_add_contact_ids",
+      "apollo_email_account_purchase_create",
+      "apollo_accounts_bulk_create",
+      "apollo_contacts_bulk_create",
+      "apollo_tasks_bulk_create",
+      "apollo_people_bulk_match",
+      "apollo_organizations_bulk_enrich",
+      "apollo_agent_bulk_enrich",
+    ],
+  },
+  {
+    id: "mailchimp",
+    category: "marketing",
+    label: "Mailchimp",
+    description: "Mailchimp audiences, campaigns and reports.",
+    icon: "mailchimp",
+    serverUrl: "https://mcp.mailchimp.com/mcp",
+    // Scheduling and test sends email people (mailchimp.com/developer/mcp, core catalog); `mailchimp_call_tool` runs
+    // any tool of its full catalog.
+    askTools: [
+      "mailchimp_post_campaigns_id_actions_schedule",
+      "mailchimp_post_campaigns_id_actions_test",
+      "mailchimp_call_tool",
+    ],
+  },
+  {
+    id: "cloudflare",
+    category: "dev",
+    label: "Cloudflare",
+    description: "The whole Cloudflare account through its API: DNS, zones, Workers, R2 and more.",
+    icon: "cloudflare",
+    serverUrl: "https://mcp.cloudflare.com/mcp",
+    // Code mode: `execute` runs any API call it is given, deleting DNS records included.
+    askTools: ["execute"],
+  },
+  {
+    id: "cloudflare-browser",
+    category: "automation",
+    label: "Cloudflare (browser)",
+    description: "Web pages fetched, read as Markdown and captured in Cloudflare's browser.",
+    icon: "cloudflare",
+    serverUrl: "https://browser.mcp.cloudflare.com/mcp",
+  },
+  {
+    id: "perplexity",
+    category: "automation",
+    label: "Perplexity",
+    description: "Web research with cited answers.",
+    icon: "perplexity",
+    serverUrl: "https://api.perplexity.ai/mcp",
+  },
+  {
+    id: "tavily",
+    category: "automation",
+    label: "Tavily",
+    description: "Web search and page extraction.",
+    icon: "tavily",
+    serverUrl: "https://mcp.tavily.com/mcp",
+  },
+  {
+    id: "exa",
+    category: "automation",
+    label: "Exa",
+    description: "Web and code search.",
+    icon: "exa",
+    serverUrl: "https://mcp.exa.ai/mcp",
+  },
+  {
+    id: "firecrawl",
+    category: "automation",
+    label: "Firecrawl",
+    description: "Web scraping, crawling and search.",
+    icon: "firecrawl",
+    // Its sign-in address; `/v2/mcp` is the same server for a key.
+    serverUrl: "https://mcp.firecrawl.dev/v2/mcp-oauth",
+  },
+  {
+    id: "apify",
+    category: "automation",
+    label: "Apify",
+    description: "Apify scrapers and automations (Actors), and their data.",
+    icon: "apify",
+    serverUrl: "https://mcp.apify.com",
+  },
+  {
+    id: "context7",
+    category: "dev",
+    label: "Context7",
+    description: "Current documentation and code examples of libraries.",
+    icon: "context7",
+    serverUrl: "https://mcp.context7.com/mcp/oauth",
+  },
+  {
+    id: "digitalocean",
+    category: "dev",
+    label: "DigitalOcean",
+    description: "DigitalOcean Droplets, apps, databases and more.",
+    icon: "digitalocean",
+    serverUrl: "https://mcp.digitalocean.com/mcp",
+    // Its router: `invoke_tool` runs any service tool by name, deleting Droplets and databases included.
+    askTools: ["invoke_tool"],
+  },
+  {
+    id: "render",
+    category: "dev",
+    label: "Render",
+    description: "Render services, deploys, logs and metrics.",
+    icon: "render",
+    // No registration and no CIMD: it connects with an API key (Bearer).
+    serverUrl: "https://mcp.render.com/mcp",
+  },
+  {
+    id: "otter",
+    category: "docs",
+    label: "Otter.ai",
+    description: "Otter.ai meeting transcripts and summaries.",
+    icon: "otter",
+    serverUrl: "https://mcp.otter.ai/mcp",
+  },
+  {
+    id: "readai",
+    category: "docs",
+    label: "Read AI",
+    description: "Read AI meeting reports and transcripts.",
+    icon: "readai",
+    serverUrl: "https://api.read.ai/mcp",
+  },
+  {
+    id: "lucid",
+    category: "docs",
+    label: "Lucid",
+    description: "Lucid diagrams and boards (Lucidchart, Lucidspark).",
+    icon: "lucid",
+    serverUrl: "https://mcp.lucid.app/mcp",
+  },
+  {
+    id: "lucid-readonly",
+    category: "docs",
+    label: "Lucid (read-only)",
+    description: "Lucid diagrams and boards, read only: Lucid's read-only server has no tool that changes them.",
+    icon: "lucid",
+    serverUrl: "https://mcp.lucid.app/mcp/readonly",
+  },
+  {
+    id: "egnyte",
+    category: "docs",
+    label: "Egnyte",
+    description: "Egnyte files and folders: search and read.",
+    icon: "egnyte",
+    serverUrl: "https://mcp-server.egnyte.com/mcp",
+  },
+  {
+    id: "cloudinary",
+    category: "marketing",
+    label: "Cloudinary",
+    description: "Cloudinary images and videos: upload, find and transform.",
+    icon: "cloudinary",
+    serverUrl: "https://asset-management.mcp.cloudinary.com/mcp",
+  },
+  {
+    id: "similarweb",
+    category: "marketing",
+    label: "Similarweb",
+    description: "Similarweb traffic and competitor data for websites.",
+    icon: "similarweb",
+    serverUrl: "https://mcp.similarweb.com",
+  },
+  {
+    id: "customerio",
+    category: "marketing",
+    label: "Customer.io",
+    description: "Customer.io people, segments and campaigns (US region).",
+    icon: "customerio",
+    serverUrl: "https://mcp.customer.io/mcp",
+    // Not `write:live` (sends to people) nor `read:sensitive`.
+    scopes: ["read", "write"],
+  },
+  {
+    id: "customerio-eu",
+    category: "marketing",
+    label: "Customer.io (EU)",
+    description: "Customer.io people, segments and campaigns, for accounts in the EU region.",
+    icon: "customerio",
+    serverUrl: "https://mcp-eu.customer.io/mcp",
+    scopes: ["read", "write"],
+  },
+  {
+    id: "helpscout",
+    category: "support",
+    label: "Help Scout",
+    description: "Help Scout conversations, customers and reports.",
+    icon: "helpscout",
+    serverUrl: "https://mcp.helpscout.net/mcp",
+  },
+  {
+    id: "gorgias",
+    category: "support",
+    label: "Gorgias",
+    description: "Gorgias tickets, customers and macros.",
+    icon: "gorgias",
+    serverUrl: "https://mcp.gorgias.com/mcp",
+    // Its support desk, not its account settings, rules or integrations.
+    scopes: [
+      "openid",
+      "offline",
+      "account:read",
+      "users:read",
+      "customers:read",
+      "customers:write",
+      "tickets:read",
+      "tickets:write",
+      "macros:read",
+      "macros:write",
+    ],
+  },
+  {
+    id: "pylon",
+    category: "support",
+    label: "Pylon",
+    description: "Pylon support issues, accounts and contacts.",
+    icon: "pylon",
+    serverUrl: "https://mcp.usepylon.com",
+  },
+  {
+    id: "pylon-eu",
+    category: "support",
+    label: "Pylon (EU)",
+    description: "Pylon support issues, accounts and contacts, for accounts in the EU region.",
+    icon: "pylon",
+    serverUrl: "https://mcp.eu.usepylon.com",
+  },
+  {
+    id: "ramp",
+    category: "payments",
+    label: "Ramp",
+    description: "Ramp spend, cards, receipts, bills and reimbursements, read only.",
+    icon: "ramp",
+    serverUrl: "https://mcp.ramp.com/mcp",
+    // Reading only: its write scopes issue cards, move funds and pay bills. Bank and agent account numbers stay out.
+    scopes: [
+      "transactions:read",
+      "cards:read",
+      "receipts:read",
+      "bills:read",
+      "reimbursements:read",
+      "budgets:read",
+      "limits:read",
+      "spend_requests:read",
+      "vendors:read",
+      "merchants:read",
+      "purchase_orders:read",
+      "statements:read",
+      "accounting:read",
+      "departments:read",
+      "locations:read",
+      "entities:read",
+      "users:read",
+      "trips:read",
+      "memos:read",
+      "approvals:read",
+      "reporting:read",
+      "business:read",
+    ],
+  },
+  {
+    id: "hex",
+    category: "data",
+    label: "Hex",
+    description: "Hex projects: query data and run them.",
+    icon: "hex",
+    serverUrl: "https://app.hex.tech/mcp",
+  },
+  {
+    id: "clickhouse",
+    category: "data",
+    label: "ClickHouse Cloud",
+    description: "Queries on ClickHouse Cloud services.",
+    icon: "clickhouse",
+    serverUrl: "https://mcp.clickhouse.cloud/mcp",
+  },
+  {
+    id: "motherduck",
+    category: "data",
+    label: "MotherDuck",
+    description: "Queries on MotherDuck and DuckDB data.",
+    icon: "motherduck",
+    serverUrl: "https://api.motherduck.com/mcp",
+  },
 ];
 
 export const mcpPreset = (id: string) => MCP_PRESETS.find((p) => p.id === id) ?? null;
@@ -1417,6 +1846,39 @@ export function presetForServer(serverUrl: string | null | undefined) {
   if (toolkit) return MCP_PRESETS.find((p) => p.composio?.toolkit === toolkit) ?? null;
   const url = canonicalResource(serverUrl);
   return MCP_PRESETS.find((p) => canonicalResource(p.serverUrl) === url) ?? null;
+}
+
+const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/\.$/, "") : null);
+
+/**
+ * MCP servers with no preset whose vendor lets in only the AI apps it lists, matched by the host of the server or of
+ * its sign-in (so an address typed for it counts): said in our own words (`connector.closed_to_gateways`) before the
+ * person lands on the vendor's error page. Only a sign-in the person asks to take through the computer (ADR 0299) is
+ * tried, until a real one proves the vendor takes it.
+ */
+const CLOSED_TO_GATEWAYS: readonly { label: string; hosts: readonly string[] }[] = [
+  // Its registration hands every client one shared client, and its consent page checks the return address against
+  // the apps it lists (developers.heygen.com/docs/mcp).
+  { label: "HeyGen", hosts: ["mcp.heygen.com", "api2.heygen.com"] },
+];
+
+const hostsOf = (urls: string[]) => new Set(urls.map(hostOf).filter((h): h is string => h !== null));
+
+/** The vendor that lists the apps it lets in for the server at `serverUrl` or its sign-in at `issuer`, if any. */
+export function closedToGateways(...urls: string[]) {
+  const hosts = hostsOf(urls);
+  return CLOSED_TO_GATEWAYS.find((v) => v.hosts.some((h) => hosts.has(h))) ?? null;
+}
+
+/**
+ * Whether the MCP server at `serverUrl` (or its sign-in at `issuer`) is a preset's that signs in through the desktop
+ * app, and the spelling of this computer's address its vendor takes. Matched by host, so an address typed for it counts.
+ */
+export function computerReturn(...urls: string[]): { label: string; loopback: "127.0.0.1" | "localhost" } | null {
+  const hosts = hostsOf(urls);
+  const preset = MCP_PRESETS.find((p) => p.returnsToComputer && hosts.has(hostOf(p.serverUrl) ?? ""));
+  if (!preset) return null;
+  return { label: preset.label, loopback: preset.returnsToComputer === "localhost" ? "localhost" : "127.0.0.1" };
 }
 
 const actionPrefix = (way: Pick<ComposioWay, "toolkit" | "prefix">) => `${way.prefix ?? way.toolkit.toUpperCase()}_`;

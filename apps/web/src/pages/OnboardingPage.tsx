@@ -67,7 +67,7 @@ import { useAuth } from "@/auth/context";
 import { BillingLinkButton } from "@/components/BillingLinkButton";
 import { DeleteAccountDialog } from "@/components/DeleteAccount";
 import { DeleteWorkspaceDialog } from "@/components/DeleteWorkspace";
-import { useDesktopOrgs } from "@/components/DesktopMenus";
+import { useDesktopLocale, useDesktopOrgs } from "@/components/DesktopMenus";
 import { ErrorState } from "@/components/Loading";
 import { OrgProvider } from "@/components/org-context";
 import { ImageCropDialog, OrgMark } from "@/components/ProfilePhoto";
@@ -91,7 +91,7 @@ import { AreaStep } from "./onboarding/AreaStep";
 import { TeamWelcome } from "./onboarding/CelebrateStep";
 import { HireTeam } from "./onboarding/HireStep";
 import { JevStep } from "./onboarding/JevStep";
-import { Box, BoxNote, Pass, PickRows, type ShellFace, World } from "./onboarding/Shell";
+import { Box, Pass, PickRows, type ShellFace, World } from "./onboarding/Shell";
 import { UsageNote } from "./onboarding/UsageNote";
 import "./onboarding.css";
 
@@ -170,6 +170,7 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
   const me = useQuery({ ...meQuery(api), refetchOnWindowFocus: "always" });
   // In the desktop app, the workspace made here has this computer join it at once (its own server's computer).
   useDesktopOrgs(me.data?.organizations);
+  useDesktopLocale();
   const config = useAuthConfig();
   const authConfig = config.data;
   const unfinished = me.data?.organizations.find(settingUp);
@@ -472,14 +473,6 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
     },
   });
 
-  // The workspace's name and time zone, changed from the work step's footer.
-  const savePlace = async (next: { name: string; timezone: string }) => {
-    if (!orgId) return;
-    const saved = await api.orgs.updateSettings(orgId, { name: next.name, timezone: next.timezone });
-    qc.setQueryData(keys.settings(orgId), saved);
-    await qc.invalidateQueries({ queryKey: keys.me });
-  };
-
   // The first agent: made from a work (replacing one made a moment ago from another), from "Other", or from the top
   // option the person's AI proposed (the task it found repeated most).
   const start = useStartFirstAgent(orgId ?? "");
@@ -734,7 +727,6 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
           <Box
             eyebrow={stepLine}
             title={t("onboarding.workspace.title")}
-            lead={t("onboarding.workspace.lead")}
             onBack={() => setNaming(false)}
             busy={busy}
             acts={
@@ -761,7 +753,7 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
                     onClick={() => setLogoOpen(true)}
                   >
                     {shownLogo ? (
-                      <OrgMark logo={shownLogo} size={48} />
+                      <OrgMark logo={shownLogo} size={40} />
                     ) : typed.trim() ? (
                       <span className="onb__logo-letter">{typed.trim().charAt(0).toUpperCase()}</span>
                     ) : (
@@ -769,7 +761,6 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
                     )}
                   </button>
                   <Input
-                    className="onb__big"
                     aria-label={t("onboarding.workspace.name")}
                     value={typed}
                     onChange={(e) => setOrgName(e.target.value)}
@@ -833,8 +824,6 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
           <Box
             eyebrow={stepLine}
             title={t("onboarding.purpose.title")}
-            // Where the person hesitates, beside Continue: the choice isn't final.
-            note={<BoxNote icon="swap">{t("onboarding.flow.switchNote")}</BoxNote>}
             acts={
               <Button
                 variant="primary"
@@ -889,7 +878,6 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
             variant={personalNow ? "personal" : "team"}
             eyebrow={stepLine}
             busy={busy}
-            place={{ name, zone: zoneNow, onSave: savePlace }}
             onArea={startArea}
             onCustom={() => {
               analytics.track("onboarding_area_picked", { area: "custom" });
@@ -1038,9 +1026,8 @@ export function OnboardingPage({ returned = null }: { returned?: ConnectReturn |
             ) : undefined
           }
           title={t("onboarding.flow.ai.title")}
-          lead={t("onboarding.flow.ai.lead", agentGrammar(agentFace?.name ?? lodiName))}
-          // Agents that already think (a server's own key) go on with Continue; else connecting later asks first.
-          note={thinks === true ? undefined : <BoxNote>{t("arrival.connect.without")}</BoxNote>}
+          // Agents that already think (a server's own key) go on with Continue; else connecting later asks first,
+          // and that question says what waits without an AI.
           acts={
             thinks === true ? (
               <Button

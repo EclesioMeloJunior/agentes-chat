@@ -12,12 +12,14 @@ import {
   consultLineKey,
   consultPair,
   consultReasonText,
+  consultRows,
   firstOfRun,
+  newestPerPair,
   openableConsultation,
   pairItemOf,
 } from "@agenteschat/client/lib/consult-group";
 import type { agentGrammar } from "@agenteschat/client/lib/grammar";
-import { talkStateOfPair } from "@agenteschat/client/lib/talk-line";
+import { talkCardFoot, talkCardQuestion, talkCardWorking } from "@agenteschat/client/lib/talk-line";
 import { useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useMemo } from "react";
@@ -26,8 +28,21 @@ import { router } from "@/ui/navigation";
 import { consultationHref } from "../links/logic";
 import { useNow, useOrgId } from "../shared/hooks";
 import { usePresenceOf } from "../status/hooks";
-import { AgentTalkLine } from "./AgentTalkLine";
+import { AgentTalkCard } from "./AgentTalkCard";
+import { keepLineItems } from "./logic";
 import { sameItems, useRowConsultsPart, useRowDirectory } from "./row-data";
+
+/** Opens an exchange's screen from a line that stands for `items` (one choice each when two or more). */
+export function openConsultLine(id: string, channelId: string, items: readonly ConsultPairItem[]) {
+  keepLineItems(items);
+  router.push(
+    consultationHref(
+      id,
+      channelId,
+      items.map((x) => x.id),
+    ),
+  );
+}
 
 /** A question's state in words, on the conversation's screen ("A Iris espera uma aprovação"). */
 export const consultLineLabel = (
@@ -48,8 +63,7 @@ const NO_REACHED: ReadonlySet<string> = new Set();
 
 /**
  * The questions a pair row stands for: those of run `runId` on the run's first message here (`messageId`; null: its
- * live turn, which shows them until the run posts), with the rest of their exchange when `runId` asked first
- * (`asExchanges`), and those a reply's `meta.consulted` names that the list doesn't have. `reached`: hand-offs the
+ * live turn, which shows them until the run posts), and those a reply's `meta.consulted` names that the list doesn't have. `reached`: hand-offs the
  * message's reach lines show (`reachHandoffs`), left out here.
  */
 export function useRunConsults(
@@ -61,7 +75,7 @@ export function useRunConsults(
 ): ConsultPairItem[] {
   const orgId = useOrgId();
   const qc = useQueryClient();
-  // Grouped once for the conversation (`RowConsults.byRun`, `groupsByRun(asExchanges(…))`), not again in every row.
+  // Grouped once for the conversation (`RowConsults.byRun`, `groupsByRun`), not again in every row.
   // Only this run's questions, and which of the ones it names the list has: the row draws again when those change, not
   // on every reload of the conversation's questions (a row with no run follows nothing).
   const group = useRowConsultsPart(where.channelId, (list) => (runId ? list.byRun.get(runId) : undefined), sameItems);
@@ -100,45 +114,53 @@ export function useConsultById(channelId: string, id: string | undefined): RunCo
 }
 
 /**
- * Questions an agent asked other agents (`ask_agent`) or work it handed them (`tell_agent`), as the one talk line
- * (`AgentTalkLine`), the web's `ConsultPairRow`: "Theo ⇄ Atlas", a state word only while it isn't done. Right before
- * the reply of the run that asked, for an answer whose reply is farther up or not here, for another agent's request in
- * a DM (`handed`: no state word until it ends), for a hand-off on a reach line, and for talk rows folded together
- * (`askers`: each row's asker). A tap opens the two agents' conversation, read only (`ConsultationScreen`).
+ * Questions an agent asked other agents (`ask_agent`) or work it handed them (`tell_agent`), as the one talk card
+ * (`AgentTalkCard`): "Theo › Atlas", the question, the start of each answer and its state ("Respondendo · 12 s",
+ * "Levou 40 s"). Right before the reply of the run that asked, for an answer whose reply is farther up or not here, for
+ * another agent's request in a DM (`handed`: no state until it ends), for a hand-off on a reach line, and for talk rows
+ * folded together (`askers`: each row's asker). A tap opens what the two agents said for it, read only
+ * (`ConsultationScreen`). A second question to the same agent folds into the card once the first was answered, and is a
+ * card of its own otherwise (`consultRows`).
  */
-export function ConsultPairRow({
-  askerId,
-  askers,
-  channelId,
-  items,
-  handed = false,
-}: {
+export function ConsultPairRow({ items, ...row }: PairRowProps) {
+  // Keyed by its newest: an earlier one folding in leaves the card already on screen where it is.
+  return consultRows(items).map((own) => <PairRow key={own.at(-1)?.id} {...row} items={own} />);
+}
+
+interface PairRowProps {
   askerId: string;
   askers?: readonly string[];
   channelId: string;
   items: readonly ConsultPairItem[];
   handed?: boolean;
-}) {
+}
+
+function PairRow({ askerId, askers, channelId, items, handed = false }: PairRowProps) {
   const { t } = useTranslation();
   const dir = useRowDirectory();
   const live = items.some((x) => x.status === "open");
   const now = useNow(live ? OPEN_TICK_MS : STILL_TICK_MS);
   const presence = usePresenceOf();
-  const only = items.length === 1 && items[0]?.status === "open" ? items[0] : undefined;
+  // Earlier exchanges between the same two, closed, fold into the newest: the card says its state.
+  const shown = newestPerPair(items);
+  const only = shown.length === 1 && shown[0]?.status === "open" ? shown[0] : undefined;
   const mine = only ? handoffAsk(presence.agent(only.consultedAgentId)?.work, only.consultedRunId) : null;
   const several = askers && askers.length > 1;
-  const pair = consultPair(items, now, several ? undefined : askerId, handed ? null : mine);
+  const pair = consultPair(shown, now, several ? undefined : askerId, handed ? null : mine);
   if (!pair) return null;
   const opens = openableConsultation(pair.opens);
-  const ids = items.map((x) => x.id);
   const opened = items.find((x) => x.id === pair.opens) ?? items[0];
   const from = dir.agentById.get(opened?.agentId ?? askerId)?.name ?? t("mobile.chat.someone");
+  // Another agent's request in this DM says nothing of its state until it ends: what it does shows here meanwhile.
+  const quiet = handed && live;
   return (
-    <AgentTalkLine
+    <AgentTalkCard
       askers={askers ?? [askerId]}
       asked={pair.faces.map((f) => f.agentId)}
-      state={handed && live ? null : talkStateOfPair(pair)}
-      onOpen={opens ? () => router.push(consultationHref(opens, channelId, ids)) : undefined}
+      working={quiet ? [] : talkCardWorking(items, pair)}
+      question={talkCardQuestion(items, pair)}
+      foot={quiet ? null : talkCardFoot(t, pair)}
+      onOpen={opens ? () => openConsultLine(opens, channelId, items) : undefined}
       hint={opened ? consultReasonText(t, opened, from) : null}
     />
   );

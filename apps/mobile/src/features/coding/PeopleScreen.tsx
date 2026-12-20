@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet } from "react-native";
 import { useOrg } from "@/providers/org";
-import { GroupedFooter, GroupedList, GroupedRow, MEDIA_ROW, SCREEN_X, SkeletonList, useTheme } from "@/ui";
+import { GROUPED_ROW, GroupedFooter, GroupedList, GroupedRow, SCREEN_X, SkeletonList, useTheme } from "@/ui";
 import { router } from "@/ui/navigation";
 import { confirmAction } from "../settings/parts";
 import { Face } from "../shared/Face";
@@ -66,7 +66,7 @@ export function PeopleScreen({ sessionId }: { sessionId: string }) {
                 return (
                   <GroupedRow
                     key={`${p.type}:${p.id}`}
-                    leading={<Face who={p} size={MEDIA_ROW.row.face} live={false} />}
+                    leading={<Face who={p} size={GROUPED_ROW.lead} live={false} />}
                     label={name}
                     {...(core
                       ? { sub: rank(p) === 0 ? t("codeSessions.who.agent") : t("codeSessions.who.opener") }

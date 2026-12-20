@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { inboxListFilter } from "@agenteschat/client/lib/notifications";
+import { activityFilter } from "../src/features/activity/logic";
 import { DRIVE_TOP } from "../src/features/drive/logic";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "..", path), "utf8");
@@ -105,11 +107,10 @@ describe("what a launch leaves for after its first screen", () => {
       'if (name === "drive") return <DriveScreen highlightId={artifact} />;',
     );
     expect(src("src/features/drive/folders.tsx")).toContain("const folders = useDriveFolders(orgId);");
-    // The Inbox as its sheet opens from the menu: All (Waiting only from the link that asks for it).
-    const inbox = src("src/features/activity/ActivityScreen.tsx");
-    expect(inbox).toContain('useState<ActivityFilter>(params.filter === "waiting" ? "waiting" : "all");');
-    expect(inbox).toContain('const listFilter = filter === "requests" ? "all" : filter;');
-    expect(inbox).toContain("const list = useNotifications(orgId, listFilter);");
+    // The sheet and both history views share the notifications already read after launch.
+    for (const param of [undefined, "all", "requests", "proposals"])
+      expect(inboxListFilter(activityFilter(param))).toBe("all");
+    expect(inboxListFilter(activityFilter("waiting"))).toBe("waiting");
   });
 
   test("the launch never loads the conversation's screen; it is warmed once the app is in view, on a phone too", () => {

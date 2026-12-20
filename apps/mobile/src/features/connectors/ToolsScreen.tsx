@@ -1,89 +1,93 @@
-import { useCatalog, useConnections, useCustomServers } from "@agenteschat/client";
-import { connectedItems, itemName } from "@agenteschat/client/lib/connected";
-import { useState } from "react";
+import { connectionActs, itemName } from "@agenteschat/client/lib/connected";
+import { can } from "@agenteschat/client/lib/permissions";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { Button, GroupedList } from "@/ui";
+import { useOrg } from "@/providers/org";
+import { EmptyState, GroupedList } from "@/ui";
 import { router } from "@/ui/navigation";
 import { RowBones } from "../roles/parts";
 import { SettingsPage } from "../settings/parts";
-import { useOrgId } from "../shared/hooks";
-import { goBack, Loaded } from "../shared/parts";
+import { LoadFailed } from "../shared/FirstUse";
+import { useMeId } from "../shared/hooks";
+import { useConnectionItem } from "./Access";
 import { connectorsHref } from "./nav";
-import { ReviewStep, type SaveBar } from "./ToolReview";
+import { ConnectionTools, ServerInstructions } from "./ToolReview";
 
-/** Opens a connection's Ferramentas (from its sheet, or the gallery when its tools wait for a review). */
+/** Opens what a connection's agents can do, from its screen. */
 export const openTools = (id: string) => router.push(connectorsHref("/tools", { id }) as never);
 
+/** Opens a server's own instructions, pushed over its tools. */
+const openInstructions = (id: string) => router.push(connectorsHref("/instructions", { id }) as never);
+
 /**
- * Ferramentas, a screen pushed over Conectores (the web's "Ferramentas", "Revisar" while some wait): what each
- * tool may do on its own, grouped by level, on the settings' page under the native bar with its back button. A
- * server's are changed here and saved with Salvar, docked at the bottom (over the keyboard while the search is
- * typed in), which goes back; our catalog services' are shown as they are.
+ * "O que podem fazer", pushed over a connection's screen (ADR 0016 addendum of 2026-12-10): its tools grouped by how
+ * they work, each one's use changed in its row and saved at once (no Salvar), our catalog services' shown as they
+ * are; under them, a server's own instructions (a screen of their own) and asking it for new tools. Tools work as
+ * they come in: nothing here waits on a decision, a "Nova" tool only says no one picked its use yet. Who can't change
+ * the connection reads the same groups.
  */
 export function ToolsScreen({ connectionId }: { connectionId: string }) {
   const { t } = useTranslation();
-  const orgId = useOrgId();
-  const catalog = useCatalog();
-  const connections = useConnections(orgId);
-  const servers = useCustomServers(orgId);
-  const item = connectedItems(connections.data ?? [], servers.data ?? [], catalog.data?.connectors ?? []).find(
-    (i) => i.id === connectionId,
-  );
+  const { org } = useOrg();
+  const me = useMeId() ?? "";
+  const { item, loading, failed, retry } = useConnectionItem(connectionId);
   const name = item ? itemName(t, item) : "";
-  // Until the connection is known, a catalog one can't tell its tools yet (it would read as none).
-  const loading = !item && (catalog.isPending || connections.isPending || servers.isPending);
-  // A server's Salvar, docked at the bottom: the review hands it up (a state setter, the same every render).
-  const [save, setSave] = useState<SaveBar | null>(null);
+  const editable = Boolean(item) && connectionActs(item ?? {}, me, can(org, "manage_connectors")).change;
   return (
-    <SettingsPage
-      title={t("connectors.tools")}
-      {...(name ? { subtitle: name } : {})}
-      {...(save
-        ? {
-            bottom: (
-              <Button
-                variant="primary"
-                wide
-                label={save.label}
-                disabled={save.busy}
-                loading={save.saving}
-                onPress={save.onPress}
-              />
-            ),
-          }
-        : {})}
-    >
-      {/* The tools fade in over their rows' shape; tools already here when the screen opens just show. */}
-      <View style={styles.page}>
-        {loading ? (
-          // The rows' shape while the connection is read, never a bare spinner.
-          <GroupedList>
-            <RowBones />
-            <RowBones name={56} />
-          </GroupedList>
-        ) : (
-          <Loaded>
-            <View style={styles.stack}>
-              <ReviewStep
-                connectionId={connectionId}
-                def={item?.def ?? null}
-                name={name}
-                onNext={goBack}
-                onScreen
-                onSaveBar={setSave}
-              />
-            </View>
-          </Loaded>
-        )}
-      </View>
+    <SettingsPage title={t("connectorUse.tools")} {...(name ? { subtitle: name } : {})}>
+      {item ? (
+        <View style={styles.stack}>
+          <ConnectionTools
+            connectionId={connectionId}
+            def={item.def}
+            name={name}
+            editable={editable}
+            onInstructions={() => openInstructions(connectionId)}
+          />
+        </View>
+      ) : loading ? (
+        // The rows' shape while the connection is read, never a bare spinner.
+        <GroupedList>
+          <RowBones />
+          <RowBones name={56} />
+        </GroupedList>
+      ) : failed ? (
+        // Not loaded is not gone: what happened, and the way to ask again.
+        <LoadFailed onRetry={retry} />
+      ) : (
+        // Disconnected meanwhile (here, on the web, by someone else): said, never a blank page.
+        <EmptyState size="inline" title={t("common.gone")} />
+      )}
+    </SettingsPage>
+  );
+}
+
+/**
+ * A server's own instructions, pushed over its tools: the switch that gives them to agents (saved as it flips) over
+ * the text as the server sent it, on the settings' page under the native bar.
+ */
+export function InstructionsScreen({ connectionId }: { connectionId: string }) {
+  const { t } = useTranslation();
+  const { item, loading, failed, retry } = useConnectionItem(connectionId);
+  const name = item ? itemName(t, item) : "";
+  return (
+    <SettingsPage title={t("toolReview.instructions.title")} {...(name ? { subtitle: name } : {})}>
+      {item?.server ? (
+        <ServerInstructions server={item.server} name={name} />
+      ) : loading ? (
+        <GroupedList>
+          <RowBones />
+        </GroupedList>
+      ) : failed ? (
+        <LoadFailed onRetry={retry} />
+      ) : (
+        <EmptyState size="inline" title={t("common.gone")} />
+      )}
     </SettingsPage>
   );
 }
 
 const styles = StyleSheet.create({
-  // Under the page's own margin, as the connection screen it opens from.
-  page: { paddingTop: 4, gap: 14 },
-  // The page's own gap, for what fades in together.
-  stack: { gap: 14 },
+  // The room between the stacked blocks of the page (the groups, what went wrong, the server's own rows).
+  stack: { gap: 16 },
 });

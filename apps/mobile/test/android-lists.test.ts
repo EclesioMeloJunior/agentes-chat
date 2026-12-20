@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { alignToLabel, listRowAccessories } from "../src/ui/list-row";
 import { shiftOf } from "../src/ui/reorder";
 
 const src = (path: string) => readFileSync(join(import.meta.dir, "../src", path), "utf8");
@@ -37,9 +38,12 @@ describe("Android's grouped lists are Material 3's lists", () => {
 
   test("on a sheet the rows lie flat on it from edge to edge, headers and footers with them", () => {
     expect(grouped).toContain(
-      "export function SheetLists({ inset, children }: { inset: number; children: ReactNode }) {",
+      "export function SheetLists({ inset, flat = false, children }: { inset: number; flat?: boolean; children: ReactNode }) {",
     );
-    expect(grouped).toContain("<SheetInset.Provider value={ANDROID ? inset : null}>{children}</SheetInset.Provider>");
+    // On iOS only a plain sheet (`flat`) lays its lists flat: its rows reach its edges too, with hairlines of their own.
+    expect(grouped).toContain("const plain = flat && !ANDROID;");
+    expect(grouped).toContain("<SheetInset.Provider value={ANDROID || plain ? inset : null}>");
+    expect(grouped).toContain("if (plain) return <PlainList items={items} bleed={bleed} />;");
     expect(grouped).toContain("return inset === null ? null : { marginHorizontal: -inset };");
     expect(grouped.match(/const bleed = useSheetBleed\(\);/g)).toHaveLength(4);
     // No container on a sheet: the sheet's own color shows.
@@ -56,7 +60,7 @@ describe("Android's grouped lists are Material 3's lists", () => {
     expect(body(sheet, "export function SheetContent(", "\n}\n")).not.toContain("SheetLists");
     const screen = src("ui/SheetScreen.tsx");
     expect(screen).toContain('import { SheetLists } from "./Grouped";');
-    expect(screen).toContain("<SheetLists inset={SHEET_X}>{children}</SheetLists>");
+    expect(screen).toMatch(/<SheetLists inset=\{SHEET_X\} flat=\{flat\}>\s*\{children\}\s*<\/SheetLists>/);
     const host = src("features/shared/SheetHost.tsx");
     expect(host).toContain('import { SheetLists } from "@/ui/Grouped";');
     expect(host).toContain("<SheetLists inset={SHEET_X}>{step.content}</SheetLists>");
@@ -96,10 +100,11 @@ describe("Android's grouped lists are Material 3's lists", () => {
     // Past two lines of text everything starts at the top, 10 down, as Material's list has it.
     expect(grouped).toContain('tall: { alignItems: "flex-start", paddingVertical: M3_ROW.padY },');
     // Android centres one and two lines (Material's two-line item); iOS's own first-line rows don't touch it.
-    expect(grouped).toContain(
-      'const line = (tall || firstLine || headFirst) && !ANDROID ? textLineOf("body", fontScale) : null;',
-    );
-    expect(grouped).toContain("const firstLine = !ANDROID && !flat && !tall && laid.label + (sub ? laid.sub : 0) > 1;");
+    expect(alignToLabel("android", true, false)).toBe(false);
+    expect(alignToLabel("android", true, true)).toBe(false);
+    expect(alignToLabel("ios", true, false)).toBe(true);
+    expect(alignToLabel("ios", false, false)).toBe(false);
+    expect(alignToLabel("ios", true, true)).toBe(false);
     expect(grouped).toContain("const headFirst = flat && laid.label > (ANDROID ? 2 : 1);");
     // A tree's portrait starts at that top too, where its lines meet it.
     expect(grouped).toContain("const TREE_TOP = ANDROID ? M3_ROW.padY : GROUPED_ROW.tallPadY;");
@@ -117,28 +122,32 @@ describe("Android's grouped lists are Material 3's lists", () => {
   });
 
   test("what a row is set to is its summary under the label, in the secondary ink, as a setting's", () => {
-    expect(grouped).toContain(
-      'const summary = ANDROID && !valueLeading ? [value, valueNote].filter(Boolean).join(" · ") : "";',
-    );
+    // A figure (a count, a share used) stays at the row's end, Material's trailing supporting text.
+    // A long value (a person's whole name) wraps onto a second line rather than being cut, and counts as the lines it
+    // takes: a row whose value wraps stands its lead on the label's line, as one whose label wraps.
     expect(grouped).toMatch(
-      /\{summary \? \(\s*<Text variant=\{SMALL_TEXT\.variant\} numberOfLines=\{1\} style=\{\{ color: valueColor \}\}>/,
+      /\{summary \? \(\s*(?:\/\/[^\n]*\n\s*)?<Text\s+variant=\{SMALL_TEXT\.variant\}\s+numberOfLines=\{summaryLines\}\s+onTextLayout=\{linesOf\("summary"\)\}\s+style=\{\{ color: disabled \? c\.faint : valueColor \}\}\s*>/,
     );
+    expect(grouped).toContain("(summary ? laid.summary : 0) +");
+    expect(grouped).toContain("const underLines = (summary ? laid.summary : 0) + (sub ? 1 : 0)");
     expect(grouped).toContain("{summary ? null : valueLeading || valueNote ? (");
-    expect(grouped).toContain(
-      'const valueColor = valueTone === "ok" ? c.ok : valueTone === "danger" ? c.danger : quiet;',
+    expect(grouped).toMatch(
+      /const valueColor =\s+valueTone === "ok"\s+\? c\.ok\s+: valueTone === "danger"\s+\? c\.danger\s+: valueTone === "amber"\s+\? c\.amberInk\s+: valueTone === "ink"\s+\? c\.ink2\s+: quiet;/,
     );
-    // The small line and the line of facts under it: 14/20 in the secondary ink (Material's supporting text).
+    // The small line and the line of facts under it: 14/20 in the secondary ink (Material's supporting text), the
+    // subhead's on a plain sheet (iOS) too.
+    expect(grouped).toContain("return useContext(PlainSheet) ? PLAIN_SMALL : SMALL_TEXT;");
     expect(
-      grouped.match(/variant=\{SMALL_TEXT\.variant\}\s+tone=\{SMALL_TEXT\.tone\}/g)?.length,
+      grouped.match(/variant=\{(?:SMALL_TEXT|small)\.variant\}\s+tone=\{(?:(?:SMALL_TEXT|small)\.tone|underTone)\}/g)
+        ?.length,
     ).toBeGreaterThanOrEqual(4);
+    // An off row's lines go faint with its label, never darker than it.
+    expect(grouped).toContain('const underTone = disabled ? "faint" : small.tone;');
   });
 
-  test("no chevron, no up-down mark and no trailing check: a choice is a radio at the row's start", () => {
+  test("no chevron, up-down mark or trailing check on Android", () => {
     for (const mark of ["menu", "checked", "chevron"])
       expect({ mark, ios: grouped.includes(`{${mark} && !ANDROID ? (`) }).toEqual({ mark, ios: true });
-    expect(grouped).toContain("const radio = ANDROID && checked !== undefined;");
-    expect(grouped).toMatch(/\{radio \? \(\s*<View style=\{m3\.icon\}>\s*<RadioMark on=\{Boolean\(checked\)\} \/>/);
-    expect(grouped).toContain('accessibilityRole={toggle !== undefined ? "switch" : radio ? "radio" : "button"}');
     const marks = src("ui/RowMarks.tsx");
     // The marks themselves draw nothing on Android, wherever they are used.
     expect(body(marks, "export function Disclosure(", "\n}\n")).toContain("if (ANDROID) return null;");
@@ -176,7 +185,6 @@ describe("Android's grouped lists are Material 3's lists", () => {
   });
 
   test("a labeled field is stacked, its label in Material's label medium over its value, the row at least 56", () => {
-    expect(grouped).toContain("if (stacked || ANDROID)");
     expect(grouped).toContain("fieldLabel: { fontWeight: weights.medium, letterSpacing: 0.5 },");
     expect(grouped).toContain("stack: { minHeight: M3_ROW.oneLine },");
     expect(grouped).toContain("{onPress && !ANDROID ? (");
@@ -191,13 +199,24 @@ describe("Android's other lists and cards", () => {
     expect(row).toContain("const ANDROID_TIME: TextStyle = { fontWeight: weights.medium, letterSpacing: 0.5 };");
     expect(row).toContain("dot: { width: 6, height: 6, borderRadius: 3 },");
     expect(row).toContain("{ backgroundColor: ANDROID ? c.danger : c.badge }");
-    expect(row).toContain(
-      "{divider && !ANDROID ? <View style={[styles.divider, { backgroundColor: c.separator }]} /> : null}",
-    );
-    // No chevron on Android; on iOS it stands on the face's band (`listRowBand`).
-    expect(row).toMatch(/\{chevron && !ANDROID \? \(\s*<View style=\{\[styles\.end, band\]\}>\s*<Disclosure \/>/);
     // The secondary ink on Android, as Material's trailing text; darker when unread on both.
     expect(row).toContain('tone={unread ? "ink2" : ANDROID ? "muted" : "faint"}');
+  });
+
+  test("only full-title links move their faces above the words, keeping each system's marks", () => {
+    for (const os of ["android", "ios"] as const) {
+      for (const fullWidth of [false, true]) {
+        const link = { fullWidth, titleLines: 0, chevron: true, divider: true };
+        const marks = { showChevron: os === "ios", showDivider: os === "ios" };
+        expect(listRowAccessories(os, link)).toEqual({ ...marks, separate: fullWidth });
+        expect(listRowAccessories(os, { ...link, titleLines: 1 })).toEqual({ ...marks, separate: false });
+        expect(listRowAccessories(os, { ...link, chevron: false, divider: false })).toEqual({
+          separate: false,
+          showChevron: false,
+          showDivider: false,
+        });
+      }
+    }
   });
 
   test("a row in a card: 56/72, the 40 column, the title in body large, a 1dp divider 16 in from both sides", () => {

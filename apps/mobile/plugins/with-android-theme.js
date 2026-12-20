@@ -10,7 +10,13 @@
  * edge after the arrow (AppCompat's 72) or 16dp without one. The theme keeps its AppCompat parent, so dialogs and the
  * colors set here don't change.
  */
-const { AndroidConfig, withAndroidColors, withAndroidColorsNight, withAndroidStyles } = require("expo/config-plugins");
+const {
+  AndroidConfig,
+  withAndroidColors,
+  withAndroidColorsNight,
+  withAndroidStyles,
+  withMainActivity,
+} = require("expo/config-plugins");
 
 /** The app's ink (`src/ui/palette.ts`: the light theme's and the dark tokens' `ink`). */
 const INK = { light: "#000000", dark: "#efefec" };
@@ -38,6 +44,9 @@ const TOOLBAR_ITEMS = [
 const THEME_ITEMS = [
   { name: "colorAccent", value: `@color/${COLOR}` },
   { name: "colorControlActivated", value: `@color/${COLOR}` },
+  // With the contrast strip off, React Native leaves the navigation icons to the theme on Android 10+.
+  // AppCompat's DayNight parent resolves this at launch even on phones with three-button navigation.
+  { name: "android:windowLightNavigationBar", value: "?attr/isLightTheme", targetApi: "27" },
   { name: "android:enforceNavigationBarContrast", value: "false", targetApi: "29" },
   { name: "toolbarStyle", value: `@style/${TOOLBAR_STYLE.name}` },
 ];
@@ -52,6 +61,24 @@ function withThemeItems(styles) {
   return withItems(themed, TOOLBAR_STYLE, TOOLBAR_ITEMS);
 }
 
+// Expo keeps MainActivity alive across uiMode changes. The window reads its theme once, so
+// changing Appearance inside the app must also update the buttons on the existing window.
+const NAV_MARK = "// agentes.chat: navigation button contrast";
+function withNavigationContrast(activity) {
+  if (activity.includes(NAV_MARK)) return activity;
+  return AndroidConfig.CodeMod.appendContentsInsideDeclarationBlock(
+    activity,
+    "override fun onCreate",
+    `  ${NAV_MARK}
+    addOnConfigurationChangedListener { config ->
+      val night = config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+      androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+        .isAppearanceLightNavigationBars = night != android.content.res.Configuration.UI_MODE_NIGHT_YES
+    }
+  `,
+  );
+}
+
 const withInk = (value) => (cfg) => {
   cfg.modResults = AndroidConfig.Colors.assignColorValue(cfg.modResults, { name: COLOR, value });
   return cfg;
@@ -60,6 +87,10 @@ const withInk = (value) => (cfg) => {
 module.exports = (config) => {
   let out = withAndroidColors(config, withInk(INK.light));
   out = withAndroidColorsNight(out, withInk(INK.dark));
+  out = withMainActivity(out, (cfg) => {
+    cfg.modResults.contents = withNavigationContrast(cfg.modResults.contents);
+    return cfg;
+  });
   return withAndroidStyles(out, (cfg) => {
     cfg.modResults = withThemeItems(cfg.modResults);
     return cfg;
@@ -71,3 +102,4 @@ module.exports.THEME_ITEMS = THEME_ITEMS;
 module.exports.TOOLBAR_STYLE = TOOLBAR_STYLE;
 module.exports.TOOLBAR_ITEMS = TOOLBAR_ITEMS;
 module.exports.withThemeItems = withThemeItems;
+module.exports.withNavigationContrast = withNavigationContrast;

@@ -33,10 +33,18 @@ index 28b0c28..7ba8dc4 100644
  
    func updateMenu() {
 diff --git a/ios/LinkPreview/LinkPreviewNativeView.swift b/ios/LinkPreview/LinkPreviewNativeView.swift
-index 1b7d9be..447efe9 100644
+index 1b7d9be178..9289d1fcb6 100644
 --- a/ios/LinkPreview/LinkPreviewNativeView.swift
 +++ b/ios/LinkPreview/LinkPreviewNativeView.swift
-@@ -113,6 +113,11 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+@@ -6,6 +6,7 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+ {
+   private var preview: NativeLinkPreviewContentView?
+   private var interaction: UIContextMenuInteraction?
++  private weak var menuBubble: UIView?
+   var directChild: UIView?
+   var previewActivationPath: PreviewActivationPathPayload? {
+     didSet {
+@@ -113,6 +114,11 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
      _ interaction: UIContextMenuInteraction,
      configurationForMenuAtLocation location: CGPoint
    ) -> UIContextMenuConfiguration? {
@@ -48,13 +56,56 @@ index 1b7d9be..447efe9 100644
      cancelReactNativeTouches()
      linkPreviewNativeNavigation.beginInteraction()
      onWillPreviewOpen()
-@@ -194,6 +199,22 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+@@ -132,6 +138,9 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+     configuration: UIContextMenuConfiguration,
+     highlightPreviewForItemWithIdentifier identifier: any NSCopying
+   ) -> UITargetedPreview? {
++    if let bubble = bubblePreview() {
++      return bubble
++    }
+     if let superview, let directChild {
+       let triggerView: UIView =
+         (directChild as? LinkPreviewIndirectTriggerProtocol)?.indirectTrigger ?? directChild
+@@ -151,3 +160,11 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
+   func contextMenuInteraction(
+     _ interaction: UIContextMenuInteraction,
++    configuration: UIContextMenuConfiguration,
++    dismissalPreviewForItemWithIdentifier identifier: any NSCopying
++  ) -> UITargetedPreview? {
++    return bubblePreview()
++  }
++
++  func contextMenuInteraction(
++    _ interaction: UIContextMenuInteraction,
+     willDisplayMenuFor configuration: UIContextMenuConfiguration,
+@@ -194,6 +211,46 @@ class NativeLinkPreviewView: RouterViewWithLogger, UIContextMenuInteractionDeleg
      }
    }
  
++  // agentes: leave the transparent row around the bubble on the screen. Fabric draws asymmetric
++  // corners with a mask on the background layer. Use that same outline for the lift and its shadow.
++  private func bubblePreview() -> UITargetedPreview? {
++    guard preview == nil, let bubble = menuBubble, bubble.window != nil,
++          bubble.isDescendant(of: self), !bubble.bounds.isEmpty else {
++      return nil
++    }
++    let parameters = UIPreviewParameters()
++    parameters.backgroundColor = .clear
++    let background = bubble.layer.sublayers?.first { $0.frame == bubble.bounds && $0.mask is CAShapeLayer }
++    if let path = (background?.mask as? CAShapeLayer)?.path {
++      parameters.visiblePath = UIBezierPath(cgPath: path)
++    } else {
++      // If the renderer supplies no mask, keep the bubble's own transparent corners without a box shadow.
++      parameters.visiblePath = UIBezierPath(rect: bubble.bounds)
++      parameters.shadowPath = UIBezierPath()
++    }
++    return UITargetedPreview(view: bubble, parameters: parameters)
++  }
++
 +  // agentes: the touched view or one above it, up to the view the menu is on, marked "own-hold" (React Native's
 +  // `testID`, the view's accessibilityIdentifier on iOS).
 +  private func startsOnOwnHold(_ interaction: UIContextMenuInteraction, at location: CGPoint) -> Bool {
++    menuBubble = nil
 +    guard let host = interaction.view else {
 +      return false
 +    }
@@ -62,6 +113,9 @@ index 1b7d9be..447efe9 100644
 +    while let current = view, current !== host {
 +      if current.accessibilityIdentifier == "own-hold" {
 +        return true
++      }
++      if current.accessibilityIdentifier == "message-bubble" {
++        menuBubble = current
 +      }
 +      view = current.superview
 +    }

@@ -112,6 +112,31 @@ export function OfficePreview({
   );
 }
 
+/**
+ * "Editar como planilha" and its kin: the file's editable copy made beside it (an Office upload, an old table), then
+ * opened on its own page, or in the viewer when it isn't a live file.
+ */
+export function useEditAs() {
+  const { t, i18n } = useTranslation();
+  const { org } = useOrg();
+  const navigate = useNavigate();
+  const viewer = useMaybeArtifactViewer();
+  const toast = useToast();
+  const openAs = useOpenAs(org.id);
+  const edit = (artifactId: string) =>
+    openAs.mutate(artifactId, {
+      onSuccess: (made) => {
+        if (isLiveFileKind(made.kind)) {
+          viewer?.close();
+          openLivePage(navigate, org.id, made.id);
+        } else if (viewer) viewer.open(made.id);
+        toast.show(t("live.office.made", { title: made.title }));
+      },
+      onError: (error) => toast.show(errorText(t, error, i18n.language), "error"),
+    });
+  return { edit, pending: openAs.isPending };
+}
+
 /** "Arquivo do Excel · Editar como planilha": what the file is, and its editable copy for whoever may make files. */
 function OfficeBar({
   artifactId,
@@ -124,26 +149,13 @@ function OfficeBar({
   kind: OfficePreviewKind;
   preview: OfficePreviewData | null;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { org } = useOrg();
-  const navigate = useNavigate();
-  const viewer = useMaybeArtifactViewer();
-  const toast = useToast();
-  const openAs = useOpenAs(org.id);
+  const editAs = useEditAs();
   const word = officeWord(content);
   const what: "workbook" | "deck" | "document" =
     preview?.kind ?? (kind === "office-sheet" ? "workbook" : kind === "office-slides" ? "deck" : "document");
-  const edit = () =>
-    openAs.mutate(artifactId, {
-      onSuccess: (made) => {
-        if (isLiveFileKind(made.kind)) {
-          viewer?.close();
-          openLivePage(navigate, org.id, made.id);
-        } else if (viewer) viewer.open(made.id);
-        toast.show(t("live.office.made", { title: made.title }));
-      },
-      onError: (error) => toast.show(errorText(t, error, i18n.language), "error"),
-    });
+  const edit = () => editAs.edit(artifactId);
   const words: ReactNode = (
     <span className="lf-office__kind">
       <Icon name={ICON[kind]} size={16} />
@@ -154,7 +166,7 @@ function OfficeBar({
     <>
       {words}
       {can(org, "upload_files") && (
-        <Button size="sm" loading={openAs.isPending} disabled={!preview} onClick={edit}>
+        <Button size="sm" loading={editAs.pending} disabled={!preview} onClick={edit}>
           {t(`live.office.editAs.${what}`)}
         </Button>
       )}

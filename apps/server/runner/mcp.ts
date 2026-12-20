@@ -1626,8 +1626,11 @@ export const chatToolsBreach = (init: Record<string, unknown>, servers: readonly
 export const filesToolsBreach = (init: Record<string, unknown>, servers: readonly string[] = []) =>
   toolsBreach(init, FILES_TOOLS, servers);
 
-/** The same for a delegated CLI, which keeps ToolSearch to load our tools and nothing else of its own. */
-export const delegatedToolsBreach = (init: Record<string, unknown>) => toolsBreach(init, ["ToolSearch"]);
+/**
+ * The same for a delegated CLI, which keeps ToolSearch to load our tools and its web search, nothing else of its own
+ * (`DELEGATED_BUILTIN_TOOLS` in brain.ts).
+ */
+export const delegatedToolsBreach = (init: Record<string, unknown>) => toolsBreach(init, ["ToolSearch", "WebSearch"]);
 
 function toolsBreach(
   init: Record<string, unknown>,

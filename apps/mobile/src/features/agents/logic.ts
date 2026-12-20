@@ -14,20 +14,24 @@ import type {
   PreviewMeta,
   Proposal,
 } from "@agenteschat/client";
-import { asksAt, levelOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
+import { asksAt, type Level, levelOf, resourcesOf } from "@agenteschat/client/lib/access-levels";
 import { agentSections } from "@agenteschat/client/lib/agent-groups";
 import { ownsAgentAs } from "@agenteschat/client/lib/agent-owner";
+import { dateFormat, formatPercent, lowerFirst, numberFormat } from "@agenteschat/client/lib/format";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
 import { planLabel, planOfAccount } from "@agenteschat/client/lib/no-ai";
 import { can } from "@agenteschat/client/lib/permissions";
+import { planMeterText, usageShown } from "@agenteschat/client/lib/plan-usage";
 import { isOutOfOffice } from "@agenteschat/client/lib/presence";
-import { reviewWords } from "@agenteschat/client/lib/proposals";
+import { type ChangeState, changeState, removalOf, reviewWords } from "@agenteschat/client/lib/proposals";
 import { isAuto, providerLabel } from "@agenteschat/client/lib/providers";
 import { splitPinned } from "@agenteschat/client/lib/sidebar-view";
+import { breaksAfterAt } from "@agenteschat/client/lib/text";
 import { type WorkItem, workByAgent } from "@agenteschat/client/lib/working";
+import { planLine } from "@agenteschat/ui/plan-state";
 import type { TFunction } from "i18next";
 import { latestFirst } from "../chats/logic";
-import { daysAgo, previewOf } from "../shared/logic";
+import { daysAgo, genderOf, previewOf } from "../shared/logic";
 
 /**
  * Who is working now (runs in progress and active missions), the crew on
@@ -187,12 +191,14 @@ export type Spend =
   | { kind: "money"; spentUsd: number; budgetUsd: number; fraction: number }
   | { kind: "percent"; percent: number; fraction: number };
 
-export function spendOf(input: {
+interface MonthUsage {
   budgetUsedPercent: number;
   monthlyBudgetUsd?: number | null;
   defaultBudgetUsd?: number;
   usage?: AgentUsage | null;
-}): Spend {
+}
+
+export function spendOf(input: MonthUsage): Spend {
   const budget = input.monthlyBudgetUsd ?? input.defaultBudgetUsd ?? null;
   const fraction = Math.min(1, Math.max(0, input.budgetUsedPercent / 100));
   if (input.usage && budget != null && budget > 0)
@@ -203,6 +209,60 @@ export function spendOf(input: {
       fraction: Math.min(1, Math.max(0, input.usage.costUsd / budget)),
     };
   return { kind: "percent", percent: Math.max(0, input.budgetUsedPercent), fraction };
+}
+
+/** The profile uses the same cached formatters for every agent in a language. */
+export const profileFormats = (locale: string) => ({
+  locale,
+  money: numberFormat(locale, { style: "currency", currency: "USD" }),
+  month: dateFormat(locale, { month: "long", timeZone: "UTC" }),
+});
+
+/** The account and the month's usage each have a destination and the full text column on the profile. */
+export function profileAiRows(
+  t: TFunction,
+  { locale, money }: ReturnType<typeof profileFormats>,
+  now: number,
+  {
+    brain,
+    fallback,
+    month,
+    name,
+    unpriced,
+  }: {
+    brain: AgentBrainLine | undefined;
+    fallback: string | null;
+    month: MonthUsage | null;
+    name: string;
+    unpriced: boolean;
+  },
+) {
+  const shown = usageShown(brain, month?.budgetUsedPercent ?? 0);
+  const meter = planMeterText(t, locale, new Date(now));
+  const plan = shown.plan ? planLine(shown.plan.usage, meter, now) : null;
+  // A plan may also have spent through the API. Keep the two amounts on a line of their own (ADR 0063 §5).
+  const spend = shown.budget && month ? spendOf(month) : null;
+  const budget = () => {
+    if (!spend) return null;
+    if (spend.kind === "percent") return `${formatPercent(locale, spend.percent)} ${t("mobile.agent.ofMonthBudget")}`;
+    return t("settings.usageAgentLine", { spent: money.format(spend.spentUsd), budget: money.format(spend.budgetUsd) });
+  };
+  const usage = [
+    [plan?.line, plan?.alert].filter(Boolean).join(" · "),
+    budget(),
+    !shown.plan && spend?.kind === "money" && spend.fraction >= 1
+      ? t(`mobile.agent.exhausted${genderOf(name)}`, { name })
+      : null,
+    spend && unpriced ? t("endpoint.budgetUnpriced") : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const row = (label: string, sub: string | null) => ({ label, labelLines: 0, ...(sub ? { sub, subLines: 0 } : {}) });
+  return {
+    // The account is known even before the computer reports a usage window.
+    thinks: row(t("mobile.intentAgents.thinks"), brain?.account ? breaksAfterAt(brain.account) : fallback),
+    usage: row(t("agentPage.tabs.usage"), usage),
+  };
 }
 
 /** "Pode usar": the apps it may use (granted or inherited), then the built-in groups, by label. */
@@ -458,6 +518,8 @@ export interface UseLine {
   /** The app's connection, for its mark (`ConnectorIcon`); null for built-in areas. */
   connectionId: string | null;
   level: "read" | "write" | "some";
+  /** The levels it offers, for the picker that changes it in its row (an area may have no reading of its own). */
+  levels: readonly Level[];
   /** The viewer's own personal connection (the agent's tree holds no one else's): it works only when they ask. */
   personal: boolean;
 }
@@ -477,10 +539,45 @@ export function usesOf(access: AgentAccess | null | undefined): { lines: UseLine
       label: r.kind === "connector" || !r.area ? { text: r.label } : { area: r.area },
       connectionId: r.connectionId,
       level: level === "custom" ? "some" : level,
+      levels: r.levels,
       personal: r.connectionId !== null && personal.has(r.connectionId),
     });
   }
   return { lines: lines.sort((a, b) => Number(a.personal) - Number(b.personal)), asks };
+}
+
+/**
+ * A line as it shows while a level picked in its row saves: the level asked for, so the row never shows the old one
+ * in between. "No access" keeps the row until the save is done (it leaves the list then).
+ */
+export function lineAsked(line: UseLine, asked: Record<string, Level> | undefined): UseLine {
+  const level = asked?.[line.key];
+  return level && level !== "none" ? { ...line, level } : line;
+}
+
+/** One of the workspace's apps the agent doesn't use yet, for "Add an app". */
+export interface FreeApp {
+  key: string;
+  name: string;
+  /** The app's connection, for its mark. */
+  connectionId: string | null;
+  /** Where it starts: its first level past "No access", reading where it has one (as the web's overview). */
+  first: Level;
+}
+
+/** The workspace's apps (the viewer's own personal ones after the team's) the agent has no access to yet. */
+export function freeAppsOf(access: AgentAccess | null | undefined): FreeApp[] {
+  if (!access) return [];
+  const personal = new Set(access.connectors.filter((c) => c.ownerUserId).map((c) => c.connectionId));
+  return resourcesOf(access)
+    .filter((r) => r.kind === "connector" && levelOf(r) === "none")
+    .sort((a, b) => Number(personal.has(a.connectionId ?? "")) - Number(personal.has(b.connectionId ?? "")))
+    .map((r) => ({
+      key: r.id,
+      name: r.label,
+      connectionId: r.connectionId,
+      first: r.levels.includes("read") ? "read" : "write",
+    }));
 }
 
 /**
@@ -535,6 +632,7 @@ export function proposalOutcome(
     Proposal,
     | "status"
     | "stale"
+    | "askedAt"
     | "decidedBy"
     | "decidedByAgent"
     | "reviewed"
@@ -557,7 +655,13 @@ export function proposalOutcome(
   });
   if (p.stale) return { ...ended(t("proposals.stale")), why: null };
   if (p.status === "pending")
-    return { reviewing: true, applied: false, words: t("mobile.proposals.reviewing"), why: null, at: null };
+    return {
+      reviewing: true,
+      applied: false,
+      words: t(p.askedAt ? "proposals.waitingAdmin" : "mobile.proposals.reviewing"),
+      why: null,
+      at: null,
+    };
   if (p.status === "undone") {
     const by = p.undoneBy;
     const words = !by
@@ -588,4 +692,59 @@ export function proposalOutcome(
       true,
     );
   return ended(agent ? t("mobile.proposals.leftOutBy", agentGrammar(agent)) : t("mobile.proposals.leftOut"));
+}
+
+/** A change whose words are a text (instructions, the workspace's context, a skill), not a setting's values. */
+export const changesText = (p: Pick<Proposal, "target">) =>
+  p.target.type === "agent_instructions" || p.target.type === "org_context" || p.target.type === "skill";
+
+/** How a change's bubble in a conversation reads its rows (ADR 0092, amendment of 2026-12-08), as on the web. */
+export interface ChangeBubbleWords {
+  states: ChangeState[];
+  /** The viewer may make every row: the bubble asks, with the request's button. */
+  asking: boolean;
+  /** Every row was made (or made and undone): the sentence says it as the agent's receipt. */
+  made: boolean;
+  undone: boolean;
+  /** Asking to delete an agent: "Delete" and what goes with it. */
+  deleting: boolean;
+  /** A line per row: they ended apart, or each changes a setting of its own. */
+  each: boolean;
+  /** How the whole change stands, in the foot line ("Reviewing…", "Left out: why"), when the rows agree. */
+  state: string | null;
+  /** Each row's words on its own line; a made row says who made it. */
+  rows: (string | null)[];
+}
+
+export function changeBubbleWords(
+  t: TFunction,
+  locale: string,
+  rows: Proposal[],
+  meId: string | null,
+): ChangeBubbleWords {
+  const states = rows.map(changeState);
+  const asking = states.every((s) => s === "ask");
+  const deleting = asking && removalOf(rows) === "delete";
+  // How one row stands, or null when the sentence says it all (made, or the viewer's to make).
+  const said = rows.map((p, i) => {
+    const state = states[i];
+    if (state === "made" || state === "ask") return null;
+    if (state === "stale") return t(changesText(p) ? "proposals.line.stale" : "proposals.line.staleAgent");
+    const why = state === "leftOut" ? reviewWords(t, p) : null;
+    return why
+      ? t("proposals.line.leftOut", { why: lowerFirst(why, p.reviewLocale ?? locale) })
+      : proposalOutcome(t, p, meId).words;
+  });
+  const settings = rows.some((p) => !changesText(p));
+  const each = rows.length > 1 && (said.some((w) => w !== said[0]) || (settings && !deleting));
+  return {
+    states,
+    asking,
+    made: states.every((s) => s === "made" || s === "undone"),
+    undone: states.every((s) => s === "undone"),
+    deleting,
+    each,
+    state: each ? null : (said[0] ?? null),
+    rows: rows.map((p, i) => said[i] ?? (states[i] === "made" ? proposalOutcome(t, p, meId).words : null)),
+  };
 }

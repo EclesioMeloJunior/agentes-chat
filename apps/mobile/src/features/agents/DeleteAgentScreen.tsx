@@ -5,10 +5,10 @@ import { matchesName } from "@agenteschat/client/lib/text";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet } from "react-native";
-import { EmptyState, GroupedList, GroupedRow, Text, useToast } from "@/ui";
+import { StyleSheet, View } from "react-native";
+import { Button, EmptyState, GroupedFooter, GroupedHeader, GroupedList, Text, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
-import { Gap, SettingsPage } from "../settings/parts";
+import { SettingsPage } from "../settings/parts";
 import { useDirectory, useOrgId } from "../shared/hooks";
 import { successHaptic } from "../shared/parts";
 import { TextArea } from "../shared/TextArea";
@@ -55,11 +55,10 @@ export function DeleteAgentScreen({ id }: { id: string }) {
 
   return (
     <SettingsPage title={t("agentPage.delete.title", g)} locked={purge.isPending}>
-      <GroupedList>
-        <GroupedRow icon="x" label={t("agentPage.delete.goes")} labelLines={4} />
-        <GroupedRow icon="chat" label={t("agentPage.delete.stays")} labelLines={4} />
-      </GroupedList>
-      <Gap />
+      {/* What it means, in one line: its messages stay. */}
+      <GroupedFooter>{t("agentPage.delete.help")}</GroupedFooter>
+      {/* What to type stays in sight over the field (a placeholder went as the first letter came), the name in it. */}
+      <GroupedHeader>{t("agentPage.delete.typeName", g)}</GroupedHeader>
       {/* A field row of the page, the list its surface, as every field of the agent's pages. */}
       <GroupedList>
         <TextArea
@@ -68,7 +67,7 @@ export function DeleteAgentScreen({ id }: { id: string }) {
             setTyped(v);
             purge.reset();
           }}
-          placeholder={t("agentPage.delete.typeName", g)}
+          placeholder={agent.name}
           multiline={false}
           minHeight={50}
           maxLength={64}
@@ -85,15 +84,24 @@ export function DeleteAgentScreen({ id }: { id: string }) {
           {errorText(t, purge.error)}
         </Text>
       ) : null}
-      <Gap />
-      <GroupedList>
-        <GroupedRow icon="x" label={t("agentPage.delete.button")} danger disabled={!ready} onPress={confirm} />
-      </GroupedList>
+      {/* A button that deletes, in the danger color, as wide as the page: a row with a faded tile read as dead. */}
+      <View style={styles.act}>
+        <Button
+          variant="secondary"
+          danger
+          wide
+          label={t("agentPage.delete.button")}
+          disabled={!ready}
+          loading={purge.isPending}
+          onPress={confirm}
+        />
+      </View>
     </SettingsPage>
   );
 }
 
 const styles = StyleSheet.create({
   error: { paddingHorizontal: 16, paddingTop: 8 },
+  act: { paddingTop: 24 },
   bare: { borderWidth: 0, borderRadius: 0, backgroundColor: "transparent" },
 });

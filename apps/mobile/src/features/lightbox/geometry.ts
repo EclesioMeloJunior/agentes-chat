@@ -46,10 +46,12 @@ export const PULL_MIN_SCALE = 0.75;
 /** How closely it follows the finger, sideways and up and down, before tapering off. */
 export const FOLLOW_X = 0.8;
 export const FOLLOW_Y = 0.8;
-/** A release slower than this (points a second) closes by distance, faster by direction. */
+/** A flick back towards the middle faster than this (points a second) cancels a pull. */
 export const CLOSE_SPEED = 200;
 /** A slow release closes past this much travel. */
 export const CLOSE_DISTANCE = 100;
+/** Carry a flick for a fraction of a second. A short diagonal nudge shouldn't dismiss a picture. */
+const COAST_SECONDS = 0.14;
 
 /** The picture of `aspect` (width over height) whole in `screen`, in its middle. */
 export function fitIn(aspect: number, screen: { width: number; height: number }): Box {
@@ -107,10 +109,12 @@ export function pulledPlacement(
   };
 }
 
-/** Whether a pull let go at `travel` and `velocity` closes: by its direction when fast, by its distance when slow. */
-export function pullCloses(travel: number, velocity: number): boolean {
+/** A cancelled recognizer (for example a second finger starting a pinch) always restores the picture. */
+export function pullCloses(travel: number, velocity: number, canceled?: boolean): boolean {
   "worklet";
-  return Math.abs(velocity) > CLOSE_SPEED ? velocity * travel >= 0 : Math.abs(travel) > CLOSE_DISTANCE;
+  if (canceled || Math.abs(travel) < 12) return false;
+  if (Math.abs(velocity) <= CLOSE_SPEED) return Math.abs(travel) > CLOSE_DISTANCE;
+  return velocity * travel > 0 && Math.abs(travel + velocity * COAST_SECONDS) > CLOSE_DISTANCE;
 }
 
 /** Between two numbers at `t` (0 at `a`). */

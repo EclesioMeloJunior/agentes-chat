@@ -22,7 +22,7 @@ import { Note } from "../ai/parts";
 import { SettingsPage } from "../settings/parts";
 import { useMeId } from "../shared/hooks";
 import { errorHaptic } from "../shared/parts";
-import { glanceLine, mailLossQuestion, OWNER_MARK, OWNER_ROLE, type Viewer } from "./logic";
+import { mailLossQuestion, OWNER_MARK, OWNER_ROLE, type Viewer } from "./logic";
 
 /** The cargos' screens (`app/(app)/settings/roles/*`): a cargo's id, or `owner` for the owners'. */
 export const rolesHref = {
@@ -229,26 +229,16 @@ export function RowBones({ name = 44 }: { name?: number }) {
 }
 
 /**
- * A cargo's head on its page, under the bar that names it: its mark and the glance line, as the owners' page shows
- * their mark. The name is the bar's title, never said again right under it.
+ * A cargo's head on its page, under the bar that names it: its mark and how many people hold it, as the owners' page
+ * shows their mark. The name is the bar's title, and the rows under it count the rest.
  */
-export function CargoHead({
-  role,
-  everyone,
-  areas,
-  people,
-}: {
-  role: OrgRole;
-  everyone: OrgRole | undefined;
-  areas: Parameters<typeof glanceLine>[3];
-  people: number;
-}) {
+export function CargoHead({ role, people }: { role: OrgRole; people: number }) {
   const { t } = useTranslation();
   return (
     <View style={styles.head}>
       <CargoMark role={role} size={56} />
       <Text variant="footnote" tone="muted" style={styles.center}>
-        {glanceLine(t, role, everyone, areas, people)}
+        {people > 0 ? t("rolesPage.people", { count: people }) : t("mobile.roles.nobody")}
       </Text>
     </View>
   );

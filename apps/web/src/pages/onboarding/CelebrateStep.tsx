@@ -140,10 +140,9 @@ export function TeamWelcome({
   return (
     <Box
       cover={<Photo cast={[agent]} person={person} say={say} />}
-      eyebrow={eyebrow}
       title={title}
       lead={leadFor(t("onboarding.celebrate.you"))}
-      note={
+      wayOut={
         <button
           type="button"
           className="onbx__back onbx__back--text"
@@ -185,7 +184,7 @@ export function TeamWelcome({
           </span>
         </li>
       </ol>
-      <p className="onb-face">
+      <p className="onb-face ac-acts">
         <Button variant="ghost" size="sm" icon="smile" onClick={() => setBuilding(true)}>
           {t("onboarding.celebrate.yourPhoto")}
         </Button>

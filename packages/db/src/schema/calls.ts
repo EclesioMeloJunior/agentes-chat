@@ -1,0 +1,187 @@
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { agents } from "./agents";
+import { users } from "./auth";
+import { channels } from "./chat";
+import { artifacts } from "./storage";
+import { organizations } from "./tenancy";
+
+/**
+ * A call (ADR 0298): people and agents talking in a channel or DM, at most one live call per channel. The media goes
+ * between the apps and the voice service; core keeps who is in it, when it last heard someone, and what it posted.
+ */
+export const calls = pgTable(
+  "calls",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    channelId: uuid()
+      .notNull()
+      .references(() => channels.id, { onDelete: "cascade" }),
+    state: text().$type<"live" | "ended">().notNull().default("live"),
+    startedByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    startedByAgentId: uuid().references(() => agents.id, { onDelete: "set null" }),
+    startedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp({ withTimezone: true }),
+    endReason: text().$type<"empty" | "idle" | "service" | "deleted" | "stale">(),
+    /** Last time someone spoke or said they are still there: the idle end reads it. */
+    lastActivityAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    /** An agent was in it at some point: only then is there a transcript and a recap. */
+    hadAgent: boolean().notNull().default(false),
+    recapMessageId: uuid(),
+    /**
+     * The live file on the call's stage: the one an agent in the call came into last, everyone following it there.
+     * Cleared when that agent leaves the file or the call.
+     */
+    stageAgentId: uuid().references(() => agents.id, { onDelete: "set null" }),
+    stageFileId: uuid().references(() => artifacts.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    uniqueIndex("calls_one_live").on(t.channelId).where(sql`${t.state} = 'live'`),
+    index().on(t.orgId, t.state),
+    unique().on(t.orgId, t.id),
+    foreignKey({ columns: [t.orgId, t.channelId], foreignColumns: [channels.orgId, channels.id] }).onDelete("cascade"),
+    check("calls_state", sql`${t.state} in ('live', 'ended')`),
+    check("calls_end_reason", sql`${t.endReason} in ('empty', 'idle', 'service', 'deleted', 'stale')`),
+  ],
+);
+
+/** Who was asked into a call and where they are in it: a person (`userId`) or an agent (`agentId`). */
+export const callParticipants = pgTable(
+  "call_participants",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    callId: uuid()
+      .notNull()
+      .references(() => calls.id, { onDelete: "cascade" }),
+    kind: text().$type<"person" | "agent">().notNull(),
+    userId: text().references(() => users.id, { onDelete: "cascade" }),
+    agentId: uuid().references(() => agents.id, { onDelete: "cascade" }),
+    state: text().$type<"ringing" | "joining" | "in" | "left" | "declined" | "missed">().notNull(),
+    /** Agents only: `capped` once the workspace's voice time for the month is used up (it still listens). */
+    voice: text().$type<"on" | "capped">(),
+    /**
+     * What their device last said while they are in the call (null: not said yet, or they left), so the sidebar shows
+     * it to people outside the call too: the room itself tells only the people in it.
+     */
+    micOn: boolean(),
+    cameraOn: boolean(),
+    screenOn: boolean(),
+    invitedByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    joinedAt: timestamp({ withTimezone: true }),
+    leftAt: timestamp({ withTimezone: true }),
+    updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("call_participants_person").on(t.callId, t.userId).where(sql`${t.kind} = 'person'`),
+    uniqueIndex("call_participants_agent").on(t.callId, t.agentId).where(sql`${t.kind} = 'agent'`),
+    check(
+      "call_participants_who",
+      sql`(${t.kind} = 'person') = (${t.userId} is not null) and (${t.kind} = 'agent') = (${t.agentId} is not null)`,
+    ),
+    check("call_participants_kind", sql`${t.kind} in ('person', 'agent')`),
+    check("call_participants_state", sql`${t.state} in ('ringing', 'joining', 'in', 'left', 'declined', 'missed')`),
+    check("call_participants_voice", sql`${t.voice} in ('on', 'capped')`),
+  ],
+);
+
+/**
+ * What was said in a call, one row per finished phrase, as the voice service heard it. Only calls with an agent have
+ * them. `speaker` is `u:<userId>` or `a:<agentId>`; the start time makes a resent phrase a no-op.
+ */
+export const callUtterances = pgTable(
+  "call_utterances",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    callId: uuid()
+      .notNull()
+      .references(() => calls.id, { onDelete: "cascade" }),
+    speaker: text().notNull(),
+    userId: text().references(() => users.id, { onDelete: "cascade" }),
+    agentId: uuid().references(() => agents.id, { onDelete: "set null" }),
+    startMs: integer().notNull(),
+    endMs: integer().notNull(),
+    text: text().notNull(),
+    lang: text(),
+    /** `cut` (an agent's line cut short: its text is what played), `hand` or `hand_down` (a hand going up or down). */
+    mark: text(),
+  },
+  (t) => [unique().on(t.callId, t.speaker, t.startMs), index().on(t.callId, t.startMs)],
+);
+
+/**
+ * A recording of a call: a hidden viewer of the call's own screen, run by the voice service, films it and uploads the
+ * video straight to the workspace's bucket. At most one live (`starting`, `recording`) per call. `token_hash` is the
+ * sha256 of the viewer's secret, cleared once it stops; the reserved `blob_key` becomes the Drive file when it lands.
+ */
+export const callRecordings = pgTable(
+  "call_recordings",
+  {
+    id: uuid()
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    orgId: uuid()
+      .notNull()
+      .references(() => organizations.id, { onDelete: "cascade" }),
+    callId: uuid()
+      .notNull()
+      .references(() => calls.id, { onDelete: "cascade" }),
+    state: text().$type<"starting" | "recording" | "processing" | "ready" | "failed">().notNull(),
+    startedByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    /** The agent that started it when a person asked it to aloud; `startedByUserId` is still who asked. */
+    startedByAgentId: uuid().references(() => agents.id, { onDelete: "set null" }),
+    stoppedByUserId: text().references(() => users.id, { onDelete: "set null" }),
+    stopReason: text().$type<"person" | "call_ended" | "max_length">(),
+    failReason: text().$type<"no_start" | "recorder" | "upload" | "disk" | "storage">(),
+    tokenHash: text(),
+    captions: boolean().notNull().default(true),
+    theme: text().$type<"light" | "dark">().notNull().default("dark"),
+    locale: text(),
+    createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp({ withTimezone: true }),
+    stoppedAt: timestamp({ withTimezone: true }),
+    readyAt: timestamp({ withTimezone: true }),
+    durationMs: integer(),
+    sizeBytes: bigint({ mode: "number" }),
+    storageConfigId: uuid(),
+    blobKey: text(),
+    artifactId: uuid().references(() => artifacts.id, { onDelete: "set null" }),
+    messageId: uuid(),
+  },
+  (t) => [
+    uniqueIndex("call_recordings_one_live").on(t.callId).where(sql`${t.state} in ('starting', 'recording')`),
+    index().on(t.orgId, t.callId),
+    foreignKey({ columns: [t.orgId, t.callId], foreignColumns: [calls.orgId, calls.id] }).onDelete("cascade"),
+    check("call_recordings_state", sql`${t.state} in ('starting', 'recording', 'processing', 'ready', 'failed')`),
+    check("call_recordings_stop_reason", sql`${t.stopReason} in ('person', 'call_ended', 'max_length')`),
+    check("call_recordings_fail_reason", sql`${t.failReason} in ('no_start', 'recorder', 'upload', 'disk', 'storage')`),
+    check("call_recordings_theme", sql`${t.theme} in ('light', 'dark')`),
+  ],
+);

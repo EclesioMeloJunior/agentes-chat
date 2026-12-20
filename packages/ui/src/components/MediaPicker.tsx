@@ -57,8 +57,6 @@ export interface GifPickerLabels {
   retry: string;
   /** The provider's credit, under the results ("GIFs do GIPHY"). */
   attribution: string;
-  /** Beside it, what a click does ("Um clique envia"). */
-  hint?: string;
 }
 
 /**
@@ -290,10 +288,7 @@ export function GifPicker({
           </div>
         )}
       </div>
-      <p className="ac-media__foot">
-        <b>{labels.attribution}</b>
-        {labels.hint && <span>{labels.hint}</span>}
-      </p>
+      <p className="ac-media__foot">{labels.attribution}</p>
     </div>
   );
 }
@@ -313,8 +308,6 @@ export interface StickerPickerLabels {
   clearSearch: string;
   /** Nothing found. */
   empty: string;
-  /** Under the stickers ("Feitas do visual de cada agente"). */
-  foot?: string;
   /** Each mood's name ("Comemorando"). */
   moods: Record<StickerMood, string>;
   /** Other words each mood is found by ("festa parabéns" for celebrate). */
@@ -404,11 +397,6 @@ export function StickerPicker({
           </section>
         ))}
       </div>
-      {labels.foot && (
-        <p className="ac-media__foot">
-          <span>{labels.foot}</span>
-        </p>
-      )}
     </div>
   );
 }

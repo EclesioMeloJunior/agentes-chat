@@ -31,6 +31,7 @@ import {
   GroupedList,
   GroupedRow,
   ProviderLogo,
+  rowFace,
   SkeletonList,
   Text,
   type TextTone,
@@ -39,7 +40,9 @@ import {
 import { router } from "@/ui/navigation";
 import { ReorderList } from "@/ui/ReorderList";
 import { SCREEN_X, SPACE } from "@/ui/rhythm";
+import { CargoMark } from "../roles/parts";
 import { chooseAction, SettingsPage } from "../settings/parts";
+import { Face } from "../shared/Face";
 import { LoadFailed } from "../shared/FirstUse";
 import { useColors, useDirectory, useMeId } from "../shared/hooks";
 import { pickOne } from "../shared/PickerSheet";
@@ -65,6 +68,7 @@ import {
   type StateTone,
 } from "./hub";
 import { openConnectAi } from "./NoAiCard";
+import { CreditsRow } from "./parts";
 
 /*
  * "Contas de IA" on the phone (the web's IA e uso › Contas de IA): every plan account of the workspace in one calm list
@@ -116,7 +120,7 @@ export function HubList({ hub, connect, before }: { hub: AiHub; connect: boolean
           return (
             <GroupedRow
               key={a.id}
-              leading={<ProviderLogo id={a.provider ?? a.kind} size="sm" off={a.status !== "active"} />}
+              leading={<ProviderLogo id={a.provider ?? a.kind} size="row" off={a.status !== "active"} />}
               label={hubTitle(t, a)}
               sub={hubLine(t, a)}
               {...(state ? { below: <StateLine {...state} /> } : {})}
@@ -130,7 +134,7 @@ export function HubList({ hub, connect, before }: { hub: AiHub; connect: boolean
           : hub.keys.map((k) => (
               <GroupedRow
                 key={k.id}
-                leading={<ProviderLogo id={k.provider} size="sm" />}
+                leading={<ProviderLogo id={k.provider} size="row" />}
                 label={k.label}
                 sub={[t("mobile.aiHub.choice.key"), k.isDefault ? t("mobile.aiHub.choice.keyDefault") : null]
                   .filter(Boolean)
@@ -331,6 +335,12 @@ export function AiAccountScreen({ accountId }: { accountId: string }) {
           />
         ))}
       </GroupedList>
+      {a.kind === "codex" && !a.provider ? (
+        <>
+          <GroupedHeader> </GroupedHeader>
+          <CreditsRow target={{ accountId: a.id }} on={a.creditsOn === true} mine={a.mine} />
+        </>
+      ) : null}
     </SettingsPage>
   );
 }
@@ -408,10 +418,19 @@ export function AccountAudienceScreen({
   const saved = now?.mode === mode ? (mode === "roles" ? now.roleIds : now.userIds) : [];
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const chosen = picked ?? new Set(saved);
+  // Each with its mark: a role's own, a person's small face (a list of people shows who they are).
   const options =
     mode === "roles"
-      ? (roles.data?.roles ?? []).filter((r) => !isEveryone(r)).map((r) => ({ id: r.id, label: roleName(t, r) }))
-      : (members.data ?? []).filter((m) => m.userId !== a?.ownerId).map((m) => ({ id: m.userId, label: m.name }));
+      ? (roles.data?.roles ?? [])
+          .filter((r) => !isEveryone(r))
+          .map((r) => ({ id: r.id, label: roleName(t, r), lead: <CargoMark role={r} size={rowFace(30)} /> }))
+      : (members.data ?? [])
+          .filter((m) => m.userId !== a?.ownerId)
+          .map((m) => ({
+            id: m.userId,
+            label: m.name,
+            lead: <Face who={{ type: "person", id: m.userId }} size={rowFace(30)} live={false} />,
+          }));
   const loading = ai.isPending || (mode === "roles" ? roles.isPending : members.isPending);
   const save = () => {
     if (!a || !now || chosen.size === 0) return;
@@ -452,8 +471,10 @@ export function AccountAudienceScreen({
             {options.map((o) => (
               <GroupedRow
                 key={o.id}
+                leading={o.lead}
                 label={o.label}
                 checked={chosen.has(o.id)}
+                many
                 onPress={() =>
                   setPicked(() => {
                     const next = new Set(chosen);
@@ -550,6 +571,7 @@ export function AccountOrderScreen() {
                 renderItem={(r) => (
                   <OrderAccountRow
                     row={r}
+                    numbered={placed > 0}
                     locale={i18n.language}
                     disabled={move.isPending}
                     steps={
@@ -602,11 +624,14 @@ const groupKey = (g: Pick<AccountOrderGroup, "machineId" | "kind">) => `${g.mach
 /** One account of an order: its number, name, plan and owner, its state; its menu moves it up or down. */
 function OrderAccountRow({
   row,
+  numbered,
   locale,
   steps,
   disabled,
 }: {
   row: OrderRow;
+  /** Some account of its group has a place: the numbers' column stands in every row, so the names line up. */
+  numbered: boolean;
   locale: string;
   steps: { label: string; onPress: () => void }[];
   disabled: boolean;
@@ -620,11 +645,15 @@ function OrderAccountRow({
     : state?.text;
   return (
     <GroupedRow
-      leading={
-        <Text variant="callout" tone="muted" style={styles.place}>
-          {row.place ?? ""}
-        </Text>
-      }
+      {...(numbered
+        ? {
+            leading: (
+              <Text variant="callout" tone="muted" style={styles.place}>
+                {row.place ?? ""}
+              </Text>
+            ),
+          }
+        : {})}
       leadingSaid={row.place?.toString()}
       label={hubTitle(t, a)}
       faint={skipped}

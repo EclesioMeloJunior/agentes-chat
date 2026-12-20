@@ -1,11 +1,11 @@
-import type { LIMIT_ICON } from "@agenteschat/client/lib/presence";
-import { cx, Icon } from "@agenteschat/ui";
+import type { AgentStatusIcon } from "@agenteschat/client/lib/presence";
+import { cx, Icon, type IconName } from "@agenteschat/ui";
 import { useTranslation } from "react-i18next";
 import { agentLine, personLine, useAgentPresence, usePersonPresence } from "@/hooks/usePresence";
 import "./presence.css";
 
 /*
- * How a written status shows (ADR 0084): its emoji beside a name, with its words on hover, or emoji and words on a
+ * How a written status shows (ADR 0084): its emoji (a person's) or our icon (an agent's) beside a name, with its words on hover, or emoji and words on a
  * muted line of their own. The data comes from `hooks/usePresence.ts`; the badge is `Avatar`'s `presence`.
  */
 
@@ -17,7 +17,7 @@ export function StatusEmoji({
   className,
 }: {
   emoji: string | null;
-  icon?: typeof LIMIT_ICON | undefined;
+  icon?: AgentStatusIcon | null | undefined;
   text: string;
   className?: string;
 }) {
@@ -28,20 +28,25 @@ export function StatusEmoji({
   );
 }
 
-/** Emoji and words, muted, on one line ("📅 Em reunião"); `empty` draws a placeholder fainter. */
+/**
+ * Emoji and words, muted, on one line ("📅 Em reunião"); `empty` draws a placeholder fainter. Cut short, the row's tip
+ * says them whole, or `whole` in their place (the longer form its row's title says, so the tip says it once).
+ */
 export function StatusLine({
   emoji,
   icon,
   text,
   empty,
   className,
+  whole,
 }: {
   emoji?: string | null;
-  /** In place of the emoji: a limit the app draws (`agentStatusText`). */
-  icon?: typeof LIMIT_ICON | undefined;
+  /** In place of the emoji: an agent's line leads with our icon (`agentStatusText`), a person's with their emoji. */
+  icon?: AgentStatusIcon | IconName | null | undefined;
   text: string;
   empty?: boolean;
   className?: string;
+  whole?: string;
 }) {
   return (
     <span className={cx("status-line", empty && "status-line--empty", icon && "ac-iconline", className)}>
@@ -54,7 +59,9 @@ export function StatusLine({
           </span>
         )
       )}
-      <span className="status-line__text">{text}</span>
+      <span className="status-line__text" data-tip-whole={whole ?? ""}>
+        {text}
+      </span>
     </span>
   );
 }
@@ -73,5 +80,5 @@ function PersonAuthorStatus({ userId }: { userId: string }) {
 function AgentAuthorStatus({ agentId }: { agentId: string }) {
   const { t, i18n } = useTranslation();
   const line = agentLine(t, useAgentPresence(agentId)?.line ?? null, i18n.language);
-  return line ? <StatusEmoji emoji={line.emoji} icon={line.icon} text={line.text} className="msg-status" /> : null;
+  return line ? <StatusEmoji emoji={null} icon={line.icon} text={line.text} className="msg-status" /> : null;
 }

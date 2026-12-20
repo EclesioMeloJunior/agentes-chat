@@ -1,20 +1,39 @@
 import { Slot } from "radix-ui";
-import { type ButtonHTMLAttributes, forwardRef, type MouseEvent, type ReactNode } from "react";
+import {
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  createContext,
+  forwardRef,
+  type MouseEvent,
+  type ReactNode,
+  useContext,
+} from "react";
 import { cx } from "../cx";
 import { Icon, type IconName } from "../icons/Icon";
 import { Kbd } from "./Kbd";
 import { Spinner } from "./Skeleton";
 
-export type ButtonVariant = "default" | "primary" | "agent" | "danger" | "ghost" | "link";
+export type ButtonVariant = "default" | "primary" | "agent" | "danger" | "ghost" | "link" | "quiet" | "well" | "bare";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /**
    * `primary` at most once per area; `agent` only to ask an agent for
    * something ("Pedir à Ada": cut corner + agent icon); `danger` to refuse or
    * delete; `ghost` in toolbars; `link` for a row's or a card's quiet action ("Editar", "Mudar", "Ver"): the words
-   * alone, with no box, so it takes no room but its text's (`size`, `block` and `iconOnly` don't apply).
+   * alone, with no box, so it takes no room but its text's (`size`, `block` and `iconOnly` don't apply); `quiet` for
+   * muted words with no plate, ink on hover; `well` for the other choices beside a `tint`ed main action on a card (ADR
+   * 0259, addendum of 2026-12-14): a plate in the card's well color, ink words, as tall as the main action; `bare` for a
+   * block of the page's own words that opens what it says (a state that leads to what holds it): no box, no type, no
+   * color of its own, its look the caller's.
    */
   variant?: ButtonVariant;
+  /**
+   * A main action in a color of its own (an agent asking a person, in its deep tone): a decision's button on a card,
+   * 40 tall with the card's corner less the 8 around it, filled with it, white words, flat (ADR 0273, addendum of
+   * 2026-12-14). The color must hold white words at 4.5:1; the caller picks it. Inside a `ButtonTint`, a `primary`
+   * takes the place's color without saying it.
+   */
+  tint?: string;
   /** The control ruler: `md` 40 (default), `sm` 32 (toolbars, rows, composer), `lg` 48 (only a full screen's main action). */
   size?: "md" | "sm" | "lg";
   /**
@@ -30,7 +49,35 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean;
   /** Render the child element (e.g. a router link) with the button styles; `disabled` switches it off too. */
   asChild?: boolean;
+  /**
+   * The label wraps inside the button instead of running out of it: it carries a name someone set, of any length (an
+   * agent's, a channel's), as the phone's `Button` does. A link's wraps by words within its line's width.
+   */
+  wrap?: boolean;
   children?: ReactNode;
+}
+
+const TintContext = createContext<string | null>(null);
+/** The place's value when its main action keeps the kit's own face (`ButtonTint ink`): no color is written so. */
+const INK = "ink:";
+
+/**
+ * A place whose buttons take its color (a request card's footer, where an agent asks a person): its `primary` is
+ * filled with `color` (`tint`), and its other buttons with words (default, ghost, danger) turn `well`, plates of the
+ * card's well beside it (ADR 0273, addendum of 2026-12-14). Icon buttons and links keep their own look. `color: null`
+ * gives the buttons inside back their own. `ink`: the main action keeps the kit's own face, the one strong button of
+ * the place, and the others still turn `well` (a request's decision, the addendum's second round).
+ */
+export function ButtonTint({
+  color,
+  ink = false,
+  children,
+}: {
+  color: string | null;
+  ink?: boolean;
+  children?: ReactNode;
+}) {
+  return <TintContext.Provider value={ink ? INK : color}>{children}</TintContext.Provider>;
 }
 
 /** Plain words, which a narrow place cuts with an ellipsis (`.ac-btn__label`); any element is left as it is written. */
@@ -40,7 +87,7 @@ const isWords = (children: ReactNode) =>
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
   {
-    variant = "default",
+    variant: asked = "default",
     size = "md",
     icon,
     iconOnly,
@@ -48,7 +95,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     asChild,
     loading,
     kbd,
+    tint,
+    wrap,
     className,
+    style,
     children,
     type = "button",
     disabled,
@@ -56,22 +106,37 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   },
   ref,
 ) {
-  const leading = variant === "agent" && !icon ? "agent" : icon;
+  const place = useContext(TintContext);
+  // In a `ButtonTint` a decision's buttons are their words alone (ADR 0273, addendum of 2026-12-14): an icon would
+  // make one of two buttons side by side wrap first. An icon button keeps its icon.
+  const worded = !iconOnly && ((children != null && children !== false && children !== "") || Boolean(kbd));
+  const leading = place && worded ? undefined : asked === "agent" && !icon ? "agent" : icon;
   // An icon and nothing else is an icon button, said or not: square, as `ac-btn--icon` draws it.
   const onlyIcon =
     iconOnly || (Boolean(leading) && !asChild && (children == null || children === false || children === "") && !kbd);
+  // In a `ButtonTint`, the main action takes the place's color and the others are plates of the card's well.
+  const fill = onlyIcon
+    ? undefined
+    : (tint ?? (asked === "primary" && place !== INK ? (place ?? undefined) : undefined));
+  const variant =
+    place && !tint && !onlyIcon && (asked === "default" || asked === "ghost" || asked === "danger") ? "well" : asked;
   const classes =
     variant === "link"
-      ? cx("ac-link", "ac-link--action", loading && "ac-link--loading", className)
-      : cx(
-          "ac-btn",
-          variant !== "default" && `ac-btn--${variant}`,
-          size !== "md" && `ac-btn--${size}`,
-          onlyIcon && "ac-btn--icon",
-          block && "ac-btn--block",
-          loading && "ac-btn--loading",
-          className,
-        );
+      ? cx("ac-link", "ac-link--action", wrap && "ac-link--wrap", loading && "ac-link--loading", className)
+      : variant === "bare"
+        ? cx("ac-bare", className)
+        : cx(
+            "ac-btn",
+            variant !== "default" && `ac-btn--${variant}`,
+            fill && "ac-btn--tint",
+            size !== "md" && `ac-btn--${size}`,
+            onlyIcon && "ac-btn--icon",
+            block && "ac-btn--block",
+            wrap && "ac-btn--wrap",
+            loading && "ac-btn--loading",
+            className,
+          );
+  const looks = fill ? ({ ...style, "--btn-tint": fill } as CSSProperties) : style;
   if (asChild) {
     // A link has no `disabled` of its own: off, it follows no click (Enter is one) and is no stop for Tab.
     const off = disabled && {
@@ -80,7 +145,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       onClick: (event: MouseEvent) => event.preventDefault(),
     };
     return (
-      <Slot.Root ref={ref} className={classes} {...rest} {...off}>
+      <Slot.Root ref={ref} className={classes} style={looks} {...rest} {...off}>
         {children}
       </Slot.Root>
     );
@@ -90,6 +155,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       className={classes}
+      style={looks}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       {...rest}

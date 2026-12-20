@@ -695,7 +695,6 @@ describe("external provisioning", () => {
         kind: "computer_ready",
         locale: "pt-BR",
         orgName: "Acme",
-        specs: null,
         needsAi: false,
         hasAgents: true,
         crew: [{}],

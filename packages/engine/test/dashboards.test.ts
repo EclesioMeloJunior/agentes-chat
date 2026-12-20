@@ -23,6 +23,7 @@ import {
   requireDashboard,
   saveDashboardLayout,
   setDashboardAudience,
+  setDefaultDashboard,
   setHomeDashboard,
   setMemberRoles,
   shareDashboard,
@@ -453,21 +454,104 @@ describe("My Home (ADR 0135 §9)", () => {
     });
     const w = await widgetRow(home.id, { position: 1 });
     const saved = await saveDashboardLayout(deps, f.owner.id, f.org.id, home.id, {
-      widgets: [{ id: w.id, position: 0, w: 2, h: 2 }],
+      widgets: [{ id: w.id, position: 0, w: 4, h: 4 }],
       tiles: [
-        { key: "waiting", position: 1, w: 1, h: 1 },
-        { key: "working", position: 2, w: 2, h: 1 },
+        { key: "waiting", position: 1, w: 2, h: 2 },
+        { key: "working", position: 2, w: 8, h: 3 },
       ],
     });
     expect(saved.tiles).toEqual([
-      { key: "waiting", position: 1, w: 1, h: 1 },
-      { key: "working", position: 2, w: 2, h: 1 },
+      { key: "waiting", position: 1, w: 2, h: 2 },
+      { key: "working", position: 2, w: 8, h: 3 },
     ]);
-    expect(saved.widgets[0]?.layout).toEqual({ position: 0, w: 2, h: 2 });
+    expect(saved.widgets[0]?.layout).toEqual({ position: 0, w: 4, h: 4 });
   });
 });
 
 describe("a board on Início (ADR 0135 §18)", () => {
+  test("the workspace default reaches current and new members and leaves personal choices alone", async () => {
+    const org = f.org.id;
+    const nina = await addMember(f.db, org, "member", "nina");
+    const admin = await addMember(f.db, org, "admin", "lia");
+    const sales = await board(nina.id);
+    const ops = await board(nina.id, { title: "Operations" });
+    const mine = await board(nina.id, { audience: "private", title: "My goals" });
+    const view = (id: string) => listDashboards(deps, id, org);
+    await setHomeDashboard(deps, nina.id, org, mine.id);
+    const events: RealtimeEvent[] = [];
+    f.pubsub.subscribe(orgTopic(org), (event) => events.push(event));
+    await setDefaultDashboard(deps, admin.id, org, sales.id);
+    expect(events).toHaveLength(1);
+    expect(await view(f.owner.id)).toMatchObject({ homeDashboardId: sales.id, followsDefault: true });
+    expect(await view(nina.id)).toMatchObject({
+      homeDashboardId: mine.id,
+      defaultDashboardId: sales.id,
+      followsDefault: false,
+    });
+    const theo = await addMember(f.db, org, "member", "theo");
+    expect(await view(theo.id)).toMatchObject({ homeDashboardId: sales.id, followsDefault: true });
+    await setHomeDashboard(deps, theo.id, org, null);
+    await setDefaultDashboard(deps, f.owner.id, org, ops.id);
+    expect(await view(theo.id)).toMatchObject({
+      homeDashboardId: null,
+      followsDefault: false,
+      defaultDashboardId: ops.id,
+    });
+    expect(await view(admin.id)).toMatchObject({ homeDashboardId: ops.id, followsDefault: true });
+    expect(await setHomeDashboard(deps, theo.id, org, "default")).toEqual({ homeDashboardId: ops.id });
+    expect(await view(theo.id)).toMatchObject({ homeDashboardId: ops.id, followsDefault: true });
+    await setDefaultDashboard(deps, admin.id, org, null);
+    expect(await view(theo.id)).toMatchObject({
+      homeDashboardId: null,
+      defaultDashboardId: null,
+      followsDefault: true,
+    });
+    expect((await view(nina.id)).homeDashboardId).toBe(mine.id);
+  });
+
+  test("a restricted, deleted or home board cannot replace the default, even for its owner", async () => {
+    const org = f.org.id;
+    const choose = (id: string | null) => setDefaultDashboard(deps, f.owner.id, org, id);
+    const sales = await board(f.owner.id);
+    const personal = await getOrCreateHome(deps, f.owner.id, org);
+    const hidden = await board(f.owner.id, { audience: "private" });
+    const limited = await board(f.owner.id, { audience: "roles", roleIds: [(await role("Team")).id] });
+    const removed = await board(f.owner.id);
+    await deleteDashboard(deps, f.owner.id, org, removed.id);
+    await choose(sales.id);
+    for (const denied of [personal, hidden, limited, removed]) {
+      await expect(choose(denied.id)).rejects.toMatchObject({ code: "dashboard.not_found" });
+    }
+    expect((await listDashboards(deps, f.owner.id, org)).defaultDashboardId).toBe(sales.id);
+  });
+
+  test("losing a personal board falls back to the team. Narrowing or deleting the default retires it", async () => {
+    const org = f.org.id;
+    const nina = await addMember(f.db, org, "member", "nina");
+    const sales = await board(f.owner.id);
+    const other = await board(f.owner.id);
+    const share = (id: string, audience: "private" | "workspace") =>
+      shareDashboard(deps, f.owner.id, org, id, { audience, roleIds: [], editPolicy: "owner" });
+    const view = () => listDashboards(deps, nina.id, org);
+    await setDefaultDashboard(deps, f.owner.id, org, sales.id);
+    await setHomeDashboard(deps, nina.id, org, other.id);
+    await share(other.id, "private");
+    expect(await view()).toMatchObject({ homeDashboardId: sales.id, followsDefault: true });
+    await share(sales.id, "private");
+    expect(await view()).toMatchObject({ homeDashboardId: null, defaultDashboardId: null });
+    await share(sales.id, "workspace");
+    expect((await view()).defaultDashboardId).toBeNull();
+    await setDefaultDashboard(deps, f.owner.id, org, sales.id);
+    const [row] = await f.db.select().from(schema.dashboards).where(eq(schema.dashboards.id, sales.id));
+    if (!row) throw new Error("missing dashboard");
+    await setDashboardAudience(deps, row, "private", []);
+    await setDashboardAudience(deps, row, "workspace", []);
+    expect((await view()).defaultDashboardId).toBeNull();
+    await setDefaultDashboard(deps, f.owner.id, org, sales.id);
+    await deleteDashboard(deps, f.owner.id, org, sales.id);
+    expect(await view()).toMatchObject({ homeDashboardId: null, defaultDashboardId: null });
+  });
+
   test("any board the person sees, for them only; null is their own home again", async () => {
     const nina = await addMember(f.db, f.org.id, "member", "nina");
     const sales = await board(f.owner.id);
@@ -505,36 +589,43 @@ describe("a board on Início (ADR 0135 §18)", () => {
 });
 
 describe("layout", () => {
-  test("Organize saves order and sizes; only this board's widgets, sizes of 1 or 2, tiles only at home", async () => {
+  test("Organize saves order and sizes; only this board's widgets, sizes on its grid, tiles only at home", async () => {
     const made = await board(f.owner.id);
     const a = await widgetRow(made.id, { title: "A", position: 0 });
     const b = await widgetRow(made.id, { title: "B", position: 1 });
     const saved = await saveDashboardLayout(deps, f.owner.id, f.org.id, made.id, {
       widgets: [
-        { id: a.id, position: 1, w: 2, h: 1 },
-        { id: b.id, position: 0, w: 1, h: 2 },
+        { id: a.id, position: 1, w: 8, h: 2 },
+        { id: b.id, position: 0, w: 2, h: 4 },
       ],
     });
     expect(saved.widgets.map((w) => [w.title, w.layout])).toEqual([
-      ["B", { position: 0, w: 1, h: 2 }],
-      ["A", { position: 1, w: 2, h: 1 }],
+      ["B", { position: 0, w: 2, h: 4 }],
+      ["A", { position: 1, w: 8, h: 2 }],
     ]);
     const other = await board(f.owner.id, { title: "Other" });
     const stranger = await widgetRow(other.id);
     await expect(
       saveDashboardLayout(deps, f.owner.id, f.org.id, made.id, {
-        widgets: [{ id: stranger.id, position: 0, w: 1, h: 1 }],
+        widgets: [{ id: stranger.id, position: 0, w: 2, h: 2 }],
       }),
     ).rejects.toMatchObject({ code: "widget.not_found" });
-    await expect(
-      saveDashboardLayout(deps, f.owner.id, f.org.id, made.id, {
-        widgets: [{ id: a.id, position: 0, w: 3 as 1, h: 1 }],
-      }),
-    ).rejects.toMatchObject({ code: "invalid_request" });
+    // 2, 4 or 8 cells wide and 2 to 4 rows tall (ADR 0135 §23), nothing between.
+    for (const size of [
+      { w: 3, h: 2 },
+      { w: 2, h: 1 },
+      { w: 4, h: 5 },
+    ]) {
+      await expect(
+        saveDashboardLayout(deps, f.owner.id, f.org.id, made.id, {
+          widgets: [{ id: a.id, position: 0, ...(size as { w: 2; h: 2 }) }],
+        }),
+      ).rejects.toMatchObject({ code: "invalid_request" });
+    }
     await expect(
       saveDashboardLayout(deps, f.owner.id, f.org.id, made.id, {
         widgets: [],
-        tiles: [{ key: "waiting", position: 0, w: 1, h: 1 }],
+        tiles: [{ key: "waiting", position: 0, w: 4, h: 3 }],
       }),
     ).rejects.toMatchObject({ code: "dashboard.home_fixed" });
   });
@@ -544,7 +635,7 @@ describe("layout", () => {
     const made = await board(f.owner.id);
     const a = await widgetRow(made.id);
     await expect(
-      saveDashboardLayout(deps, nina.id, f.org.id, made.id, { widgets: [{ id: a.id, position: 0, w: 1, h: 1 }] }),
+      saveDashboardLayout(deps, nina.id, f.org.id, made.id, { widgets: [{ id: a.id, position: 0, w: 2, h: 2 }] }),
     ).rejects.toMatchObject({ code: "dashboard.forbidden" });
   });
 });
@@ -570,7 +661,7 @@ describe("widgets", () => {
       spec: null,
       schedule: "manual",
       alert: { enabled: true, condition: "drops 20% below yesterday" },
-      layout: { position: 0, w: 2, h: 1 },
+      layout: { position: 0, w: 4, h: 2 },
       createdBy: { kind: "person", id: f.owner.id },
     });
     expect(["building", "updating"]).toContain(view.status);
@@ -643,12 +734,12 @@ describe("widgets", () => {
     const w = await widgetRow(shared.id);
     const changed = await updateWidget(deps, nina.id, f.org.id, w.id, {
       title: "Revenue",
-      size: "l",
+      size: "4x4",
       alert: { enabled: true, condition: "below R$ 10k" },
     });
     expect(changed).toMatchObject({
       title: "Revenue",
-      layout: { w: 2, h: 2 },
+      layout: { w: 4, h: 4 },
       alert: { enabled: true, condition: "below R$ 10k" },
     });
     const [row] = await f.db.select().from(schema.dashboardWidgets).where(eq(schema.dashboardWidgets.id, w.id));
@@ -727,12 +818,12 @@ describe("widgets", () => {
     const made = await board(f.owner.id);
     const refreshed = new Date(Date.now() + 60_000);
     for (let i = 0; i < 8; i++) {
-      await widgetRow(made.id, { position: i, w: i % 2 === 0 ? 2 : 1, refreshedAt: refreshed });
+      await widgetRow(made.id, { position: i, w: i % 2 === 0 ? 4 : 2, refreshedAt: refreshed });
     }
     const view = await getDashboard(deps, f.owner.id, f.org.id, made.id);
     expect(view.widgetCount).toBe(8);
     expect(view.thumbs).toHaveLength(6);
-    expect(view.thumbs[0]).toEqual({ agentId: f.agent.id, w: 2 });
+    expect(view.thumbs[0]).toEqual({ agentId: f.agent.id, w: 4 });
     expect(view.updatedAt).toBe(refreshed.toISOString());
     expect(view.widgets.map((w) => w.layout.position)).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
     expect(view.widgets[0]?.nextRunAt).toBeNull();

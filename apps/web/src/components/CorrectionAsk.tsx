@@ -63,7 +63,7 @@ export function CorrectionAsk({ message, agentName }: { message: Message; agentN
   const titleId = `correction-ask-${message.id}`;
   return (
     <form
-      className="correction-ask"
+      className="correction-ask ac-msgcard"
       aria-labelledby={titleId}
       onSubmit={(e) => {
         e.preventDefault();

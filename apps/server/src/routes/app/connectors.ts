@@ -1,7 +1,6 @@
 import { connectorOAuthApps } from "@agenteschat/config";
 import {
   abandonComposioOAuth,
-  acceptCustomSuggestion,
   agentScopesFor,
   appOAuthRedirect,
   BUILTIN_SCOPES,
@@ -21,25 +20,30 @@ import {
   GITHUB_APP_AUTH,
   isAgentesCloud,
   isAppReturn,
-  isCustom,
   isDesktopReturn,
+  isRelayRedirect,
+  issuerRefusal,
+  isViewReturn,
   listConnections,
   listGitHubAppInstallations,
   moveConnectionToTeam,
   NotFoundError,
+  openOnComputer,
   peekOAuthState,
   personalAgents,
-  presetForServer,
+  relayArmAgain,
+  relayDone,
+  relayReady,
   renameConnection,
   revokeAtProvider,
   revokeConnection,
   setAgentScopes,
   settleConnectCards,
   startOAuth,
-  syncCustomTools,
   takeConnectionOffAgent,
   uninstallInstallation,
   ValidationError,
+  viewOAuthRedirect,
   withComposio,
 } from "@agenteschat/engine";
 import { createRoute, z } from "@hono/zod-openapi";
@@ -47,7 +51,7 @@ import { sessionUser } from "../../auth";
 import { isExpectedError } from "../../http/errors";
 import { trustedLoopbackOrigin } from "../../http/native-hosts";
 import { githubAccess } from "../github-app";
-import { OthersQuery, Outcome, Personal } from "./connectors-custom";
+import { afterOAuthConnected, customDepsOf, OthersQuery, Outcome, Personal, ViaComputer } from "./connectors-custom";
 import {
   type AppDeps,
   body,
@@ -73,6 +77,8 @@ const ACCOUNT_REFUSALS = [
   "connector.unfinished",
   "connector.unavailable",
 ];
+/** Errors of our own the callback sets before anything is traded, handed back as they are (not as a cancel). */
+const OWN_RETURN_ERRORS = new Set(["connector.unfinished", "connector.wrong_issuer", "connector.missing_issuer"]);
 
 const Connection = z
   .object({
@@ -165,6 +171,31 @@ const CatalogEntry = z
 const Grant = z.object({ connectionId: z.uuid().nullable(), scope: z.string() }).openapi("ScopeGrant");
 
 /**
+ * Removes a connection (`DELETE …/connectors/{id}`, and the MCP's `connect` disconnect): who may remove it is checked
+ * before anything is undone at GitHub, then its token is revoked at the provider where it can be.
+ */
+export async function disconnectConnection(
+  deps: AppDeps,
+  connectorDeps: ConnectorDeps,
+  userId: string,
+  orgId: string,
+  connectionId: string,
+) {
+  const { db } = deps;
+  await connectionFor(db, userId, orgId, connectionId, "remove");
+  const rows = await listConnections(db, userId, orgId, { others: true });
+  const github = githubAccess(deps);
+  const githubApp = github.app;
+  if (githubApp && rows.find((r) => r.id === connectionId)?.authType === GITHUB_APP_AUTH) {
+    for (const i of await listGitHubAppInstallations(db, userId, orgId)) {
+      await uninstallInstallation(githubApp, github.http, i.installationId);
+    }
+  }
+  await revokeAtProvider(connectorDeps, orgId, connectionId).catch(() => false);
+  await revokeConnection(db, userId, orgId, connectionId, connectorDeps.composio);
+}
+
+/**
  * Connectors in two layers (ADR 0016): the organization connects an MCP server once
  * (OAuth or API key, stored encrypted); each agent gets a subset of its
  * scopes. Also lists the built-in scopes.
@@ -183,12 +214,14 @@ export function connectorRoutes(deps: AppDeps) {
   const composio = composioConnectorsOf(adapters.mail);
   const connectorDeps: ConnectorDeps = {
     db,
-    keyWrappers: [adapters.keyWrapper, ...adapters.legacyKeyWrappers],
+    keyWrappers: [adapters.keyWrapper],
     oauthApps,
     publicUrl: config.PUBLIC_URL,
     loopbackUrl: trustedLoopbackOrigin(config),
     http: deps.extras?.http,
     resolveHost: deps.extras?.resolveHost,
+    log: deps.log,
+    pubsub: adapters.pubsub,
     // A sign-in's account is asked of the server before it's stored (two accounts are told apart by it).
     connect: withComposio(deps.extras?.mcpConnect ?? connectOverHttp, composio),
     composio,
@@ -328,19 +361,7 @@ export function connectorRoutes(deps: AppDeps) {
     }),
     async (c) => {
       const { orgId, connectionId } = c.req.valid("param");
-      const userId = c.get("user").id;
-      // Who may remove it, before anything is undone at GitHub.
-      await connectionFor(db, userId, orgId, connectionId, "remove");
-      const rows = await listConnections(db, userId, orgId, { others: true });
-      const github = githubAccess(deps);
-      const githubApp = github.app;
-      if (githubApp && rows.find((r) => r.id === connectionId)?.authType === GITHUB_APP_AUTH) {
-        for (const i of await listGitHubAppInstallations(db, userId, orgId)) {
-          await uninstallInstallation(githubApp, github.http, i.installationId);
-        }
-      }
-      await revokeAtProvider(connectorDeps, orgId, connectionId).catch(() => false);
-      await revokeConnection(db, c.get("user").id, orgId, connectionId, composio);
+      await disconnectConnection(deps, connectorDeps, c.get("user").id, orgId, connectionId);
       return c.body(null, 204);
     },
   );
@@ -381,23 +402,109 @@ export function connectorRoutes(deps: AppDeps) {
               description:
                 'Path to land on afterwards; "app:connectors" from the phone app, "desktop:" + the path from the desktop app\'s window (the callback hands the code back to the app, which finishes with `oauth/complete`).',
             }),
+            viaComputer: ViaComputer,
           }),
         ),
       },
-      responses: { 200: json(z.object({ authorizeUrl: z.string() })), ...errors },
+      responses: {
+        200: json(
+          z.object({
+            authorizeUrl: z.string(),
+            via: z.literal("computer").optional().openapi({
+              description:
+                "An MCP-native sign-in that returns through the person's desktop app (ADR 0299), as `POST …/connectors/custom` says.",
+            }),
+            pendingId: z.uuid().optional(),
+          }),
+        ),
+        ...errors,
+      },
     }),
     async (c) => {
       const { orgId, connector } = c.req.valid("param");
       // Asked at the server's loopback origin: an MCP server's sign-in comes back there (ADR 0265 §5).
       const atLoopback = requestLoopback(config, c.req.raw.headers) !== null;
-      const { authorizeUrl } = await startOAuth(
+      const { authorizeUrl, via, pendingId } = await startOAuth(
         { ...connectorDeps, atLoopback },
         c.get("user").id,
         orgId,
         connector,
         c.req.valid("json"),
       );
-      return c.json({ authorizeUrl }, 200);
+      return c.json({ authorizeUrl, ...(via ? { via, pendingId } : {}) }, 200);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/connectors/oauth/relay-ready",
+      tags,
+      security,
+      summary: "The desktop app listens for a sign-in through the computer (its window says it, ADR 0299)",
+      description:
+        "Sent by the desktop app's window when told of a sign-in (`connector.relay.arm`), whichever workspace it shows: `device` is this computer's name and `deviceId` the app's for this run; `busy` when its port is taken by another program. Said to the person's open screens as `connector.relay.ready`. The sign-in must be the caller's own and still waiting, else a 404 (`connector.relay_gone`).",
+      request: {
+        body: body(
+          z.object({
+            pendingId: z.uuid(),
+            device: z.string().trim().min(1).max(64),
+            deviceId: z.string().regex(/^[a-f0-9]{16,64}$/),
+            busy: z.literal(true).optional(),
+          }),
+        ),
+      },
+      responses: { 204: noContent[204], ...errors },
+    }),
+    async (c) => {
+      await relayReady(connectorDeps, c.get("user").id, c.req.valid("json"));
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/connectors/oauth/relay-open",
+      tags,
+      security,
+      summary: "Open a sign-in through the computer on one of the person's computers (ADR 0299)",
+      description:
+        "From another screen (the phone, another computer's browser): the desktop app that answered `deviceId` opens `authorizeUrl` in its computer's browser and catches the return there; the window finishes it with its session. `authorizeUrl` must be this sign-in's own (its state, at its authorization endpoint): a 400 `connector.relay_url` otherwise. The sign-in must be the caller's and still waiting, else a 404 (`connector.relay_gone`).",
+      request: {
+        params: OrgParams,
+        body: body(
+          z.object({
+            pendingId: z.uuid(),
+            authorizeUrl: z.string().max(8192),
+            deviceId: z.string().regex(/^[a-f0-9]{16,64}$/),
+          }),
+        ),
+      },
+      responses: { 204: noContent[204], ...errors },
+    }),
+    async (c) => {
+      await openOnComputer(connectorDeps, c.get("user").id, c.req.valid("param").orgId, c.req.valid("json"));
+      return c.body(null, 204);
+    },
+  );
+
+  app.openapi(
+    createRoute({
+      method: "post",
+      path: "/organizations/{orgId}/connectors/oauth/relay-arm",
+      tags,
+      security,
+      summary: "Tell the person's desktop apps of a sign-in through the computer again (ADR 0299)",
+      description:
+        "The screen that waits asks when the person comes back to it, or presses Check again: a desktop app opened or installed after the sign-in started hears `connector.relay.arm` now and answers with `relay-ready`. The sign-in must be the caller's, in this workspace and still waiting, else a 404 (`connector.relay_gone`).",
+      request: { params: OrgParams, body: body(z.object({ pendingId: z.uuid() })) },
+      responses: { 204: noContent[204], ...errors },
+    }),
+    async (c) => {
+      const { orgId } = c.req.valid("param");
+      await relayArmAgain(connectorDeps, c.get("user").id, orgId, c.req.valid("json").pendingId);
+      return c.body(null, 204);
     },
   );
 
@@ -409,7 +516,7 @@ export function connectorRoutes(deps: AppDeps) {
       security,
       summary: "OAuth redirect target (browser navigation)",
       description:
-        "Validates state and PKCE, stores the tokens encrypted, then redirects to the web app with `connected` and `outcome` (`connected`, `reconnected`, `same_account`). It lands back on the page that started it; a Reconectar that signed in to another account comes back with `connector_error=connector.other_account`, one whose account couldn't be checked with `connector.account_unknown` (try again), one for an account disconnected meanwhile with `connector.gone`. When the provider refuses this server's own OAuth app (its client id or secret is wrong, which is logged as an error), it comes back with `connector_error=misconfigured` and `connector`, the connector's id. Composio's return (ADR 0107) adds `status` and `connected_account_id`, which stands for the code: it must be the account the link made, and `status=failed` comes back as `connector.unfinished`. Started in the desktop app's window: to the browser page `/desktop/back`, whose fragment carries the app's link `agenteschat://desktop/connectors/oauth` with `org` and `state` and `code` (or `error`).",
+        "Validates state and PKCE, stores the tokens encrypted, then redirects to the web app with `connected` and `outcome` (`connected`, `reconnected`, `same_account`). It lands back on the page that started it; a Reconectar that signed in to another account comes back with `connector_error=connector.other_account`, one whose account couldn't be checked with `connector.account_unknown` (try again), one for an account disconnected meanwhile with `connector.gone`. An MCP sign-in's code whose `iss` (RFC 9207) names another authorization server comes back with `connector_error=connector.wrong_issuer`, and one with no `iss` from a server that says it always sends it with `connector.missing_issuer`; nothing is traded. When the provider refuses this server's own OAuth app (its client id or secret is wrong, which is logged as an error), it comes back with `connector_error=misconfigured` and `connector`, the connector's id. Composio's return (ADR 0107) adds `status` and `connected_account_id`, which stands for the code: it must be the account the link made, and `status=failed` comes back as `connector.unfinished`. Started in the desktop app's window: to the browser page `/desktop/back`, whose fragment carries the app's link `agenteschat://desktop/connectors/oauth` with `org` and `state` and `code` (or `error`).",
       request: {
         query: z.object({
           state: z.string().optional(),
@@ -417,24 +524,32 @@ export function connectorRoutes(deps: AppDeps) {
           error: z.string().optional(),
           status: z.string().optional(),
           connected_account_id: z.string().max(200).optional(),
+          iss: z.string().max(2000).optional(),
         }),
       },
       responses: { 302: { description: "Back to the web app" }, ...errors },
     }),
     async (c) => {
       const query = c.req.valid("query");
-      // Composio's return: its account stands for the code, and a sign-in that failed there is an error.
+      const started = query.state ? await peekOAuthState(connectorDeps, query.state) : null;
+      // Composio's return: its account stands for the code, and a sign-in that failed there is an error. A code whose
+      // `iss` isn't its sign-in's issuer (RFC 9207, a mix-up) goes no further, whichever app finishes it; a return
+      // with no code (a cancel) trades nothing, so its `iss` isn't checked.
+      const issuerError = query.code ? issuerRefusal(started, query.iss) : null;
+      // A sign-in through the computer (ADR 0299): the screen that started it waits to hear how it ended.
+      const relayed = started && isRelayRedirect(started.redirectUri) ? started : null;
+      const told = (end: Parameters<typeof relayDone>[3]) =>
+        relayed ? relayDone(connectorDeps, relayed.userId, relayed.id, end) : Promise.resolve();
       const q = {
         ...query,
         code: query.code ?? query.connected_account_id,
-        error: query.error ?? (query.status === "failed" ? "connector.unfinished" : undefined),
+        error: issuerError ?? query.error ?? (query.status === "failed" ? "connector.unfinished" : undefined),
       };
       // Back to the origin the provider returned to: `PUBLIC_URL`, or the server's loopback origin for a sign-in
       // started there (ADR 0265 §5).
       const base = (requestLoopback(config, c.req.raw.headers) ?? config.PUBLIC_URL).replace(/\/$/, "");
       // Started by the phone app: the system browser has no session of ours. Hand what the provider sent back
       // to the app, which finishes with its own session (the state stays bound to the person who started it).
-      const started = q.state ? await peekOAuthState(connectorDeps, q.state) : null;
       if (query.status === "failed" && q.state) {
         await abandonComposioOAuth(connectorDeps, q.state);
       }
@@ -446,21 +561,29 @@ export function connectorRoutes(deps: AppDeps) {
       // opens what the provider sent back in its window, which finishes with the window's session.
       if (started && isDesktopReturn(started.returnTo)) {
         const org = started.orgId;
+        if (q.error || !q.code) await told({ error: q.error ?? "missing_code" });
         const link =
           q.error || !q.code
             ? desktopOAuthRedirect({ org, error: q.error ?? "missing_code" })
-            : desktopOAuthRedirect({ org, state: q.state, code: q.code });
+            : desktopOAuthRedirect({ org, state: q.state, code: q.code, iss: query.iss });
         return c.redirect(desktopBackPage(base, link), 302);
+      }
+      // Started on a connect page of the outside chat: that page's tab finishes with its own session.
+      if (started && isViewReturn(started.returnTo)) {
+        const back =
+          q.error || !q.code ? { error: q.error ?? "missing_code" } : { state: q.state, code: q.code, iss: query.iss };
+        return c.redirect(viewOAuthRedirect(base, back), 302);
       }
       // The web app's: back where it started (its state's page) while the state can still be read, else the start.
       // A misconfigured one names which connector's app it is, for the app to say.
-      const fail = (reason: string) => {
+      const fail = async (reason: string) => {
+        await told({ error: reason });
         const url = oauthFailedUrl(base, started?.returnTo ?? "/", "connector_error", reason);
         const connector = reason === "misconfigured" ? started?.connector : undefined;
         return c.redirect(connector ? `${url}&connector=${encodeURIComponent(connector)}` : url, 302);
       };
-      // Composio's failed sign-in says so; any other refusal at the provider is a cancel.
-      if (q.error) return fail(q.error === "connector.unfinished" ? q.error : "cancelled");
+      // Composio's failed sign-in and a refused issuer say so; any other refusal at the provider is a cancel.
+      if (q.error) return fail(OWN_RETURN_ERRORS.has(q.error) ? q.error : "cancelled");
       if (!q.state || !q.code) return fail("failed");
       const user = c.get("user") ?? (await sessionUser(deps.auth, c.req.raw.headers));
       // No session in this browser: the sign-in page first, and the return finishes once signed in.
@@ -471,6 +594,7 @@ export function connectorRoutes(deps: AppDeps) {
           code: q.code,
         });
         await afterConnected(connection, user.id);
+        await told({ connectionId: connection.id, outcome });
         const sep = returnTo.includes("?") ? "&" : "?";
         const landing = `connected=${encodeURIComponent(connection.connector)}&outcome=${outcome}`;
         return c.redirect(`${base}${returnTo}${sep}${landing}`, 302);
@@ -492,12 +616,18 @@ export function connectorRoutes(deps: AppDeps) {
       path: "/organizations/{orgId}/connectors/oauth/complete",
       tags,
       security,
-      summary: "Finish an OAuth connection the phone app or the desktop app started (admins)",
+      summary: "Finish an OAuth connection the phone app, the desktop app or a pasted address brought back (admins)",
       description:
-        "The phone app opened the authorize URL in the system browser (`returnTo: \"app:connectors\"`), or the desktop app's window did (`returnTo: \"desktop:\"` + a path); the callback handed `state` and `code` back to the app, which sends them here with its own session. The state must be this person's and this organization's, unused and not expired. `returnTo`: the path a desktop authorization lands on. `connector.misconfigured` (500, with `provider`): the provider refused this server's own OAuth app, reported as an error.",
+        "The phone app opened the authorize URL in the system browser (`returnTo: \"app:connectors\"`), or the desktop app's window did (`returnTo: \"desktop:\"` + a path); the callback handed `state` and `code` back to the app, which sends them here with its own session. Or a sign-in through the computer (ADR 0299) ended on this computer's address with no app to catch it, and the person pasted that address: its `state`, `code` and `iss` come here. The state must be this person's and this organization's, unused and not expired. `iss` is checked as at the callback (RFC 9207: `connector.wrong_issuer`, `connector.missing_issuer`). `returnTo`: the path a desktop authorization lands on. `connector.misconfigured` (500, with `provider`): the provider refused this server's own OAuth app, reported as an error.",
       request: {
         params: OrgParams,
-        body: body(z.object({ state: z.string().min(1).max(200), code: z.string().min(1).max(2000) })),
+        body: body(
+          z.object({
+            state: z.string().min(1).max(200),
+            code: z.string().min(1).max(2000),
+            iss: z.string().max(2000).optional(),
+          }),
+        ),
       },
       responses: {
         200: json(
@@ -516,16 +646,33 @@ export function connectorRoutes(deps: AppDeps) {
       const input = c.req.valid("json");
       const user = c.get("user");
       const started = await peekOAuthState(connectorDeps, input.state);
+      // A sign-in through the computer finishes here for its own person only: pasted elsewhere it reads as gone.
+      const relayed = started && isRelayRedirect(started.redirectUri) && started.userId === user.id ? started : null;
       // Another organization's (or an unknown) state reads as not found: nothing about it leaks.
       if (
         !started ||
         started.orgId !== orgId ||
-        !(isAppReturn(started.returnTo) || isDesktopReturn(started.returnTo))
+        !(isAppReturn(started.returnTo) || isDesktopReturn(started.returnTo) || relayed)
       ) {
         throw new NotFoundError("This authorization link is invalid or expired");
       }
-      const { connection, returnTo, outcome } = await completeOAuth(connectorDeps, user, input);
+      // The callback checked what it handed back to an app. A sign-in through the computer is checked here whichever
+      // way it came (the callback passes its `iss` on, as an app that catches it does; a pasted address brings its
+      // own), so leaving `iss` out of a paste can't skip it.
+      const handedBack = isAppReturn(started.returnTo) || isDesktopReturn(started.returnTo);
+      const issuerError = relayed || input.iss !== undefined || !handedBack ? issuerRefusal(started, input.iss) : null;
+      if (issuerError) throw new ValidationError("The sign-in came back from another server", issuerError);
+      const told = (end: Parameters<typeof relayDone>[3]) =>
+        relayed ? relayDone(connectorDeps, user.id, relayed.id, end) : Promise.resolve();
+      const { connection, returnTo, outcome } = await completeOAuth(connectorDeps, user, {
+        state: input.state,
+        code: input.code,
+      }).catch(async (error: unknown) => {
+        await told({ error: oauthFailure(error, ACCOUNT_REFUSALS) });
+        throw error;
+      });
       await afterConnected(connection, user.id);
+      await told({ connectionId: connection.id, outcome });
       const landing = isDesktopReturn(returnTo) ? { returnTo: desktopReturnPath(returnTo) } : {};
       return c.json({ connectionId: connection.id, connector: connection.connector, outcome, ...landing }, 200);
     },
@@ -559,13 +706,7 @@ export function connectorRoutes(deps: AppDeps) {
 
   /** A server connected by address: its tools are read; a one-click one gets our classification right away. */
   async function afterConnected(connection: Awaited<ReturnType<typeof completeOAuth>>["connection"], userId: string) {
-    if (!isCustom(connection)) return;
-    const judge = deps.extras?.context?.judge;
-    const custom = { ...connectorDeps, judge, blobs: adapters.platformBlobs, log: deps.log };
-    await syncCustomTools(custom, connection).catch(() => {});
-    if (presetForServer(connection.serverUrl)) {
-      await acceptCustomSuggestion(connectorDeps, userId, connection.orgId, connection.id).catch(() => {});
-    }
+    await afterOAuthConnected(customDepsOf(deps), connection, userId);
   }
 
   // ── Agent permissions (layer 2) ───────────────────────────────────────────

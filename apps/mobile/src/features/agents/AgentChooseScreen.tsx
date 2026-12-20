@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { GroupedFooter, GroupedList, GroupedRow, haptics, SearchField, useTheme } from "@/ui";
+import { GROUPED_ROW, GroupedFooter, GroupedList, GroupedRow, haptics, SearchField, useTheme } from "@/ui";
 import { AGENT_SEARCH_FROM, agentsMatching } from "../dashboards/logic";
 import { AgentFace } from "../shared/Face";
 import { useDirectory } from "../shared/hooks";
@@ -76,10 +76,11 @@ export function AgentChooseScreen() {
             {shown.map((a) => (
               <GroupedRow
                 key={a.id}
-                leading={<AgentFace agentId={a.id} size={36} live={false} />}
+                leading={<AgentFace agentId={a.id} size={GROUPED_ROW.lead} live={false} />}
                 label={a.name}
                 {...(a.role.trim() ? { sub: a.role.trim() } : {})}
                 checked={picked.has(a.id)}
+                many={pick.multi}
                 onPress={() => choose(a)}
               />
             ))}

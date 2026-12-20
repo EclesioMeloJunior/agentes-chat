@@ -1,4 +1,4 @@
-import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, expect, jest, setDefaultTimeout, test } from "bun:test";
 import { schema } from "@agenteschat/db";
 import { type ModelRequest, systemText, textOf } from "@agenteschat/providers";
 import {
@@ -210,36 +210,55 @@ test("a turn end's checks share one wait: a checker that never answers holds the
 });
 
 test("withJudgeBudget: one wait for all of a turn end's checks; after a timeout the run's later checks fail at once", async () => {
-  const asked: string[] = [];
-  const judge: Judge = {
-    name: "fake",
-    ask: async (request) => {
-      asked.push(request.kind);
-      await Bun.sleep(request.kind === "slow" ? 1_000 : 40);
-      return { verdict: { choice: "done", probabilities: { done: 1 } } };
-    },
-  };
-  const ask = (j: Judge, kind: string) => j.ask({ orgId: "o", kind, state: {}, questions: {} });
-  const slow = { timedOut: false };
+  // On a fake clock: the wait is the code's arithmetic, never how fast the machine ran it.
+  jest.useFakeTimers();
+  try {
+    const asked: string[] = [];
+    const judge: Judge = {
+      name: "fake",
+      ask: (request) => {
+        asked.push(request.kind);
+        return new Promise((resolve) =>
+          setTimeout(
+            () => resolve({ verdict: { choice: "done", probabilities: { done: 1 } } }),
+            request.kind === "slow" ? 1_000 : 40,
+          ),
+        );
+      },
+    };
+    const ask = (j: Judge, kind: string) => j.ask({ orgId: "o", kind, state: {}, questions: {} });
+    const slow = { timedOut: false };
 
-  // In the wait: answered as the judge answers.
-  expect(await ask(withJudgeBudget(judge, 500, slow), "quick")).toEqual({
-    verdict: { choice: "done", probabilities: { done: 1 } },
-  });
-  expect(slow.timedOut).toBe(false);
+    // In the wait: answered as the judge answers.
+    const quick = ask(withJudgeBudget(judge, 500, slow), "quick");
+    jest.advanceTimersByTime(40);
+    expect(await quick).toEqual({ verdict: { choice: "done", probabilities: { done: 1 } } });
+    expect(slow.timedOut).toBe(false);
 
-  // Two checks of one turn end share its wait: the second gets only what the first left.
-  const turnEnd = withJudgeBudget(judge, 100, slow);
-  await ask(turnEnd, "quick");
-  const started = performance.now();
-  await expect(ask(turnEnd, "slow")).rejects.toBeInstanceOf(JudgeBudgetError);
-  expect(performance.now() - started).toBeLessThan(150);
-  expect(slow.timedOut).toBe(true);
+    // Two checks of one turn end share its wait: the second gets only what the first left (100 - 40 ms).
+    const turnEnd = withJudgeBudget(judge, 100, slow);
+    const first = ask(turnEnd, "quick");
+    jest.advanceTimersByTime(40);
+    await first;
+    let failed: unknown = null;
+    const second = ask(turnEnd, "slow").catch((e: unknown) => {
+      failed = e;
+    });
+    jest.advanceTimersByTime(59);
+    await Promise.resolve();
+    expect(failed).toBeNull();
+    jest.advanceTimersByTime(1);
+    await second;
+    expect(failed).toBeInstanceOf(JudgeBudgetError);
+    expect(slow.timedOut).toBe(true);
 
-  // The run's next turn end doesn't wait again, nor asks.
-  asked.length = 0;
-  await expect(ask(withJudgeBudget(judge, 500, slow), "quick")).rejects.toBeInstanceOf(JudgeBudgetError);
-  expect(asked).toEqual([]);
+    // The run's next turn end doesn't wait again, nor asks.
+    asked.length = 0;
+    await expect(ask(withJudgeBudget(judge, 500, slow), "quick")).rejects.toBeInstanceOf(JudgeBudgetError);
+    expect(asked).toEqual([]);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("continuationVerdict: past the turn end's wait it neither asks again without the learn question nor reports it", async () => {

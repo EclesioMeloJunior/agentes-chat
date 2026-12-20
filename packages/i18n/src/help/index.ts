@@ -30,6 +30,7 @@ export const HELP_PAGES = {
   "run-on-your-computer": "selfhost",
   "workspace-computer": "cloud",
   import: "both",
+  "agent-packages": "both",
   wiki: "both",
   memory: "both",
   approvals: "both",

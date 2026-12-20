@@ -212,3 +212,55 @@ workspace and this person:
   (`planDiscountOf`), the billing service's open the token and give the answers.
 
 Deploy order: either. Until the billing service answers the address, the step shows the plan's own price.
+
+## Amendment (2026-12-08): paying from an outside chat (§3)
+
+- `from` also takes `surface`: the plan view a person opens from an outside chat while the workspace is on a billing
+  hold (ADR 0187 §12). Its `return` is exactly `/v`, the page they came from, outside any workspace, never anything
+  else. The app's own `returnTo` can't name it (`linkReturnPath` still takes `/org/{orgId}/…` alone).
+- The billing service accepts `/v` as a `return` besides the workspace's paths, and sends the person back there with
+  `?paid=1` as it does elsewhere. Deploy order: the billing service first, then this server.
+
+## Amendment (2026-12-12): a bigger computer while agents wait for room (§3, §4)
+
+- `PUT /orgs/{orgId}/limits` takes `biggerComputer` (`{ cpus, memoryGb }`, null or left out: none): not a limit, the
+  computer another plan gives. The billing service sets it for a paying workspace whose plan has a smaller one. This
+  server still names no plan or price, only the computer's numbers.
+- A computer's line says `full` when it is a provider's computer, not away, and a run waits because its memory is
+  short, never for a sign-in's limit, the spacing between agents' asks, or a line held by either. Each waiting row
+  says `since`, when it started waiting for room.
+- While `full` and `biggerComputer` is set, the web app's line dialog says it: whoever pays gets the way there (`from`
+  `computer_full`), other owners and admins read whom to ask, anyone else reads the fact. On a waiting agent's turn,
+  past 60 seconds of waiting, whoever pays gets a link on one wait a day, hidden for 14 days by "Not now", kept in
+  that browser. The phone says nothing of it (App Store 3.1.1), and a self-hosted server never has it.
+- Deploy order: the billing service first (it accepts `computer_full` and sends `biggerComputer`, which an older
+  server drops), then this server.
+
+## Amendment (2026-12-13): a bigger disk once the computer's disk is almost full
+
+- `PUT /orgs/{orgId}/limits` takes `biggerDisk` (`{ gb }`, null or left out: none): not a limit, the computer's disk another plan gives, in GB. The billing service sets it for a paying workspace whose plan has a smaller one. This server still names no plan or price.
+- Once the workspace's own computer's disk passes 95% (ADR 0115), its email says it, and the web app's Storage gives whoever pays the way there (`from` `disk_full`, back to Settings › Storage) and tells other owners and admins whom to ask. The phone says nothing of it (App Store 3.1.1), and a self-hosted server never has it.
+- Deploy order: this server first (an older one drops `biggerDisk`), then the billing service, which accepts `disk_full`
+  in the same release that starts sending `biggerDisk`, so no link to it is offered before it can open one.
+
+## Amendment (2026-12-16): past the platform AI, a key that refuses the small model (§5)
+
+The amendment of 2026-11-20 sent Jev's judgments to the workspace's own small model past `platformUsdPerMonth`. When
+the workspace's key refuses that model (a provider's guardrail or a model the key may not use: a 4xx that a retry won't
+change), every judgment failed with the provider's raw error: turn ends closed as `judge_error` on every turn, so agents
+stopped mid-work, and `browser_do` checks handed the agent the provider's words. Now:
+
+- **The same cap.** `platformCapFallback` (`limits.ts`) wraps the judge: past the cap, a small-model call refused by the
+  workspace's key throws `PlatformCapRefusedError` (`platform-cap.ts`), which `isPlatformCapError` reads as the cap. A
+  turn end takes the cap's path (one self-check per run, `untried`), tool groups load as for the cap (`platform_cap`),
+  and a calibrated or image request that never reaches the key carries that month's refusal too. A timeout, overload
+  or rate limit stays the failure it was, and under the cap nothing changes. So does a refusal on the server's own key
+  (`platformKey`: the small model on the platform's key, when the workspace has none that serves): that one is ours to
+  fix, so nobody in the workspace is told and no words blame its key (`refusedByOwnKey`).
+- **Said to the agent.** A screen check, a match by words and a find on a screen fail with plain words: the platform AI
+  for the month is used up, the workspace's key refused the model (with the provider's reason), and the person should
+  be told (`platformCapWords`). A wait stops at once instead of polling a refused judge.
+- **Told to the workspace.** This replaces "Not told" of 2026-11-20 for this case: who manages billing or AI keys gets
+  `platform_ai_refused` once a month (`notifyPlatformAiRefused`, group `platform_ai_refused:<month>`), with the model and
+  the provider's reason, and the way out: raise the platform AI in Plan and billing, or allow the model on the key. On
+  the phone only the key's way out is said (App Store 3.1.1). The cap alone, with nothing refused, is still not told.

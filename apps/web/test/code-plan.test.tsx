@@ -21,6 +21,7 @@ const session = (plan: CodeSession["plan"]): CodeSession => ({
   repo: "acme/recipes",
   branch: "agentes/ada/login-cadastro-1a2b",
   baseBranch: "main",
+  baseFrom: null,
   agentId: ADA_ID,
   machineId: null,
   worktree: { state: "ready", error: null, errorCode: null },

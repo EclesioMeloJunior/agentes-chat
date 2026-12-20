@@ -1,5 +1,6 @@
-import type { EndedTask, ManagedTask } from "@agenteschat/client";
-import { TASK_MANAGER_POLL_MS, useTaskSteps } from "@agenteschat/client";
+import type { ManagedTask } from "@agenteschat/client";
+import { TASK_MANAGER_POLL_MS, useApprovals, useTaskSteps } from "@agenteschat/client";
+import { keepWhole } from "@agenteschat/client/lib/format";
 import {
   agentCardLine,
   agentSummary,
@@ -9,7 +10,9 @@ import {
   taskState,
   taskTitle,
   taskWaitWords,
+  waitLeadOf,
   waitsOnPerson,
+  waitsOnYou,
 } from "@agenteschat/client/lib/task-manager";
 import { formatDuration } from "@agenteschat/client/lib/work";
 import { Button, CloseButton, EmptyState, Icon, PixelStop } from "@agenteschat/ui";
@@ -17,6 +20,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AgentAvatar } from "@/components/AgentAvatar";
+import { ApprovalAsk } from "@/components/ApprovalAsk";
 import { QueueDialog } from "@/components/ComputerQueue";
 import { ErrorState, LoadingList } from "@/components/Loading";
 import { MetaLine } from "@/components/MetaLine";
@@ -37,17 +41,20 @@ import {
   TaskMark,
   TaskWaitLines,
   taskAge,
+  useOpenTask,
   useProgramText,
   useTaskStop,
 } from "./TaskBits";
 import "@/components/threads/threads.css";
 
 /**
- * In a DM's header (ADR 0128), while the agent has tasks the person can see: the waiting mark while none works (one
- * at work, the agent's face beside it wears its aura: ADR 0084 §26), "3 tarefas · 1 espera você" and a chevron. It
- * opens and closes the agent's tasks in the side panel.
+ * In a DM's header (ADR 0128), while the agent has tasks the person can see: while none works, the waiting mark when
+ * one waits on you, else the clock (one at work, the agent's face beside it wears its aura: ADR 0084 §26), "3 tarefas
+ * · 1 espera você" (only what waits on you: someone else's ok isn't) and a chevron. It opens and closes the agent's
+ * tasks in the side panel. `counts`: the counts alone, where the header has no room for the words (`DmHeadLine`,
+ * always on a phone, as the phone app's badge: the words took the agent's name down to "O…"), its tip saying them.
  */
-export function AgentTasksPill() {
+export function AgentTasksPill({ counts = false }: { counts?: boolean }) {
   const { t } = useTranslation();
   const control = useAgentTasks();
   if (!control || control.tasks.length === 0) return null;
@@ -56,25 +63,26 @@ export function AgentTasksPill() {
   const working = tasks.find((task) => taskState(task) === "working");
   const words = t("taskManager.tasks", { count: tasks.length });
   const wait = waiting > 0 ? t("taskManager.waiting", { count: waiting }) : null;
-  // On a phone only the counts show, as the phone app's badge: the words took the agent's name down to "O…".
+  const said = wait ? `${words} · ${wait}` : words;
   return (
     <Button
       size="sm"
       className="tm-pill"
-      aria-label={wait ? `${words} · ${wait}` : words}
+      data-form={counts ? "counts" : undefined}
+      aria-label={said}
       aria-expanded={open}
       onClick={toggle}
     >
       {!working && (
         <span className="tm-pill__mark" aria-hidden="true">
-          <WaitMark />
+          {wait ? <WaitMark /> : <Icon name="clock" size={14} />}
         </span>
       )}
       <span className="tm-pill__words" aria-hidden="true">
         {words}
         {wait && <span className="tm-pill__wait">{` · ${wait}`}</span>}
       </span>
-      <span className="tm-pill__count" aria-hidden="true">
+      <span className="tm-pill__count" aria-hidden="true" data-tip-whole={said} data-tip-cut="">
         {tasks.length}
         {working && wait && (
           <>
@@ -98,7 +106,6 @@ export function AgentTasksPanel({
   agentId,
   channelId,
   tasks,
-  ended,
   hidden = 0,
   onClose,
 }: {
@@ -107,8 +114,6 @@ export function AgentTasksPanel({
   channelId: string;
   /** The agent's tasks (`tasksOf`). */
   tasks: ManagedTask[];
-  /** What ended today (the task manager's), for "Feitas hoje". */
-  ended: EndedTask[];
   /** Its tasks the viewer may not see: it isn't free. */
   hidden?: number;
   onClose: () => void;
@@ -124,16 +129,10 @@ export function AgentTasksPanel({
   const name = dir.anyAgent(agentId)?.name ?? t("channel.unknownAgent");
   const title = t("taskManager.agentTasks", { name });
   const { waiting } = agentSummary(tasks);
-  const done = ended.filter((e) => e.agentId === agentId && e.status === "done").length;
   const stoppable = tasks.filter((task) => task.canStop && !stopping.has(task.runId)).map((task) => task.runId);
   // The page, with this agent's card chosen.
   const openManager = () =>
     void navigate({ to: "/org/$orgId/task-manager", params: { orgId: org.id }, search: { agent: agentId } });
-  const wells: [string, number][] = [
-    [t("taskManager.agentPanel.wells.now"), tasks.length],
-    [t("taskManager.agentPanel.wells.waiting"), waiting],
-    [t("taskManager.agentPanel.wells.done"), done],
-  ];
 
   return (
     <SidePanel className="tm-agentpanel" label={title} onClose={onClose}>
@@ -158,14 +157,6 @@ export function AgentTasksPanel({
       </header>
 
       <div className="thread-panel__page tm-panel__body">
-        <dl className="tm-panel__facts tm-agentpanel__wells">
-          {wells.map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd className="ac-num">{value}</dd>
-            </div>
-          ))}
-        </dl>
         {tasks.length === 0 ? (
           <EmptyState size="panel" agent={lookOf(dir.agentById.get(agentId)) ?? true} mood="deal">
             {hidden > 0 ? agentCardLine(t, 0, hidden) : t("taskManager.agentPanel.none", { name })}
@@ -222,7 +213,8 @@ export function AgentTasksPanel({
 /**
  * One of the agent's tasks: its mark, what it is ("aqui" for this conversation's), what it waits for or where and how
  * long, "Passos" while it works (its steps open in the card, asked again every 3 s while open), "Ver fila" while it
- * waits in its computer's line (the line's own dialog), and Parar.
+ * waits in its computer's line (the line's own dialog), and Parar. Waiting on the viewer's ok, the request itself sits
+ * under it with Aprovar, Recusar and Detalhes; waiting on anything else of theirs (a question), Responder opens its card.
  */
 function TaskCard({
   task,
@@ -258,8 +250,24 @@ function TaskCard({
       ? [wait.state, wait.next, where].filter(Boolean).join(" · ")
       : taskState(task) === "queued"
         ? [t("taskManager.state.queued"), where].filter(Boolean).join(" · ")
-        : [where, program, formatDuration(t, taskAge(task, now))].filter(Boolean).join(" · ");
+        : [where, program, keepWhole(formatDuration(t, taskAge(task, now)))].filter(Boolean).join(" · ");
   const name = dir.anyAgent(task.agentId)?.name ?? t("channel.unknownAgent");
+  const openTask = useOpenTask();
+  const approvals = useApprovals(org.id);
+  const yours = waitsOnYou(task) && !stopping;
+  const card = task.work?.card ?? null;
+  const approval =
+    yours && task.status === "waiting_approval"
+      ? approvals.data?.find(
+          (a) =>
+            a.status === "pending" &&
+            a.canDecide &&
+            (a.runId === task.runId || (card !== null && a.messageId === card)),
+        )
+      : undefined;
+  // Until the approvals arrive, a wait on approval shows no button rather than one the request then replaces.
+  const settled = task.status !== "waiting_approval" || !approvals.isLoading;
+  const lead = yours && settled && !approval ? waitLeadOf(task) : null;
   const hasSteps = steps.data?.steps.some((s) => s.kind === "tool_call") ?? false;
   return (
     <li className="tm-taskcard ac-card" data-open={open || undefined}>
@@ -273,6 +281,15 @@ function TaskCard({
             <small>{sub}</small>
           </span>
           <span className="ac-acts">
+            {lead && (
+              <Button
+                size="sm"
+                variant="primary"
+                onClick={() => openTask({ ...task, messageId: lead.to === "card" ? lead.messageId : null })}
+              >
+                {t(task.status === "waiting_input" ? "home.action.answer" : "taskManager.actions.open")}
+              </Button>
+            )}
             {place && (
               <Button variant="link" onClick={() => setQueueOf(place.machineId)}>
                 {t("queue.see")}
@@ -290,12 +307,16 @@ function TaskCard({
                 title={title}
                 stopping={stopping}
                 onClick={onStop}
-                compact
               />
             )}
           </span>
         </span>
       </div>
+      {approval && (
+        <div className="tm-taskcard__ask">
+          <ApprovalAsk approval={approval} agent={dir.anyAgent(task.agentId)} members={dir.memberById} />
+        </div>
+      )}
       {open && (
         <div className="tm-taskcard__steps">
           {steps.isLoading ? (

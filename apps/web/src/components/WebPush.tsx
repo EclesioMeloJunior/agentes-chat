@@ -213,7 +213,7 @@ export function PushAskInline({
       });
   };
   return (
-    <section className="push-ask" aria-label={t("webPushAsk.inline.title", agentGrammar(name))}>
+    <section className="push-ask ac-msgcard" aria-label={t("webPushAsk.inline.title", agentGrammar(name))}>
       <p className="push-ask__title ac-iconline">
         <Icon name="bell" size={16} />
         <b>{t("webPushAsk.inline.title", agentGrammar(name))}</b>

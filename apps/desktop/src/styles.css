@@ -66,8 +66,7 @@ body {
 input,
 textarea,
 .dk-path,
-.dk-code-inline,
-.dk-req__quote {
+.dk-code-inline {
   -webkit-user-select: text;
   user-select: text;
 }
@@ -121,6 +120,7 @@ p {
 .dk-path,
 .dk-code-inline {
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 11px;
   color: var(--ink2);
   overflow-wrap: anywhere;
@@ -158,7 +158,7 @@ p {
   color: var(--ink2);
 }
 .dk-logo--soft {
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   box-shadow: inset 0 0 0 1px var(--line);
 }
 .dk-logo--lg {
@@ -270,6 +270,9 @@ p {
   color: transparent;
   animation: dk-shim 1.6s linear infinite;
 }
+html[data-sight="hidden"] .dk-shimmer {
+  animation-play-state: paused;
+}
 .dk-btn-lg {
   height: 44px;
   padding: 0 20px;
@@ -325,8 +328,9 @@ body[data-window="popover"] {
 .dk-pop-shell {
   width: 100%;
 }
-/* The window follows the card's height (Popover.tsx), so this caps both, lower on a short screen
-   (--pop-room). Past it, the middle scrolls and the actions below it (the way to the app, Preferences,
+/* The window follows the card's height (Popover.tsx), so this caps both: the room the screen has under the menu
+   bar (--pop-room), as a menu does, never a fixed height that would cut what is open (a notice, the server's menu)
+   from the list under it. Past it, the middle scrolls and the actions below it (the way to the app, Preferences,
    Quit) stay in view. */
 .dk-pop {
   /* One grid for every row (ADR 0265 §7): rows sit 12 in from the card's 6, a 24 px lead column then 10 to the
@@ -338,7 +342,7 @@ body[data-window="popover"] {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-height: min(660px, var(--pop-room, 660px));
+  max-height: var(--pop-room, 660px);
   border-radius: 18px;
   padding: 6px;
   background: var(--glass-solid);
@@ -534,9 +538,6 @@ body[data-window="popover"] {
   font-size: 13px;
   min-height: 30px;
 }
-.dk-sub__hint {
-  padding: var(--space-1) var(--space-2) 2px;
-}
 .dk-empty {
   display: flex;
   align-items: center;
@@ -560,31 +561,32 @@ body[data-window="popover"] {
 }
 /*
  * A note on the popover (Banner, ui/bits.tsx; ADR 0265 §7): a row of its grid, flat on the card (one surface in it).
- * Its glyph on the title's first line, its words on the text edge, its buttons under them; only a title, its one
- * button at the row's end.
+ * Its glyph on the title's first line, the title on the text edge (why behind its ⓘ), its buttons at the row's end,
+ * or under the title when the row has no room for both.
  */
 .dk-banner {
   display: grid;
   grid-template-columns: var(--pop-lead) minmax(0, 1fr);
   column-gap: var(--pop-gap);
-  row-gap: var(--space-2);
   padding: var(--space-2) var(--pop-px);
   animation: dk-fade-up 0.25s var(--out) both;
 }
 .dk-banner__lead {
-  grid-column: 1;
-  grid-row: 1;
   height: 20px;
   display: grid;
   place-items: center;
   color: var(--muted);
 }
-.dk-banner__text {
-  grid-column: 2;
-  grid-row: 1;
+.dk-banner__main {
   min-width: 0;
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.dk-banner__text {
+  flex: 1 1 10em;
+  min-width: 0;
 }
 .dk-banner__text b {
   font-weight: 600;
@@ -592,26 +594,12 @@ body[data-window="popover"] {
   line-height: 20px;
   text-wrap: balance;
 }
-.dk-banner__text small {
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--muted);
-  text-wrap: pretty;
-}
 .dk-banner__acts {
-  grid-column: 2;
   display: flex;
   gap: var(--space-2);
   flex-wrap: wrap;
   align-items: center;
-}
-.dk-banner[data-inline] {
-  grid-template-columns: var(--pop-lead) minmax(0, 1fr) auto;
-  align-items: center;
-}
-.dk-banner[data-inline] .dk-banner__acts {
-  grid-column: 3;
-  grid-row: 1;
+  margin-inline-start: auto;
 }
 /* A folder request or pick (Popover.tsx): flat on the grid, who and the folder in the lead column, the rest from the
    text edge. */
@@ -650,28 +638,9 @@ body[data-window="popover"] {
   font-size: 12.5px;
   line-height: 18px;
 }
-.dk-req__quote,
 .dk-req__for,
 .dk-req > .dk-banner__acts {
   margin-left: calc(var(--pop-lead) + var(--pop-gap));
-}
-.dk-req__quote {
-  font-size: 12.5px;
-  line-height: 18px;
-  color: var(--ink2);
-  text-wrap: pretty;
-}
-/* One line, the folder's end in sight: its start gives way with "…" (isolated, it still reads left to right). */
-.dk-req__foldtext .dk-path {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow-wrap: normal;
-  direction: rtl;
-  text-align: left;
-  line-height: 18px;
-  color: var(--muted);
 }
 .dk-req__for {
   display: flex;
@@ -683,8 +652,9 @@ body[data-window="popover"] {
   color: var(--muted);
 }
 /* Quit's question in the popover's place: on the same edges as its rows, no rule above its buttons. */
+/* The title's line leads its capitals down a few px: 8 above it reads as the 12 under the buttons. */
 .dk-confirm {
-  padding: var(--space-3) var(--pop-px);
+  padding: var(--space-2) var(--pop-px) var(--space-3);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -692,8 +662,8 @@ body[data-window="popover"] {
 .dk-confirm h2 {
   font-family: var(--font-display);
   font-weight: var(--font-display-weight, 300);
-  font-size: 22px;
-  line-height: 28px;
+  font-size: 18px;
+  line-height: 24px;
   letter-spacing: -0.02em;
   text-wrap: balance;
 }
@@ -860,12 +830,13 @@ body[data-window="popover"] {
   color: var(--muted);
   font-size: 12.5px;
 }
+/* Its Copy 8 from the box's edges (`--action-clear`), the box's corner the button's plus that room. */
 .dk-fr__cmd {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 6px 6px var(--space-3);
-  border-radius: 12px;
+  padding: var(--action-clear) var(--action-clear) var(--action-clear) var(--space-3);
+  border-radius: calc(var(--control-r-sm) + var(--action-clear));
   background: var(--raised);
   box-shadow: inset 0 0 0 1px var(--line2);
 }
@@ -873,6 +844,7 @@ body[data-window="popover"] {
   flex: 1;
   min-width: 0;
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 11px;
   color: var(--ink);
   -webkit-user-select: text;
@@ -883,12 +855,6 @@ body[data-window="popover"] {
 }
 /* A command under a line of text (Tailscale's, on Linux). */
 .dk-honest .dk-fr__cmd {
-  margin-top: 6px;
-}
-/* Where to try again, on a line of its own under the fix (its words, its link or its command), as far under it as a
-   command is under its words. */
-.dk-fr__problem .dk-fr__retry {
-  display: block;
   margin-top: 6px;
 }
 /* A short command inside a line of text, with its copy button. */
@@ -1040,7 +1006,6 @@ body[data-window="popover"] {
   gap: var(--space-2);
 }
 /* Pairing this computer (Pair.tsx): its facts and choices in a card as wide as the words around it. */
-.dk-pair .dk-card,
 .dk-pair__group {
   width: 100%;
   max-width: 60ch;
@@ -1159,11 +1124,12 @@ body[data-window="popover"] {
 .dk-fr__steps li[data-state="warn"] .dk-fr__stepmark {
   color: var(--warn);
 }
+/* A step still to come: a square ring in its row's faint ink, so it reads as a mark and not a speck. */
 .dk-fr__stepdot {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
   border-radius: 3px;
-  box-shadow: inset 0 0 0 1.5px var(--line2);
+  box-shadow: inset 0 0 0 1.5px currentColor;
 }
 .dk-fr__steptext {
   flex: 1;
@@ -1243,9 +1209,6 @@ body[data-window="popover"] {
   gap: var(--space-4);
 }
 .dk-ip__qr svg {
-  display: block;
-  width: 100%;
-  height: auto;
   border-radius: var(--radius-sm);
 }
 .dk-ip__qr p {
@@ -1278,6 +1241,7 @@ body[data-window="popover"] {
   border-radius: var(--radius-sm);
   background: var(--plate);
   font-family: var(--font-mono);
+  font-variant-ligatures: none;
   font-size: 11px;
   line-height: 1.6;
   color: var(--ink2);
@@ -1344,11 +1308,13 @@ body[data-window="popover"] {
 }
 
 /* A progress bar (setting it up, an update's download), placed by its context. */
+/* Its track a tint of ink, as the kit's meter (`.ac-meter`), edged in the stronger hairline: what is still to come
+   reads on a light sheet and on a dark one. The sunken tone was a white sheet's own gray, and a hole in a dark one. */
 .dk-bar {
   height: 6px;
   border-radius: 3px;
-  background: var(--sunken);
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line2);
   overflow: hidden;
 }
 .dk-bar span {
@@ -1456,20 +1422,6 @@ body[data-window="popover"] {
   align-items: center;
   gap: 6px;
   font: inherit;
-}
-.dk-card {
-  background: var(--raised);
-  border-radius: 18px;
-  box-shadow: var(--e1), var(--top);
-  padding: var(--space-1) var(--space-4);
-  min-width: 0;
-}
-.dk-card[data-padded] {
-  padding: 14px var(--space-4);
-}
-/* Two cards in a row (no title between them) keep a gap. */
-.dk-card + .dk-card {
-  margin-top: var(--space-3);
 }
 .dk-crow {
   display: flex;
@@ -1600,7 +1552,7 @@ body[data-window="popover"] {
   gap: 2px;
   padding: 3px;
   border-radius: 12px;
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 .dk-stepper button {
@@ -1691,14 +1643,19 @@ body[data-window="popover"] {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
 }
-/* A day's caption in the activity, as a section's: on the lines' edge. */
+/* Older web views can share the columns by laying the cells out on the same grid. */
+@supports not (grid-template-columns: subgrid) {
+  .dk-act > div,
+  .dk-ev {
+    display: contents;
+  }
+  .dk-ev > span {
+    padding-block: var(--space-2);
+  }
+}
 .dk-act__day {
   grid-column: 1 / -1;
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--muted);
-  font-weight: 600;
-  margin: var(--space-4) 0 var(--space-1);
+  margin-top: var(--space-4);
 }
 .dk-act > div:first-child .dk-act__day {
   margin-top: 0;
@@ -1721,9 +1678,9 @@ body[data-window="popover"] {
   padding-top: 1px;
 }
 .dk-ev__tx {
-  flex: 1;
   min-width: 0;
-  font-size: 14px;
+  overflow-wrap: anywhere;
+  font-size: var(--text-md);
   line-height: 20px;
   color: var(--ink2);
 }
@@ -1738,11 +1695,11 @@ body[data-window="popover"] {
   line-height: 18px;
 }
 .dk-ev__st {
-  flex: none;
   display: flex;
   align-items: center;
-  height: 20px;
-  color: var(--ok);
+  min-height: 20px;
+  align-self: start;
+  color: var(--muted);
 }
 .dk-act__more {
   display: flex;
@@ -1759,6 +1716,10 @@ body[data-window="popover"] {
   justify-content: center;
   align-items: flex-start;
   background: var(--sunken);
+}
+/* Without the bar (`?bare=1`): the window alone, for pictures. */
+.dk-dev[data-bare] {
+  padding: 0;
 }
 .dk-dev__bar {
   position: fixed;
@@ -1898,12 +1859,13 @@ body[data-window="notch"] {
   color: #e9b04f;
 }
 .dk-notch__muted {
-  color: #a3a39e;
+  color: #aaaaa5;
 }
+/* As wide as the dropped island from the start: its words wrap once, not again as the island springs open. */
 .dk-notch__peek {
   position: absolute;
   left: 0;
-  right: 0;
+  width: var(--dk-notch-peek);
   top: var(--dk-notch-top);
   padding: 6px var(--space-4) 14px;
 }
@@ -1957,22 +1919,21 @@ body[data-window="notch"] {
   flex-direction: column;
   line-height: 1.3;
 }
+/* Words wrap: the island grows with them (Notch.tsx measures it), so an ask is never cut at the button. */
 .dk-notch__text b {
   font-size: 13.5px;
   font-weight: 650;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 .dk-notch__text small {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 0 6px;
   font-size: 12px;
-  color: #a3a39e;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: #aaaaa5;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .dk-notch__foot {
   display: flex;
@@ -1985,7 +1946,7 @@ body[data-window="notch"] {
   cursor: pointer;
   font-size: 12.5px;
   font-weight: 600;
-  color: #a3a39e;
+  color: #aaaaa5;
 }
 .dk-notch__link:hover {
   color: #f2f2ef;

@@ -397,6 +397,24 @@ test.skipIf(!posix)(
 );
 
 test.skipIf(!posix)(
+  "resume asked but no session stored: the new one reads the whole conversation (promptFresh), said with session_fresh",
+  async () => {
+    const t = turnSetup();
+    const whole = "The conversation so far:\n\nUser: build it\n\nYou: built\n\nNow answer this:\n\nand now?";
+    const sent = () => logOf(t.log).filter((l) => l.method === "session/prompt" && l.text !== undefined);
+    await runDevinTurn({ ...t.input, prompt: "and now?", promptFresh: whole }, t.opts);
+    expect(sent().at(-1)?.text).toBe(`You are Dev.\n\n${whole}`);
+    expect(t.events[0]).toEqual({ type: "session_fresh" });
+    // Loaded next time: only what is new.
+    t.events.length = 0;
+    await runDevinTurn({ ...t.input, prompt: "and now?", promptFresh: whole }, t.opts);
+    expect(sent().at(-1)?.text).toBe("and now?");
+    expect(t.events.some((e) => e.type === "session_fresh")).toBe(false);
+  },
+  20_000,
+);
+
+test.skipIf(!posix)(
   "a plan turn's edits and commands are refused by its rules; an edit outside the folders too; a chat turn's own tools refused, and stopped when one runs",
   async () => {
     const t = turnSetup();

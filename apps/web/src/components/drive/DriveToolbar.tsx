@@ -39,6 +39,7 @@ export function DriveFilters({
   channelIds,
   onChannels,
   channels,
+  dms = [],
 }: {
   who: DriveWho;
   onWho: (who: DriveWho) => void;
@@ -54,6 +55,8 @@ export function DriveFilters({
   channelIds: string[];
   onChannels: (ids: string[]) => void;
   channels: { id: string; name: string }[];
+  /** The DMs among `channelIds` (a DM's "See all"), by who with: a chip each, never in the menu. */
+  dms?: { id: string; name: string }[];
 }) {
   const { t } = useTranslation();
   const chip = (key: string, icon: FilterMenuChip["icon"], filter: string, value: string, clear: () => void) => ({
@@ -88,9 +91,13 @@ export function DriveFilters({
     ),
     ...channelIds.flatMap((id) => {
       const name = channelName(id);
+      const dm = name ? undefined : dms.find((d) => d.id === id)?.name;
+      const clear = () => onChannels(toggled(channelIds, id));
       return name
-        ? [chip(`channel:${id}`, "channel", t("drive.channel"), `#${name}`, () => onChannels(toggled(channelIds, id)))]
-        : [];
+        ? [chip(`channel:${id}`, "channel", t("drive.channel"), `#${name}`, clear)]
+        : dm
+          ? [chip(`channel:${id}`, "message", t("drive.dm"), dm, clear)]
+          : [];
     }),
   ];
   return (

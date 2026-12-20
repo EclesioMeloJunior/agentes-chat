@@ -7,5 +7,3 @@ export const FIRST_AGENT_EXAMPLES = [
   { key: "reports", icon: "doc" },
   { key: "weekly", icon: "clock" },
 ] as const;
-
-export type FirstAgentExample = (typeof FIRST_AGENT_EXAMPLES)[number];

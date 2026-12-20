@@ -441,6 +441,10 @@ export function applyConversationEvent(qc: QueryClient, orgId: string, event: Ch
     void qc.invalidateQueries({ queryKey: keys.memory(orgId, event.agentId) });
     return true;
   }
+  if ((event.type === "question.asked" || event.type === "question.answered") && event.threadId) {
+    void qc.invalidateQueries({ queryKey: keys.unreadThreads(orgId) });
+    return true;
+  }
   return false;
 }
 
@@ -530,6 +534,9 @@ export function applyWorkspaceEvent(qc: QueryClient, orgId: string, event: { typ
     readList(qc, `${orgId}:agent-pages`, { predicate: (q) => isAgentPart(q.queryKey, orgId, "detail") });
     // The library and each agent's skills: an agent page saves its whole list, so a stale one would undo a card's.
     readList(qc, `${orgId}:skills`, { queryKey: keys.skills(orgId) });
+    // What they wait on: "Aprovar sempre" follows an agent's level and owner now (`approveAlwaysOff`, ADR 0273
+    // addendum of 2026-12-16), changed in another tab or by someone else.
+    readList(qc, `${orgId}:approvals`, { queryKey: keys.approvals(orgId) });
     return true;
   }
   if (event.type === "channels.changed") {
@@ -665,6 +672,7 @@ export function applyWorkspaceEvent(qc: QueryClient, orgId: string, event: { typ
   // A routine's run was queued, started or ended, or a routine was made, changed or deleted: Rotinas follows.
   if (event.type === "routine.runs" || event.type === "routines.changed") {
     void qc.invalidateQueries({ queryKey: keys.routines(orgId) });
+    if (event.type === "routines.changed") void qc.invalidateQueries({ queryKey: keys.calendar(orgId) });
     return true;
   }
   // The Drive's lists and its trash; a file's own content follows its conversation (`applyConversationEvent`).

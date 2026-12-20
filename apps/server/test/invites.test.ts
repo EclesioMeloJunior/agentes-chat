@@ -22,7 +22,6 @@ type Request = {
   email: string;
   note: string | null;
   verified: boolean;
-  confirmed: boolean;
 };
 const DAY = 86_400_000;
 
@@ -134,7 +133,6 @@ test("a link only asks: the same link every time, no sign-up from it, and an app
     email: "ana@example.com",
     note: "Paula's new designer",
     verified: true,
-    confirmed: false,
   });
 
   await t.drain();
@@ -197,7 +195,7 @@ test("a server without email keeps the typed ask: no code, and the same answer w
   expect(await requests(owner, orgId)).toEqual([]);
   await t.drain();
   expect(await requests(owner, orgId)).toEqual([
-    expect.objectContaining({ email: "ana@example.com", verified: false, confirmed: false }),
+    expect.objectContaining({ email: "ana@example.com", verified: false }),
   ]);
 });
 
@@ -310,7 +308,7 @@ test("signed in: a confirmed address joins at approval; an unconfirmed one gets 
   expect((await ask(bia, token, {})).status).toBe(200);
   expect(await preview(bia)).toMatchObject({ request: { status: "pending", reason: null } });
   const [request] = await requests(owner, orgId);
-  expect(request).toMatchObject({ email: "bia@example.com", confirmed: true });
+  expect(request).toMatchObject({ email: "bia@example.com", verified: true });
 
   const admin = await adminRole(owner, orgId);
   const res = await owner(`/api/app/organizations/${orgId}/join-requests/${request?.id}/approve`, {
@@ -347,7 +345,7 @@ test("signed in: a confirmed address joins at approval; an unconfirmed one gets 
   expect(mailTo("cris@example.com").filter((m) => m.subject.startsWith(code))).toHaveLength(1);
   expect((await ask(cris, token, { code })).status).toBe(201);
   const [unconfirmed] = await requests(owner, orgId);
-  expect(unconfirmed).toMatchObject({ email: "cris@example.com", verified: true, confirmed: false });
+  expect(unconfirmed).toMatchObject({ email: "cris@example.com", verified: true });
   const [account] = await t.db.select().from(schema.users).where(eq(schema.users.email, "cris@example.com"));
   expect(account?.emailVerified).toBe(false);
   const invited = await owner(`/api/app/organizations/${orgId}/join-requests/${unconfirmed?.id}/approve`, {

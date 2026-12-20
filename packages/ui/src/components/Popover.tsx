@@ -1,9 +1,11 @@
 import { Popover as RPopover } from "radix-ui";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useRef, useState } from "react";
 import { cx } from "../cx";
 import { focusHeld } from "../device";
-import { EDGE_ROOM, pullToFit } from "../floating";
+import { EDGE_ROOM, fitsBeside } from "../floating";
 import type { HoverCard } from "../hooks/useHoverCard";
+import { useSideWithRoom } from "../hooks/useMatchMedia";
+import { usePullToFit } from "../hooks/usePullToFit";
 
 /** Contents that opened without taking the focus: closing gives none back. */
 const keptFocus = new WeakSet<EventTarget>();
@@ -27,6 +29,8 @@ export function Popover({
   moveFocus = hover?.open !== "hover",
   sideOffset = 6,
   anchor = false,
+  placeBy,
+  theme,
 }: {
   /** A focusable element (a button with an accessible name). */
   trigger: ReactNode;
@@ -54,60 +58,50 @@ export function Popover({
    * keeps doing its own thing. Focus goes back to the trigger's button as it closes.
    */
   anchor?: boolean;
+  /**
+   * The box it opens beside instead of its trigger, which still opens it. Read each time the card renders: pass one ref
+   * object for good, filled by the time the card opens, not a new object each render.
+   */
+  placeBy?: RefObject<HTMLElement | null>;
+  /**
+   * Drawn in the dark look whatever the app's, as what it opens from is (the computer's full screen dock, an island over
+   * a dark room). Its card is on the page's floating layer, out of that island's tree, so it says so itself.
+   */
+  theme?: "dark";
 }) {
+  const placed = useSideWithRoom(side);
   const anchorBox = useRef<HTMLSpanElement>(null);
-  // How far it moves over its trigger to fit the window (`pullToFit`): only ever for a card the room on its side cuts.
-  const [pull, setPull] = useState(0);
-  const pulled = useRef({ now: 0, base: 0 });
-  const watch = useRef<ResizeObserver | null>(null);
+  // A card the room on its side cuts: on the other side if that holds it, else over its trigger by what it lacks.
+  const {
+    ref: pullRef,
+    pull,
+    side: flipped,
+  } = usePullToFit("--radix-popover-content-available-height", { flip: !placeBy });
   // The hover card's ref rides on this stable one: a ref that changed each render would rerun `fit` and reset the pull.
   const hoverRef = useRef(hover?.content.ref);
   hoverRef.current = hover?.content.ref;
-  const fit = useCallback((el: HTMLDivElement | null) => {
-    hoverRef.current?.(el);
-    watch.current?.disconnect();
-    watch.current = null;
-    if (!el) {
-      pulled.current.now = 0;
-      setPull(0);
-      return;
-    }
-    if (typeof ResizeObserver === "undefined") return;
-    const check = () => {
-      const room = Number.parseFloat(getComputedStyle(el).getPropertyValue("--radix-popover-content-available-height"));
-      if (!pulled.current.now) pulled.current.base = room;
-      // Measured without its scrollbar: the narrower rows wrap a line more than the card shows once it fits.
-      const was = el.style.overflowY;
-      el.style.overflowY = "hidden";
-      const scroll = el.scrollHeight;
-      const client = el.clientHeight;
-      el.style.overflowY = was;
-      const want = pullToFit({
-        scroll,
-        client,
-        height: el.offsetHeight,
-        room,
-        base: pulled.current.base,
-        window: window.innerHeight,
-      });
-      if (want > pulled.current.now) {
-        pulled.current.now = want;
-        setPull(want);
+  // A card asked to open beside its trigger with room on neither side opens under it instead (`fitsBeside`).
+  const [under, setUnder] = useState(false);
+  const placing = useRef({ side: placed, sideOffset });
+  placing.current = { side: placed, sideOffset };
+  const fit = useCallback(
+    (el: HTMLDivElement | null) => {
+      hoverRef.current?.(el);
+      pullRef(el);
+      if (!el) {
+        setUnder(false);
+        return;
       }
-    };
-    watch.current = new ResizeObserver(check);
-    // Its rows too: words loading into a card already at its cap grow what overflows, not the card.
-    for (const box of [el, ...el.querySelectorAll(":scope > *, :scope > * > *")]) watch.current.observe(box);
-  }, []);
-  useEffect(() => {
-    if (!pull) return;
-    const again = () => {
-      pulled.current.now = 0;
-      setPull(0);
-    };
-    window.addEventListener("resize", again);
-    return () => window.removeEventListener("resize", again);
-  }, [pull]);
+      const { side: asked, sideOffset: gap } = placing.current;
+      if (asked === "left" || asked === "right") {
+        const at =
+          anchorBox.current ??
+          [...document.querySelectorAll("[aria-controls]")].find((t) => t.getAttribute("aria-controls") === el.id);
+        if (at && !fitsBeside(at.getBoundingClientRect(), el.offsetWidth, gap, window.innerWidth)) setUnder(true);
+      }
+    },
+    [pullRef],
+  );
   return (
     <RPopover.Root
       open={open ?? (hover && hover.open !== false)}
@@ -129,15 +123,17 @@ export function Popover({
           {trigger}
         </RPopover.Trigger>
       )}
+      {placeBy && <RPopover.Anchor virtualRef={placeBy as RefObject<HTMLElement>} />}
       <RPopover.Portal>
         <RPopover.Content
           className={cx("ac-menu ac-popover", className)}
-          side={side}
+          side={flipped ?? (under ? "bottom" : placed)}
           align={align}
           sideOffset={sideOffset - pull}
           collisionPadding={EDGE_ROOM}
           aria-label={label}
           role="dialog"
+          data-theme={theme}
           {...hover?.content}
           ref={fit}
           onOpenAutoFocus={(e) => {

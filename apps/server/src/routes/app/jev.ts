@@ -120,7 +120,7 @@ export function jevRoutes(deps: AppDeps) {
       else {
         // The workspace's own OpenRouter key: its admins may already spend it, so its owner may hand it to Jev.
         await requirePermission(db, user.id, input.orgId, "manage_credentials");
-        const keyWrappers = [deps.adapters.keyWrapper, ...deps.adapters.legacyKeyWrappers];
+        const keyWrappers = [deps.adapters.keyWrapper];
         const credential = await decryptCredential(db, keyWrappers, input.orgId, input.credentialId);
         if (credential?.provider !== "openrouter" || credential.options?.endpoint) throw new NotFoundError();
         apiKey = credential.apiKey;

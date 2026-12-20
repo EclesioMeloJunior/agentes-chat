@@ -1,0 +1,22 @@
+// The call's ongoing notification on Android (ADR 0297): a local Expo module, linked by `expo prebuild` from
+// apps/mobile/modules. A foreground service of type microphone (and camera while it is on) keeps the call's microphone
+// open with the app in the background, as Android 14 asks.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'chat.agentes'
+version = '1.0.0'
+
+android {
+  namespace "chat.agentes.callservice"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  implementation 'androidx.core:core:1.17.0'
+}

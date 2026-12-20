@@ -1,6 +1,7 @@
 import type { ScreenKind } from "@agenteschat/adapters";
 import type { Judge } from "../judge";
-import { type ConditionResult, checkCondition, findDismiss, findInPage, type ScreenJudgmentShadow } from "./checks";
+import { isPlatformCapError, platformCapWords } from "../platform-cap";
+import { type ConditionResult, checkCondition, findDismiss, findInPage } from "./checks";
 import {
   diffObservations,
   SCREEN_NOUN,
@@ -159,6 +160,8 @@ export type ScreenActOutcome =
       observation: ScreenObservation | null;
       /** What was typed, as the report names it (the site a Vault login was typed for, ADR 0144): never a value. */
       typed?: string;
+      /** What the screen cleared on its own after the action, in fixed words (`accepted a cookie banner`). */
+      cleared?: string;
     }
   | { ok: false; error: string };
 
@@ -206,8 +209,6 @@ export interface PlanDeps {
   /** How long an `expect` that isn't true yet may take to become true (default `EXPECT_GRACE_MS`). */
   expectGraceMs?: number;
   now?: () => number;
-  /** Where a `shadow` workspace's screen judgments are recorded (`setScreenJudgments`). */
-  shadow?: ScreenJudgmentShadow[];
 }
 
 export type StepStatus = "done" | "failed" | "skipped";
@@ -223,6 +224,8 @@ export interface StepReport {
   via?: "ref" | "exact" | "cache" | "judge" | "image";
   /** Another element closed first (a banner in the way). */
   dismissed?: string;
+  /** What the screen cleared on its own after the step (`ScreenActOutcome.cleared`). */
+  cleared?: string;
   /** The step's `expect`, as checked (`unjudged`: by its words alone, no model weighed it). */
   expected?: { met: boolean | null; p: number; unjudged?: true };
   /** Its action went through (a failed step with this only failed its `expect`: it must not be done again). */
@@ -346,7 +349,7 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
   const started = now();
   const kind = deps.surface.kind ?? "browser";
   const noun = SCREEN_NOUN[kind];
-  const ids = { judge: deps.judge, orgId: deps.orgId, agentId: deps.agentId, runId: deps.runId, shadow: deps.shadow };
+  const ids = { judge: deps.judge, orgId: deps.orgId, agentId: deps.agentId, runId: deps.runId };
   const reports: StepReport[] = steps.map((step) => ({ step, status: "skipped", ms: 0 }));
   let screen: ScreenObservation | null = deps.last ?? null;
   const before = deps.before ?? screen;
@@ -368,9 +371,10 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
     screen = await deps.surface.observe().catch(() => null);
   };
 
-  const settleOn = async (action: ScreenAction) => {
+  const settleOn = async (action: ScreenAction, report: StepReport) => {
     const out = await deps.surface.perform(action, { settle: true });
     if (!out.ok) throw new ActFailed(out.error);
+    if (out.cleared) report.cleared = out.cleared;
     await lookAfter(out.observation);
   };
 
@@ -396,7 +400,7 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
         const app = step.app?.trim();
         const path = step.path?.trim();
         if (app || path) {
-          await settleOn(app ? { kind: "launch", app } : { kind: "open_file", path: path as string });
+          await settleOn(app ? { kind: "launch", app } : { kind: "open_file", path: path as string }, report);
           report.note = app || path;
           return;
         }
@@ -408,23 +412,23 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
               : "say which app (`app`) or file (`path`)",
           );
         }
-        await settleOn({ kind: "open", url });
+        await settleOn({ kind: "open", url }, report);
         report.note = url;
         if (kind === "browser" && screen?.url && landedElsewhere(url, screen.url)) report.landedElsewhere = true;
         return;
       }
       case "back":
-        await settleOn({ kind: "back" });
+        await settleOn({ kind: "back" }, report);
         return;
       case "press":
         if (!step.key?.trim()) throw new Stop("say which key");
-        await settleOn({ kind: "press", key: step.key.trim() });
+        await settleOn({ kind: "press", key: step.key.trim() }, report);
         return;
       case "scroll":
       case "type":
         // Over or into an element when one is named; else wherever the screen is.
         if (step.target?.trim()) await targeted(step, report);
-        else await settleOn(untargeted(step));
+        else await settleOn(untargeted(step), report);
         return;
       case "wait":
         await waitStep(step, report);
@@ -519,7 +523,7 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
         failures = 0;
       } catch (error) {
         // A look or a judgment that failed once (a page loading, a slow answer) isn't the end of the wait.
-        if (++failures >= WAIT_FAILURES) throw error;
+        if (isPlatformCapError(error) || ++failures >= WAIT_FAILURES) throw error;
       }
       if (now() + POLL_MS > deadline) {
         const waited = `waited ${Math.round(ms / 1000)} s`;
@@ -579,7 +583,7 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
       r.reason === "unsure"
         ? `"${words}" could be more than one thing on the ${noun}`
         : r.reason === "unjudged"
-          ? `couldn't match "${words}" to an element by its words here: give its number or its exact name (read the ${noun} for them)`
+          ? `couldn't match "${words}" to an element by its words here${r.why ? ` (${r.why})` : ""}: give its number or its exact name (read the ${noun} for them)`
           : `couldn't find "${words}" on the ${noun}`,
       r.candidates,
     );
@@ -720,6 +724,7 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
     describe(found);
     typedAtSpot = (step.do === "fill" || step.do === "type") && found.some((f) => "x" in f.at);
     if (out.typed) report.typed = out.typed;
+    if (out.cleared) report.cleared = out.cleared;
     await lookAfter(out.observation);
   }
 
@@ -775,7 +780,7 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
           } catch (error) {
             // A look or a judgment that failed once (the page navigating, a slow answer) isn't the end of the
             // grace, nor a quiet page.
-            if (++failures >= WAIT_FAILURES) throw error;
+            if (isPlatformCapError(error) || ++failures >= WAIT_FAILURES) throw error;
             changedAt = now();
           }
         }
@@ -794,7 +799,12 @@ export async function runPlan(deps: PlanDeps, steps: ScreenStep[]): Promise<Plan
       report.status = "done";
     } catch (error) {
       report.status = "failed";
-      const reason = error instanceof Error ? error.message : String(error);
+      // Past the platform AI for the month, why in words the agent passes on, never the bare code (ADR 0079).
+      const reason = isPlatformCapError(error)
+        ? platformCapWords(error)
+        : error instanceof Error
+          ? error.message
+          : String(error);
       // A step that ran keeps saying what it did: only its check failed.
       if (!report.ran) report.note = report.note ? `${report.note}: ${reason}` : reason;
       stopped = {

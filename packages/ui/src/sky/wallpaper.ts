@@ -187,11 +187,3 @@ export function wallpaperFill(color: Neutral | Hue, dark: boolean): string {
   const [top, deep] = gradientOf(color);
   return dark ? mix(pageOf(true), deep, 0.26) : mix(pageOf(false), top, 0.2);
 }
-
-/** A tile's look before its picture paints, and what a background "is" at a glance (the sky's middle tone). */
-export function wallpaperSwatch(w: { kind: string; color?: string }, dark: boolean): string {
-  if (w.kind === "sky") return wallpaperSkyTones((w.color as Hue) ?? "sky", dark)[1] as string;
-  if (w.kind === "drawings") return drawingsColors((w.color as Neutral | Hue) ?? "paper", dark).bg;
-  if (w.kind === "color") return wallpaperFill((w.color as Neutral | Hue) ?? "paper", dark);
-  return pageOf(dark);
-}

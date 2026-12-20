@@ -76,6 +76,8 @@ test("post_message: from a DM to #general with the file (as a copy); only channe
     .from(schema.messages)
     .where(and(eq(schema.messages.channelId, f.general.id), eq(schema.messages.authorAgentId, f.agent.id)));
   expect(posted?.body).toBe("Carrossel de Miami pronto");
+  // Who asked, for the apps' "on behalf of …" beside the agent's name.
+  expect(posted?.meta.postedFrom).toMatchObject({ fromChannelId: dm.id, byUserId: f.owner.id });
   type FileRef = { id: string; version: number; title: string };
   const files = (posted?.meta as { artifacts?: FileRef[] } | undefined)?.artifacts;
   // The file card's shape (`{ id, version, title }`), so the apps show it and the agent reads it by name.
@@ -132,7 +134,7 @@ test("post_message: from a DM to #general with the file (as a copy); only channe
   });
 });
 
-test("post_message from a consulted agent: never where an agent that asked it answers", async () => {
+test("post_message: none for an agent answering a question; handed work never posts where the agent that asked answers", async () => {
   f = await setup({
     chatTools: true,
     askAgent: true,
@@ -187,6 +189,15 @@ test("post_message from a consulted agent: never where an agent that asked it an
       .from(schema.messages)
       .where(and(eq(schema.messages.channelId, channelId), eq(schema.messages.authorAgentId, nino.id)));
 
+  // Answering a question, Nino has no post_message at all: its answer is what goes out, through @dev.
+  expect((await post("avisos")).content).toBe("Unknown tool post_message");
+  expect(await postsIn(avisos.id)).toHaveLength(0);
+  // Handed work (`tell_agent`) keeps it.
+  await f.db
+    .update(schema.agentConsultations)
+    .set({ kind: "note" })
+    .where(eq(schema.agentConsultations.orgId, f.org.id));
+
   // @dev answers in that thread with what Nino gives it: a post of Nino's would land at the channel's top level.
   const refused = await post("general");
   expect(refused.isError).toBe(true);
@@ -200,7 +211,7 @@ test("post_message from a consulted agent: never where an agent that asked it an
   expect(requests).toHaveLength(2);
   await f.db
     .update(schema.agentConsultations)
-    .set({ targetRunId: consulted.id })
+    .set({ targetRunId: consulted.id, kind: "note" })
     .where(eq(schema.agentConsultations.id, requests[1]?.id as string));
   expect((await post("general")).isError).toBe(true);
   expect((await post("fotos")).isError).toBe(true);
@@ -263,11 +274,16 @@ test("send_dm: the agent writes to a person in its DM with them, they're notifie
     body: "Oi Joao! O Leo pediu para te avisar do e-mail.",
   });
   expect(sent?.meta.agentDm).not.toHaveProperty("requesterUserId");
+  // Who asked, for the apps' "on behalf of …": Joao never takes it for the agent's own words to him.
+  expect(sent?.meta.agentDm).toMatchObject({ fromChannelId: f.general.id, byUserId: f.owner.id });
   const notes = await f.db
     .select()
     .from(schema.notifications)
     .where(and(eq(schema.notifications.userId, joao.id), eq(schema.notifications.kind, "dm")));
   expect(notes).toHaveLength(1);
+  // His inbox and push name who it was sent for, too.
+  const [owner] = await f.db.select().from(schema.users).where(eq(schema.users.id, f.owner.id));
+  expect(notes[0]?.latest).toMatchObject({ onBehalfOf: owner?.name });
 
   // Two people whose first name is the same: the agent is told to ask which one.
   await addMember(f.db, f.org.id, "member", "Joao Souza");
@@ -276,6 +292,28 @@ test("send_dm: the agent writes to a person in its DM with them, they're notifie
   const results = (await toolResults()).filter((r) => r.name === "send_dm");
   expect(results.at(-1)).toMatchObject({ isError: true });
   expect(results.at(-1)?.content).toContain("Several people match");
+});
+
+test("send_dm to the person who asked names no one: nobody else asked", async () => {
+  f = await setup({
+    chatTools: true,
+    reply: (req: ModelRequest) => {
+      const last = JSON.stringify(req.messages.at(-1)?.content);
+      if (last.includes("tool_result")) return { chunks: ["Feito."] };
+      if (last.includes("me manda")) {
+        return { chunks: [], toolUses: [{ name: "send_dm", input: { person: "ana", text: "O resumo." } }] };
+      }
+      return { chunks: ["ok"] };
+    },
+  });
+  await postPersonMessage({ db: f.db, pubsub: f.pubsub }, f.owner.id, f.org.id, f.general.id, {
+    body: "@dev me manda o resumo na dm",
+  });
+  await drainOutbox(f.db, f.handlers);
+  expect((await toolResults()).find((r) => r.name === "send_dm")).toMatchObject({ isError: false });
+  const [sent] = (await f.db.select().from(schema.messages)).filter((m) => m.meta.agentDm);
+  expect(sent?.meta.agentDm).toMatchObject({ fromChannelId: f.general.id });
+  expect(sent?.meta.agentDm).not.toHaveProperty("byUserId");
 });
 
 test("send_dm from a private agent: the person's DM list holds it, unread, though the agent won't answer them", async () => {
@@ -423,4 +461,56 @@ test("send_dm with a file: the person gets the file itself (a copy from the aske
     content: expect.stringContaining("not found"),
   });
   expect(await sentDms()).toHaveLength(1);
+});
+
+test("post_message: to its own conversation's top level it is the reply, posted once; elsewhere unchanged", async () => {
+  let target = "#general";
+  let closing = "Deploy das 18h confirmado";
+  f = await setup({
+    chatTools: true,
+    reply: (req: ModelRequest) => {
+      const last = JSON.stringify(req.messages.at(-1)?.content);
+      if (last.includes("tool_result")) return { chunks: [closing] };
+      return {
+        chunks: [],
+        toolUses: [{ name: "post_message", input: { channel: target, text: "Deploy das 18h confirmado" } }],
+      };
+    },
+  });
+  const deps = { db: f.db, pubsub: f.pubsub };
+  const agentLines = async (channelId: string) =>
+    (
+      await f.db
+        .select({ body: schema.messages.body })
+        .from(schema.messages)
+        .where(and(eq(schema.messages.channelId, channelId), eq(schema.messages.authorAgentId, f.agent.id)))
+    ).map((m) => m.body);
+
+  await postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, { body: "@dev posta em #general o deploy" });
+  await drainOutbox(f.db, f.handlers);
+  expect((await toolResults()).find((r) => r.name === "post_message")).toMatchObject({
+    isError: false,
+    content: expect.stringContaining("Posted here as your reply."),
+  });
+  // Its closing words only repeat the post: nothing more goes out.
+  expect(await agentLines(f.general.id)).toEqual(["Deploy das 18h confirmado"]);
+  const [posted] = await f.db
+    .select()
+    .from(schema.messages)
+    .where(and(eq(schema.messages.channelId, f.general.id), eq(schema.messages.authorAgentId, f.agent.id)));
+  expect(posted?.meta.postedFrom).toBeUndefined();
+
+  // Another channel: posted there, and the run still replies where it was asked.
+  await createChannel(f.db, f.owner.id, f.org.id, { name: "avisos", visibility: "public" });
+  const [avisos] = await f.db.select().from(schema.channels).where(eq(schema.channels.name, "avisos"));
+  target = "#avisos";
+  closing = "Postei em #avisos.";
+  await postPersonMessage(deps, f.owner.id, f.org.id, f.general.id, { body: "@dev posta em #avisos o deploy" });
+  await drainOutbox(f.db, f.handlers);
+  expect((await toolResults()).filter((r) => r.name === "post_message").at(-1)).toMatchObject({
+    isError: false,
+    content: expect.stringContaining("Posted in #avisos"),
+  });
+  expect(await agentLines(avisos?.id ?? "")).toEqual(["Deploy das 18h confirmado"]);
+  expect(await agentLines(f.general.id)).toEqual(["Deploy das 18h confirmado", "Postei em #avisos."]);
 });

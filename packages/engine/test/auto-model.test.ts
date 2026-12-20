@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { and, asc, eq, schema } from "@agenteschat/db";
+import { and, asc, eq, schema, sql } from "@agenteschat/db";
 import {
   AUTO_MODEL,
   customModelId,
@@ -34,6 +34,7 @@ import {
   NEW_AGENT_DEFAULTS,
   needsAutoChoice,
   normalizeBrainModel,
+  operatorRunTrace,
   postPersonMessage,
   QUICK_TURN_NOTE,
   updateAgent,
@@ -41,7 +42,7 @@ import {
   ValidationError,
   withAuto,
 } from "../src";
-import { type Fixture, setup } from "./fixtures";
+import { type Fixture, SECRET, setup } from "./fixtures";
 
 let f: Fixture;
 afterEach(async () => {
@@ -97,6 +98,27 @@ describe("chooseAutoModel", () => {
     expect(tier?.criteria.medium).toContain(acting);
   });
 
+  test("doubting an earlier answer is never the small tier: it means checking the work again", async () => {
+    const judge = createFakeJudge(() => "medium");
+    await chooseAutoModel(judge, { ...input, message: "tem certeza?" });
+    const tier = judge.calls[0]?.questions.tier as { criteria: Record<string, string> } | undefined;
+    expect(tier?.criteria.small).toContain("Never doubting or questioning an earlier answer or result");
+    expect(QUICK_TURN_NOTE).toContain("when it questions an earlier answer, check before you reply");
+  });
+
+  test("the judge waits until the run's context is built when that takes longer than its floor", async () => {
+    const answer = { tier: { choice: "large" }, effort: { choice: "high", probabilities: { high: 0.7 } } };
+    const late: Judge = { name: "late", ask: () => Bun.sleep(40).then(() => answer) };
+    expect(await chooseAutoModel(late, { ...input, timeoutMs: 5, until: Bun.sleep(80) })).toMatchObject({
+      tier: "large",
+      source: "judge",
+      effortP: 0.7,
+    });
+    expect(await chooseAutoModel(late, { ...input, timeoutMs: 5, until: Promise.resolve() })).toMatchObject({
+      source: "timeout",
+    });
+  });
+
   test("a go-ahead, a next step or setup work is never the small tier, however short the message", async () => {
     const judge = createFakeJudge(() => "medium");
     await chooseAutoModel(judge, { ...input, message: "pode seguir" });
@@ -148,7 +170,11 @@ describe("chooseAutoModel", () => {
     // A floored small in a conversation that ran bigger keeps that bigger tier for the hour.
     const now = Date.now();
     expect(
-      keptAutoChoice(floored, { updatedAt: new Date(now - 60_000), autoModel: { tier: "large", effort: "high" } }, now),
+      keptAutoChoice(
+        floored,
+        { updatedAt: new Date(now - 60_000), autoModel: { tier: "large", effort: "high", source: "judge" } },
+        now,
+      ),
     ).toMatchObject({ tier: "large", source: "conversation" });
   });
 
@@ -196,45 +222,75 @@ describe("chooseAutoModel", () => {
   });
 });
 
-test("keptAutoChoice: a conversation keeps its tier and effort for the hour; a sure, bigger tier or a small one replaces them", () => {
+test("keptAutoChoice: a conversation keeps a judged tier and effort for the hour from when it was chosen", () => {
   const now = Date.parse("2026-11-21T12:00:00Z");
-  const prev = (tier: string, effort: string, minutesAgo = 10) => ({
+  const prev = (tier: string, effort: string, minutesAgo = 10, more: Record<string, unknown> = {}) => ({
     updatedAt: new Date(now - minutesAgo * 60_000),
-    autoModel: { tier, effort },
+    autoModel: { tier, effort, source: "judge", ...more },
   });
-  const judged = (tier: "small" | "medium" | "large", effort: "low" | "medium" | "high", tierP?: number) => ({
+  const judged = (
+    tier: "small" | "medium" | "large",
+    effort: "low" | "medium" | "high",
+    tierP?: number,
+    effortP?: number,
+  ) => ({
     tier,
     effort,
     reason: "r",
     source: "judge" as const,
     ...(tierP === undefined ? {} : { tierP }),
+    ...(effortP === undefined ? {} : { effortP }),
   });
-  // A downgrade to medium, or the same tier at another effort, waits for the hour.
+  const stamped = (c: ReturnType<typeof judged>) => ({ ...c, chosenAt: now });
+  // A downgrade to medium, or less effort on the same tier, waits for the hour.
   expect(keptAutoChoice(judged("medium", "low"), prev("large", "high"), now)).toMatchObject({
     tier: "large",
     effort: "high",
     source: "conversation",
+    chosenAt: now - 10 * 60_000,
   });
+  expect(keptAutoChoice(judged("medium", "low"), prev("medium", "high"), now).source).toBe("conversation");
   // A judged small tier goes through: cheaper than the big tier even with its cache.
-  expect(keptAutoChoice(judged("small", "low"), prev("large", "high"), now)).toEqual(judged("small", "low"));
-  expect(keptAutoChoice(judged("medium", "high"), prev("medium", "low"), now)).toMatchObject({
+  expect(keptAutoChoice(judged("small", "low"), prev("large", "high"), now)).toEqual(stamped(judged("small", "low")));
+  // More effort on the same tier: taken when the judge is sure, kept otherwise.
+  expect(keptAutoChoice(judged("medium", "high", 0.9, 0.7), prev("medium", "low"), now)).toEqual(
+    stamped(judged("medium", "high", 0.9, 0.7)),
+  );
+  expect(keptAutoChoice(judged("medium", "high", 0.9, 0.5), prev("medium", "low"), now)).toMatchObject({
     effort: "low",
     source: "conversation",
   });
-  // A judge that didn't answer doesn't move it either.
-  expect(keptAutoChoice(fallbackChoice("timeout"), prev("small", "low"), now)).toMatchObject({
-    tier: "small",
+  // A small tier is never kept, whatever comes next.
+  expect(keptAutoChoice(fallbackChoice("timeout"), prev("small", "low"), now)).toEqual(fallbackChoice("timeout"));
+  expect(keptAutoChoice(judged("medium", "low", 0.3), prev("small", "low"), now).tier).toBe("medium");
+  // A judge that didn't answer doesn't move a medium or large one.
+  expect(keptAutoChoice(fallbackChoice("timeout"), prev("large", "high"), now)).toMatchObject({
+    tier: "large",
     source: "conversation",
   });
   // A bigger tier the judge is sure of is an upgrade; one it isn't sure of is not.
   expect(keptAutoChoice(judged("large", "high", 0.9), prev("medium", "medium"), now)).toEqual(
-    judged("large", "high", 0.9),
+    stamped(judged("large", "high", 0.9)),
   );
   expect(keptAutoChoice(judged("large", "high", 0.4), prev("medium", "medium"), now).tier).toBe("medium");
+  // The hour runs from when the judge chose, not from the last run that kept it: no sliding.
+  const keptOnce = prev("large", "high", 1, { source: "conversation", chosenAt: now - 61 * 60_000 });
+  expect(keptAutoChoice(judged("medium", "low"), keptOnce, now)).toEqual(stamped(judged("medium", "low")));
+  const keptRecently = prev("large", "high", 1, { source: "conversation", chosenAt: now - 30 * 60_000 });
+  expect(keptAutoChoice(judged("medium", "low"), keptRecently, now)).toMatchObject({
+    source: "conversation",
+    chosenAt: now - 30 * 60_000,
+  });
+  // A fallback is no choice the judge made: nothing to keep.
+  expect(keptAutoChoice(judged("medium", "low"), prev("large", "high", 1, { source: "timeout" }), now)).toEqual(
+    stamped(judged("medium", "low")),
+  );
   // Past the hour, nothing before it, or the same choice: the new one as it is.
-  expect(keptAutoChoice(judged("small", "low"), prev("large", "high", 61), now)).toEqual(judged("small", "low"));
-  expect(keptAutoChoice(judged("small", "low"), null, now)).toEqual(judged("small", "low"));
-  expect(keptAutoChoice(judged("small", "low"), prev("small", "low"), now).source).toBe("judge");
+  expect(keptAutoChoice(judged("small", "low"), prev("large", "high", 61), now)).toEqual(
+    stamped(judged("small", "low")),
+  );
+  expect(keptAutoChoice(judged("small", "low"), null, now)).toEqual(stamped(judged("small", "low")));
+  expect(keptAutoChoice(judged("large", "high"), prev("large", "high"), now).source).toBe("judge");
   expect(keptAutoChoice(judged("small", "low"), { updatedAt: new Date(now), autoModel: null }, now).tier).toBe("small");
 });
 
@@ -540,6 +596,16 @@ describe("a run of an agent on Automático", () => {
       model: "claude-opus-5-5",
       source: "judge",
     });
+    // The operator's trace of the run says how the judge came out, never more.
+    const trace = await operatorRunTrace(f.db, contexts[0]?.runId ?? "", { limit: 200, secret: SECRET });
+    expect(trace?.steps.find((s) => s.autoModel)?.autoModel).toEqual({
+      source: "judge",
+      tier: "large",
+      effort: "high",
+    });
+    expect(trace?.steps.filter((s) => s.kind !== "context").every((s) => !s.autoModel && !s.toolGroupsSource)).toBe(
+      true,
+    );
     // The usage is the chosen model's (priced and reserved at it), as for any agent.
     const usage = await f.db
       .select()
@@ -589,8 +655,11 @@ describe("a run of an agent on Automático", () => {
     expect(kept).toEqual([expect.objectContaining({ tier: "large", model: "claude-opus-5-5" })]);
     tier.current = "large";
     expect(await ask("@dev refatora o resto")).toBe("claude-opus-5-5");
-    const hoursAgo = new Date(Date.now() - 2 * 3600_000);
-    await f.db.update(schema.agentRuns).set({ finishedAt: hoursAgo, updatedAt: hoursAgo });
+    // The hour runs from when the judge chose, however recent the run that kept it.
+    const hoursAgo = Date.now() - 2 * 3600_000;
+    await f.db.update(schema.agentRuns).set({
+      transcript: sql`jsonb_set(${schema.agentRuns.transcript}, '{autoModel,chosenAt}', to_jsonb(${hoursAgo}::bigint))`,
+    });
     tier.current = "medium";
     expect(await ask("@dev oi de novo")).toBe("claude-sonnet-5-5");
   });

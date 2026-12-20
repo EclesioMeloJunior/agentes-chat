@@ -23,9 +23,10 @@ const team = { mode: "team" as const };
 const sections = (ids: string[]) => ids.map((id) => ({ id }));
 
 describe("a personal workspace's settings list", () => {
-  test("the six first in their order, then every other section the person may open, in its usual order", () => {
+  test("the seven first in their order, then every other section the person may open, in its usual order", () => {
     const open = sections([
       "account",
+      "appearance",
       "notifications",
       "general",
       "members",

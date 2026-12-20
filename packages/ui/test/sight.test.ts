@@ -3,7 +3,7 @@ import { setupDom } from "../testing/dom";
 
 setupDom();
 
-import { onSight, type Sight, sight, watchSight } from "../src";
+import { onSight, outOfSight, type Sight, setWindowSeen, sight, watchSight } from "../src";
 
 let hidden = false;
 let focused = true;
@@ -23,6 +23,7 @@ afterEach(() => {
   stop = null;
   hidden = false;
   focused = true;
+  setWindowSeen(true);
 });
 
 const attr = () => document.documentElement.dataset.sight;
@@ -54,6 +55,23 @@ test("hidden beats everything, and coming back into view is present again", () =
   hidden = false;
   document.dispatchEvent(new Event("visibilitychange"));
   expect(sight()).toBe("present");
+});
+
+test("a window that can't be seen is hidden, unless it has the focus or the pointer", () => {
+  stop = watchSight(60_000);
+  setWindowSeen(false);
+  expect(sight()).toBe("present");
+  focused = false;
+  window.dispatchEvent(new Event("blur"));
+  expect(sight()).toBe("hidden");
+  document.body.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+  expect(sight()).toBe("present");
+  document.body.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: null }));
+  expect(sight()).toBe("hidden");
+  expect(outOfSight()).toBe(true);
+  setWindowSeen(true);
+  expect(sight()).toBe("away");
+  expect(outOfSight()).toBe(false);
 });
 
 test("no input for a while is idle, and the first input is present again", async () => {

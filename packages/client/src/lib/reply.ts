@@ -33,6 +33,27 @@ export function replyOf(meta: Record<string, unknown> | undefined): ReplyRef | n
   };
 }
 
+/**
+ * `meta.outsideContext` (ADR 0322): the posts a message from an outside surface replied to or quoted, someone else's
+ * words, as quote lines with no message of ours behind them (`messageId` empty: nothing to open).
+ */
+export function outsideQuotesOf(meta: Record<string, unknown> | undefined): ReplyRef[] {
+  const items = Array.isArray(meta?.outsideContext) ? (meta.outsideContext as Record<string, unknown>[]) : [];
+  return items.flatMap((item) =>
+    typeof item?.text === "string" && typeof item.author === "string"
+      ? [
+          {
+            messageId: "",
+            threadId: null,
+            author: { type: "app" as const, id: null },
+            authorName: item.author.replace(/^@/, ""),
+            excerpt: quoteExcerpt(item.text),
+          },
+        ]
+      : [],
+  );
+}
+
 /** The optimistic `meta` of a message being sent (the server writes the real one). */
 export function localMeta(quote: Message | null, authorName: string, files: ArtifactRef[]): Record<string, unknown> {
   const meta: Record<string, unknown> = {};

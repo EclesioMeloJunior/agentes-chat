@@ -141,22 +141,24 @@ describe("the newer widget kinds on the phone (ADR 0135)", () => {
 
   test("the mosaic: half widgets in two columns in order, a wide one closing the run and taking its row", () => {
     const runs = mosaicRuns([
-      { id: "a", w: 1 },
-      { id: "b", w: 1 },
-      { id: "c", w: 1 },
-      { id: "d", w: 2 },
-      { id: "e", w: 1 },
+      { id: "a", w: 2 },
+      { id: "b", w: 2 },
+      { id: "c", w: 2 },
+      { id: "d", w: 4 },
+      { id: "e", w: 2 },
+      { id: "f", w: 8 },
     ]);
     expect(runs).toEqual([
       {
         left: [
-          { id: "a", w: 1 },
-          { id: "c", w: 1 },
+          { id: "a", w: 2 },
+          { id: "c", w: 2 },
         ],
-        right: [{ id: "b", w: 1 }],
+        right: [{ id: "b", w: 2 }],
       },
-      { wide: { id: "d", w: 2 } },
-      { left: [{ id: "e", w: 1 }], right: [] },
+      { wide: { id: "d", w: 4 } },
+      { left: [{ id: "e", w: 2 }], right: [] },
+      { wide: { id: "f", w: 8 } },
     ]);
   });
 });
@@ -196,36 +198,28 @@ describe("the card's new parts", () => {
     };
     const balloon = fn("SayBalloon");
     const rest = fn("RestFoot");
-    // No foot of one height under a hairline any more.
-    expect(view).not.toMatch(/FOOT_HEIGHT|TREND_GAP|function AgentFoot|FOOT_TINT|FOOT_WELL/);
     expect(style("rest")).not.toContain("borderTop");
     expect(style("balloon")).not.toContain("borderTop");
-    // What it says, the note or the call it is in while it works, in the balloon; nothing while it waits or failed.
-    expect(view).toContain('!agentFoot || waits || status === "failed"');
+    // What it says, the note or the call it is in while it works, in the balloon; after a failure only that it
+    // couldn't update (or needs an AI), never the reason's paragraph: its screen's history says why. Nothing while it
+    // waits.
+    expect(view).toContain('const couldnt = t(w.needsAi ? "widgets.failure.saidNoAi" : "widgets.failure.said");');
+    expect(view).toContain('!agentFoot || waits\n      ? ""\n      : status === "failed"\n        ? couldnt\n');
+    expect(view).not.toContain("words.failure(");
     expect(view).toContain(": noteOf(w.spec);");
     // The balloon: the framed 16 face inside (its aura while it works) on the words' first line, the words with no
     // name, on one line ("…" past it; whole on its own screen).
     expect(balloon).toContain("<AgentFace agentId={agentId} size={16} live={false} framed aura={working} />");
     expect(balloon).toContain("<LineIcon variant={variant} size={16}>");
     expect(balloon).toContain('const variant = compact ? "caption" : "footnote";');
-    expect(balloon).toContain('<Text variant={variant} tone="ink2" numberOfLines={whole ? undefined : 1}');
+    expect(balloon).toContain('<Text variant={variant} tone="muted" numberOfLines={whole ? undefined : 1}');
     expect(balloon).not.toContain("look.name");
-    // The chat's bubble on the card: the ink at 6% over the card's color, 10% on dark.
-    expect(balloon).toContain('mix(card, c.ink, scheme === "dark" ? 0.1 : 0.06)');
-    for (const part of [
-      "gap: 7,",
-      "marginTop: BALLOON_TOP,",
-      "paddingTop: 5,",
-      "paddingBottom: 5,",
-      "paddingLeft: 6,",
-      "paddingRight: 12,",
-      "borderRadius: 12,",
-    ])
+    // A quiet line, no fill, padding or corner of its own (a gray balloon was the heaviest thing on the card).
+    expect(balloon).not.toContain("backgroundColor");
+    for (const part of ["gap: 7,", "marginTop: BALLOON_TOP,"])
       expect({ part, in: style("balloon").includes(part) }).toEqual({ part, in: true });
+    expect(style("balloon")).not.toMatch(/padding|borderRadius/);
     expect(view).toContain("const BALLOON_TOP = 6;");
-    // Its top-left corner tight under a number only.
-    expect(view).toContain('tight={number && kind === "kpi"}');
-    expect(view).toContain("balloonTight: { borderTopLeftRadius: 4 },");
     // A number's word right under it (the data keeps its height); any other's closes the card (the data grows).
     expect(view).toContain('const number = drawn && (kind === "kpi" || kind === "goal");');
     expect(view).toContain("const kept = agentFoot && (grows || number);");
@@ -260,12 +254,12 @@ describe("the card's new parts", () => {
     expect(style("rest")).toContain("paddingTop: REST_TOP,");
     expect(style("rest")).toContain("paddingBottom: PAD_Y,");
     expect(view).toContain("const REST_TOP = 6;");
-    // What it waits for, or why it failed, in the same place, on one line ("…" past it; whole on its screen).
+    // What it waits for in the same place, on one line ("…" past it; whole on its screen); a failure is never the
+    // foot's: the balloon says it.
     expect(view).not.toContain("numberOfLines={whole ? undefined : 2}");
     expect(rest).toContain('<Text variant="caption" tone="muted" numberOfLines={lines} style={styles.grow}>');
-    expect(rest).toContain(
-      '<LineIcon variant="caption" name={w.needsAi ? "bolt" : "info"} size={13} color={c.warn} />',
-    );
+    expect(rest).not.toContain("c.warn");
+    expect(rest).not.toContain("failed");
     // On the strip, with nothing to say, the foot says when the data was read, and the title line leaves it out.
     expect(view).toContain(
       'agentFoot && compact && !working && !waits && status === "ok" && w.refreshedAt && !noteOf(w.spec)',

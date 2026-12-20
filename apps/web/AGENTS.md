@@ -1,0 +1,53 @@
+# apps/web: screens
+
+Build screens from the kit (`packages/ui/AGENTS.md`). Each rule names its check. A counter is `test/ratchets/<name>.json`,
+a count per file (`test/ratchet.ts`): CI fails when a file's count rises above the committed one. `UPDATE_RATCHETS=1 bun
+test <its test>` writes today's counts, higher or lower, so a raised count shows only in the JSON's diff: lower a count
+after a fix, never raise one. A UI counter (`scripts/ui-counters.ts`, the step "UI counters" of CI's `check` job) has
+no committed number: a pull request fails when it raises a counter's total over the commit it sits on, and the step names
+the new lines; moving code between files passes, and a commit line `ui-counters-accept: <counter id>` lets a
+deliberate rise (a revert) through. `bun scripts/ui-counters.ts --base "$(git merge-base HEAD origin/main)"` runs it here.
+[advisory]: nothing fails yet.
+
+- The kit's `Button`, `Input`, `Textarea`, `Checkbox`, `Select`, never a raw `<button>`, `<input>`, `<textarea>`, nor a
+  clickable `div`, `span`, `li` or `tr`. [UI counter `raw-elements`]
+- A modal is the kit's `Dialog` or `DetailsDialog`, wide by its `size` (never `width=`), never a `role="dialog"` of its
+  own; its × is `CloseButton`. [counter `own-dialogs`, `test/dialog-primitive.test.ts`]
+- A ⋯ is `MoreMenu` [counter `icon-more`]; a fold is `Disclosure`, never `<details>` [counter `raw-details`]; a settings
+  row is `Section` and `SettingRow`, a bulk bar `BulkBar`, never `PrefRow`, `CardTitle`, `SelectionBar`
+  [counter `legacy-rows`]; the three in `test/dom-guard.test.ts`. Other menus are the kit's `Menu`. [advisory]
+- Padding, margin and gap through tokens (`--space-*`, `--form-gap`, `--row-py`, `--card-pad`). [counters `spacing-raw`
+  (any raw px), `spacing-offscale` (off 4/8/12/16/24/32), `hairlines` (a drawn divider), `test/spacing-ratchet.test.ts`]
+- Type `--text-*`, never a font size in px or rem [UI counter `type-raw`]; radius `--radius-*`, heights `--control-h-*`;
+  colours are tokens, never hex. [advisory; no hex in `components/browser`, `computer`, `desktop`:
+  `test/stylesheet-colors.test.ts`]
+- A width query uses the breakpoints of `responsive.css`: 640, 760, 1199 (641, 761, 1200 as a lower bound), never em or
+  rem. [UI counter `breakpoints`]
+- Text wraps, no new `text-overflow: ellipsis` [counter `ellipsis`, `test/wrap-and-fit-css.test.ts`]. App CSS never restyles
+  a kit class (`.ac-*`): change the kit. [UI counter `kit-boundary`; a dialog's parts take colour only and `--dialog-pad`
+  is never set: counter `dialog-parts`, `test/dialog-primitive.test.ts`]
+- A test never pins a stylesheet's value. [counter `css-value-pins`, `test/text-pin-ratchet.test.ts`]
+- Layout: CI lays out every screen the tests reach at 1280, 390 and 320 and fails on a new offender (job `geometry`,
+  `scripts/geometry/rules.js`, `baseline.json` only shrinks); its "Layout shifts" step fails when a conversation moves by
+  itself (`scripts/geometry/shifts.ts`). The one to run locally: `bun test scripts/geometry/check.test.ts`.
+- Loading `LoadingList`, `LoadingPage`, `LoadingConversation`, `LoadingCards`; failure `ErrorState` with its retry
+  (`src/components/Loading.tsx`); empty the kit's `EmptyState`, never before the answer. [`test/loading.test.tsx`,
+  `test/empty-states.test.tsx` for the screens they render; advisory elsewhere]
+- Pending: the form inside `<Locked when={pending}>`, the action a `Button loading`, a real Cancel outside the lock.
+  [`test/pending-forms.test.tsx`, `test/pending-cards.test.tsx` for the forms and cards they render; advisory elsewhere]
+- Every word through `t()`, no literal JSX text, `aria-label`, `title`, `placeholder` or `alt`; a failure is
+  `errorText(t, error)`, never `error.message`. [`test/i18n-guard.test.ts`] New keys in `packages/i18n/src/en.ts`,
+  `pt-BR.ts` and every ready language (`bun run i18n:missing`). [`packages/i18n/test/locales.test.ts`]
+- No semicolon, no em dash, no label ending in "…". [`packages/i18n/test/plain-marks.test.ts`, `no-ellipsis-labels.test.ts`]
+- A new screen, dialog, menu or state gets a story in `stories/<area>/<Screen>.stories.tsx` (title
+  `Web/<Area>/<Screen>`): `screen()` in `stories/app.tsx` mounts the real router on the tests' fake server, and `covers`
+  names the route and the files whose dialogs and menus the story opens. Look at its picture before calling it done.
+  How: `tools/catalog/README.md`. A pull request is pictured only with the label `pictures`
+  (`gh pr edit <number> --add-label pictures`). [CI's check job fails on a story that no longer compiles or is missing
+  from the catalog; with the label, a Screenshots check fails on a story this pull request broke, and a changed picture
+  is listed in its summary and blocks nothing]
+- Change the phone twin (`apps/mobile/src/features`) too, or say why with a `Phone:` line. [advisory]
+
+`bun scripts/ui-check.ts <files>` prints what a change adds against these rules. To run it after each edit, put this in
+your own `.claude/settings.local.json`:
+`{"hooks":{"PostToolUse":[{"matcher":"Edit|Write","hooks":[{"type":"command","command":"bun \"$CLAUDE_PROJECT_DIR/scripts/ui-check.ts\" --hook"}]}]}}`

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
   CO_AUTHOR_CASE_PROTOCOL,
@@ -29,6 +29,7 @@ import {
   ForbiddenError,
   getAgentComputer,
   grantScopes,
+  helloRetryAfterSeconds,
   listAgentSecrets,
   listMachines,
   listNotifications,
@@ -58,6 +59,7 @@ import {
   setAgentCoAuthor,
   setAgentComputerTarget,
   setMyLocale,
+  setOrgAccent,
   setServerStartedAt,
   shownMaintenance,
   shownMoving,
@@ -311,6 +313,8 @@ describe("a runner that dies mid-request (brain turns never stay working)", () =
     expect(shownMoving(dropped, after(30_000))).toBe(false);
     expect(shownReconnecting(dropped, after(TASK_OFFLINE_GRACE_MS))).toBeNull();
     expect(shownReconnecting(row(RUNNER_STOPPED_CLOSE), after(30_000))).toBeNull();
+    // A workspace's own computer's runner stops only for our restarts (an update): it reconnects, never quit.
+    expect(shownReconnecting(row(RUNNER_STOPPED_CLOSE, { kind: "managed" }), after(30_000))?.kind).toBe("reconnecting");
     expect(shownReconnecting(row(1006, { movedToMachineId: "m2" }), after(30_000))).toBeNull();
     expect(shownReconnecting(row(1006, { deletedAt: seen }), after(30_000))).toBeNull();
     expect(shownReconnecting(row(1006, { kind: "managed", standbyAt: seen }), after(30_000))).toBeNull();
@@ -343,11 +347,25 @@ describe("a runner that dies mid-request (brain turns never stay working)", () =
     hubs.push(hub);
     const paired = await pair();
     const runner = fakeRunner(hub, { dead: true });
-    await runner.hello(paired.token);
-    const turn = hub.call(paired.machineId, brainTurn());
-    // Gone at the second heartbeat (200 ms), not the fourth.
-    expect(await within(turn, 300)).toBeInstanceOf(MachineDroppedError);
-    expect(runner.closed()).toMatchObject({ code: 4408 });
+    // The heartbeats on a fake clock: on a busy runner a real tick fires late, and the hub then rightly waits for the
+    // fourth heartbeat (a stalled loop of its own), which is not what this test is about.
+    jest.useFakeTimers();
+    try {
+      await runner.hello(paired.token);
+      const turn = hub.call(paired.machineId, brainTurn());
+      const outcome = within(turn, 10_000);
+      // Its checks before the send are database reads, no timers: microtasks alone carry it to the socket.
+      for (let i = 0; i < 100_000 && !runner.sent.some((s) => s.type === "request"); i++) await Promise.resolve();
+      expect(runner.sent.some((s) => s.type === "request" && s.op === "brain.turn")).toBe(true);
+      jest.advanceTimersByTime(150);
+      expect(runner.closed()).toBeNull();
+      // Gone at the second heartbeat (200 ms), not the fourth.
+      jest.advanceTimersByTime(100);
+      expect(runner.closed()).toMatchObject({ code: 4408 });
+      expect(await outcome).toBeInstanceOf(MachineDroppedError);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("a server whose loop stalls keeps the runners whose pongs it couldn't read in time; a dead link still goes", async () => {
@@ -615,9 +633,14 @@ describe("a runner that dies mid-request (brain turns never stay working)", () =
     expect((await row())?.browserTraffic).toMatchObject(more);
   });
 
-  test("a disk past 85% tells the admins once each time it crosses; the page shows the disk and the shared folder", async () => {
-    f = await setup({ machines: true });
-    const hub = f.machineHub as MachineHub;
+  test("a disk past 85%, then 95%, tells who connected it once a line each time it crosses, by email for the Cloud's own; the page shows the disk", async () => {
+    f = await setup();
+    const hub = createMachineHub({
+      db: f.db,
+      pubsub: f.pubsub,
+      readyEmail: { publicUrl: "https://chat.example.com", gateway: f.gateway },
+    });
+    hubs.push(hub);
     const paired = await pair();
     const runner = fakeRunner(hub);
     await runner.hello(paired.token);
@@ -663,10 +686,32 @@ describe("a runner that dies mid-request (brain turns never stay working)", () =
     await runner.frame({ type: "pong", at: 7, load: { ...base, diskFreeGb: 9, diskUse: 0.86 } });
     expect(await warnings()).toHaveLength(1);
 
-    // Back under 80%, then over the line again: a new notice.
-    await runner.frame({ type: "pong", at: 8, load: { ...base, diskFreeGb: 30, diskUse: 0.7 } });
-    await runner.frame({ type: "pong", at: 9, load: { ...base, diskFreeGb: 5, diskUse: 0.95 } });
+    // A paired computer is its owner's: no email. The workspace's own Cloud computer emails its admins.
+    const emails = async () =>
+      (await f.db.select().from(schema.outbox))
+        .filter((j) => j.kind === "email.send")
+        .map((j) => (j.payload as { template: { level: string; url: string } }).template);
+    expect(await emails()).toEqual([]);
+    await f.db.update(schema.machines).set({ kind: "managed" }).where(eq(schema.machines.id, paired.machineId));
+
+    // The second line is heard once, however long it stays past it.
+    await runner.frame({ type: "pong", at: 8, load: { ...base, diskFreeGb: 4, diskUse: 0.96 } });
+    await runner.frame({ type: "pong", at: 9, load: { ...base, diskFreeGb: 3, diskUse: 0.97 } });
+    await runner.frame({ type: "pong", at: 10, load: { ...base, diskFreeGb: 12, diskUse: 0.88 } });
     expect(await warnings()).toHaveLength(2);
+    expect(await emails()).toEqual([
+      expect.objectContaining({
+        level: "last",
+        usedGb: 96,
+        sizeGb: 100,
+        url: `https://chat.example.com/org/${f.org.id}/settings/storage`,
+      }),
+    ]);
+
+    // Back under 80%, then past both lines at once: one notice.
+    await runner.frame({ type: "pong", at: 11, load: { ...base, diskFreeGb: 30, diskUse: 0.7 } });
+    await runner.frame({ type: "pong", at: 12, load: { ...base, diskFreeGb: 5, diskUse: 0.95 } });
+    expect(await warnings()).toHaveLength(3);
   });
 
   test("a computer without Google Chrome tells who connected it once each time it goes missing; the Cloud's is reported", async () => {
@@ -1146,6 +1191,49 @@ describe("hub", () => {
     expect(checking.closed()).toBeNull();
   });
 
+  test("past `maxHellos` at once a hello is turned away with a spread retry-after; it is taken once one finishes", async () => {
+    f = await setup({ machines: true });
+    const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-h", maxHellos: 1 });
+    hubs.push(hub);
+    const [a, b] = [await pair(f.owner.id, "A"), await pair(f.owner.id, "B")];
+    const first = fakeRunner(hub);
+    const second = fakeRunner(hub);
+    const checking = first.hello(a.token);
+    await second.hello(b.token);
+    expect(second.sent).toEqual([]);
+    expect(second.closed()).toEqual({ code: 1013, reason: expect.stringMatching(/^busy; retry-after=([2-9]|10)$/) });
+    await checking;
+    expect(first.sent[0]).toMatchObject({ type: "welcome", machineId: a.machineId });
+    const again = fakeRunner(hub);
+    await again.hello(b.token);
+    expect(again.sent[0]).toMatchObject({ type: "welcome", machineId: b.machineId });
+    expect(hub.takeBusyHellos()).toBe(1);
+    expect(hub.takeBusyHellos()).toBe(0);
+  });
+
+  test("one computer holds at most one hello slot, and a bad token holds none", async () => {
+    f = await setup({ machines: true });
+    const hub = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-h", maxHellos: 2 });
+    hubs.push(hub);
+    const [a, b] = [await pair(f.owner.id, "A"), await pair(f.owner.id, "B")];
+    const bad = fakeRunner(hub);
+    const twin = fakeRunner(hub);
+    const first = fakeRunner(hub);
+    const other = fakeRunner(hub);
+    const checking = first.hello(a.token);
+    await Promise.all([bad.hello("not-a-token"), twin.hello(a.token), other.hello(b.token)]);
+    expect(bad.closed()).toMatchObject({ code: 4401 });
+    expect(twin.closed()).toEqual({ code: 1013, reason: expect.stringMatching(/^busy; retry-after=/) });
+    expect(other.sent[0]).toMatchObject({ type: "welcome", machineId: b.machineId });
+    await checking;
+    expect(first.sent[0]).toMatchObject({ type: "welcome", machineId: a.machineId });
+  });
+
+  test("the hello retry-after spans 2 to 10 seconds", () => {
+    expect(helloRetryAfterSeconds(() => 0)).toBe(2);
+    expect(helloRetryAfterSeconds(() => 0.999)).toBe(10);
+  });
+
   test("hello → welcome and online; bad token and outdated runners are refused", async () => {
     f = await setup({ machines: true });
     const hub = f.machineHub as MachineHub;
@@ -1276,6 +1364,60 @@ describe("hub", () => {
 
     await runner.disconnect();
     await expect(hubB.call(paired.machineId, { op: "list", path: "", depth: 1 })).rejects.toThrow(MachineOfflineError);
+  });
+
+  test("a caller whose read of its machine_rpc row fails (the database restarting) reads again, never fails the call", async () => {
+    f = await setup({ machines: true });
+    const hubA = f.machineHub as MachineHub;
+    // Its first reads of the row fail as a restarting database's do; everything else reads as usual.
+    let failing = 2;
+    const db = new Proxy(f.db, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target);
+        if (prop !== "select") return typeof value === "function" ? value.bind(target) : value;
+        return (...args: unknown[]) => {
+          const query = value.apply(target, args);
+          return new Proxy(query, {
+            get(q, p) {
+              const from = Reflect.get(q, p, q);
+              if (p !== "from") return typeof from === "function" ? from.bind(q) : from;
+              return (table: unknown) =>
+                table === schema.machineRpc && failing-- > 0
+                  ? { where: () => Promise.reject(new Error("read ECONNRESET")) }
+                  : from.call(q, table);
+            },
+          });
+        };
+      },
+    });
+    const hubB = createMachineHub({ db, pubsub: f.pubsub, replicaId: "replica-b", rpcPollMs: 20 });
+    hubs.push(hubB);
+    const paired = await pair();
+    const runner = fakeRunner(hubA);
+    await runner.hello(paired.token);
+    runner.files.set("notes.txt", new TextEncoder().encode("hi"));
+
+    const read = await hubB.call(paired.machineId, { op: "read", path: "notes.txt", maxBytes: 100 });
+    expect(Buffer.from(read.base64 ?? "", "base64").toString()).toBe("hi");
+    expect(failing).toBeLessThan(0);
+  });
+
+  test("a picture of a screen sent through machine_rpc is read once and not kept there", async () => {
+    f = await setup({ machines: true });
+    const hubA = f.machineHub as MachineHub;
+    const hubB = createMachineHub({ db: f.db, pubsub: f.pubsub, replicaId: "replica-b", rpcPollMs: 20 });
+    hubs.push(hubB);
+    const paired = await pair();
+    const runner = fakeRunner(hubA);
+    await runner.hello(paired.token);
+
+    const { picture } = await hubB.call(paired.machineId, {
+      op: "browser.picture",
+      agent: { id: f.agent.id, handle: f.agent.handle },
+    });
+    expect(picture?.width).toBe(1);
+    const [row] = await f.db.select().from(schema.machineRpc);
+    expect(row).toMatchObject({ status: "done", reply: null });
   });
 
   test("a reply whose signal was lost waits for the caller's next read, which a pub/sub that missed events brings now", async () => {
@@ -1443,6 +1585,8 @@ describe("tools on a connected machine", () => {
         id: f.agent.id,
         handle: "dev",
         name: "Dev",
+        // Its person's language, which its browser speaks to sites.
+        lang: "pt-BR",
         ...(r.op === "exec" ? { coAuthors: ["Co-Authored-By: Dev <noreply@agentes.chat>"] } : {}),
       });
     }
@@ -1450,7 +1594,7 @@ describe("tools on a connected machine", () => {
     await setAgentCoAuthor(f.db, f.org.id, false);
     await call(ctx, "run_code", { language: "python", code: "print(1)" });
     const last = runner.sent.filter((s) => s.type === "request" && s.op === "exec").at(-1);
-    expect(last?.agent).toEqual({ id: f.agent.id, handle: "dev", name: "Dev" });
+    expect(last?.agent).toEqual({ id: f.agent.id, handle: "dev", name: "Dev", lang: "pt-BR" });
     await setAgentCoAuthor(f.db, f.org.id, true);
 
     const status = await call(ctx, "computer_status", {});
@@ -2619,6 +2763,27 @@ test("the start-page language follows the responsible person and changes reach t
   expect((await machineAgents(f.db, f.org.id, paired.machineId)).find((a) => a.id === agent.id)?.locale).toBe("ja");
   await setMyLocale(f.db, f.owner.id, "en", false, f.pubsub);
   expect((await machineAgents(f.db, f.org.id, paired.machineId)).find((a) => a.id === agent.id)?.locale).toBe("en");
+});
+
+test("the workspace's accent goes with its agents, and a new one reaches the runner", async () => {
+  f = await setup({ machines: true });
+  const paired = await pair();
+  const agent = await createAgent(
+    f.db,
+    f.owner.id,
+    f.org.id,
+    { name: "Ada", handle: "ada-accent" },
+    { model: "claude-sonnet-5-5" },
+  );
+  await setAgentComputerTarget(deps(), f.owner.id, f.org.id, agent.id, paired.machineId);
+  const accent = async () =>
+    (await machineAgents(f.db, f.org.id, paired.machineId)).find((a) => a.id === agent.id)?.accent;
+  expect(await accent()).toBeUndefined();
+  const signals: unknown[] = [];
+  f.pubsub.subscribe(MACHINE_CONTROL_TOPIC, (e) => signals.push(e));
+  await setOrgAccent(f, f.owner.id, f.org.id, "#F97316");
+  expect(await accent()).toBe("#f97316");
+  expect(signals).toContainEqual({ type: "machine.agents", orgId: f.org.id });
 });
 
 test("an agent whose brain's shell runs in its CLI's own sandbox has no containers service (ADR 0169)", async () => {

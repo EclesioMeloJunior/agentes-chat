@@ -1,5 +1,6 @@
 import { lstatSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { DRIVE_FILE_BYTES } from "@agenteschat/tokens/files";
 import { isSecretFile } from "@agenteschat/tokens/names";
 import type { ZipSource } from "./zip";
 
@@ -85,7 +86,7 @@ export class MigrateError extends Error {
 }
 
 /** The Drive's limit for one file: a larger one could never be copied there. */
-export const FILE_MAX_BYTES = 50 * 1024 * 1024;
+export const FILE_MAX_BYTES = DRIVE_FILE_BYTES;
 /** Under the import's own limits (2 GB unpacked, 50,000 files), with room for the manifest and the skills. */
 export const EXPORT_MAX_BYTES = 1800 * 1024 * 1024;
 export const EXPORT_MAX_FILES = 20_000;

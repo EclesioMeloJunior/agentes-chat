@@ -78,40 +78,6 @@
   font-weight: 700;
   color: var(--ink2);
 }
-/* The workspace's link (ADR 0068): the address to copy and until when it works (the onboarding's people step). */
-.invite-link {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.invite-link__row {
-  display: flex;
-  gap: var(--space-2);
-}
-.invite-link__row > .ac-input {
-  flex: 1;
-  min-width: 0;
-}
-.invite-link__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 6px;
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-}
-.invite-link__foot > .ac-icon {
-  color: var(--faint);
-}
-.invite-link__none {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
 /* The invite dialog (ADR 0184): one screen of kit fields, the cargo's mark and name in a field-wide trigger. */
 .invite-dialog {
   container-type: inline-size;
@@ -160,18 +126,27 @@
   display: flex;
   margin-inline-start: calc(-1 * var(--ghost-plate));
 }
-/* The link and its one button (Copiar link, Copiado or Criar link in one cell): the field never moves. */
+/* A link and its one button (Copiar link, Copiado or Criar link in one cell): the field never moves. Too narrow to
+   show the link beside the button (a phone's sheet), the button goes under it at the field's width. A small dialog on
+   a computer (392px) keeps them side by side. */
 .invite-linkrow {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
+  container-type: inline-size;
 }
 .invite-linkrow > .ac-input {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 .invite-linkrow > .ac-btn {
   flex: none;
+}
+@container (width < 380px) {
+  .invite-linkrow > :is(.ac-input, .ac-btn) {
+    flex-basis: 100%;
+  }
 }
 /* Validade and Máximo de pessoas side by side, one height and one right edge; under each other when narrow. */
 .invite-pair {

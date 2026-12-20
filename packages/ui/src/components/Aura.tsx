@@ -4,7 +4,7 @@ import { onScreenNow } from "../device";
 import type { AgentAppearance } from "./AgentLook";
 
 /** The running light's sweep as a `conic-gradient`'s stops, each colour at its opacity. */
-function sweep(dark: boolean, color: AgentAppearance["color"] | undefined): string {
+function sweep(dark: boolean, color: AgentAppearance["color"] | string | undefined): string {
   return workAuraStops(workAuraColors(color, dark))
     .map((s) => `color-mix(in srgb, ${s.color} ${Math.round(s.alpha * 100)}%, transparent) ${s.at * 360}deg`)
     .join(", ");
@@ -17,7 +17,7 @@ function sweep(dark: boolean, color: AgentAppearance["color"] | undefined): stri
  * the line stays, stronger. Each face starts at its own point of the lap, so faces side by side never move in step. It
  * takes no room.
  */
-export function AgentAura({ color }: { color: AgentAppearance["color"] | undefined }) {
+export function AgentAura({ color }: { color: AgentAppearance["color"] | string | undefined }) {
   const host = useRef<HTMLSpanElement>(null);
   // Where in its lap the light starts, once per face.
   const [phase] = useState(() => Math.random() * WORK_AURA.lap);

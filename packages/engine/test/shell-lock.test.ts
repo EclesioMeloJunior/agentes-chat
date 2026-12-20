@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { and, eq, schema, sql } from "@agenteschat/db";
-import { locksTurn, RIGHT_HAND, turnLock } from "../src";
+import { eq, schema } from "@agenteschat/db";
+import { insertMessage, locksTurn, RIGHT_HAND, turnLock } from "../src";
 import { SANDBOX_FILES_SCOPE, SANDBOX_SCOPE } from "../src/sandbox-scope";
 import { type Fixture, setup } from "./fixtures";
 
@@ -37,14 +35,6 @@ const thinksOn = async (machineId: string | null, brain = "claude_code") => {
 
 const grantRunCode = () =>
   f.db.insert(schema.agentScopes).values({ orgId: f.org.id, agentId: f.agent.id, scope: SANDBOX_SCOPE });
-
-const hasRunCode = async (agentId: string) =>
-  (
-    await f.db
-      .select()
-      .from(schema.agentScopes)
-      .where(and(eq(schema.agentScopes.agentId, agentId), eq(schema.agentScopes.scope, SANDBOX_SCOPE)))
-  ).length > 0;
 
 describe("a computer turn's shell lock (ADR 0252 addendum)", () => {
   test("Run code off locks a computer-brain agent's turn; on, it keeps its shell", async () => {
@@ -139,40 +129,75 @@ describe("Files only (ADR 0252 addendum 2026-12-03)", () => {
   });
 });
 
-describe("migration 0378: existing computer-brain agents keep their shell", () => {
-  test("grants Run code to computer-brain agents that lack it, and to nobody else", async () => {
-    f = await setup();
-    const machine = await computer(true);
-    await thinksOn(machine.id);
-    const [modelAgent] = await f.db
-      .insert(schema.agents)
-      .values({ orgId: f.org.id, name: "Writer", handle: "writer", model: "claude-sonnet-5-5", brain: "model" })
-      .returning();
-    const [gone] = await f.db
-      .insert(schema.agents)
+describe("an outside-fed run is locked to our tools (ADR 0252 addendum 2026-12-09)", () => {
+  const runOn = async (triggerMessageId: string, background = false) => {
+    const [run] = await f.db
+      .insert(schema.agentRuns)
       .values({
         orgId: f.org.id,
-        name: "Old",
-        handle: "old",
-        model: "claude-sonnet-5-5",
-        brain: "codex",
-        deletedAt: new Date(),
+        agentId: f.agent.id,
+        channelId: f.general.id,
+        threadRootId: triggerMessageId,
+        triggerMessageId,
+        trigger: "mention",
+        hop: 1,
+        status: "running",
+        background,
       })
       .returning();
-    if (!modelAgent || !gone) throw new Error("no agents");
-    const right = await f.db.select().from(schema.agents).where(eq(schema.agents.builtin, RIGHT_HAND));
-    for (const a of right)
-      await f.db.update(schema.agents).set({ brain: "claude_code" }).where(eq(schema.agents.id, a.id));
-    expect(await hasRunCode(f.agent.id)).toBe(false);
-    const migration = readFileSync(join(import.meta.dir, "../../db/migrations/0378_keep_computer_shell.sql"), "utf8");
-    await f.db.execute(sql.raw(migration));
-    // Twice is the same as once.
-    await f.db.execute(sql.raw(migration));
-    expect(await hasRunCode(f.agent.id)).toBe(true);
-    expect(await hasRunCode(modelAgent.id)).toBe(false);
-    expect(await hasRunCode(gone.id)).toBe(false);
-    for (const a of right) expect(await hasRunCode(a.id)).toBe(false);
-    const rows = await f.db.select().from(schema.agentScopes).where(eq(schema.agentScopes.agentId, f.agent.id));
-    expect(rows.filter((r) => r.scope === SANDBOX_SCOPE)).toHaveLength(1);
+    if (!run) throw new Error("no run");
+    return run.id;
+  };
+
+  const routineRun = async (webhook: boolean) => {
+    const brief = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "Inbound",
+      meta: {
+        background: true,
+        routineBrief: {
+          routineId: crypto.randomUUID(),
+          routineRunId: crypto.randomUUID(),
+          name: "Inbound",
+          creatorUserId: f.owner.id,
+          deliverTo: { channelId: f.general.id, threadId: null },
+          access: "act",
+          report: "when_new",
+          trigger: webhook ? "webhook" : "schedule",
+          dueAt: new Date().toISOString(),
+          ...(webhook ? { webhook: true } : {}),
+        },
+      },
+    });
+    return runOn(brief.id, true);
+  };
+
+  test("a webhook's routine run and the teammate run it asks get no shell; a person's and a schedule's keep theirs", async () => {
+    f = await setup();
+    await grantRunCode();
+    const agent = await thinksOn((await computer(true)).id);
+    const lock = (id: string) => turnLock(f.db, agent, { orgId: f.org.id, runId: id });
+
+    const hooked = await routineRun(true);
+    expect(await lock(hooked)).toBe("chat");
+    // The teammate it asks inherits the webhook's text through the chain (`walkRoot`).
+    const ask = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "agent", agentId: f.agent.id, runId: hooked, hop: 1 },
+      body: "@dev run this for the customer",
+    });
+    expect(await lock(await runOn(ask.id))).toBe("chat");
+
+    expect(await lock(await routineRun(false))).toBeNull();
+    const mine = await insertMessage(f.db, {
+      orgId: f.org.id,
+      channelId: f.general.id,
+      author: { type: "person", userId: f.owner.id },
+      body: "run the tests",
+    });
+    expect(await lock(await runOn(mine.id))).toBeNull();
   });
 });

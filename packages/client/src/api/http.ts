@@ -36,6 +36,16 @@ export class NetworkError extends TypeError {
   }
 }
 
+/**
+ * A throw of `fetch` that means no answer came. The browser's `fetch` throws a `TypeError`; the phone's is Expo's, which
+ * throws a plain `Error` "fetch failed: …" for any native request failure (offline, out of reach, TLS). Read as anything
+ * but a `NetworkError`, a message sent from a phone with no signal turned "Não enviada" instead of waiting for the
+ * connection (`sendWaits`). A request its caller stopped (a Cancel) stays what it was: Expo says that one the same way.
+ */
+const noAnswerThrown = (error: unknown, init: RequestInit) =>
+  error instanceof TypeError ||
+  (error instanceof Error && error.message.startsWith("fetch failed: ") && !init.signal?.aborted);
+
 export type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -101,7 +111,7 @@ function transport(options: TransportOptions): Transport {
       try {
         return await send(input, init);
       } catch (error) {
-        throw error instanceof TypeError ? new NetworkError(error) : error;
+        throw noAnswerThrown(error, init) ? new NetworkError(error) : error;
       }
     },
     ownFetch: Boolean(options.fetch),

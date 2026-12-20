@@ -6,7 +6,7 @@ setupDom();
 import { act, cleanup, fireEvent, within } from "@testing-library/react";
 import { NewChannelDialog } from "@/components/NewChannelDialog";
 import { ADMIN_ROLE_ID, createFakeApi, ENG_ID, GENERAL_ID, ORG_ID, seedState } from "./fake-api";
-import { renderApp, renderPage, screen, settle } from "./render";
+import { openChannelSettings, renderApp, renderPage, screen, settle } from "./render";
 
 afterEach(() => cleanup());
 
@@ -73,11 +73,11 @@ describe("a channel for departments or roles (ADR 0125)", () => {
 
   test("Detalhes do canal: changed later, saved once a role is ticked; back to Público drops the roles", async () => {
     const state = await go(ENG_ID);
-    await click(within(screen().getByRole("main")).getByRole("button", { name: "Configurações do canal" }));
+    await openChannelSettings();
     await settle(3);
     const dialog = screen().getByRole("dialog", { name: "#eng" });
     // "Quem pode entrar" lives under Permissões (ADR 0134).
-    await click(within(dialog).getByRole("button", { name: "Permissões" }));
+    await click(within(dialog).getByRole("button", { name: /^Permissões/ }));
     await settle(2);
     await access(dialog, /^Só alguns cargos/);
     await settle(3);
@@ -104,7 +104,8 @@ describe("a channel for departments or roles (ADR 0125)", () => {
     await settle(3);
     expect(calls(state, "chat.update")).toHaveLength(2);
 
-    const again = screen().getByRole("dialog", { name: /^#eng/ });
+    // Still on its Permissões page, its title with "Salvo" after it.
+    const again = screen().getByRole("dialog", { name: /^Permissões/ });
     await access(again, /^Todos/);
     await settle(3);
     await click(

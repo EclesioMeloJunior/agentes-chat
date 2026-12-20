@@ -128,7 +128,7 @@ function ChannelCardBody({ channelId, onDone }: { channelId: string; onDone: () 
     <div className="profile-card__body">
       <div className="channel-card__head">
         <Icon name={c.archived ? "archive" : c.visibility === "private" ? "lock" : "channel"} size={16} />
-        <span className="profile-card__name">#{c.name}</span>
+        <span className="profile-card__name">{c.name}</span>
         {c.archived && <Chip>{t("channelRefs.archived")}</Chip>}
       </div>
       {c.topic && <p className="channel-card__topic">{c.topic}</p>}

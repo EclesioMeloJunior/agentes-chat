@@ -1,5 +1,15 @@
 import type { BlobStoreResolver, PubSub } from "@agenteschat/adapters";
-import { and, type Database, type Executor, eq, inArray, isNull, schema, sql } from "@agenteschat/db";
+import {
+  and,
+  type Database,
+  type Executor,
+  eq,
+  inArray,
+  isNull,
+  schema,
+  sql,
+  untimedTransaction,
+} from "@agenteschat/db";
 import type { AgentDeletionDeps } from "./agent-deletion";
 import { ARTIFACT_TRASH_DAYS } from "./artifacts";
 import { recordAudit } from "./audit";
@@ -21,6 +31,7 @@ const {
   agentRuns,
   approvals,
   artifacts,
+  calls,
   channelMembers,
   channelReads,
   channels,
@@ -168,7 +179,7 @@ export async function purgeChannel(
   for (const { userId } of told) await clearChannelNotifications(deps, orgId, userId, channelId);
   const inChannel = sql`${channelId}::uuid = any(${searchDocuments.channelIds})`;
   // ponytail: one transaction for the whole channel; page by `created_at` if a channel ever holds millions of messages.
-  await db.transaction(async (tx) => {
+  await untimedTransaction(db, async (tx) => {
     const ids = tx
       .select({ id: messages.id })
       .from(messages)
@@ -216,6 +227,7 @@ export async function purgeChannel(
       threadReads,
       channelReads,
       channelMembers,
+      calls,
     ]) {
       await tx.delete(table).where(and(eq(table.orgId, orgId), eq(table.channelId, channelId)));
     }

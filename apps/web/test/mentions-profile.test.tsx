@@ -61,7 +61,8 @@ describe("@mention autocomplete", () => {
     // Name matches first (Ada, Atlas), then other matches (João).
     expect(options[0]?.textContent).toContain("Ada");
     expect(options[1]?.textContent).toContain("Atlas");
-    expect(options[0]?.textContent).toContain("@ada · Agente · Dev");
+    expect(options[0]?.textContent).toContain("@ada · Dev");
+    expect(options[0]?.textContent).not.toContain("Agente");
     expect(list.textContent).toContain("Neste canal");
     expect(box.getAttribute("aria-activedescendant")).toBe(options[0]?.id ?? null);
     await keyDown(box, "ArrowDown");

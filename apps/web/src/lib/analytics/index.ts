@@ -1,6 +1,7 @@
 import { type AnalyticsState, createAnalytics } from "@agenteschat/analytics";
-import { createWebTracker } from "@agenteschat/analytics/web";
+import { createWebTracker, forgetWebVisitor } from "@agenteschat/analytics/web";
 import type { ApiClient, AuthConfig } from "@agenteschat/client";
+import { settlePageScript } from "./page-script";
 
 /**
  * The web app's product analytics (`@agenteschat/analytics`, ADR 0274), apart from the installation's usage report
@@ -9,15 +10,20 @@ import type { ApiClient, AuthConfig } from "@agenteschat/client";
  */
 export const analytics = createAnalytics();
 
-/** Brings the tracker in line with what the app knows (`./root`). */
+/** Brings the tracker in line with what the app knows (`./root`), and the extra script with it (`./page-script`). */
 export function settleAnalytics(
   state: AnalyticsState,
   api: ApiClient,
-  cookies: NonNullable<AuthConfig["productAnalytics"]>,
+  setup: Omit<NonNullable<AuthConfig["analytics"]>, "asks">,
+  inWorkspace: boolean,
 ) {
-  analytics.settle(state, () =>
-    createWebTracker({ send: api.account.track, prefix: cookies.cookiePrefix, cookieDomain: cookies.cookieDomain }),
+  const kept = { prefix: setup.cookiePrefix, cookieDomain: setup.cookieDomain };
+  analytics.settle(
+    state,
+    () => createWebTracker({ send: api.account.track, ...kept }),
+    () => forgetWebVisitor(kept),
   );
+  settlePageScript(setup.scriptUrl ?? null, analytics.tracker() !== null && Boolean(state.person), inWorkspace);
 }
 
 /** Says a route's view (`./root`): its template. */

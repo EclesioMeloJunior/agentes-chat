@@ -5,7 +5,7 @@ import { titleOfSlug } from "@agenteschat/client/lib/wiki";
 import { featureKeysEn } from "../../src/features/i18n/keys.en";
 import { featureKeysPtBR } from "../../src/features/i18n/keys.pt-BR";
 import { createItems, mayCreate } from "../../src/features/new/logic";
-import { type EmptyPlace, firstUseCopy } from "../../src/features/shared/first-use";
+import { type EmptyPlace, firstUseCopy, loadFailure } from "../../src/features/shared/first-use";
 
 const source = (file: string) => readFileSync(join(import.meta.dir, "../../src/features", file), "utf8");
 const places = Object.keys(featureKeysEn.empty) as EmptyPlace[];
@@ -51,7 +51,7 @@ describe("who gets the first step", () => {
   test.each([
     ["agents/AgentsScreen.tsx", 'place="agents"', 'acts={mayCreate(org, "agent")}'],
     ["chats/Greeting.tsx", 'place="agents"', 'if (!mayCreate(org, "agent"))'],
-    ["drive/DriveScreen.tsx", 'place="drive"', 'can(useOrg().org, "upload_files")'],
+    ["drive/DriveScreen.tsx", 'place="drive"', 'const mayUpload = can(org, "upload_files")'],
     ["issues/IssuesScreen.tsx", 'place="tasks"', 'mayCreate(useOrg().org, "task")'],
     ["routines/RoutinesScreen.tsx", 'place="routines"', 'mayCreate(useOrg().org, "routine", { createsRoutines })'],
     ["wiki/WikiScreen.tsx", 'place="wiki"', 'can(org, "edit_wiki")'],
@@ -159,7 +159,7 @@ describe("no results keep a way out", () => {
     ["memory/MemoryScreen.tsx", 'label={t("filters.clearSearch")} onPress={() => setQ("")}'],
     ["settings/SkillsScreen.tsx", 'label={t("filters.clearSearch")} onPress={() => setQ("")}'],
   ])("%s", (file, clear) => {
-    expect(source(file)).toContain(clear);
+    expect(source(file).replace(/\s+/g, " ")).toContain(clear);
   });
 });
 
@@ -179,5 +179,35 @@ describe("a list that didn't load is not an empty one", () => {
     before("chats/ConversationListScreen.tsx", "list.failed", "<FirstUse {...firstStep}");
     before("activity/ActivityScreen.tsx", "list.isError && !list.data", "<AllClear cheer={cheer} />");
     before("team/TeamScreen.tsx", "!groups.data ? null", "title={t(noSectors.title)}");
+  });
+});
+
+describe("a load that failed", () => {
+  test("on its own line by default (a sheet, a section), one centred block only as a page's whole body", () => {
+    expect(loadFailure()).toEqual({
+      size: "inline",
+      title: "mobile.common.loadFailed",
+      subtitle: null,
+      variant: "secondary",
+    });
+    expect(loadFailure("page")).toEqual({
+      size: "page",
+      title: "mobile.common.loadFailedTitle",
+      subtitle: "mobile.common.loadFailedHint",
+      variant: "primary",
+    });
+    expect(loadFailure("panel")).toEqual({
+      size: "panel",
+      title: "mobile.common.loadFailed",
+      subtitle: null,
+      variant: "primary",
+    });
+    expect(source("shared/FirstUse.tsx")).toContain("title={title ?? t(failure.title)}");
+    expect(source("files/PublicLink.tsx")).toContain(
+      'knownErrorText(t, inspection.error, i18n.language) ?? t("publicLink.failed")',
+    );
+    // A section of a page keeps the line: the agent's memory under its header, the team's departments.
+    expect(source("agents/AgentProfileScreen.tsx")).toContain("<LoadFailed onRetry={() => void knows.refetch()} />");
+    expect(source("team/TeamScreen.tsx")).toContain("<LoadFailed onRetry={() => void groups.refetch()} />");
   });
 });

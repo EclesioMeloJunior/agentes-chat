@@ -6,27 +6,35 @@ import { useTranslation } from "react-i18next";
 export function SeriesPrompt({
   open,
   action,
+  changesRule,
   onPick,
   onCancel,
 }: {
   open: boolean;
   action: "edit" | "delete";
+  changesRule?: boolean;
   onPick: (scope: SeriesScope) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  // A single occurrence is detached from its series. It cannot carry a new repeat rule.
+  const scopes: SeriesScope[] = changesRule ? ["following", "all"] : ["this", "following", "all"];
   return (
     <Dialog
       open={open}
       onOpenChange={(o) => !o && onCancel()}
       title={action === "edit" ? t("calendar.series.editTitle") : t("calendar.series.deleteTitle")}
-      description={t("calendar.series.body")}
+      description={action === "edit" ? t("calendar.series.body") : t("calendar.series.deleteBody")}
       closeLabel={t("common.close")}
       size="sm"
     >
       <DialogBody className="cal-series">
-        {(["this", "following", "all"] as const).map((scope) => (
-          <Button key={scope} variant={scope === "this" ? "primary" : "default"} onClick={() => onPick(scope)}>
+        {scopes.map((scope) => (
+          <Button
+            key={scope}
+            variant={scope !== scopes[0] ? "default" : action === "delete" ? "danger" : "primary"}
+            onClick={() => onPick(scope)}
+          >
             {t(`calendar.series.${scope}`)}
           </Button>
         ))}

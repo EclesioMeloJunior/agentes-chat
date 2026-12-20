@@ -1,8 +1,9 @@
 import { checkServer, normalizeServer, serverHost } from "@agenteschat/client/lib/server";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { View } from "react-native";
 import { API_URL } from "@/config";
-import { Quiet } from "@/features/auth/AuthFlow";
+import { Quiet } from "@/features/auth/sign-in-parts";
 import { connectToServer, problemText } from "@/features/server";
 import { ALLOW_HTTP, serverUrl } from "@/lib/server";
 import { AuthField } from "@/ui/auth/AuthField";
@@ -98,23 +99,26 @@ export function ServerAddress({
           {error}
         </Text>
       ) : null}
-      <Button
-        variant="primary"
-        wide
-        label={busy ? t("mobile.auth.server.checking") : t("mobile.auth.server.use")}
-        loading={busy}
-        disabled={!address.trim()}
-        onPress={() => void submit()}
-      />
-      {scan ? (
+      {/* The two buttons 8 apart, as the kit's plated buttons are; the form's 16 is above them. */}
+      <View style={{ gap: 8 }}>
         <Button
-          variant="secondary"
+          variant="primary"
           wide
-          label={t("mobile.auth.server.scan")}
-          disabled={busy}
-          onPress={() => router.push("/scan")}
+          label={busy ? t("mobile.auth.server.checking") : t("mobile.auth.server.use")}
+          loading={busy}
+          disabled={!address.trim()}
+          onPress={() => void submit()}
         />
-      ) : null}
+        {scan ? (
+          <Button
+            variant="secondary"
+            wide
+            label={t("mobile.auth.server.scan")}
+            disabled={busy}
+            onPress={() => router.push("/scan")}
+          />
+        ) : null}
+      </View>
       {onCancel && !busy ? <Quiet label={t("mobile.common.cancel")} onPress={onCancel} /> : null}
     </AuthScaffold>
   );

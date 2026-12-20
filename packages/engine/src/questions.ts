@@ -2,8 +2,8 @@ import type { PubSub } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, gte, isNull, lt, ne, schema, sql } from "@agenteschat/db";
 import { runAuthorityById } from "./authority";
 import { readableChannelIds, requireChannelAccess } from "./channels";
-import { findMember, plainName } from "./chat-tools";
-import { consultedFor, NO_PERSON_READS } from "./consultations";
+import { findMember, personNames, textNames } from "./chat-tools";
+import { asksThroughAsker, askThrough, consultedFor, NO_PERSON_READS } from "./consultations";
 import { isAgentOnlyDm } from "./dms";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "./errors";
 import { publishChannelEvent } from "./events";
@@ -50,9 +50,14 @@ export interface AgentQuestion {
   withdrawn?: true;
   /** A person skipped it (`answeredByUserId`): the agent went on without an answer. */
   dismissed?: true;
+  /** `location`: the agent asked for the person's location (`ask_location`, ADR 0277). Absent: a question. */
+  kind?: "location";
+  /** A location once shared, as the card shows it: the place only where the asker alone reads (ADR 0277). */
+  sharedLocation?: { address: string | null; approximate: boolean } | null;
 }
 
 export function questionView(q: AgentQuestionRow): AgentQuestion {
+  const location = q.kind === "location";
   return {
     id: q.id,
     agentId: q.agentId,
@@ -65,10 +70,12 @@ export function questionView(q: AgentQuestionRow): AgentQuestion {
     requestedForUserId: q.requestedForUserId,
     // An expired question is closed for the app; it shows as answered without an answer.
     status: q.status === "open" ? "open" : "answered",
-    answer: q.answer,
+    // A location's answer is the point itself, for the agent alone: the card reads `sharedLocation`.
+    answer: location ? null : q.answer,
     answeredByUserId: q.answeredByUserId,
     answeredAt: q.answeredAt?.toISOString() ?? null,
     ...(q.status === "dismissed" ? { dismissed: true as const } : {}),
+    ...(location ? { kind: "location" as const, sharedLocation: q.sharedLocation ?? null } : {}),
   };
 }
 
@@ -97,7 +104,7 @@ export function createAskUserToolSource(deps: ResourcefulDeps = {}): ToolSource 
   const tool: ToolDefinition = {
     name: ASK_USER_TOOL,
     description:
-      "Ask the person one short question and wait for the answer, only when you can't go on without it: the request is still ambiguous after you looked with your tools, or a decision is really theirs. Never to approve an action whose own card asks: call it. Never a status note or an offer of optional extra work: those go in your reply, nobody waits on them. A way to do what was asked is never optional: do it, handing the person their step with its own request. Don't ask before what you can just do and undo: issues, memories, routines, a form you fill and save before submitting. Not for choosing between fixes: recommend one. `question` is the question alone, at most 300 characters: anything longer goes in your text before the call, posted above the card. The card shows the question, its choices and your `why`: never write any of them in your text too; after calling, write nothing else and end your turn. Offer 2 to 4 short choices when the answer is one of a few options.",
+      "Ask the person one short question and wait for the answer, only when you can't go on without it: the request is still ambiguous after you looked with your tools, or a decision is really theirs. Never to approve an action whose own card asks: call it. Never a status note or an offer of optional extra work: those go in your reply, nobody waits on them. A way to do what was asked is never optional: do it, handing the person their step with its own request. Don't ask before what you can just do and undo: issues, memories, routines, a form you fill and save before submitting. Not for a choice you can recommend (a fix, a style, an approach): go on with it and say which you chose. `question` is the question alone, at most 300 characters: anything longer goes in your text before the call, posted above the card. Asking to approve a text you wrote (a message, a post, an email): the text goes in `question` itself when it fits (Can I post this in #sales? «…»), else whole in your text before the call; never a card that only says «this text». The card shows the question, its choices and your `why`: never write any of them in your text too; after calling, write nothing else and end your turn. Offer 2 to 4 short choices when the answer is one of a few options.",
     scope: "",
     inputSchema: {
       type: "object",
@@ -123,6 +130,11 @@ export function createAskUserToolSource(deps: ResourcefulDeps = {}): ToolSource 
       if (channel && isAgentOnlyDm(channel) && !(await consultedFor(ctx))) {
         return { content: NO_PERSON_READS, isError: true };
       }
+      const through =
+        channel?.kind === "task" && ctx.runId
+          ? await asksThroughAsker(ctx.db, { id: ctx.runId, orgId: ctx.orgId, channelId: ctx.channelId })
+          : null;
+      if (through) return { content: askThrough(through), isError: true };
       const named = typeof input.person === "string" ? input.person.trim() : "";
       const matches = named ? await findMember(ctx, named) : [];
       if (named && matches.length !== 1) {
@@ -173,14 +185,7 @@ async function peopleNamedIn(db: Executor, orgId: string, channelId: string, tex
       and(eq(organizationMembers.userId, channelMembers.userId), eq(organizationMembers.orgId, orgId)),
     )
     .where(eq(channelMembers.channelId, channelId));
-  const spaced = (v: string) =>
-    ` ${plainName(v)
-      .replace(/[^\p{L}\p{N}_]+/gu, " ")
-      .trim()} `;
-  const words = spaced(text);
-  return people.filter(({ name, handle }) =>
-    [name, name.split(/\s+/)[0] ?? "", handle ?? ""].some((n) => words.includes(spaced(n))),
-  );
+  return people.filter((p) => textNames(text, personNames(p)));
 }
 
 /**
@@ -218,7 +223,15 @@ export async function impliedAddressee(
 }
 
 /** What the model hears back once the question is closed. */
-export function questionResult(q: AgentQuestionRow | undefined): { content: string; isError?: boolean } {
+export function questionResult(q: AgentQuestionRow | undefined, tool?: string): { content: string; isError?: boolean } {
+  if (q?.kind === "location") return locationResult(q);
+  if (tool === "create_skill" || tool === "change_skill_scope") {
+    if (q?.status !== "answered" || !q.answer)
+      return { content: "No audience chosen. Nothing changed. Do not retry or choose for the person." };
+    return {
+      content: `The requester answered: ${q.answer}. Nothing has changed yet. Call ${tool} again with the same name and content and the scope they chose. If unclear, do not guess.`,
+    };
+  }
   if (q?.status === "answered" && q.answer !== null) return { content: `The person answered: ${q.answer}` };
   if (q?.status === "canceled") return { content: "You withdrew this question: nobody will answer it." };
   if (q?.status === "dismissed")
@@ -230,6 +243,24 @@ export function questionResult(q: AgentQuestionRow | undefined): { content: stri
     content:
       "No one answered within 24 hours. Go on with your best judgement if it is safe, or say what you still need.",
   };
+}
+
+/** What the agent hears back once its location request (`ask_location`, ADR 0277) is closed. */
+function locationResult(q: AgentQuestionRow): { content: string; isError?: boolean } {
+  if (q.status === "answered" && q.answer !== null) {
+    return q.sharedLocation
+      ? {
+          content: `The person shared their location, once, for this request: ${q.answer} Use it for what you asked it for; don't save it to memory, and say no more of it than the answer needs. To find places near it, search the web; a maps site in your browser only when its results aren't enough.`,
+        }
+      : { content: `The person answered in words instead of sharing their location: ${q.answer}` };
+  }
+  if (q.status === "canceled") return { content: "You withdrew this request: nobody will share a location." };
+  if (q.status === "dismissed")
+    return {
+      content:
+        "The person declined to share their location. Don't ask for it again now: go on without it, in general terms, or with a place they name themselves.",
+    };
+  return { content: "No one shared a location within 24 hours. Go on without it, or with a place the person names." };
 }
 
 /** Writes the current state of the question into its chat message (`meta.question`), keeping `withdrawn`. */
@@ -294,15 +325,24 @@ export async function answerQuestion(
   const text = input.text?.trim() || null;
   if (!choice && !text) throw new ValidationError("Send a choice or a text answer");
   if (choice && !(current.choices ?? []).includes(choice)) throw new ValidationError("That is not one of the choices");
+  // A location is shared from its card (`shareLocation`) or declined; a reply in words still answers it.
   const answer = choice && text ? `${choice} (${text})` : (choice ?? text ?? "");
   return closeByPerson(deps, current, { status: "answered", answer, answeredByUserId: actorId });
 }
 
-/** A person closes an open question (answer or skip): the card changes, the run resumes, the inbox clears. */
-async function closeByPerson(
+/**
+ * A person closes an open question (an answer, a skip or a shared location): the card changes, the run resumes, the
+ * inbox clears.
+ */
+export async function closeByPerson(
   deps: { db: Database; pubsub?: PubSub },
   current: AgentQuestionRow,
-  set: { status: "answered" | "dismissed"; answer?: string; answeredByUserId: string },
+  set: {
+    status: "answered" | "dismissed";
+    answer?: string;
+    answeredByUserId: string;
+    sharedLocation?: AgentQuestionRow["sharedLocation"];
+  },
 ): Promise<AgentQuestion> {
   const closed = await deps.db.transaction(async (tx) => {
     const [row] = await tx

@@ -107,9 +107,22 @@ export function LaunchSplash({ ready, onShown, onDone, waiting }: LaunchSplashPr
   const asking = Boolean(waiting) && !found;
   const line = found || asking ? null : waitLine(late, offline);
 
-  // Its faces, drawn once and handed to the UI thread, which picks one as the game goes.
-  const faces = useMemo(() => FACES.map(logoPicture), []);
-  const pictures = useSharedValue<SkPicture[]>(faces);
+  // Frame 0 only needs the counting face (`FACES[0]`); the other two are recorded once the first frame has laid out,
+  // before the countdown finishes, cutting cold-start Skia recording work by 3x.
+  const facesRef = useRef<SkPicture[] | null>(null);
+  const firstFace = useMemo(() => {
+    const closed = logoPicture(FACES[0] as Pose);
+    facesRef.current = [closed];
+    return closed;
+  }, []);
+  const pictures = useSharedValue<SkPicture[]>([firstFace]);
+  const ensureAllFaces = useCallback(() => {
+    const current = facesRef.current;
+    if (!current || current.length >= FACES.length) return;
+    const all = [current[0] as SkPicture, ...FACES.slice(1).map(logoPicture)];
+    facesRef.current = all;
+    pictures.set(all);
+  }, [pictures]);
 
   const exit = useSharedValue(0);
   const exiting = useSharedValue(0);
@@ -138,6 +151,7 @@ export function LaunchSplash({ ready, onShown, onDone, waiting }: LaunchSplashPr
   const finish = useCallback(() => done.current(), []);
   useEffect(() => {
     if (!found) return;
+    ensureAllFaces();
     const end = (finished?: boolean) => {
       "worklet";
       if (finished) scheduleOnRN(finish);
@@ -150,7 +164,7 @@ export function LaunchSplash({ ready, onShown, onDone, waiting }: LaunchSplashPr
     }
     exiting.set(1);
     exit.set(withTiming(FOUND_TOTAL, { duration: FOUND_TOTAL * 1000, easing: Easing.linear }, end));
-  }, [found, reduced, shown, exiting, exit, finish]);
+  }, [found, reduced, shown, exiting, exit, finish, ensureAllFaces]);
 
   // The native image goes once this first frame is laid out (they start the same).
   const shownOnce = useRef(false);
@@ -161,6 +175,7 @@ export function LaunchSplash({ ready, onShown, onDone, waiting }: LaunchSplashPr
       markFirstFrame();
       onShown();
       count.current = setTimeout(() => setCounted(true), LAUNCH.counting * 1000);
+      requestAnimationFrame(ensureAllFaces);
     });
   };
 
@@ -217,7 +232,7 @@ export function LaunchSplash({ ready, onShown, onDone, waiting }: LaunchSplashPr
         />
       </Animated.View>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: c.bg }, plainStyle]} pointerEvents="none" />
-      {reduced ? null : (
+      {reduced || !found ? null : (
         <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
           {SHARD_TONES.map((color, tone) => (
             <Burst key={color} tone={tone} color={color} cx={width / 2} cy={agentY} exit={exit} exiting={exiting} />

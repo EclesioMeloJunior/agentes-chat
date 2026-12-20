@@ -5,20 +5,23 @@ import type { Tracker } from "./tracker";
 const EARLY_MAX = 50;
 
 /**
- * What an app knows to decide: whether its server collects (`auth-config`'s `productAnalytics`), and who is signed in
+ * What an app knows to decide: whether its server collects (`auth-config`'s `analytics`), and who is signed in
  * with whether they allow it (`me`'s `productAnalytics`). Undefined: not known yet.
  */
 export interface AnalyticsState {
   collects: boolean | undefined;
-  /** Null: nobody is signed in. */
-  person: { id: string; allows: boolean } | null | undefined;
+  /** The law asks first where the app is (`auth-config`'s `asks`): with nobody signed in, no tracker runs. */
+  asks: boolean;
+  /** Null: nobody is signed in. `unasked`: they don't allow it because they weren't asked yet, not by their choice. */
+  person: { id: string; allows: boolean; unasked: boolean } | null | undefined;
 }
 
 /**
  * What the screens call (ADR 0274), one per app. The app's root settles it (`settle`) each time what it knows changes:
- * with its server collecting, a tracker runs for whoever isn't signed in and for a signed-in person who allows it; it
- * stops for one who turned it off. Someone signing in is identified; signing out (or another account) starts a new
- * visitor. Calls made before the first settle wait for it (a screen's effects run before the root's) and go only if a
+ * with its server collecting, a tracker runs for whoever isn't signed in (but where the law asks first) and for a
+ * signed-in person who allows it. For one who turned it off it stops, and the device forgets the visitor, so nothing
+ * later attaches to them; one who wasn't asked yet keeps the visitor a website left, for their yes. Someone signing in
+ * is identified; signing out (or another account) starts a new visitor. Calls made before the first settle wait for it (a screen's effects run before the root's) and go only if a
  * tracker runs; after, with none, they do nothing.
  */
 export function createAnalytics() {
@@ -48,13 +51,15 @@ export function createAnalytics() {
   return {
     /**
      * Brings the tracker in line with what the app knows; `make` builds one (null where none can run, a page in a
-     * frame).
+     * frame), `forget` takes the visitor and the session off the device.
      */
-    settle(state: AnalyticsState, make: () => Tracker | null) {
+    settle(state: AnalyticsState, make: () => Tracker | null, forget: () => void) {
       if (state.collects === undefined || state.person === undefined) return;
       const id = state.person?.id ?? null;
-      if (!state.collects || state.person?.allows === false) {
+      const { person } = state;
+      if (!state.collects || !(person ? person.allows : !state.asks)) {
         use(null);
+        if (state.collects && ((person && !person.unasked) || (seen && seen !== id))) forget();
         identified = null;
         seen = id;
         return;

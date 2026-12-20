@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { resources } from "@agenteschat/i18n";
+import i18next, { type TFunction } from "i18next";
+import type { Actor } from "../src/api/types";
 import {
   type CalItem,
   dayEntries,
   dayItemsKey,
+  dayRoutines,
   dragRange,
   grownHeights,
   HOUR_PX,
@@ -12,7 +16,12 @@ import {
   layoutBars,
   layoutDay,
   onDay,
+  proposalConfirmedText,
+  proposalConfirmText,
+  proposalDetail,
   rangeLabel,
+  routinePreview,
+  scheduledRoutines,
   toItems,
   upcomingItems,
   viewDays,
@@ -39,6 +48,69 @@ const reminder = (key: string, start: Date): CalItem => ({
 });
 
 describe("calendar layout", () => {
+  test("a busy day shows three upcoming routines, with the full count, even when one runs every 15 minutes", () => {
+    const slots = Array.from({ length: 80 }, (_, i) => ({
+      routineId: String(i),
+      name: "Report",
+      agentId: "ada",
+      at: at(0, i * 15).toISOString(),
+      target: { type: "dm" as const },
+    }));
+    const repeated = slots.map((slot) => ({ ...slot, routineId: "0" }));
+    const result = (hour: number) => routinePreview([...slots, ...repeated], at(hour));
+    expect(result(12).total).toBe(80);
+    expect(result(12).preview.map((slot) => slot.at)).toEqual([at(12), at(12), at(12, 15)].map((d) => d.toISOString()));
+    expect(result(23).preview.map((slot) => slot.at)).toEqual(
+      [at(19, 30), at(19, 45), at(19, 45)].map((d) => d.toISOString()),
+    );
+    expect(routinePreview([], at(0))).toEqual({ total: 0, preview: [] });
+  });
+
+  test("the selected day's list keeps visible records and their permissions in forecast order", () => {
+    const late = { id: "late", canManage: true };
+    const early = { id: "early", canManage: false };
+    const schedules = [late, { id: "other-day", canManage: true }, early];
+    const slots = ["unknown", "early", "late", "early"].map((routineId, i) => ({
+      routineId,
+      name: "Report",
+      agentId: "ada",
+      at: at(9 + i).toISOString(),
+      target: { type: "dm" as const },
+    }));
+    expect(scheduledRoutines(schedules, slots, at(8))).toEqual([
+      { routine: early, at: at(10).toISOString() },
+      { routine: late, at: at(11).toISOString() },
+    ]);
+    expect(scheduledRoutines(schedules, slots, at(11))).toEqual([
+      { routine: late, at: at(11).toISOString() },
+      { routine: early, at: at(12).toISOString() },
+    ]);
+  });
+
+  test("one forecast per routine, even with the same name, out of order or repeated throughout the day", () => {
+    const slot = (routineId: string, hour: number) => ({
+      routineId,
+      name: "Report",
+      agentId: "ada",
+      at: at(hour).toISOString(),
+      target: { type: "dm" as const },
+    });
+    const slots = [slot("a", 16), slot("a", 8), slot("b", 11), slot("a", 12)];
+    expect(dayRoutines(slots, at(8))).toEqual([slot("a", 8), slot("b", 11)]);
+    expect(dayRoutines(slots, at(10))).toEqual([slot("b", 11), slot("a", 12)]);
+    expect(dayRoutines(slots, at(17))).toEqual([slot("b", 11), slot("a", 16)]);
+    expect(
+      dayRoutines(
+        [
+          { ...slot("rem", 8), target: { type: "conversation", channelId: "c", threadId: null, reminder: true } },
+          { ...slot("widget", 9), target: { type: "widget", widgetId: "w", dashboardId: "d" } },
+          { ...slot("a", 9), target: { type: "conversation", channelId: "c", threadId: null } },
+        ],
+        at(8),
+      ).map((r) => r.routineId),
+    ).toEqual(["a"]);
+  });
+
   test("a block drawn past its slot (a title that wraps) pushes the next one beside it", () => {
     // 09:00–09:30 drawn 50px tall reaches 10:08: the 09:45 meeting goes beside it.
     const short = item("short", at(9), at(9, 30));
@@ -297,5 +369,41 @@ describe("upcoming", () => {
       now,
     );
     expect(next.map((it) => it.key)).toEqual(["call", "meet"]);
+  });
+});
+
+describe("an agent's event proposal", () => {
+  const i18n = i18next.createInstance();
+  void i18n.init({ lng: "pt-BR", resources, initAsync: false, interpolation: { escapeValue: false } });
+  const t = i18n.t.bind(i18n) as TFunction;
+  const me: Actor = { type: "person", id: "u-ana" };
+  const names: Record<string, string> = { "u-ana": "Ana", "u-bruno": "Bruno", theo: "Theo" };
+  const nameOf = (a: Actor) => names[a.id] ?? a.id;
+  const proposal = (participants: Actor[]) => ({
+    start: new Date(2026, 11, 17, 10, 10).toISOString(),
+    end: new Date(2026, 11, 17, 10, 40).toISOString(),
+    participants,
+  });
+
+  test("it invites only when it names someone besides who confirms: else the button only confirms", () => {
+    const words = (participants: Actor[]) => [
+      proposalConfirmText(t, proposal(participants), me.id),
+      proposalConfirmedText(t, proposal(participants), me.id),
+    ];
+    expect(words([])).toEqual(["Confirmar", "Evento criado."]);
+    // Who confirms makes the event: naming them invites nobody.
+    expect(words([me])).toEqual(["Confirmar", "Evento criado."]);
+    expect(words([me, { type: "person", id: "u-bruno" }])).toEqual([
+      "Confirmar e convidar",
+      "Evento criado e convites enviados.",
+    ]);
+    expect(words([{ type: "agent", id: "theo" }])[0]).toBe("Confirmar e convidar");
+  });
+
+  test("under its title, when it is and who goes, or its time alone when it names nobody", () => {
+    expect(proposalDetail(t, "pt-BR", proposal([]), nameOf)).toBe("qui, 17 dez, 10:10–10:40");
+    expect(proposalDetail(t, "pt-BR", proposal([me, { type: "person", id: "u-bruno" }]), nameOf)).toBe(
+      "qui, 17 dez, 10:10–10:40 · Ana e Bruno",
+    );
   });
 });

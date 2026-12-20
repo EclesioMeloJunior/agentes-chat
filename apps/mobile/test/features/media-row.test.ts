@@ -50,11 +50,10 @@ describe("MediaRow", () => {
     expect(parts).not.toContain("numberOfLines={3}");
   });
 
-  test("Definir status' preview: what it is over the row, your face and name on one line, your status under them", () => {
+  test("Definir status has no preview of yourself: the line and Aparecer como say it", () => {
     const screen = src("features/status/StatusScreen.tsx");
-    expect(screen).toContain("<WithPresence size={MEDIA_ROW.card.face} presence={shown} ring={c.raised}>");
-    expect(screen).toMatch(/name=\{name\}\s*>\s*<Text variant="small" tone="muted">/);
-    expect(screen).toContain("preview: { gap: 8, paddingHorizontal: 16, paddingVertical: 14 },");
+    expect(screen).not.toContain("WithPresence");
+    expect(screen).not.toContain("presence.howOthersSee");
   });
 
   test("a grouped row with a lead and lines under its label: lead, label and end on one line, the rest under", () => {
@@ -63,7 +62,7 @@ describe("MediaRow", () => {
     // The head holds the lead, the label and what ends it; what was under the label goes under the head, whole width.
     // A label that wraps keeps the lead and the end on its first line (`headFirst`), never on its middle.
     expect(grouped).toMatch(
-      /<View style=\{\[styles\.mediaHead, ANDROID \? m3\.mediaHead : null, headFirst \? styles\.firstLine : null\]\}>\s*\{lead\}\s*<View style=\{styles\.grow\}>\{labelText\}<\/View>\s*\{end\}\s*<\/View>\s*\{hasUnder \? <View>\{under\}<\/View> : null\}/,
+      /<View style=\{\[styles\.mediaHead, ANDROID \? m3\.mediaHead : null, headFirst \? styles\.firstLine : null\]\}>\s*\{lead\}\s*<View style=\{styles\.grow\}>\{labelText\}<\/View>\s*\{end\}\s*<\/View>[\s\S]*?\{hasUnder \? <View style=\{leadingChoice \? m3\.underMark : null\}>\{under\}<\/View> : null\}/,
     );
     expect(grouped).toContain('media: { flexDirection: "column", alignItems: "stretch", gap: MEDIA_ROW.under }');
     // 12 apart on iOS; on Android a Material list's 12 between its slots (`M3_ROW.gap`).
@@ -75,7 +74,8 @@ describe("MediaRow", () => {
     const uses: [string, number][] = [
       // The computers' own rows are the devices list's now, a tree under each computer's portrait.
       ["features/settings/ComputersScreen.tsx", 1],
-      ["features/settings/MachineScreen.tsx", 6],
+      // A computer's folders, each with the agents that use it under it (the rest of its page is one line a row).
+      ["features/settings/MachineScreen.tsx", 1],
       ["features/chats/ArchivedChannelsScreen.tsx", 1],
       ["features/routines/RoutineScreen.tsx", 1],
       ["features/members/MembersPage.tsx", 1],
@@ -86,10 +86,11 @@ describe("MediaRow", () => {
       ["features/roles/PermissionsScreen.tsx", 1],
       ["features/roles/ChannelsScreen.tsx", 2],
       ["features/roles/AgentsScreen.tsx", 3],
-      ["features/roles/PeopleScreen.tsx", 3],
+      // Add to role's people: a name and an email beside a small face, no media row.
+      ["features/roles/PeopleScreen.tsx", 2],
       ["features/roles/LookScreen.tsx", 1],
-      ["features/vault/VaultScreen.tsx", 3],
-      ["features/vault/parts.tsx", 3],
+      ["features/vault/VaultScreen.tsx", 2],
+      ["features/vault/parts.tsx", 1],
     ];
     for (const [file, count] of uses)
       expect([file, src(file).match(/^\s*media(: true,)?$/gm)?.length ?? 0]).toEqual([file, count]);

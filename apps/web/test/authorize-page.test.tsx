@@ -49,44 +49,48 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     expect(String((router.state.location.search as { redirect?: string }).redirect)).toContain(`req=${REQ}`);
   });
 
-  test("a verified app: its mark, its name in bold, where it proved itself, the account, the access and the lists", async () => {
+  test("a verified app: its mark on the sky, its name in bold, where it proved itself, the account and the access", async () => {
     await open((apps) => apps.addConsent(REQ));
     expect(title().textContent).toBe("Claude quer acessar sua conta");
     expect(title().querySelector("b")?.textContent).toBe("Claude");
-    expect(page().querySelector(".consent__app .ac-brand")?.getAttribute("data-mark")).toBe("claude");
+    expect(page().querySelector(".consent__band .ac-brand")?.getAttribute("data-mark")).toBe("claude");
+    // The team asleep on the night sky until Permitir.
+    expect(page().querySelector(".consent__band .team-scene__cast[data-awake]")).toBeNull();
+    expect(page().querySelectorAll(".consent__band .team-scene__agent")).toHaveLength(3);
     expect(page().textContent).toContain("Identidade confirmada em claude.ai");
-    expect(page().textContent).toContain("Entrando como Walter (walter@acme.test)");
+    // One workspace: its name joins the account's line, the email only.
+    expect(page().querySelector(".consent__account")?.textContent).toBe("Acmewalter@acme.testTrocar de conta");
     expect(within(page()).getByRole("button", { name: "Trocar de conta" })).toBeTruthy();
-    // One workspace: its name, no picker.
     expect(within(page()).queryByRole("combobox", { name: "Workspace" })).toBeNull();
-    expect(page().textContent).toContain("Acme");
     expect(
       within(page())
         .getByRole("radio", { name: /Ler e mandar tarefas aos agentes/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    const can = page().querySelector(".consent__list--can") as HTMLElement;
-    expect([...can.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
-      "Ver os agentes, os canais e as páginas da wiki que você vê.",
-      "Mandar mensagens como você, marcadas com via Claude.",
-      "Ler as respostas e o que os agentes estão fazendo.",
+    // Each option says what it gives in its own line; what it never does waits behind one ⓘ.
+    expect([...page().querySelectorAll(".ac-optrow__desc")].map((d) => d.textContent)).toEqual([
+      "Manda mensagens em seu nome e lê as respostas.",
+      "Vê agentes, canais, páginas da wiki e respostas, sem mandar nada.",
     ]);
-    const never = page().querySelector(".consent__list--never") as HTMLElement;
-    expect(never.textContent).toContain("Aprovar ações dos agentes. Aprovações ficam com pessoas no agentes.chat.");
-    expect(page().textContent).toContain("Volta para claude.ai");
-    expect(page().textContent).toContain("Continue só se você começou esta conexão agora.");
+    expect(page().querySelector(".consent__never .ac-hintline > :first-child")?.textContent).toBe(
+      "Nunca mais do que você mesmo pode fazer.",
+    );
+    expect(within(page()).getByRole("button", { name: "Sobre Nunca mais do que você mesmo pode fazer." })).toBeTruthy();
+    expect(page().querySelector(".consent__note")?.textContent).toBe("Continue só se você começou esta conexão agora.");
+    // Said once: where it returns is the address it proved itself at.
+    expect(page().textContent).not.toContain("Volta para");
     expect(within(page()).queryByRole("alert")).toBeNull();
   });
 
   test("Permitir: the chosen workspace and access go once; Pronto, then back to the app once, even after a re-render", async () => {
     const { state, rerender } = await open((apps) => apps.addConsent(REQ));
     await click(within(page()).getByRole("radio", { name: /Só ler/ }));
-    // Read only: sending leaves the list.
-    expect(page().querySelector(".consent__list--can")?.textContent).not.toContain("Mandar mensagens");
     await click(within(page()).getByRole("button", { name: "Permitir" }));
     expect(calls(state, "apps.decide")).toEqual([[REQ, { decision: "allow", orgId: ORG_ID, access: "read" }]]);
     expect(page().textContent).toContain("Pronto");
     expect(page().textContent).toContain("Pode voltar ao Claude.");
+    // Day comes and the team gets up.
+    expect(page().querySelector(".consent__band .team-scene__cast[data-awake]")).not.toBeNull();
     expect(assign).not.toHaveBeenCalled();
     await wait(LEAVE_MS + 50);
     expect(assign).toHaveBeenCalledTimes(1);
@@ -131,11 +135,11 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
       "Este nome não foi confirmado. Confira o endereço acima.",
     );
     // No mark from a name: the initial.
-    expect(page().querySelector(".consent__app .ac-brand")?.getAttribute("data-mark")).toBeNull();
-    expect(page().querySelector(".consent__app .ac-brand__initial")?.textContent).toBe("C");
+    expect(page().querySelector(".consent__band .ac-brand")?.getAttribute("data-mark")).toBeNull();
+    expect(page().querySelector(".consent__band .ac-brand__initial")?.textContent).toBe("C");
   });
 
-  test("a hostile name is text, never markup; a long one is cut with the whole of it on hover", async () => {
+  test("a hostile name is text, never markup, and shown whole", async () => {
     const hostile = "**Claude**<b>oi</b><img src=x onerror=alert(1)>";
     await open((apps) =>
       apps.addConsent(REQ, {
@@ -148,12 +152,12 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     );
     expect(page().querySelector("img[src='x']")).toBeNull();
     const second = [...page().querySelectorAll(".consent__app .small")].map((e) => e as HTMLElement);
-    expect(second[0]?.textContent).toContain("**Claude**<b>oi</b><img src=x onerror=al…");
-    expect(second[0]?.getAttribute("title")).toBe(hostile);
+    expect(second[0]?.textContent).toContain(hostile);
+    expect(second[0]?.textContent).not.toContain("…");
     expect(title().querySelectorAll("b")).toHaveLength(1);
   });
 
-  test("a program on this computer: the computer, a loopback warning and its port in where it returns", async () => {
+  test("a program on this computer: named as it calls itself, where it runs under it, calm, and its port in where it returns", async () => {
     await open((apps) =>
       apps.addConsent(REQ, {
         displayKind: "loopback",
@@ -161,17 +165,56 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
         host: null,
         brand: null,
         returnsTo: "localhost:33418\u200b",
-        reservedNameWarning: true,
+        reservedNameWarning: false,
       }),
     );
+    expect(title().textContent).toBe("Claude Code quer acessar sua conta");
+    expect(title().querySelector("b")?.textContent).toBe("Claude Code");
+    expect(page().querySelector(".consent__app .small")?.textContent).toBe("Um programa neste computador");
+    // The computer's own mark, never a brand from a name nothing confirmed.
+    expect(page().querySelector(".consent__band .ac-brand svg")).not.toBeNull();
+    expect(page().querySelector(".consent__band .ac-brand")?.getAttribute("data-mark")).toBeNull();
+    // One quiet note, no alarm: no alert and no notice box. It names the program: any program on this computer could
+    // start this under that name, so the person checks they just did it there.
+    expect(within(page()).queryByRole("alert")).toBeNull();
+    expect(page().querySelector(".ac-alert")).toBeNull();
+    // One line: when to go on, then where the browser goes back.
+    expect(page().querySelector(".consent__note")?.textContent).toBe(
+      "Continue só se você acabou de pedir isto no Claude Code. Volta para localhost:33418\\u{200b}",
+    );
+    expect(page().textContent).not.toContain("Apps de IA");
+  });
+
+  test("a program on this computer with no name: the computer is the title", async () => {
+    await open((apps) =>
+      apps.addConsent(REQ, { displayKind: "loopback", name: "", host: null, brand: null, returnsTo: "127.0.0.1:4100" }),
+    );
     expect(title().textContent).toBe("Um programa neste computador quer acessar sua conta");
-    expect(page().textContent).toContain("Ele se apresenta como Claude Code");
-    expect(page().textContent).toContain("Qualquer programa neste computador pode receber este acesso.");
-    expect(page().querySelector(".consent__app .ac-brand svg")).not.toBeNull();
-    expect(page().textContent).toContain("Volta para localhost:33418\\u{200b}");
-    // No address above to check: the warning says what is unproven instead.
-    expect(within(page()).getByRole("alert").textContent).toBe(
-      "Este nome não foi confirmado. Nada prova que este programa é mesmo Claude Code.",
+    expect(page().querySelector(".consent__app .small")).toBeNull();
+    // Nothing names it, so no line names it, and it is "the program" once done.
+    expect(page().textContent).toContain("Continue só se você começou esta conexão agora.");
+    await click(within(page()).getByRole("button", { name: "Permitir" }));
+    expect(page().textContent).toContain("Pode voltar ao programa.");
+    expect(page().textContent).not.toContain("neste computador.");
+  });
+
+  test("a program with a long name and no space in it, in German: every line shows it whole and wraps it", async () => {
+    const long = "northwind_industries_holdings_internal_mcp_bridge_client_v2";
+    await open((apps) =>
+      apps.addConsent(REQ, {
+        displayKind: "loopback",
+        name: long,
+        host: null,
+        brand: null,
+        returnsTo: "127.0.0.1:53682",
+        reservedNameWarning: false,
+      }),
+    );
+    await pick(within(page()).getByRole("combobox", { name: "Idioma" }), "Deutsch");
+    await settle(6);
+    expect(title().textContent).toBe(`${long} möchte auf dein Konto zugreifen`);
+    expect(page().querySelector(".consent__note")?.textContent).toContain(
+      `Mach nur weiter, wenn du das gerade eben in ${long} gestartet hast.`,
     );
   });
 
@@ -187,7 +230,7 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     );
     expect(title().textContent).toBe("Cursor quer acessar sua conta");
     expect(page().textContent).toContain("Volta para o app Cursor neste computador");
-    expect(page().querySelector(".consent__app .ac-brand")?.getAttribute("data-mark")).toBe("cursor");
+    expect(page().querySelector(".consent__band .ac-brand")?.getAttribute("data-mark")).toBe("cursor");
     // Said once, in words: the raw scheme never shows.
     expect(page().textContent?.match(/Volta para/g)).toHaveLength(1);
     expect(page().textContent).not.toContain("cursor://");
@@ -215,12 +258,11 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
         },
       ),
     );
-    expect(within(page()).queryByRole("radio", { name: /Ler e mandar/ })).toBeNull();
-    expect(
-      within(page())
-        .getByRole("radio", { name: /Só ler/ })
-        .getAttribute("aria-checked"),
-    ).toBe("true");
+    // One access is no choice: said as the workspace is, with no card to pick.
+    expect(within(page()).queryByRole("radio")).toBeNull();
+    expect(page().querySelector(".consent__only")?.textContent).toBe(
+      "Só lerVê agentes, canais, páginas da wiki e respostas, sem mandar nada.",
+    );
   });
 
   test("an app that asks to manage: creating agents, routines and skills is offered but not picked, said plainly, and goes once", async () => {
@@ -250,12 +292,10 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
         .getByRole("radio", { name: /Ler e mandar tarefas/ })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    const can = page().querySelector(".consent__list--can") as HTMLElement;
-    expect(can.textContent).toContain("Mandar mensagens como você");
-    expect(can.textContent).not.toContain("Criar e editar");
-    await click(within(page()).getByRole("radio", { name: /Criar e editar agentes, rotinas e skills/ }));
-    expect(can.textContent).toContain("Criar e editar agentes, rotinas e skills como você, com um aviso");
-    expect(can.textContent).toContain("Escrever páginas da wiki e mandá-las para a lixeira como você.");
+    expect(page().textContent).toContain(
+      "Também muda agentes, rotinas, canais e configurações por você, só onde as suas permissões deixam.",
+    );
+    await click(within(page()).getByRole("radio", { name: /Tudo o que você pode fazer/ }));
     await click(within(page()).getByRole("button", { name: "Permitir" }));
     expect(calls(state, "apps.decide")).toEqual([[REQ, { decision: "allow", orgId: ORG_ID, access: "manage" }]]);
   });
@@ -283,6 +323,9 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     await click(within(page()).getByRole("button", { name: "Permitir" }));
     expect(calls(state, "apps.decide")).toHaveLength(1);
     expect(within(page()).getByRole("alert").textContent).toBe("Este workspace está pausado. Escolha outro.");
+    // The picker agrees with the alert: the chosen one now reads paused, and Permitir waits for another.
+    expect(within(page()).getByRole("combobox", { name: "Workspace" }).textContent).toContain("Acme (pausado)");
+    expect(within(page()).getByRole("button", { name: "Permitir" })).toHaveProperty("disabled", true);
     expect(assign).not.toHaveBeenCalled();
   });
 
@@ -299,16 +342,21 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     expect(page().textContent).not.toContain("Acme (pausado)");
   });
 
-  test("the only workspace paused: says so and links to it; Permitir stays off", async () => {
-    await open((apps) =>
+  test("the only workspace paused: said once, with the way to it; nothing to allow, so only Cancelar", async () => {
+    const { state } = await open((apps) =>
       apps.addConsent(REQ, {}, { workspaces: [{ id: ORG_ID, name: "Acme", logo: null, paused: true, current: true }] }),
     );
-    expect(page().textContent).toContain("Acme (pausado)");
+    expect(page().textContent).not.toContain("Acme (pausado)");
     expect(within(page()).getByRole("alert").textContent).toContain(
       "Este workspace está pausado. Ative-o para conectar apps.",
     );
     expect(within(page()).getByRole("link", { name: "Abrir o workspace" }).getAttribute("href")).toBe(`/org/${ORG_ID}`);
-    expect(within(page()).getByRole("button", { name: "Permitir" }).hasAttribute("disabled")).toBe(true);
+    // What it would allow is moot: no access to pick, no lists, no Permitir.
+    expect(within(page()).queryByRole("radio")).toBeNull();
+    expect(page().querySelector(".consent__never")).toBeNull();
+    expect(within(page()).queryByRole("button", { name: "Permitir" })).toBeNull();
+    await click(within(page()).getByRole("button", { name: "Cancelar" }));
+    expect(calls(state, "apps.decide")).toEqual([[REQ, { decision: "deny" }]]);
   });
 
   test("every workspace paused: says so above the picker", async () => {
@@ -337,7 +385,8 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
     const { state } = await open();
     expect(page().textContent).toContain("Este pedido expirou");
     expect(within(page()).getByRole("link", { name: "Ir para o agentes.chat" }).getAttribute("href")).toBe("/");
-    expect(page().querySelector(".ac-empty:not(.consent__state)")).toBeNull();
+    // The card's own content: the kit draws no dashed box for an empty state right in a card.
+    expect([...page().querySelectorAll(".ac-empty")].every((e) => e.parentElement?.matches(".ac-card"))).toBe(true);
     expect(page().textContent).toContain("Volte ao app e conecte de novo.");
     expect(calls(state, "apps.decide")).toEqual([]);
     cleanup();
@@ -376,6 +425,13 @@ describe("/autorizar: an AI app asks to act as this person (ADR 0119)", () => {
       expect(router.state.location.pathname).toBe("/autorizar");
       expect(page().textContent).toContain(says);
       expect(page().textContent).not.toContain("<script>");
+      if (code === "app_desconhecido") {
+        // What happened and the way out on the card; how in each app waits behind the ⓘ at the line's end.
+        expect(page().querySelector(".ac-empty__text .ac-hintline > :first-child")?.textContent).toBe(
+          "O app guardou um registro que não vale mais. Apague a conexão salva nele e conecte de novo.",
+        );
+        expect(within(page()).getByRole("button", { name: "Sobre Não reconhecemos este app" })).toBeTruthy();
+      }
       cleanup();
     }
   });

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import type {
   AppNotification,
   AuthConfig,
+  BrowserPairing,
   ComputerDevice,
   ComputerMaintenance,
   ConnectLinkState,
@@ -13,6 +14,7 @@ import type {
   MachineTool,
   OrgSummary,
   PermissionNeed,
+  PersonalBrowser,
   PhoneDevice,
   WifiPairing,
 } from "../api/types";
@@ -20,7 +22,7 @@ import { DESKTOP_CLOSE, type DesktopMode, type DesktopRetry } from "../desktop";
 import { type SocketBase, socketUrl } from "../realtime/connection";
 import { selfHosted } from "./about";
 import { computerNameOf } from "./computer";
-import { LEGACY_MOVE, maintenanceLine, maintenanceOf, maintenanceShort, maintenanceWhen } from "./computer-maintenance";
+import { maintenanceLine, maintenanceShort, maintenanceWhen } from "./computer-maintenance";
 import { clockAt, firstName, joinNames } from "./format";
 import { computerKind, osName } from "./machines";
 import { norm as fold } from "./tool-review";
@@ -72,7 +74,7 @@ export function statusPill(t: TFunction, s: DeviceStatus): string {
     case "paused":
       return t("devices.status.paused");
     case "moving":
-      return maintenanceShort(t, maintenanceOf(s) ?? LEGACY_MOVE);
+      return maintenanceShort(t, s.maintenance);
     case "offline":
       return t("devices.status.offline");
     case "unsupported":
@@ -196,7 +198,7 @@ export function statusDetail(
         ? t("devices.reason.iosTooOld", { version: tooOldVersion(t, options.ios) })
         : reasonText(t, s.reason);
     case "moving":
-      return maintenanceWhen(t, maintenanceOf(s) ?? LEGACY_MOVE, now);
+      return maintenanceWhen(t, s.maintenance, now);
     // The row's column is narrow: the word alone, its line behind the row's ⓘ.
     default:
       return options.maintenance && !options.maintenance.away ? maintenanceShort(t, options.maintenance) : null;
@@ -218,7 +220,7 @@ export function statusSentence(
     case "needs_you":
       return reasonText(t, s.reason, options.hostOs);
     case "moving":
-      return maintenanceLine(t, maintenanceOf(s) ?? LEGACY_MOVE, now);
+      return maintenanceLine(t, s.maintenance, now);
     case "offline":
       if (s.withHost && options.host) return t("devices.line.offlineWithHost", { host: options.host });
       if (s.elsewhere) return t("devices.line.offlineElsewhere");
@@ -533,7 +535,19 @@ export const sameAudience = (a: DeviceAudience, b: DeviceAudience) =>
 
 // ── The list ────────────────────────────────────────────────────────────────
 
-export type DeviceFilter = "all" | "computers" | "phones";
+/** Copy the server with the single-use secret. The extension shows the destination before pairing. */
+export const browserPairingText = (pair: BrowserPairing) => `${pair.server} ${pair.code}`;
+
+export function browserStatus(browser: PersonalBrowser): DeviceStatus {
+  if (browser.paused) return { kind: "paused", until: null };
+  return browser.online ? { kind: "ready" } : { kind: "offline", lastSeenAt: browser.lastSeenAt };
+}
+
+export function browserAccess(list: DevicesList | undefined, browser: PersonalBrowser) {
+  return (list?.browserAgents ?? []).filter((a) => browser.agentIds.includes(a.id));
+}
+
+export type DeviceFilter = "all" | "computers" | "phones" | "browsers";
 
 export type DeviceRow =
   | { kind: "computer"; device: ComputerDevice }
@@ -544,9 +558,9 @@ export type DeviceRow =
 export const sortDevices = (list: readonly ComputerDevice[]) =>
   [...list].sort((a, b) => Number(b.machineKind === "managed") - Number(a.machineKind === "managed"));
 
-export function deviceCounts(list: readonly ComputerDevice[]) {
+export function deviceCounts(list: readonly ComputerDevice[], browsers = 0) {
   const phones = list.reduce((n, d) => n + d.phones.length, 0);
-  return { all: list.length + phones, computers: list.length, phones };
+  return { all: list.length + phones + browsers, computers: list.length, phones, browsers };
 }
 
 const matches = (q: string, ...words: (string | null | undefined)[]) =>
@@ -559,6 +573,7 @@ const matches = (q: string, ...words: (string | null | undefined)[]) =>
 export function deviceRows(list: readonly ComputerDevice[], filter: DeviceFilter, query = ""): DeviceRow[] {
   const q = fold(query.trim());
   const rows: DeviceRow[] = [];
+  if (filter === "browsers") return rows;
   for (const d of sortDevices(list)) {
     const self = matches(q, d.name, d.hostname, d.os);
     const phones = d.phones.filter((p) => self || matches(q, p.name, p.model));
@@ -571,6 +586,12 @@ export function deviceRows(list: readonly ComputerDevice[], filter: DeviceFilter
     if (filter === "all") for (const p of phones) rows.push({ kind: "phone", device: p, host: d, nested: true });
   }
   return rows;
+}
+
+export function browserRows(list: DevicesList | undefined, filter: DeviceFilter, query = "") {
+  if (filter !== "all" && filter !== "browsers") return [];
+  const q = fold(query.trim());
+  return (list?.browsers ?? []).filter((b) => matches(q, b.name, ...browserAccess(list, b).map((a) => a.name)));
 }
 
 /** A phone by id, with its host. */
@@ -1174,26 +1195,31 @@ export type PhoneControlRefusal = "in_use" | "someone" | "unsupported" | "paused
 /** The most text one `text` frame carries (mirror of `PHONE_VIEW.text` in `@agenteschat/adapters`). */
 export const PHONE_TEXT_MAX = 2000;
 
-/** A person's socket to a phone's screen. `text`: its pictures as base64 text frames (the phone app). */
+/**
+ * A person's socket to a phone's screen. `text`: its pictures as base64 text frames (the phone app). `session`: a code
+ * session that shows the phone (ADR 0215 §18), whose people watch it there by the session's consent.
+ */
 export function phoneScreenUrl(
   base: SocketBase,
-  v: { orgId: string; phoneId: string; mode: DesktopMode; text?: boolean },
+  v: { orgId: string; phoneId: string; mode: DesktopMode; text?: boolean; session?: string },
 ) {
   const params: Record<string, string | number> = { orgId: v.orgId, phoneId: v.phoneId, mode: v.mode };
   if (v.text) params.text = 1;
+  if (v.session) params.session = v.session;
   return socketUrl(base, "/api/phone-screen", params);
 }
 
 /**
  * What a phone screen socket's close means (`reason`: the server's, or the computer's error code). `opening`: a
  * control socket that showed no picture yet. Opening it again would wait the whole start again behind the same
- * spinner, each time, so a close that would only try again goes back to watching and says why instead.
+ * spinner, each time, so a close that would only try again goes back to watching and says why instead. `full`: busy
+ * because as many people watch as the phone takes (`too_many_streams`), not for too many opens in a minute.
  */
 export function phoneCloseState(
   code: number,
   reason = "",
   o: { opening?: boolean } = {},
-): { state: PhoneScreenState; retry: DesktopRetry; control?: PhoneControlRefusal } {
+): { state: PhoneScreenState; retry: DesktopRetry; control?: PhoneControlRefusal; full?: true } {
   const next = closeOf(code, reason);
   if (!o.opening || next.control || (next.state !== "connecting" && next.state !== "notReady")) return next;
   // A dropped connection (a server restarting, the network) is no answer about the phone: control opens again.
@@ -1210,7 +1236,7 @@ const watchAgain = (control: PhoneControlRefusal) => ({
 function closeOf(
   code: number,
   reason: string,
-): { state: PhoneScreenState; retry: DesktopRetry; control?: PhoneControlRefusal } {
+): { state: PhoneScreenState; retry: DesktopRetry; control?: PhoneControlRefusal; full?: true } {
   switch (code) {
     case DESKTOP_CLOSE.controlEnded:
       return watchAgain(reason === "in_use" ? "in_use" : reason === "someone_in_control" ? "someone" : "lost");
@@ -1219,6 +1245,7 @@ function closeOf(
     case DESKTOP_CLOSE.notFound:
       return { state: "unavailable", retry: "never" };
     case DESKTOP_CLOSE.tooMany:
+      if (reason === "too_many_streams") return { state: "busy", retry: "later", full: true };
       return { state: "busy", retry: "later" };
     case DESKTOP_CLOSE.unreachable:
       return { state: "offline", retry: "later" };
@@ -1417,6 +1444,11 @@ export interface DeviceNotice {
   /** `device.folder_request`: the folder an agent waits for on this computer (`latest.title`). */
   path: string | null;
   askerId: string | null;
+  /**
+   * `device.access_request` made in a code session (ADR 0215 §18): the session (`source.codeSessionId`). A yes "once"
+   * there lets its agent use the phone while the session is open.
+   */
+  codeSessionId: string | null;
 }
 
 export function deviceNoticeOf(
@@ -1453,6 +1485,7 @@ export function deviceNoticeOf(
     tool,
     path: kind === "device.folder_request" ? str(l.title) : null,
     askerId: tool ? (n.actors?.find((a) => a.type === "user")?.id ?? null) : null,
+    codeSessionId: str(s.codeSessionId),
   };
 }
 

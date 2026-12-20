@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture catalog</title>
+    <style>
+      body { margin: 0; font: 16px/1.4 sans-serif; background: #fff; color: #111; }
+      [data-theme="dark"] body { background: #16161a; color: #eee; }
+      #storybook-root { padding: 16px; }
+      .sb-errordisplay { display: none; }
+      .sb-show-errordisplay .sb-errordisplay { display: block; padding: 16px; color: #c00; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .spin { width: 48px; height: 48px; background: #c33; animation: spin 0.8s linear infinite; }
+      .portal { position: absolute; left: 120px; top: 520px; width: 200px; height: 120px; background: #36c; color: #fff; }
+    </style>
+  </head>
+  <body>
+    <div id="storybook-root"></div>
+    <div class="sb-errordisplay">Something broke</div>
+    <script type="module">
+      // Stands in for Storybook's preview: the same channel global, the same events, in the same order.
+      const listeners = {};
+      window.__STORYBOOK_ADDONS_CHANNEL__ = {
+        on: (event, fn) => (listeners[event] ??= []).push(fn),
+        emit: (event, payload) => (listeners[event] ?? []).forEach((fn) => fn(payload)),
+      };
+      const channel = window.__STORYBOOK_ADDONS_CHANNEL__;
+      const params = new URLSearchParams(location.search);
+      const id = params.get("id");
+      const theme = /theme:(\w+)/.exec(params.get("globals") ?? "")?.[1] ?? "light";
+      document.documentElement.dataset.theme = theme;
+      const root = document.getElementById("storybook-root");
+
+      const card = (whole) => {
+        root.style.padding = "0";
+        root.innerHTML =
+          `<div ${whole ? "data-whole-window" : ""} style="min-height: 100vh; display: grid; place-items: center">` +
+          '<div style="width: 200px; height: 120px; background: #36c"></div></div>';
+      };
+
+      // A block in the colour of what points at the page: a mouse's blue, a finger's green, anything else red. Its media
+      // features keep it current, should they change while it is pictured. Taller than any window, so it is pictured past
+      // the window's edge, which sends the page its preferences again.
+      const pointer = () => {
+        const touches = navigator.maxTouchPoints > 0 ? "touches" : "";
+        root.innerHTML =
+          "<style>.device { width: 200px; height: 1200px; background: #c33 }" +
+          "@media (hover: hover) and (pointer: fine) and (any-hover: hover) and (any-pointer: fine) {" +
+          " .device:not(.touches) { background: #36c } }" +
+          "@media (hover: none) and (pointer: coarse) and (any-hover: none) and (any-pointer: coarse) {" +
+          " .device.touches { background: #3a3 } }</style>" +
+          `<div class="device ${touches}"></div>`;
+      };
+
+      const stories = {
+        "fixture-plain--plain": () => {
+          root.innerHTML = "<h1>Acme</h1><p>Walter added Ada to the channel.</p>";
+        },
+        "fixture-motion--animated": () => {
+          root.innerHTML = '<div class="spin"></div>';
+        },
+        "fixture-motion--restless": () => {
+          root.innerHTML = "<p>Tick</p>";
+          let n = 0;
+          setInterval(() => {
+            root.firstChild.textContent = `Tick ${n++}`;
+          }, 5);
+        },
+        "fixture-canvas--random": () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 320;
+          canvas.height = 120;
+          const g = canvas.getContext("2d");
+          for (let i = 0; i < 12; i++) {
+            g.fillStyle = `hsl(${Math.floor(Math.random() * 360)} 70% 50%)`;
+            g.fillRect(Math.random() * 300, Math.random() * 100, 20, 20);
+          }
+          g.fillStyle = "#000";
+          g.fillText(new Date().toISOString(), 8, 112);
+          root.append(canvas);
+        },
+        "fixture-menu--open": () => {
+          root.innerHTML = "<button>Options</button>";
+          const menu = document.createElement("div");
+          menu.className = "portal";
+          menu.textContent = "Rename";
+          document.body.append(menu);
+        },
+        "fixture-part--small": () => {
+          root.innerHTML = '<div style="width: 136px; height: 40px; margin: 40px; background: #36c"></div>';
+        },
+        "fixture-empty--nothing": () => {},
+        // An app shell: a sidebar and a main pane whose content scrolls inside it, far below the window.
+        "fixture-shell--screen": () => {
+          root.style.padding = "0";
+          root.innerHTML =
+            '<div style="display: flex; height: 100vh"><nav style="width: 240px; background: #223"></nav>' +
+            '<main style="flex: 1; overflow: auto"><div style="height: 2000px">Ada</div></main></div>';
+        },
+        // A card on one colour: with `data-whole-window` it is a whole window, without it a part on a page.
+        "fixture-card--window": () => card(true),
+        "fixture-card--alone": () => card(false),
+        // A focused field wider than the window, its caret at the end: the browser scrolls the page sideways to it.
+        "fixture-field--focused": () => {
+          root.innerHTML =
+            '<input style="width: 900px; font: 16px monospace; border: 0; padding: 8px 8px 8px 32px; background: linear-gradient(to right, #c33 24px, #eee 24px)" ' +
+            'value="Walter renamed the channel to the launch plan for Acme in the spring">';
+          const input = root.firstChild;
+          input.focus();
+          input.setSelectionRange(input.value.length, input.value.length);
+          // What a browser does to show the caret when the field is focused by a person or a play function.
+          scrollTo(document.documentElement.scrollWidth, 0);
+        },
+        // Drawn once from the page's own clock, which the capture can't fix: steady on the page, another look on every
+        // load.
+        "fixture-phase--now": () => {
+          root.innerHTML = `<p>Frame ${(performance.timeOrigin + performance.now()).toFixed(1)}</p>`;
+        },
+        // The page's own address, as an account menu prints whose sign-in it is "on 127.0.0.1:<port>".
+        "fixture-where--host": () => {
+          root.innerHTML = `<p>Walter, signed in on ${location.host}</p>`;
+        },
+        // What follows the system rather than the page's theme: drawn as the plain story only when the system's colour
+        // scheme is the page's theme and motion is reduced.
+        "fixture-media--system": () => {
+          const system = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          root.innerHTML =
+            system === theme && matchMedia("(prefers-reduced-motion: reduce)").matches
+              ? "<h1>Acme</h1><p>Walter added Ada to the channel.</p>"
+              : "<p>Another colour scheme or motion</p>";
+        },
+        "fixture-broken--throws": () => {
+          throw new Error("Acme exploded");
+        },
+        // Its play function fails on a look's first load in a tab and passes when the same look loads again next, as a
+        // wait that runs out on a busy machine does. `window.name` belongs to the tab and outlives a navigation in it;
+        // the capture never sets it, and the page's own variables start over on every load.
+        "fixture-flaky--once": () => {
+          root.innerHTML = "<p>Ada's session</p>";
+          const look = `${location.search} ${innerWidth}`;
+          const again = window.name === look;
+          window.name = look;
+          if (!again) throw Object.assign(new Error("no session header"), { play: true });
+        },
+        // Two stories, so one worker's desktop pictures come before and after its phone ones.
+        "fixture-pointer--device": pointer,
+        "fixture-pointer--again": pointer,
+        // Renders, then a script that never yields takes the page: nothing asked of it answers again.
+        "fixture-hang--forever": () => {
+          root.innerHTML = "<p>Ada is thinking</p>";
+          setTimeout(() => {
+            while (true) {}
+          }, 30);
+        },
+      };
+
+      await new Promise((ok) => setTimeout(ok, 20));
+      try {
+        stories[id]();
+        await new Promise((ok) => setTimeout(ok, 20));
+        channel.emit("storyRendered", id);
+        channel.emit("storyFinished", { storyId: id, status: "success", reporters: [] });
+      } catch (error) {
+        channel.emit(error.play ? "playFunctionThrewException" : "storyThrewException", {
+          name: error.name,
+          message: error.message,
+        });
+        document.body.classList.add("sb-show-errordisplay");
+        channel.emit("storyFinished", { storyId: id, status: "error", reporters: [] });
+      }
+    </script>
+  </body>
+</html>

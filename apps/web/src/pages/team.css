@@ -28,7 +28,7 @@
 .team-who--chip {
   padding: 3px 8px 3px 4px;
   border-radius: var(--control-r-sm);
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
 }
 .team-who--chip[draggable="true"] {
   cursor: grab;
@@ -48,7 +48,7 @@
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--control-r-sm);
-  background: var(--sunken);
+  background: var(--tray, var(--sunken));
   color: inherit;
   text-decoration: none;
   font-size: 13.5px;
@@ -71,8 +71,9 @@
 .team-now[data-busy] {
   color: var(--ink);
 }
+/* A state, not a link: the kit's waiting tone. */
 .team-now[data-waiting] {
-  color: var(--agent);
+  color: var(--attention);
 }
 .team-now__dot,
 .team-node__dot {
@@ -89,6 +90,13 @@
   padding-top: 16px;
   font-size: 13px;
   color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* A department's heading (an `.ac-iconline`): a long name wraps, its count after its last word, its mark on the first
+   line. */
+.team-table__group {
+  min-width: 0;
 }
 .team-table__role {
   max-width: 220px;
@@ -110,6 +118,78 @@
    this keeps 16px between them. */
 .team-table-card:has(.team-table__row[data-picked]) {
   margin-bottom: calc(var(--space-8) + var(--space-4));
+}
+/*
+ * A phone is too narrow for the agents' columns: each agent is a block, set apart by space. Its box, its name and its
+ * menu share the first line, the other columns follow under the name, and only the agent column keeps its heading (to
+ * sort by). Above the shared table's `.pu-table` padding, as the section row's rule above is.
+ */
+@media (max-width: 760px) {
+  .team-table--agents,
+  .team-table--agents thead,
+  .team-table--agents tbody {
+    display: block;
+  }
+  .team-table--agents tr {
+    --team-indent: 0px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-3) var(--space-4) var(--space-3) calc(var(--space-4) + var(--team-indent));
+  }
+  .team-table--agents tr:has(> .team-table__pick) {
+    --team-indent: 32px;
+  }
+  /* A cell is as tall as what it holds (a flex box has no line strut under an inline box), so a row's room under its
+     last line is the room above its first. */
+  .team-table.team-table--agents tr > :is(th, td) {
+    display: flex;
+    align-items: center;
+    padding: 0;
+    border: 0;
+  }
+  /* The face on the name's line, the handle under it: lines as tall as the face (24px), which also hold their words. */
+  .team-table--agents .team-table__who .team-who {
+    align-items: flex-start;
+  }
+  .team-table--agents .team-who__text {
+    line-height: 24px;
+  }
+  .team-table--agents thead th:not(.team-table__pick, .team-table__who) {
+    display: none;
+  }
+  .team-table--agents .team-table__pick {
+    flex: 0 0 calc(var(--team-indent) - var(--space-3));
+    margin-left: calc(-1 * var(--team-indent));
+  }
+  .team-table--agents .team-table__who {
+    flex: 1 1 0;
+    min-width: 0;
+    order: 1;
+  }
+  /* Its desktop width (1%, a column as narrow as its button) squeezed the "…" past the card's edge here. */
+  .team-table--agents .team-table__menu {
+    order: 2;
+    flex: none;
+    width: auto;
+  }
+  /* The break between the first line and the rest. */
+  .team-table--agents .team-table__row::before {
+    content: "";
+    order: 3;
+    flex-basis: 100%;
+  }
+  .team-table--agents .team-table__row > td:not(.team-table__pick, .team-table__who, .team-table__menu) {
+    order: 4;
+    max-width: 100%;
+  }
+  .team-table--agents .team-table__row[data-picked] {
+    background: color-mix(in srgb, var(--ink) 4%, transparent);
+  }
+  .team-table--agents .team-table__row[data-picked] td {
+    background: none;
+  }
 }
 /* Its rows are MediaRows (the kit's `.ac-mediarow`): Restaurar and Apagar go under the name by the card's width. */
 .team-archived {
@@ -351,6 +431,33 @@
   padding-left: 12px;
   border-left: 1px solid var(--line);
 }
+/* A phone has no room for two people's columns side by side (two of 180 ran past the screen's edge): each person
+   comes under the one before, as wide as the page, their agents indented under them. The bar across the columns
+   goes with them. */
+@media (max-width: 640px) {
+  .team-tree__row {
+    flex-direction: column;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .team-tree__col {
+    width: auto;
+    padding-top: 0;
+  }
+  .team-tree__col::before,
+  .team-tree__col::after,
+  .team-tree__top::after {
+    display: none;
+  }
+  /* The workspace on top as wide as the people under it, 16 above the first. */
+  .team-tree__top,
+  .team-tree__org {
+    align-items: stretch;
+  }
+  .team-tree__top {
+    padding-bottom: var(--space-4);
+  }
+}
 
 /* Organograma › Por setor: one frame per setor in its color. */
 .team-frames {
@@ -399,7 +506,6 @@
   flex-direction: column;
   gap: 12px;
 }
-.team-map__lead,
 .team-map__hint {
   margin: 0;
 }
@@ -431,6 +537,11 @@
   fill: none;
   stroke: color-mix(in srgb, var(--ink) 35%, transparent);
   stroke-width: 1.25;
+}
+/* What the dashed lines mean, over the canvas's right edge while any show: never over a card. */
+.team-map__legend {
+  display: flex;
+  justify-content: flex-end;
 }
 .team-map__lines path[data-kind="ask"] {
   stroke: var(--agent);
@@ -516,13 +627,16 @@
   color: inherit;
   text-decoration: none;
 }
+/* One card for an agent in every column: white with a hairline, on a channel's column as on the dashed one (sunken on
+   the sunken canvas, an agent in no channel showed no card at all). */
 .team-map__card {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: var(--sunken);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
   cursor: grab;
 }
 .team-map__who {
@@ -550,8 +664,9 @@
 .team-map__facts li {
   gap: 6px;
 }
+/* A state, not a link: the kit's waiting tone. */
 .team-map__facts li[data-tone="waiting"] {
-  color: var(--agent);
+  color: var(--attention);
 }
 .team-map__others {
   position: relative;
@@ -576,11 +691,12 @@
   flex-direction: column;
   gap: 16px;
 }
+/* Its buttons at the view's end, as a page's actions. */
 .team-sectors__bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12px;
 }
 .team-sectors__acts {
@@ -608,7 +724,14 @@
   outline: 2px solid var(--agent);
   outline-offset: 2px;
 }
-/* A MediaRow: the sector's mark, its name and its menu on one line, who is in it under them. */
+/* A MediaRow: the sector's mark, its name (and what it lacks, as a dot) and its menu on one line. */
+/* The name, then the dot of what it lacks, on the name's line. */
+.team-sector-card__name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
 .team-sector-card__title h3 {
   margin: 0;
   font-size: 17px;
@@ -629,32 +752,21 @@
   min-width: 0;
   margin: 0;
 }
+/* A person's row (lead, substitute): its select as wide as its value, as the supervisor's. */
 .team-sector-card__people {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
 }
-.team-sector-card__gap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 -16px -16px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--line);
-  border-radius: 0 0 14px 14px;
-  background: var(--warn-soft);
-  color: var(--warn);
-}
+/* What the department lacks (a lead, a substitute): a dot by its name, the words on hover. */
 .team-sector-card__gap-dot {
+  display: block;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--warn);
 }
 .team-gap {
-  font-weight: 600;
-  color: var(--warn);
+  color: var(--muted);
 }
 .agent-group-look {
   display: flex;
@@ -702,6 +814,11 @@
 .team-sector-card__off {
   color: var(--muted);
   font-size: 13px;
+}
+/* Another sector of the same name: said under the card's head, with Juntar. */
+.team-sector-card__twin {
+  margin: 0;
+  color: var(--warn);
 }
 
 /* A teammate's private agent seen by its facts alone: the lock and "Private" after its handle, on the handle's one

@@ -22,6 +22,8 @@ const spacing = (css: string) =>
     ),
   ].map((m) => m[1] ?? m[2] ?? "");
 const pxOf = (value: string) => [...value.matchAll(/(-?\d*\.?\d+)px\b/g)].map((m) => Math.abs(Number(m[1])));
+// The in-between steps (2, 6 and 10 px) name values off the scale: a sheet that writes them is still off it.
+const OFF_SCALE_TOKEN = /var\(--space-(?:half|1h|2h)\)/;
 
 test("padding, margin and gap in raw px only go away", () => {
   const raw = countBy(SHEETS, cssText, (css) => spacing(css).filter((v) => pxOf(v).some((n) => n !== 0)).length);
@@ -29,7 +31,11 @@ test("padding, margin and gap in raw px only go away", () => {
 });
 
 test("a value off the 4/8/12/16/24/32 scale never comes back: a new one fails at once", () => {
-  const off = countBy(SHEETS, cssText, (css) => spacing(css).filter((v) => pxOf(v).some((n) => !SCALE.has(n))).length);
+  const off = countBy(
+    SHEETS,
+    cssText,
+    (css) => spacing(css).filter((v) => OFF_SCALE_TOKEN.test(v) || pxOf(v).some((n) => !SCALE.has(n))).length,
+  );
   expect(ratchet("spacing-offscale", off)).toEqual([]);
 });
 

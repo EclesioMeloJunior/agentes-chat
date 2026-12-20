@@ -11,6 +11,7 @@ import { enqueue } from "./outbox";
 import { missStaleRoutineRun } from "./routine-firing";
 import { holdsMessages } from "./run-hold";
 import { runState } from "./run-state";
+import type { ArtifactLink } from "./run-tools";
 import { type AgentRun, replyThreadOf } from "./runs";
 import { runStretchOf } from "./stretch";
 
@@ -169,7 +170,8 @@ async function workHome(tx: Executor, run: Pick<AgentRun, "id" | "orgId">) {
  * card (ADR 0089), and the notice is still read by the agent's next run there. A routine's run that ended hears
  * it where the routine reports, like its approval cards: nobody reads its room; a run whose background work ended
  * hears it where that work reported (`workHome`), so what it answers shows in the conversation, not in the work's
- * thread. `wake: false`: only written there,
+ * thread. `home`: where it goes once the run ended instead (a follow-up set where its person reads). `wake: false`:
+ * only written there,
  * for a notice that wakes the agent right after it (`reportHandOffs`) or that no run should read. `joinRun: false`:
  * never read by the run itself, even while it is active (a routine's hand-offs, which come back where it reports). In the caller's
  * transaction; publish with `publishDelivery` after the commit.
@@ -191,7 +193,15 @@ export async function deliverNoticeToRun(
     | "background"
   >,
   notice: Notice,
-  options: { wake?: boolean; joinRun?: boolean } = {},
+  options: {
+    wake?: boolean;
+    joinRun?: boolean;
+    home?: { channelId: string; threadId: string | null };
+    /** It relays outside content (`meta.readOutside`, ADR 0117). */
+    readOutside?: boolean;
+    /** Files colleagues saved for what came back (`meta.handOffFiles`). */
+    files?: ArtifactLink[];
+  } = {},
 ): Promise<{ message: Message; runs: AgentRun[] }> {
   const wake = options.wake !== false;
   let active = false;
@@ -207,15 +217,26 @@ export async function deliverNoticeToRun(
   }
   const elsewhere = active
     ? undefined
-    : run.background
-      ? (await routineBriefOfRun(tx, run))?.deliverTo
-      : await workHome(tx, run);
+    : (options.home ?? (run.background ? (await routineBriefOfRun(tx, run))?.deliverTo : await workHome(tx, run)));
   // What a run of a confidential thread is told stays in that thread (ADR 0190), whoever reads the other place.
   const report = elsewhere && (await threadIsConfidential(tx, run.orgId, run.threadRootId)) ? undefined : elsewhere;
+  const channelId = report?.channelId ?? run.channelId;
+  // Checked for the asker's conversation (`handOffFiles`): landing elsewhere, only what everyone there sees goes along.
+  // Imported on use: `artifacts.ts` imports through `consultations.ts`, which imports this file.
+  let files = options.files;
+  if (files?.length && channelId !== run.channelId) {
+    const { readersSee } = await import("./artifacts");
+    const seen = await readersSee(
+      tx,
+      files.map((f) => f.id),
+      channelId,
+    );
+    files = files.filter((f) => seen.has(f.id));
+  }
   const into = {
     orgId: run.orgId,
     agentId: run.agentId,
-    channelId: report?.channelId ?? run.channelId,
+    channelId,
     threadId: report ? report.threadId : replyThreadOf(run),
     hop: run.hop,
     stretchId: runStretchOf(run),
@@ -223,6 +244,8 @@ export async function deliverNoticeToRun(
     body: forPeople(notice),
     trigger: run.trigger === "dm" ? ("dm" as const) : ("mention" as const),
     forRunId: run.id,
+    ...(options.readOutside ? { readOutside: true } : {}),
+    ...(files?.length ? { files } : {}),
     // Where the run answered, the agent goes on where it did (ADR 0214); elsewhere, as a request made there.
     ...(report ? {} : { after: run }),
   };

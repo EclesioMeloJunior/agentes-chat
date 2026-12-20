@@ -61,13 +61,18 @@ export function armedAfter(armed: boolean, pull: number): boolean {
  * Where the face stands in its box for a pull: `y` is how far down it is (`PEEK_SIZE`: under the dock's edge, out of
  * sight; `PEEK_SIZE - PEEK_RISE`: all the way up) and its opacity. It rises with the pull, straight from it (no spring,
  * so it moves with the finger), and arrives as the pull reaches `PEEK_AT`, the moment the phone taps; past it, it stays.
- * Reduced motion: it never moves, it only fades in where it would arrive.
+ * Keep the pixel art on physical pixels during the bounce. With reduced motion it stays still and fades in only
+ * once the pull has opened enough room for it.
  */
-export function peekPose(pull: number, reduced: boolean): { y: number; opacity: number } {
+export function peekPose(pull: number, reduced: boolean, scale = 1): { y: number; opacity: number } {
   "worklet";
   const t = Math.min(1, Math.max(0, pull / PEEK_AT));
-  if (reduced) return { y: PEEK_SIZE - PEEK_RISE, opacity: t };
-  return { y: PEEK_SIZE - PEEK_RISE * t, opacity: Math.min(1, t * 2) };
+  if (reduced) {
+    const opacity = Math.max(0, (t * PEEK_AT - PEEK_RISE) / (PEEK_AT - PEEK_RISE));
+    return { y: PEEK_SIZE - PEEK_RISE, opacity };
+  }
+  const rise = Math.round(PEEK_RISE * t * scale) / scale;
+  return { y: PEEK_SIZE - rise, opacity: Math.min(1, t * 2) };
 }
 
 interface Authored {

@@ -19,16 +19,6 @@ export const SOFT: Record<NoteColor, { light: string; dark: string }> = {
 
 const DARK_OF = new Map(Object.values(SOFT).map((c) => [c.light.toLowerCase(), c.dark]));
 
-/** The palette's name for a stored fill, if it is one of ours. */
-export function softName(fill: string | undefined): NoteColor | null {
-  if (!fill) return null;
-  const key = fill.toLowerCase();
-  for (const [name, c] of Object.entries(SOFT) as [NoteColor, (typeof SOFT)[NoteColor]][]) {
-    if (c.light === key) return name;
-  }
-  return null;
-}
-
 const INKS = ["#151514", "#ffffff"] as const;
 const DARK_INKS = ["#efefec", "#151514"] as const;
 

@@ -1,8 +1,9 @@
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useContext } from "react";
 import { Platform, type RefreshControlProps, ScrollView, type ScrollViewProps, StyleSheet } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { HeaderAction } from "@/ui";
+import { InSectionSheet } from "@/ui/inSectionSheet";
 import { NavBarScrim, useScrolledBar } from "@/ui/navigation";
 import { ReadableColumn, usePane } from "@/ui/pane";
 import { useColors } from "./hooks";
@@ -66,6 +67,7 @@ function SystemLargeTitle({
   children,
 }: PushedLargeTitleProps) {
   const c = useColors();
+  const inSheet = useContext(InSectionSheet);
   const insets = useSafeAreaInsets();
   const page = grouped ? c.grouped : c.bg;
   // In a pane (ADR 0212) the bar is the pane's: no navigator's bar to tone.
@@ -94,7 +96,7 @@ function SystemLargeTitle({
           // Android has no interactive dismissal (it reads as "none"): there a drag takes the keyboard away at once.
           keyboardDismissMode={keyboard && IOS ? "interactive" : "on-drag"}
           automaticallyAdjustKeyboardInsets={keyboard && IOS}
-          keyboardShouldPersistTaps="handled"
+          keyboardShouldPersistTaps={keyboard && inSheet ? "always" : "handled"}
           contentContainerStyle={{ paddingBottom: insets.bottom + bottomInset }}
         >
           {/* On a large screen the content keeps to the readable column (ADR 0212). */}

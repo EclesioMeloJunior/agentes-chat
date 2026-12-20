@@ -1,7 +1,8 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { createMemoryRateLimiter } from "@agenteschat/adapters";
 import { eq, schema } from "@agenteschat/db";
 import {
+  CONNECTOR_EVENTS,
   type ConnectorTriggerDeps,
   createdId,
   createRoutine,
@@ -9,9 +10,13 @@ import {
   duplicateRoutine,
   emailPasses,
   getRoutineView,
+  inboundOfRun,
+  inboundSource,
   type McpSession,
   newRoutineHookAddress,
   newRoutineHookSecret,
+  ROUTINE_EVENT_TEXT,
+  ROUTINE_EVENTS,
   type RoutineHookDeps,
   receiveRoutineHook,
   setRoutineActive,
@@ -293,4 +298,59 @@ test("the filter reads addresses as payloads write them; a created id from JSON 
     "0193ffff-0000-4000-8000-000000000009",
   );
   expect(createdId("done")).toBeNull();
+});
+
+test("every connector event is outside text unless marked internal: a new one is a deliberate choice", () => {
+  const inbound = CONNECTOR_EVENTS.filter((event) => inboundSource({ connectionId: "c", event, filter: {} }));
+  expect(inbound).toEqual(["millionsend.email.received"]);
+  // A source that can't be read is outside text too.
+  expect(inboundSource({ event: "nothing" })).toBe(true);
+});
+
+test("every routine event says who writes it: a new one takes a side", () => {
+  expect(Object.keys(ROUTINE_EVENT_TEXT).sort()).toEqual([...ROUTINE_EVENTS].sort());
+  const sides = Object.fromEntries(
+    Object.entries(ROUTINE_EVENT_TEXT).map(([event, side]) => [event, typeof side === "function" ? "per event" : side]),
+  );
+  expect(sides).toEqual({
+    "sentry.issue_created": "outside",
+    "github.pr_opened": "per event",
+    "github.pr_updated": "per event",
+    "github.pr_comment": "per event",
+    "github.pr_closed": "per event",
+    "issue.created": "team",
+    "deploy.succeeded": "team",
+    "email.received": "outside",
+    "webhook.received": "hook",
+    "telegram.message": "outside",
+  });
+});
+
+describe("what outside text fed a routine's run", () => {
+  const millionsend = { connectionId: "c", event: "millionsend.email.received" as const, filter: {} };
+  const hooked = { type: "webhook.received", summary: "", calls: [] };
+
+  test("emails, Telegram messages, Sentry errors and connector events are outside text", () => {
+    for (const type of ["email.received", "telegram.message", "sentry.issue_created"]) {
+      expect(inboundOfRun({ type, summary: "" }, null)).toBe(true);
+    }
+    expect(inboundOfRun(hooked, { source: millionsend, trusted: false })).toBe(true);
+    // A hook the team marked as its own, and a plain webhook (`webhook`), are no `inbound`.
+    expect(inboundOfRun(hooked, { source: millionsend, trusted: true })).toBe(false);
+    expect(inboundOfRun(hooked, { source: null, trusted: false })).toBe(false);
+  });
+
+  test("a pull request: outside text unless people with write access wrote it, from no fork", () => {
+    const pr = (trust: Record<string, unknown>) => ({ type: "github.pr_opened", summary: "", trust });
+    const member = { prAuthorAssociation: "MEMBER", fromFork: false };
+    expect(inboundOfRun(pr(member), null)).toBe(false);
+    expect(inboundOfRun(pr({ openedByOurAgent: true, prAuthorAssociation: "NONE" }), null)).toBe(false);
+    expect(inboundOfRun(pr({ ...member, fromFork: true }), null)).toBe(true);
+    expect(inboundOfRun(pr({ prAuthorAssociation: "FIRST_TIME_CONTRIBUTOR" }), null)).toBe(true);
+    expect(inboundOfRun(pr({ ...member, commentAuthorAssociation: "NONE" }), null)).toBe(true);
+    expect(inboundOfRun({ type: "github.pr_comment", summary: "" }, null)).toBe(true);
+    // A deploy and an issue a person filed are the team's.
+    expect(inboundOfRun({ type: "deploy.succeeded", summary: "" }, null)).toBe(false);
+    expect(inboundOfRun({ type: "issue.created", summary: "" }, null)).toBe(false);
+  });
 });

@@ -3,13 +3,17 @@ import { z } from "zod";
 import { recordAudit } from "../audit";
 import { sha256 } from "../crypto";
 import { decodeCursor, encodeCursor } from "../cursor";
-import { ConflictError, TooManyError, ValidationError } from "../errors";
+import { ConflictError, ForbiddenError, TooManyError, ValidationError } from "../errors";
 import { can, getMembership } from "../organizations";
 import {
   createWikiPage,
   deleteWikiPage,
+  diffWikiVersions,
+  getWikiFolderAudience,
   getWikiPage,
+  getWikiVersion,
   listWikiPages,
+  listWikiVersions,
   noteThroughApp,
   updateWikiPage,
   WIKI_LIMITS,
@@ -17,6 +21,7 @@ import {
   type WikiActor,
   type WikiAuthor,
   type WikiDeps,
+  type WikiFolderAudience,
   type WikiPageSummary,
   type WikiPageView,
   WikiVersionConflictError,
@@ -24,6 +29,7 @@ import {
 import type { AppPrincipal } from "./grants";
 import { type AppsToolDeps, AppToolError, cleanUntrusted, type RegisterTool } from "./tools";
 import { appsUrls } from "./urls";
+import { asData, int, list, named, text } from "./writes";
 
 const { users, agents } = schema;
 
@@ -48,11 +54,21 @@ const WRITE_LIMITS = [
   { limit: 1_000, windowMs: 86_400_000 },
 ];
 
-const PAGE = z.string().trim().min(1).max(200).describe("The page's slug, title or id (from list_wiki_pages)");
-const FOLDER = z.string().max(WIKI_LIMITS.folder).describe('A folder path, as "Processos/Vendas"');
-const TAGS = z.array(z.string().max(40)).max(WIKI_LIMITS.tags).describe("The page's tags, all of them");
+const PAGE = named(200).describe("The page's slug, title or id (from list_wiki_pages)");
+const FOLDER = text(WIKI_LIMITS.folder).describe('A folder path, as "Processos/Vendas"');
+const TAGS = list(text(40), WIKI_LIMITS.tags).describe("The page's tags, all of them");
 /** A page of results: its offset, and the filters it was made with (hashed). */
-const Cursor = z.tuple([z.number().int().min(0), z.string()]);
+const Cursor = z.tuple([int(0, Number.MAX_SAFE_INTEGER), z.string()]);
+
+/** Who sees and who edits, in the fields `knowledge` wiki_audience and wiki_folder_audience take: null = everyone. */
+const accessOut = (a: Pick<WikiFolderAudience, "audience" | "agentIds" | "editors" | "agentEditorIds">) => ({
+  everyone: a.audience === null,
+  role_ids: a.audience?.roleIds ?? null,
+  user_ids: a.audience?.userIds ?? null,
+  agent_ids: a.agentIds,
+  editors: a.editors,
+  agent_editor_ids: a.agentEditorIds,
+});
 
 /** The names of the people and agents who wrote, by `person:<id>` and `agent:<id>`. */
 async function authorNames(db: Database, orgId: string, authors: WikiAuthor[]) {
@@ -81,6 +97,8 @@ export function registerWikiTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
   const name = p.personName;
   /** Titles, folders and tags others wrote: short, cleaned of hidden characters. */
   const plain = (text: string, max: number) => cleanUntrusted(text, max).text;
+  const folderAccessOut = (a: WikiFolderAudience | null) =>
+    a && { folder: plain(a.folder, WIKI_LIMITS.folder), ...accessOut(a) };
 
   const allow = async () => {
     for (const [i, rule] of WRITE_LIMITS.entries()) {
@@ -123,7 +141,7 @@ export function registerWikiTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
     {
       scope: "read",
       title: "List wiki pages",
-      description: `Lists the wiki pages ${name} can see in this workspace, most recently changed first, without their text: slug, title, folder, version, and who changed each one last and when. With folder, only the pages in that folder and its subfolders. With updated_since, only the pages changed since that time.`,
+      description: `Lists the wiki pages ${name} can see, most recently changed first, without their text: slug, title, folder, version, and who changed each one last and when. With folder, only the pages in that folder and its subfolders, and who sees and edits it (folder_access). With updated_since, only the pages changed since that time.`,
       input: z
         .object({
           folder: FOLDER.optional(),
@@ -131,8 +149,8 @@ export function registerWikiTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
             .datetime({ offset: true })
             .optional()
             .describe('A time in ISO 8601, as "2026-11-16T09:00:00Z"'),
-          limit: z.number().int().min(1).max(100).optional().describe("Pages per result, 1 to 100 (default 50)"),
-          cursor: z.string().max(200).optional().describe("next_cursor of the previous result"),
+          limit: int(1, 100).optional().describe("Pages per result, 1 to 100 (default 50)"),
+          cursor: text(200).optional().describe("next_cursor of the previous result"),
         })
         .strict(),
       readOnly: true,
@@ -162,9 +180,20 @@ export function registerWikiTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
         p.orgId,
         shown.map((s) => s.updatedBy),
       );
+      // As the folder's dialog shows it: only to people who choose who sees, and inside it.
+      const access =
+        args.folder === undefined
+          ? null
+          : await getWikiFolderAudience(deps.db, p.userId, p.orgId, args.folder).catch((e) => {
+              if (e instanceof ForbiddenError) return null;
+              throw e;
+            });
       return {
         pages: shown.map((s) => withAuthor(s, names)),
         next_cursor: rows.length > size ? encodeCursor([offset + size, key]) : null,
+        ...(access
+          ? { folder_access: { own: folderAccessOut(access.own), above: folderAccessOut(access.above) } }
+          : {}),
       };
     },
   );
@@ -174,14 +203,41 @@ export function registerWikiTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
     {
       scope: "read",
       title: "Read a wiki page",
-      description: `Returns a wiki page ${name} can see, by slug, title or id: its Markdown text, version, folder and tags, and whether ${name} can edit it. update_wiki_page takes this version as base_version.`,
-      input: z.object({ page: PAGE }).strict(),
+      description: `Returns a wiki page ${name} can see, by slug, title or id: its Markdown text, version, folder and tags, and whether ${name} can edit it. update_wiki_page takes this version as base_version. history true lists its versions; version returns that version's text; diff_from with version (or the current one) returns what changed between them as a unified patch.`,
+      input: z
+        .object({
+          page: PAGE,
+          history: z.boolean().optional(),
+          version: int(1, Number.MAX_SAFE_INTEGER).optional(),
+          diff_from: int(1, Number.MAX_SAFE_INTEGER).optional(),
+        })
+        .strict(),
       readOnly: true,
       destructive: false,
       idempotent: true,
       openWorld: false,
     },
     async (args) => {
+      if (args.history) return { versions: asData(await listWikiVersions(deps.db, person, p.orgId, args.page)) };
+      if (args.diff_from !== undefined) {
+        const to = args.version ?? (await getWikiPage(deps.db, person, p.orgId, args.page)).version;
+        const {
+          lines: _lines,
+          patch,
+          ...diff
+        } = await diffWikiVersions(deps.db, person, p.orgId, args.page, args.diff_from, to);
+        return {
+          ...(asData(diff) as Record<string, unknown>),
+          patch: { untrusted_text: plain(patch, WIKI_LIMITS.body) },
+        };
+      }
+      if (args.version !== undefined) {
+        const { body, ...version } = await getWikiVersion(deps.db, person, p.orgId, args.page, args.version);
+        return {
+          ...(asData(version) as Record<string, unknown>),
+          body: { untrusted_text: plain(body, WIKI_LIMITS.body) },
+        };
+      }
       const [view, membership] = await Promise.all([
         getWikiPage(deps.db, person, p.orgId, args.page),
         getMembership(deps.db, p.userId, p.orgId),
@@ -194,6 +250,10 @@ export function registerWikiTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
         ...withAuthor(view, names),
         tags: view.tags.map((t) => plain(t, 40)),
         locked: view.locked,
+        access: {
+          ...accessOut(view),
+          follows_folder: view.audienceFolder && plain(view.audienceFolder, WIKI_LIMITS.folder),
+        },
         can_edit: canEdit,
         body: { untrusted_text: plain(view.body, WIKI_LIMITS.body) },
       };
@@ -208,7 +268,7 @@ export function registerWikiTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
       description: `Creates a wiki page as ${name}, with its title, Markdown text, folder and tags. A page in a folder limited to some people takes the folder's access. A page with the same title that ${name} can see comes back as existing: true, unchanged, with its version. The page's history shows the version as written through this app.`,
       input: z
         .object({
-          title: z.string().trim().min(1).max(WIKI_LIMITS.title).describe("The page's title"),
+          title: named(WIKI_LIMITS.title).describe("The page's title"),
           body: z
             .string()
             .max(WIKI_LIMITS.body)
@@ -259,7 +319,7 @@ export function registerWikiTools(deps: AppsToolDeps, p: AppPrincipal, tool: Reg
             .int()
             .min(1)
             .describe("The page's version when it was read (from read_wiki_page or list_wiki_pages)"),
-          body: z.string().max(WIKI_LIMITS.body).optional().describe("The page's whole new text, in Markdown"),
+          body: text(WIKI_LIMITS.body).optional().describe("The page's whole new text, in Markdown"),
           tags: TAGS.optional(),
         })
         .strict(),

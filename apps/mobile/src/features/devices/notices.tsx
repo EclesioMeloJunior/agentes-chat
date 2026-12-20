@@ -254,6 +254,9 @@ function AccessNotice({ n, d, first }: { n: AppNotification; d: DeviceNotice; fi
   );
   const agent = n.actors.find((a) => a.type === "agent");
   const name = dir.nameOf(agent ? { type: "agent", id: agent.id } : null);
+  // Asked in a code session (ADR 0215 §18): its "once" lets the agent use the phone while that session is open.
+  const inSession = Boolean(n.source.codeSessionId);
+  const allowOnce = t(inSession ? "devices.notice.onceSession" : "mobile.devices.notice.allowOnce");
   const answer = (decision: "once" | "always" | "no") =>
     decide.mutate(decision, { onSuccess: done, onError: (err) => toast({ title: errorText(t, err), icon: "x" }) });
   const button = (decision: "once" | "no", label: string, primary: boolean) => (
@@ -277,7 +280,7 @@ function AccessNotice({ n, d, first }: { n: AppNotification; d: DeviceNotice; fi
       decision={
         <View style={styles.decide}>
           <AskButtons
-            primary={button("once", t("mobile.devices.notice.allowOnce"), first)}
+            primary={button("once", allowOnce, first)}
             secondary={button("no", t("mobile.devices.notice.no"), false)}
           />
           <Button
@@ -294,6 +297,11 @@ function AccessNotice({ n, d, first }: { n: AppNotification; d: DeviceNotice; fi
       {d.doing ? (
         <Text variant="small" tone="muted">
           {d.doing}
+        </Text>
+      ) : null}
+      {inSession ? (
+        <Text variant="small" tone="muted">
+          {t("devices.notice.sessionLine")}
         </Text>
       ) : null}
     </WaitingCard>

@@ -4,7 +4,8 @@ import { isConfidentialRun } from "./confidential";
 import { sha256 } from "./crypto";
 import { cutText } from "./format";
 import type { ModelGateway } from "./gateway";
-import { callJev, type JevKeySource } from "./jev-key";
+import { callJev, DEFAULT_JEV_MEMORY_MODEL, DEFAULT_JEV_MODEL, type JevKeySource } from "./jev-key";
+import { firstWord, fold, namesIn } from "./names-in";
 import { jevCostOf } from "./router-jev";
 
 /**
@@ -151,15 +152,23 @@ export function createJevJudge(options: {
   gateway: Pick<ModelGateway, "recordExternalUsage">;
   baseURL?: string;
   model?: string;
+  /** For memory relations (`memory_relation`), pinned apart from `model` (`DEFAULT_JEV_MEMORY_MODEL`). */
+  memoryModel?: string;
   timeoutMs?: number;
-  /** For images and `box` (`jev-preview` by default: images are a preview feature there). */
+  /** For images and `box`; the header below turns them on for each request. */
   visionModel?: string;
   /** Images make a request bigger and slower: its own timeout (default 6 s). */
   visionTimeoutMs?: number;
   fetch?: typeof fetch;
 }): Judge {
+  const modelFor = (request: JudgeRequest, vision: boolean) =>
+    vision
+      ? (options.visionModel ?? DEFAULT_JEV_MODEL)
+      : request.kind === "memory_relation"
+        ? (options.memoryModel ?? DEFAULT_JEV_MEMORY_MODEL)
+        : (options.model ?? DEFAULT_JEV_MODEL);
   const call = async (request: JudgeRequest, vision: boolean): Promise<Record<string, JudgeAnswer>> => {
-    const model = vision ? (options.visionModel ?? "jev-preview") : (options.model ?? "jev-latest");
+    const model = modelFor(request, vision);
     const assets = Object.fromEntries(
       Object.entries(request.images ?? {}).map(([key, image]) => [
         key,
@@ -227,7 +236,7 @@ export function createJevJudge(options: {
   };
   const textCall = (request: JudgeRequest) =>
     caches.jevAnswers.getOrLoad(
-      `${request.orgId}:${sha256(JSON.stringify([options.model ?? "", request.state, request.questions]))}`,
+      `${request.orgId}:${sha256(JSON.stringify([modelFor(request, false), request.state, request.questions]))}`,
       () => call(request, false),
     ) as Promise<Record<string, JudgeAnswer>>;
   return {
@@ -580,13 +589,19 @@ const STEER_CRITERIA: Record<Exclude<SteerHandling, "elsewhere">, string> = {
  * 0112 addendum of 2026-11-19): the person who asked turns to a colleague, or people talk among themselves.
  */
 const ELSEWHERE_CRITERION =
-  "Not for the agent: it talks to someone else in the channel (another person or another agent, by name or @), or people are just talking among themselves; it asks the agent nothing and adds nothing to its task.";
+  "Not for the agent: it talks to someone else in the channel (another person or another agent, by name or @: it asks them to do something or tells them something), or people are just talking among themselves; it asks the agent nothing and adds nothing to its task. A message that names a colleague only as someone for the agent to ask, involve or hand work to is for the agent.";
 
 /**
  * How sure the judge must be that a message isn't for the agent: below, the agent reads it (`add`), as before. Above
- * `STEER_SURE`: a follow-up of theirs the agent never reads costs more than a line it reads and leaves.
+ * `STEER_SURE`: a follow-up of theirs the agent never reads costs more than a line it reads and leaves. A message that
+ * opens with another agent of the channel's name, and never names this one, needs only `STEER_SURE` (ADR 0112 addendum
+ * of 2026-12-13): let go, it goes to that agent (`forSomeoneElse`), which reads it, so nothing is lost; kept, the agent
+ * at work answers a request its colleague never got.
  */
 export const ELSEWHERE_SURE = 0.75;
+
+/** At most this many others in the channel are named to the triage (`others_in_channel`). */
+export const STEER_OTHERS_MAX = 30;
 
 /**
  * A message a person sent an agent while it works on a task for them (ADR 0112 addendum): how the agent takes it.
@@ -611,9 +626,18 @@ export interface SteerInput {
   runId?: string;
   /**
    * Written in a channel others share, without @mentioning the agent: it may be for someone else (`elsewhere`).
-   * `fromAsker`: its writer is the person who asked for the task.
+   * `fromAsker`: its writer is the person who asked for the task. `others`: who else is in the channel (its other
+   * agents and people, the agent and the writer left out), so the judge knows a name in the message for a colleague's
+   * (ADR 0112 addendum of 2026-12-13).
    */
-  shared?: { fromAsker: boolean };
+  shared?: { fromAsker: boolean; others?: readonly SteerOther[] };
+}
+
+/** Someone else in the channel, as the triage names them. */
+export interface SteerOther {
+  name: string;
+  handle?: string | null;
+  agent: boolean;
 }
 
 /**
@@ -632,6 +656,25 @@ export async function steerJudgment(
     ? { ...STEER_CRITERIA, elsewhere: ELSEWHERE_CRITERION }
     : { ...STEER_CRITERIA };
   const task = input.task ? "`task_in_progress`, which a person asked for" : "a task a person asked for";
+  // Who else is there, and whom the message names among them, as the router reads names (`namesIn`): "sofia faz a
+  // capa" is a request to Sofia only for a judge that knows Sofia works here.
+  const others = (shared?.others ?? []).slice(0, STEER_OTHERS_MAX);
+  const nameable = others.map((o, i) => ({
+    id: String(i),
+    label: o.name,
+    agent: o.agent,
+    keys: [firstWord(o.name), o.handle ?? ""],
+  }));
+  const named = namesIn(text, nameable, null).flatMap((n) => others[Number(n.id)] ?? []);
+  const who = (o: SteerOther) => `${o.name} (${o.agent ? "AI agent" : "person"})`;
+  // Opening with another agent's name ("sofia faz a capa", "@sofia"), and never naming this one: let go, that agent
+  // reads it (`ELSEWHERE_SURE`). Named further on, it may be someone to ask ("pergunta pra Sofia"): the usual bar.
+  const self = { id: "self", label: input.agentName, agent: true, keys: [firstWord(input.agentName)] };
+  const opener = firstWord(text);
+  const callsColleague =
+    !!opener &&
+    nameable.some((n) => n.agent && n.keys.some((k) => k && fold(k) === opener)) &&
+    namesIn(text, [self], null).length === 0;
   const answers = await judge.ask({
     orgId: input.orgId,
     agentId: input.agentId,
@@ -643,13 +686,15 @@ export async function steerJudgment(
       ...(shared
         ? { written_by: shared.fromAsker ? "the person who asked for the task" : "someone else in the channel" }
         : {}),
+      ...(others.length > 0 ? { others_in_channel: others.map(who).join(", ") } : {}),
+      ...(named.length > 0 ? { message_names: named.map(who).join(", ") } : {}),
       message: cutText(text, 2000),
     },
     questions: {
       handling: {
         type: "choice",
         instructions: shared
-          ? `\`agent\` is an AI teammate in a team chat channel that other people and agents share. It is in the middle of ${task}, and \`message\` was just written in the channel (\`written_by\`) while it works. How should the agent handle \`message\`?`
+          ? `\`agent\` is an AI teammate in a team chat channel that other people and agents share${others.length > 0 ? " (`others_in_channel`)" : ""}. It is in the middle of ${task}, and \`message\` was just written in the channel (\`written_by\`) while it works${named.length > 0 ? "; `message_names` says whom of them it names" : ""}. How should the agent handle \`message\`?`
           : input.task
             ? "`agent` is an AI teammate in a team chat. It is in the middle of `task_in_progress`, which the person asked for, and that person just sent `message` while it works. How should the agent handle `message`?"
             : "`agent` is an AI teammate in a team chat, in the middle of a task the person asked for, and that person just sent `message` while it works. How should the agent handle `message`?",
@@ -660,7 +705,7 @@ export async function steerJudgment(
   const answer = answers.handling;
   const choice = Object.keys(criteria).find((k) => k === answer?.choice) as SteerHandling | undefined;
   if (!choice) return unsure;
-  const sure = choice === "elsewhere" ? ELSEWHERE_SURE : STEER_SURE;
+  const sure = choice === "elsewhere" && !callsColleague ? ELSEWHERE_SURE : STEER_SURE;
   return (answer?.probabilities?.[choice] ?? 1) >= sure ? { handling: choice, sure: true } : unsure;
 }
 

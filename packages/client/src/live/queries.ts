@@ -4,7 +4,7 @@ import { useApi } from "../api/context";
 import { keys } from "../api/keys";
 import type { Artifact, ArtifactPage } from "../api/types";
 import { type CacheEdit, editAll, optimistic, patchIn } from "../lib/optimistic";
-import type { AskAgentInput, CreateLiveFileInput, LiveAssetSource, PresenceSummary } from "./types";
+import type { CreateLiveFileInput, PresenceSummary } from "./types";
 
 /**
  * React Query hooks around live files (ADR 0196, 0197, 0198): making one, who is in which file (the Drive's and
@@ -172,14 +172,6 @@ export function useRestoreLiveVersion(orgId: string, fileId: string) {
   });
 }
 
-/** "Perguntar a um agente": the message goes where the file lives, carrying it and what is selected. */
-export function useAskAgentAbout(orgId: string, fileId: string) {
-  const api = useApi();
-  return useMutation({
-    mutationFn: (input: AskAgentInput) => api.live.ask(orgId, fileId, input),
-  });
-}
-
 /** A picture dropped or picked into the file: its asset (the screen then places it in the document). */
 export function useUploadAsset(orgId: string, fileId: string) {
   const api = useApi();
@@ -208,13 +200,5 @@ export function useBringFont(orgId: string, fileId: string) {
   return useMutation({
     mutationFn: (artifactId: string) => api.live.copyAsset(orgId, fileId, { artifactId }),
     onSuccess: () => qc.invalidateQueries({ queryKey: liveKeys.fileFonts(orgId, fileId) }),
-  });
-}
-
-/** A picture copied in from the Drive or another live file: its asset here. */
-export function useCopyAsset(orgId: string, fileId: string) {
-  const api = useApi();
-  return useMutation({
-    mutationFn: (from: LiveAssetSource) => api.live.copyAsset(orgId, fileId, from),
   });
 }

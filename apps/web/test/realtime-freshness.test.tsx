@@ -34,7 +34,6 @@ const inView = (view: HTMLElement, text: string) =>
   [...view.querySelectorAll("article")].filter((a) => a.textContent?.includes(text));
 const bar = () => screen().queryByRole("progressbar", { name: "Atualizando" });
 const panel = () => screen().getByRole("complementary", { name: "Thread" });
-const head = (view: HTMLElement) => view.querySelector(".thread-head__meta")?.textContent ?? "";
 
 /** The server's event, which reaches the app only where it listens to that channel. */
 const heard = (socket: FakeSocket, m: Message) =>
@@ -75,10 +74,9 @@ const subscribed = async (socket: FakeSocket, channelId = ENG_ID) => {
 };
 
 describe("a thread open, then the inbox, then back to the channel and the thread", () => {
-  test("a reply said while away: there, the thread's header counts it, and the bar ends", async () => {
+  test("a reply said while away: there, and the bar ends", async () => {
     const { socket, state, go } = await openApp(`/org/${ORG_ID}/c/${ENG_ID}`);
     await openPanel();
-    expect(head(panel())).not.toContain("1 resposta");
     await go("/org/$orgId/notifications");
     const m = message("r-away", "resposta da Ada enquanto fora");
     state.messages.push(m);
@@ -87,7 +85,6 @@ describe("a thread open, then the inbox, then back to the channel and the thread
     await subscribed(socket);
     const side = await openPanel();
     expect(inView(side, "resposta da Ada enquanto fora")).toHaveLength(1);
-    expect(head(side)).toContain("1 resposta");
     expect(bar()).toBeNull();
   });
 
@@ -187,11 +184,13 @@ describe("after a reconnect, every screen of the workspace reads again", () => {
       `/org/${ORG_ID}/notifications`,
       seedState({ notifications: [asked("ap-merge", ADA_ID), asked("ap-deploy", ATLAS_ID)] }),
     );
-    // The requests among what waits on me (the proposals to decide are rows there too).
+    // Only the requests that are still waiting belong in the attention section.
     const waiting = () =>
-      [...screen().getByRole("region", { name: "Esperando você" }).querySelectorAll('.ib-row[data-n^="n-ap-"]')].map(
-        (r) => r.getAttribute("data-n"),
-      );
+      [
+        ...screen()
+          .getByRole("region", { name: "Precisa da sua atenção" })
+          .querySelectorAll('.ib-row[data-n^="n-ap-"]'),
+      ].map((r) => r.getAttribute("data-n"));
     expect(waiting().sort()).toEqual(["n-ap-deploy", "n-ap-merge"]);
     // The deploy is the one open beside the list, with its decision.
     await act(async () => fireEvent.click(document.querySelector('.ib-row[data-n="n-ap-deploy"]') as HTMLElement));

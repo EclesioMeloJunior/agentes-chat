@@ -1,11 +1,13 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { setupDom } from "@agenteschat/ui/testing/dom";
 
 setupDom();
 
-import { desktopRenderer, desktopReportTags } from "@/lib/desktop";
+import { setWindowSeen, sight, watchSight } from "@agenteschat/ui";
+import { desktopRenderer, desktopReportTags, followWindowSeen } from "@/lib/desktop";
+import { atRule } from "./built-css";
 
 const app = (bridge: object | undefined) => {
   (window as { __agentesDesktop?: object }).__agentesDesktop = bridge;
@@ -53,6 +55,32 @@ test("error reports carry how the app draws, from the app's own facts only", () 
   });
 });
 
+test("a Windows app says when its window can be seen; one that doesn't is out of sight without the focus", () => {
+  const focus = spyOn(document, "hasFocus").mockReturnValue(false);
+  const stop = watchSight();
+  const page = window as { __agentesSeen?: (seen: boolean) => void };
+  try {
+    app({ platform: "mac" });
+    followWindowSeen();
+    expect(page.__agentesSeen).toBeUndefined();
+    expect(sight()).toBe("away");
+    app({ platform: "windows" });
+    followWindowSeen();
+    expect(sight()).toBe("hidden");
+    app({ platform: "windows", seen: true });
+    followWindowSeen();
+    page.__agentesSeen?.(true);
+    expect(sight()).toBe("away");
+    page.__agentesSeen?.(false);
+    expect(sight()).toBe("hidden");
+  } finally {
+    setWindowSeen(true);
+    delete page.__agentesSeen;
+    stop();
+    focus.mockRestore();
+  }
+});
+
 test("painted on the CPU, glass is solid and nothing blurs or loops", () => {
   const css = readFileSync(path.join(import.meta.dir, "../src/desktop.css"), "utf8");
   const rule = (selector: string) => {
@@ -67,14 +95,33 @@ test("painted on the CPU, glass is solid and nothing blurs or loops", () => {
   expect(all).toContain("animation-iteration-count: 1 !important");
 });
 
-test("with nobody looking, endless loops end their round; merely idle, they keep going", () => {
+test("Drive previews appear at once on the CPU and keep their entrance on the GPU and the web", () => {
+  const css = readFileSync(path.join(import.meta.dir, "../src/pages/drive.css"), "utf8");
+  const motion = new window.CSSStyleSheet();
+  motion.replaceSync(atRule(css, "@media (prefers-reduced-motion: no-preference)"));
+  const animates = (renderer?: "cpu" | "gpu") => {
+    const doc = document.implementation.createHTMLDocument();
+    if (renderer) doc.documentElement.dataset.desktopRenderer = renderer;
+    const group = doc.createElement("section");
+    group.className = "drive-group";
+    doc.body.append(group);
+    return [...motion.cssRules].some(
+      (rule) => rule instanceof window.CSSStyleRule && rule.style.animation && group.matches(rule.selectorText),
+    );
+  };
+  expect(animates()).toBe(true);
+  expect(animates("gpu")).toBe(true);
+  expect(animates("cpu")).toBe(false);
+});
+
+test("out of sight, endless loops end their round; behind another window or merely idle, they keep going", () => {
   const css = readFileSync(path.join(import.meta.dir, "../src/desktop.css"), "utf8");
-  const at = css.indexOf('html[data-sight="away"] *,');
+  const at = css.indexOf('html[data-sight="hidden"] *,');
   expect(at).toBeGreaterThan(-1);
   const rule = css.slice(at, css.indexOf("}", at));
-  for (const sight of ["away", "hidden"])
-    for (const part of ["*", "*::before", "*::after"]) expect(rule).toContain(`html[data-sight="${sight}"] ${part}`);
+  for (const part of ["*", "*::before", "*::after"]) expect(rule).toContain(`html[data-sight="hidden"] ${part}`);
   expect(rule).toContain("animation-iteration-count: 1 !important");
+  expect(css).not.toContain('html[data-sight="away"] *');
   expect(css).not.toContain('html[data-sight="idle"]');
   expect(css).not.toContain("html[data-sight] *");
 });

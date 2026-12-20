@@ -1,4 +1,4 @@
-import { type CodeSession, useCodeSession } from "@agenteschat/client";
+import { type CodeSession, terminalEndParams, useCodeSession } from "@agenteschat/client";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,6 +13,7 @@ import { sessionCookieScript } from "../computer/screen-page";
 import { LoadFailed } from "../shared/FirstUse";
 import { useOrgId } from "../shared/hooks";
 import { PushedHeader } from "../shared/parts";
+import { WorktreeFailed } from "./SessionCodeScreen";
 import {
   TERMINAL_CAP,
   TERMINAL_END_WORDS,
@@ -60,9 +61,13 @@ export function TerminalScreen({ sessionId }: { sessionId: string }) {
         </ScrollView>
       ) : s.worktree.state !== "ready" ? (
         <ScrollView style={{ backgroundColor: c.bg }}>
-          <Text variant="callout" tone="muted" style={styles.note}>
-            {s.worktree.state === "failed" ? t("codeSessions.view.failed") : t("codeSessions.panel.notReady")}
-          </Text>
+          {s.worktree.state === "failed" ? (
+            <WorktreeFailed session={s} />
+          ) : (
+            <Text variant="callout" tone="muted" style={styles.note}>
+              {t("codeSessions.panel.notReady")}
+            </Text>
+          )}
         </ScrollView>
       ) : (
         <TerminalView session={s} />
@@ -170,7 +175,7 @@ function TerminalView({ session }: { session: CodeSession }) {
           ]}
         >
           <Text variant="subhead" style={styles.grow} accessibilityRole="text" accessibilityLiveRegion="polite">
-            {t(TERMINAL_END_WORDS[state])}
+            {t(TERMINAL_END_WORDS[state], terminalEndParams(state))}
           </Text>
           {terminalOpensAgain(state) ? (
             <Button variant="secondary" size="sm" label={t("codeTerminal.openAgain")} onPress={openAgain} />

@@ -43,8 +43,12 @@ export function checkMigrations(applied: AppliedMigration[], known: KnownMigrati
   for (let i = 0; i < applied.length; i++) {
     const a = applied[i] as AppliedMigration;
     const k = known[i] as KnownMigration;
-    if (a.hash !== k.hash || a.createdAt !== k.when) {
-      return `Migration ${k.tag} was changed after it was applied (the database has another version of it). Committed migrations are frozen: restore the file and put the change in a new migration.`;
+    const diffs = [
+      a.hash !== k.hash && `hash: expected ${k.hash}, found ${a.hash}`,
+      a.createdAt !== k.when && `date: expected ${k.when}, found ${a.createdAt}`,
+    ].filter(Boolean);
+    if (diffs.length) {
+      return `Migration ${k.tag} does not match the database's applied migration at index ${i} (${diffs.join("; ")}). Either the file was changed after it was applied (committed migrations are frozen: restore the file and put the change in a new migration) or this database ran a build that was never released. Nothing was migrated. To get help, use Send a report in the desktop app, or open an issue at https://github.com/agentes-chat/agentes-chat/issues with this line.`;
     }
   }
   return null;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { artifactRefs, documentStart, parseDelimited } from "../src/lib/artifacts";
+import { artifactRefs, documentStart, messageAlbum, parseDelimited, talkFileOf } from "../src/lib/artifacts";
 
 describe("a message's files (`meta.artifacts`)", () => {
   test("a file listed twice shows once, at its newest version", () => {
@@ -25,6 +25,26 @@ describe("a message's files (`meta.artifacts`)", () => {
   });
 });
 
+describe("talkFileOf (a message whose talk is its file's comments)", () => {
+  const none = () => undefined;
+  test("one picture, video, PDF or page: its comments", () => {
+    expect(talkFileOf([{ id: "p", version: 1, contentType: "image/png" }], none)).toBe("p");
+    expect(talkFileOf([{ id: "d", version: 1, contentType: "application/pdf" }], none)).toBe("d");
+    // An agent's page is told by the file the app holds.
+    expect(talkFileOf([{ id: "h", version: 3 }], () => ({ kind: "html" }))).toBe("h");
+  });
+
+  test("two files, another kind, a removed file or nothing known: the message's own thread", () => {
+    const png = { id: "p", version: 1, contentType: "image/png" };
+    expect(talkFileOf([png, { ...png, id: "q" }], none)).toBeNull();
+    expect(talkFileOf([{ id: "z", version: 1, contentType: "application/zip" }], none)).toBeNull();
+    expect(talkFileOf([{ id: "x", deleted: true, contentType: "image/png" }], none)).toBeNull();
+    expect(talkFileOf([{ id: "h", version: 1 }], none)).toBeNull();
+    expect(talkFileOf([{ id: "s", version: 1 }], () => ({ kind: "spreadsheet" }))).toBeNull();
+    expect(talkFileOf([], none)).toBeNull();
+  });
+});
+
 describe("parseDelimited (a CSV's tile cover)", () => {
   test("its first lines as rows, quotes understood, CRLF too, no more than asked", () => {
     const csv = 'Cliente,Valor\r\n"Acme, Ltda",10\r\n"Diz ""oi""",20\r\nBeta,30\r\n';
@@ -47,5 +67,26 @@ describe("documentStart (a document's tile cover)", () => {
     expect(documentStart(long, 100)).toBe(`# Título\n\n${"a".repeat(60)}`);
     // No line break in the second half: cut at the limit.
     expect(documentStart("x".repeat(150), 100)).toBe("x".repeat(100));
+  });
+});
+
+describe("a message's media album", () => {
+  const media = (name: string) => /\.(png|mp4)$/.test(name);
+  test("a single photo or video keeps its own view, even with other files beside it", () => {
+    expect(messageAlbum(["still.png", "plan.pdf"], media)).toBeNull();
+    expect(messageAlbum(["plan.pdf", "demo.mp4"], media)).toBeNull();
+    expect(messageAlbum([], media)).toBeNull();
+  });
+
+  test("the gallery skips documents while the complete list keeps the original order", () => {
+    const files = Object.freeze(["1.png", "plan.pdf", "2.mp4", "3.png", "notes.txt", "4.mp4", "5.png", "map.pdf"]);
+    expect(messageAlbum(files, media)).toEqual({
+      media: ["1.png", "2.mp4", "3.png", "4.mp4", "5.png"],
+      tiles: ["1.png", "2.mp4", "3.png", "4.mp4"],
+      rows: ["plan.pdf", "notes.txt"],
+      moreMedia: 1,
+      moreFiles: 1,
+    });
+    expect(files[1]).toBe("plan.pdf");
   });
 });

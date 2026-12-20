@@ -4,6 +4,7 @@ import type * as Y from "yjs";
 import type { ArtifactActor, ArtifactDeps } from "../artifacts";
 import { MODEL_IMAGE_BYTES } from "../avatars";
 import { catalogStaticFont, type Face, TextMeasurer } from "../fonts/library";
+import { svgNumber as n } from "../format";
 import { readAsset } from "./assets";
 import { rasterOwnSvg, SVG_TYPE } from "./svg";
 
@@ -20,8 +21,6 @@ const LOOK_IMAGE_BYTES = 8 * 1024 * 1024;
 
 const esc = (text: string) =>
   text.replace(/[&<>"]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&quot;"));
-
-const n = (v: number) => (Math.round(v * 100) / 100).toString();
 
 /** Adds a definition (a shadow, a gradient) to the drawing's `<defs>` and gives back how a piece refers to it. */
 function useDef(defs: string[], def: string, ref: string): string {

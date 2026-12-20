@@ -49,6 +49,7 @@ export const ROUTINE_CODE_TEXT: Record<string, string> = {
   waiting_plan_late: "Missed: the plan reset too late",
   waiting_budget_late: "Missed: the budget renewed too late",
   stopped: "Stopped",
+  declined: "Not run this time: the plan's owner said no",
   stalled: "Released: nothing moved in it for 20 minutes",
   no_report: "Ended without a report",
   auto_report: "Reported its final answer",
@@ -66,8 +67,14 @@ export const routineJobAlive = (routineRunId: typeof routineRuns.id | SQL) => {
   // Always the outer row's id: a bare "id" inside the subquery would be the job's own.
   const id = routineRunId === routineRuns.id ? sql.raw(`"routine_runs"."id"`) : routineRunId;
   // Its job, or a later one of a run queued behind another routine of its agent (`queueBehindAgentRoutine`).
-  return sql`exists (select 1 from ${outbox} o where (o.dedupe_key = 'routine.run:' || ${id}::text
-    or o.dedupe_key like 'routine.run:' || ${id}::text || ':%') and o.status in ('pending', 'processing'))`;
+  const key = sql`('routine.run:' || ${id}::text)`;
+  // A LIKE on a pattern made per row reads no index: it scanned the whole outbox, millions of rows, under the routine's
+  // lock. As a byte range (`~>=~`, `~<~`: `text_pattern_ops`, as `outbox_open_dedupe2_idx` is built; ';' comes right
+  // after ':') it reads the few open jobs with that prefix; the LIKE only checks those. `offset 0` keeps it a lookup
+  // per run: made a join, the planner may compare every open job with every run.
+  return sql`exists (select 1 from ${outbox} o where o.status in ('pending', 'processing')
+    and o.dedupe_key ~>=~ ${key} and o.dedupe_key ~<~ (${key} || ';')
+    and (o.dedupe_key = ${key} or o.dedupe_key like ${key} || ':%') offset 0)`;
 };
 
 /**

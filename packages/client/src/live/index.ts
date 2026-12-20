@@ -9,7 +9,7 @@
  *   phone passes `textFrames`, pauses in the background (`room.pause()`, `room.resume()`) and keeps unsent changes
  *   across restarts (`room.unsentUpdate()`, `room.restoreUnsent(update)`).
  * - `api.live` (`LiveApi`) and the query hooks around it: making a file, versions, who is in which file, pictures,
- *   asking an agent, image models and requests, Office previews; `applyLiveEvent` hears `live.presence`.
+ *   image models and requests, Office previews; `applyLiveEvent` hears `live.presence`.
  * - Tests: `@agenteschat/client/live/testing` serves files in memory over the same protocol (`FakeLiveServer`).
  */
 export * from "./api";

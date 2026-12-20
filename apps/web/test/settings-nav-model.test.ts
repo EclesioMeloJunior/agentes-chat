@@ -37,7 +37,9 @@ describe("settingsNavModel", () => {
     expect(label("account")).toBe("Sua conta");
     expect(label("general")).toBe("Workspace");
     expect(label("members")).toBe("Pessoas");
-    expect(label("connectors")).toBe("Conectores");
+    // Apps wears the app store's icon, as the sidebar draws the store: one icon for apps (ADR 0016 addendum).
+    expect(nav.main.find((s) => s.id === "connectors")).toMatchObject({ label: "Aplicativos", icon: "apps" });
+    expect(nav.main.find((s) => s.id === "vault")).toMatchObject({ label: "Cofre", icon: "lock" });
     for (const s of [...nav.main, ...nav.advanced]) {
       expect(s.path).toBe(`/org/org-1/settings/${s.id}`);
       expect(s.path).toMatch(PATH);

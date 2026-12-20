@@ -9,6 +9,7 @@ import { NotFoundError } from "./errors";
 import { publishMessageCreated } from "./events";
 import { getMessage, insertMessage, messageView } from "./messages";
 import { enqueue } from "./outbox";
+import { placeName } from "./places";
 import { personLocale } from "./requester";
 import { isRightHand } from "./right-hand";
 import { closedRefusal, orgStanding } from "./standing";
@@ -99,6 +100,54 @@ export async function postFromLodi(
   });
   if (message && deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(message));
   return message?.id ?? null;
+}
+
+/** What each line `postFromLodi` posts is and why it went out, by `bodyCode`, as the right hand reads it back. */
+const AUTO_POSTS: Record<string, string> = {
+  // Mirrors `judgeCards` (IGNORED_TO_SLOW, PACES) and `set_team_week`'s `as_before`.
+  lodi_slowed:
+    "your daily summary slowed down a step by itself after 3 in a row went unread or with nothing done on them (daily, then every two days, then weekly); what needs them still comes that day. 'Keep it daily' (set_team_week as_before) puts it back to daily for good; set_team_week also moves or stops it",
+  weekly_check_stopped:
+    "you stopped their weekly check routine, since your weekly card does its job now; they may ask for it back",
+  weekly_check_stoppedDaily:
+    "you stopped their weekly check routine, since your daily summary does its job now; they may ask for it back",
+  kpi_ask: "after their first weekly card, you asked once which numbers it should lead with (track_kpi)",
+  action_approvals: "your summary of approvals waiting on them",
+  rule_spread: "a rule they gave one agent may hold for every agent, so you asked whether it should",
+  rule_conflict: "agents' instructions disagree, so you asked which one holds",
+  // `tellSurfaceVoiceDropped`'s line. The server wrote it, so the right hand must not read it as a slip of its own.
+  surfaceVoiceDropped:
+    "an automatic notice that a voice note of theirs had no words that could be made out. Nothing went wrong on your side: never apologise for it or call it your mistake",
+  // `confirmLink`'s line to an account whose sender was linked to another account too.
+  surfaceShared: `an automatic notice that the chat app they linked was linked to another agentes.chat account too. Their own link works as before, and they end it under ${placeName("linked_accounts")} if that wasn't them. You don't know which account it is`,
+  // `tellSurfaceSecretSaved`'s line, after a value typed on a secret view's page went into the Vault.
+  surfaceSecretSaved:
+    "an automatic notice that they typed a value on the private page you sent and it was saved in the Vault under that name. You never see it: use it by name",
+  // `tellSurfaceConnected`'s line, after a connect page sent on the outside chat connected an AI, an app or a database.
+  surfaceConnected:
+    "an automatic notice that they connected it on the private page you sent. Go on with what needed it, and never ask for what they typed there",
+  welcome_member: "your welcome when they joined",
+  welcome_member_agent: "your welcome when they joined",
+};
+
+/**
+ * The line the model reads under its own message the server posted with no run behind it (`postFromLodi`, and any
+ * agent's line from a `bodyCode`): it is the agent's own, with what it is, so asked about it the agent explains it
+ * rather than disowning it. "" for anything else.
+ */
+export function autoPostNote(m: { agentRunId?: string | null; meta?: Record<string, unknown> | null }): string {
+  const code = m.meta?.bodyCode;
+  if (m.agentRunId || typeof code !== "string") return "";
+  const params = m.meta?.bodyParams as { period?: unknown } | undefined;
+  const what =
+    code === "team_week"
+      ? params?.period === "day"
+        ? "your daily summary card ('Resumo do dia'), on its schedule"
+        : "your weekly card, on its schedule"
+      : code.startsWith("no_reply_")
+        ? "their messages in a channel went unanswered twice in a day, so you told them why and the way out"
+        : AUTO_POSTS[code];
+  return `[You posted the message above on your own${what ? `: ${what}` : ""}. It is yours: asked about it, explain it; never say you didn't send it.]`;
 }
 
 /**

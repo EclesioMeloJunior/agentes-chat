@@ -4,10 +4,10 @@ import { COMPUTERS_ROW, isEveryone, levelOn, peopleWith, roleLock, roleName } fr
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, SearchField, useToast } from "@/ui";
+import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, rowFace, SearchField, useToast } from "@/ui";
 import { router } from "@/ui/navigation";
 import { Note } from "../ai/parts";
-import { chooseAction, SettingsPage } from "../settings/parts";
+import { chooseAction, Gap, SettingsPage } from "../settings/parts";
 import { goBack, successHaptic, tapHaptic } from "../shared/parts";
 import {
   heldStep,
@@ -221,6 +221,7 @@ export function WhoCanScreen({ roleId, row, step }: { roleId: string; row: strin
       return { ...e, ticked: next };
     });
   };
+  const changes = whoCanLines(t, data.roles, people, who, viewer.userId);
   return (
     <SettingsPage
       title={title}
@@ -232,11 +233,13 @@ export function WhoCanScreen({ roleId, row, step }: { roleId: string; row: strin
           <Note icon="x">{errorText(t, error, i18n.language)}</Note>
         </View>
       ) : null}
-      <GroupedHeader>{heading}</GroupedHeader>
+      {/* That owners always hold it, behind the header's ⓘ. */}
+      <GroupedHeader hint={{ name: t("common.about", { label: heading }), text: t("mobile.roles.ownersAlways") }}>
+        {heading}
+      </GroupedHeader>
       <GroupedList>
         <GroupedRow
           label={t("rolesPage.everyoneName")}
-          sub={t("mobile.roles.everyoneSub")}
           checked={who.mode === "everyone"}
           onPress={() => setEdit((e) => ({ ...e, mode: "everyone" }))}
         />
@@ -258,7 +261,7 @@ export function WhoCanScreen({ roleId, row, step }: { roleId: string; row: strin
                 return (
                   <GroupedRow
                     key={r.id}
-                    leading={<CargoMark role={r} size={30} />}
+                    leading={<CargoMark role={r} size={rowFace(30)} />}
                     label={r.name}
                     labelLines={0}
                     sub={
@@ -272,6 +275,7 @@ export function WhoCanScreen({ roleId, row, step }: { roleId: string; row: strin
                     }
                     media
                     checked={isAdmin || (fixed ? levelOn(r.permissions, row) >= who.keep : who.ticked.has(r.id))}
+                    many
                     faint={fixed}
                     disabled={fixed}
                     onPress={() => tick(r.id)}
@@ -282,16 +286,21 @@ export function WhoCanScreen({ roleId, row, step }: { roleId: string; row: strin
           </>
         ) : (
           <>
-            <GroupedFooter>{t("mobile.roles.noOtherRoles")}</GroupedFooter>
+            <Gap />
             <GroupedList>
-              <GroupedRow icon="plus" label={t("rolesPage.create")} onPress={() => router.push(rolesHref.create)} />
+              {/* Why there is nothing to tick, on the row that adds one. */}
+              <GroupedRow
+                icon="plus"
+                label={t("rolesPage.create")}
+                sub={t("mobile.roles.noOtherRoles")}
+                onPress={() => router.push(rolesHref.create)}
+              />
             </GroupedList>
           </>
         )
       ) : null}
-      {whoCanLines(t, data.roles, people, who, viewer.userId).map((line) => (
-        <GroupedFooter key={line}>{line}</GroupedFooter>
-      ))}
+      {/* What the choice changes, as one paragraph; nothing when nobody loses it. */}
+      {changes.length > 0 ? <GroupedFooter>{changes.join(" ")}</GroupedFooter> : null}
     </SettingsPage>
   );
 }

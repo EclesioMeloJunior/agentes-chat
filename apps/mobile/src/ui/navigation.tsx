@@ -11,8 +11,10 @@ import {
   useRoute,
 } from "expo-router";
 import {
+  createContext,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -26,7 +28,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type AnyHref, withPath } from "@/features/dock/logic";
 import { afterSheets, leaveSectionSheet, openSectionLink, placeNow, type SheetOpen } from "@/features/dock/sheets";
 import { isStill, landsOnRoot, STILL_PARAM, withConversationUnder } from "@/features/links/landing";
-import { needsHeaderBlur, pushOnce } from "@/lib/nav";
+import { androidStackProps, needsHeaderBlur, pushOnce } from "@/lib/nav";
 import { withAlpha } from "./palette";
 import { useTheme } from "./theme";
 
@@ -38,6 +40,9 @@ import { useTheme } from "./theme";
 
 const legacyBlur = needsHeaderBlur(Platform.OS, Platform.Version);
 const ANDROID = Platform.OS === "android";
+
+/** One main stack's first tab focus, shared by its screen options and the header's scroll tint. */
+export const AndroidTabsShown = createContext<{ current: boolean } | null>(null);
 
 /**
  * The bar's own title: on Android Material 3's small app bar title (Title Large: 22sp, regular, in the system's sans
@@ -243,34 +248,6 @@ export function TabStack({ title, root }: { title: string; root?: NativeStackNav
 }
 
 /**
- * The stack of Início: its root has no large title (the greeting over the sky is the large title). The
- * bar is clear over the sky; the title fades in once the greeting scrolls away, and what the bar becomes
- * once scrolled is drawn by the screen (`CoverBarBackdrop`) or, on iOS 26, by the system's scroll edge.
- */
-export function CoverTabStack({ title }: { title: string }) {
-  const { colors } = useTheme();
-  const side = useSideInsets();
-  const options = useMemo<NativeStackNavigationOptions>(
-    () => ({
-      headerShown: true,
-      headerTransparent: true,
-      headerStyle: { backgroundColor: "transparent" },
-      headerShadowVisible: false,
-      headerLargeTitleEnabled: false,
-      headerTitleStyle: barTitleStyle(colors.ink),
-      headerTintColor: colors.ink,
-      contentStyle: { backgroundColor: colors.bg, ...side },
-    }),
-    [colors, side],
-  );
-  return (
-    <Stack screenOptions={options}>
-      <Stack.Screen name="index" options={{ title }} />
-    </Stack>
-  );
-}
-
-/**
  * A pushed screen (conversation, mission, agent, delete account): native bar, back chevron only, the
  * edge swipe back, the platform's push animation. Opaque by default (lists and composers lay out below
  * it); `PushedHeader` switches a screen to a bar its content scrolls under. The back button is each system's own:
@@ -321,6 +298,22 @@ export function goBack(fallback: Href = "/") {
 export function landOn(href: Href) {
   if (landsOnRoot(href)) router.dismissTo(href);
   else router.replace(href);
+}
+
+/**
+ * Closes the screens and sheets over the tabs, down to Conversas, when any are open: what a workspace leaves behind
+ * when another one comes on screen. Each of them reads the workspace on screen, so one left there shows the new
+ * workspace's nothing (a conversation with no name and no messages). True when something was closed.
+ */
+export function closeToHome(): boolean {
+  try {
+    if (!router.canDismiss()) return false;
+    router.dismissTo("/");
+    return true;
+  } catch {
+    // The router isn't up yet: nothing is pushed.
+    return false;
+  }
 }
 
 /** `<Redirect>` for a screen with nothing to show: it lands (`landOn`) where it sends the person. */
@@ -382,6 +375,15 @@ export const coverBarOptions: NativeStackNavigationOptions = {
 };
 
 /**
+ * A conversation draws its soft edge past the name. Start with that clear bar instead of changing it at layout. The
+ * system's top edge under it is turned off on the conversation's own list while it is on screen (`chatScrollAnchor`),
+ * never through these options: the navigator turns off the edge of the first list it finds and never turns it back on,
+ * and React Native hands that list to the next screen that mounts one (You, Settings), whose bar then had no edge
+ * effect under it.
+ */
+export const chatBarOptions: NativeStackNavigationOptions = Platform.OS === "ios" ? coverBarOptions : {};
+
+/**
  * A pushed screen's opaque bar on Android once its page scrolls under it: the bars' tone (`colors.chrome`, Material 3's
  * container color on scroll), and its resting color again back at the top. Returns the page's scroll view's `onScroll`:
  * nothing on iOS, where the system's bar does this itself, nor with `on` false (a page in a pane, ADR 0212, whose bar
@@ -391,18 +393,27 @@ export const coverBarOptions: NativeStackNavigationOptions = {
  */
 export function useScrolledBar(on = true): ((e: ScrollEvent) => void) | undefined {
   const navigation = useNavigation();
+  const route = useRoute();
   const { colors } = useTheme();
+  const tabsShown = useContext(AndroidTabsShown);
   const scrolled = useRef(false);
   const tone = colors.chrome;
   const paint = useCallback(
     (now: boolean) => {
-      if (navigation.getState()?.type !== "stack") return;
+      const state = navigation.getState();
+      if (state?.type !== "stack") return;
       const options: NativeStackNavigationOptions = {
-        unstable_nativeProps: now ? { headerConfig: { backgroundColor: tone } } : {},
+        // setOptions replaces the whole native props object, including the layer below the page.
+        unstable_nativeProps: androidStackProps(
+          Boolean(tabsShown?.current),
+          state.routes,
+          route,
+          now ? tone : undefined,
+        ),
       };
       navigation.setOptions(options);
     },
-    [navigation, tone],
+    [navigation, route, tabsShown, tone],
   );
   // The theme changing while the page is scrolled: the bar takes the new theme's tone.
   useEffect(() => {

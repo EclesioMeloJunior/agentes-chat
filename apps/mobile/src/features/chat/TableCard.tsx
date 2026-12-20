@@ -11,6 +11,7 @@ import { useColors } from "../shared/hooks";
 import { copyText, PushedHeader } from "../shared/parts";
 import { CardMore, CopyButton, FullScreenButton } from "./CodeCard";
 import type { Block, Inline } from "./logic";
+import { useWordsSurface } from "./look";
 import { cellText, Table } from "./MessageSpans";
 
 type TableBlock = Pick<Extract<Block, { kind: "table" }>, "header" | "rows" | "align">;
@@ -31,28 +32,32 @@ const tsvOf = ({ header, rows }: TableBlock) =>
   );
 
 /**
- * A table in a message, in the code card's frame (the web's table card): on top, "Table · N rows" with Copy (the
- * table as a spreadsheet takes it, each value in its own cell) and Full screen. A long table shows its first rows and
- * "See all N rows", as long code shows its first lines. Its columns fit the card before it scrolls (`Table`).
+ * A table in a message, lying flat on its words (no card of its own, as a chart): on top, "N rows" with Copy (the
+ * table as a spreadsheet takes it, each value in its own cell) and Full screen on quiet round plates. A long table
+ * shows its first rows and "See all N rows", as long code shows its first lines. Its columns fit the message's width
+ * before it scrolls (`Table`).
  */
 export const TableCard = memo(function TableCard({ header, rows, align }: TableBlock) {
   const { t } = useTranslation();
-  const c = useColors();
   const previewed = tablePreviewed(rows.length);
   const shown = useMemo(() => (previewed ? rows.slice(0, TABLE_PREVIEW_ROWS) : rows), [previewed, rows]);
   const tsv = useMemo(() => tsvOf({ header, rows, align }), [header, rows, align]);
   const open = () => openTable({ header, rows, align });
+  // The color under the words: the standing column and the fade paint it.
+  const surface = useWordsSurface();
   return (
-    <View style={[styles.card, { backgroundColor: c.sunken, borderColor: c.line }]}>
+    <View>
       <View style={styles.top}>
-        <Text variant="label" tone="faint" style={styles.label} numberOfLines={1}>
-          {t("mobile.table.label", { count: rows.length })}
+        <Text variant="footnote" tone="faint" style={styles.label} numberOfLines={1}>
+          {t("mobile.table.rows", { count: rows.length })}
         </Text>
-        <CopyButton text={tsv} label={t("mobile.table.copy")} />
-        <FullScreenButton onPress={open} />
+        <CopyButton text={tsv} label={t("mobile.table.copy")} plate />
+        <FullScreenButton onPress={open} plate />
       </View>
-      <Table header={header} rows={shown} align={align} surface={c.sunken} bare />
-      {previewed ? <CardMore label={t("mobile.table.more", { count: rows.length })} onPress={open} /> : null}
+      <View style={styles.table}>
+        <Table header={header} rows={shown} align={align} surface={surface} bare />
+      </View>
+      {previewed ? <CardMore label={t("mobile.table.more", { count: rows.length })} onPress={open} flat /> : null}
     </View>
   );
 });
@@ -113,10 +118,10 @@ export function TableScreen() {
 }
 
 const styles = StyleSheet.create({
-  // The code card's frame (`CodeCard`): the same corners, hairline and head.
-  card: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  top: { flexDirection: "row", alignItems: "center", gap: 2, height: 38, paddingLeft: 14, paddingRight: 4 },
+  // The count, then the tools on their plates; the table a step under them.
+  top: { flexDirection: "row", alignItems: "center", gap: 8 },
   label: { flex: 1 },
+  table: { marginTop: 12 },
   fill: { flex: 1 },
   gone: { flex: 1, justifyContent: "center", padding: 24 },
 });

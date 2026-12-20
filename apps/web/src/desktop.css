@@ -1,7 +1,9 @@
 /*
- * agentes for Mac (ADR 0036): the site in the app's window. `html[data-desktop]` is set
- * by main.tsx when the app loaded it. The window has no title bar of its own: its three buttons float over
- * the top-left corner (main_window.rs puts them in the middle of these 48px).
+ * The desktop app (ADR 0036): the site in the app's window. `html[data-desktop]` is set by main.tsx when the app loaded
+ * it. On a Mac the window has no title bar of its own: its three buttons float over the top-left corner (main_window.rs
+ * puts them in the middle of these 48px). On Windows it has none either, and the site draws the window's minimize,
+ * maximize and close in the top-right corner (ADR 0306: `DesktopWindowButtons`, `html[data-window-buttons]`), unless
+ * the app brought the system's title bar back (`data-system-bar`). Linux keeps the system's title bar.
  */
 :root {
   /*
@@ -11,6 +13,9 @@
   --titlebar-h: calc(48px / var(--app-zoom, 1));
   /* The window's close, minimize and zoom buttons. */
   --titlebar-lights: calc(78px / var(--app-zoom, 1));
+  /* Windows' minimize, maximize and close at the bar's other end, which the site draws: the kit's `WindowButtons`,
+     three of 46pt. */
+  --titlebar-buttons: calc(3 * 46px / var(--app-zoom, 1));
 }
 /* Painted in software (main.tsx `data-desktop-renderer`): every blur and endless loop is a repaint on the CPU, many
    times a second. Glass turns solid, and a loop runs once. */
@@ -28,30 +33,33 @@ html[data-desktop-renderer="cpu"] *::after {
   /* biome-ignore lint/complexity/noImportantStyles: painting on the CPU must beat every component's own loop */
   animation-iteration-count: 1 !important;
 }
-/* Nobody sees the app (`data-sight`, packages/ui/src/sight.ts, ADR 0228: hidden, or another window in front with the
-   pointer elsewhere): an endless loop (typing dots, pulses, shimmers) ends its round and waits, here and in a browser
-   tab. The desktop window keeps running its page out of sight, where each loop kept the GPU drawing for nobody. Only
-   loops: what plays once (a message fading in) still plays. Not when merely `idle`: someone reading while an agent
-   works still sees it working. */
-html[data-sight="away"] *,
-html[data-sight="away"] *::before,
-html[data-sight="away"] *::after,
+/* Nobody can see the app (`data-sight`, packages/ui/src/sight.ts, ADR 0228): an endless loop (typing dots, pulses,
+   shimmers) ends its round and waits, here and in a browser tab. The desktop window keeps running its page out of
+   sight, where each loop kept the GPU drawing for nobody. Only loops: what plays once (a message fading in) still
+   plays. Not when merely `idle` or `away`: someone reading, or with the window beside the one they type in, still sees
+   an agent working, and a loader that stands still reads as a hung app. */
 html[data-sight="hidden"] *,
 html[data-sight="hidden"] *::before,
 html[data-sight="hidden"] *::after {
-  /* biome-ignore lint/complexity/noImportantStyles: with nobody looking, no component's loop may keep going */
+  /* biome-ignore lint/complexity/noImportantStyles: out of sight, no component's loop may keep going */
   animation-iteration-count: 1 !important;
 }
-/* Full screen: the buttons hide, so does their room. Windows and Linux keep the system's own title bar. */
+/* Another window in front: the light over the words at work is a repaint a frame, so it takes 24 steps a second. */
+html[data-sight="away"] {
+  --shine-ease: steps(48);
+}
+/* Full screen: the buttons hide, so does their room. Windows' stand at the bar's other end and Linux keeps the system's
+   title bar: the bar's first button then stands over the tool column's icons (64 wide, their middle 32 in). */
 html[data-fullscreen],
 html[data-desktop="windows"],
 html[data-desktop="linux"] {
-  --titlebar-lights: 12px;
+  --titlebar-lights: 16px;
 }
-/* The kit's `--window-top` (layers.css): on a Mac whose window shows its buttons, dialogs, sheets and full-window
-   overlays start under the bar they are drawn over, never with their head behind them. An element the engine put in
-   full screen has the screen to itself. */
-html[data-desktop="mac"]:not([data-fullscreen], :fullscreen) {
+/* The kit's `--window-top` (layers.css): where the window shows its buttons over the page (a Mac's, Windows' that the
+   site draws), dialogs, sheets and full-window overlays start under the bar they are drawn over, never with their head
+   or their × behind them. An element the engine put in full screen has the screen to itself. */
+html[data-desktop="mac"]:not([data-fullscreen], :fullscreen),
+html[data-window-buttons]:not([data-system-bar], [data-fullscreen], :fullscreen) {
   --window-top: var(--titlebar-h);
 }
 /* The workspace's shell starts under the app's bar on every system, full screen included: a floating panel's top line
@@ -105,12 +113,12 @@ html[data-desktop] {
     height: 64px;
   }
   html[data-desktop] .shell .workspace-sky--side > .ac-sky,
-  :root:has(.sidebar[data-layout="column"][data-rail="true"]) .workspace-sky--bar > .ac-sky {
+  .titlebar[data-layout="column"] .workspace-sky--bar.workspace-sky--rail > .ac-sky {
     -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
     mask-image: linear-gradient(to bottom, #000, transparent);
   }
   html[data-desktop] .shell .sidebar[data-layout="column"] .workspace-sky--side {
-    left: calc(-12px - 64px);
+    left: calc(-12px - var(--sidebar-tool-width));
   }
   html[data-desktop] .shell .sidebar[data-layout="column"] > .sidebar__col {
     z-index: 2;
@@ -126,14 +134,14 @@ html[data-desktop] {
 }
 /* Over the icon rail (68px, its hairline left free). */
 .workspace-sky--bar.workspace-sky--rail {
-  width: 67px;
+  width: calc(var(--sidebar-rail-width) - 1px);
 }
 /* A team's sidebar is its tool column and its list (ADR 0260): 320px, the column's 64 alone when collapsed. */
-:root:has(.sidebar[data-layout="column"]) .workspace-sky--bar {
+.titlebar[data-layout="column"] .workspace-sky--bar {
   width: 320px;
 }
-:root:has(.sidebar[data-layout="column"]) .workspace-sky--bar.workspace-sky--rail {
-  width: 63px;
+.titlebar[data-layout="column"] .workspace-sky--bar.workspace-sky--rail {
+  width: calc(var(--sidebar-tool-width) - 1px);
 }
 .titlebar__nav {
   display: flex;
@@ -145,10 +153,11 @@ html[data-desktop] {
   height: var(--titlebar-h);
   z-index: 50;
 }
-/* No strip where the page doesn't drag the window: a full-screen window doesn't move, and Windows and Linux move it by
-   the system's own title bar. There it would only take the clicks meant for what is under it (the onboarding's Back,
-   its step bar). */
-html:is([data-fullscreen], [data-desktop="windows"], [data-desktop="linux"]) .titlebar-strip {
+/* No strip where the page doesn't drag the window: a full-screen window doesn't move, and Linux moves it by the
+   system's own title bar, as Windows does when the site draws no buttons there (an older app) or the system's bar is
+   back. There it would only take the clicks meant for what is under it (the onboarding's Back, its step bar). */
+html:is([data-fullscreen], [data-desktop="linux"], [data-system-bar]) .titlebar-strip,
+html[data-desktop="windows"]:not([data-window-buttons]) .titlebar-strip {
   display: none;
 }
 
@@ -162,17 +171,25 @@ html[data-desktop] .shell {
 html[data-desktop] :is(.sidebar__collapse, .sidebar__head-collapse) {
   display: none;
 }
-/* Sign-in: the logo clears the window's buttons. */
-html[data-desktop] .auth__logo {
-  top: calc(var(--titlebar-h) + 16px);
+/* What floats at the window's top middle (the notice island, the reconnect pill) stays in the bar's middle, as on a
+   Mac, and centred, as far from the window's left edge as from Windows' buttons: a small window zoomed in narrows it
+   before its end would go under them. */
+html[data-window-buttons]:not([data-system-bar], [data-fullscreen]) .ni-wrap {
+  padding-inline: calc(var(--titlebar-buttons) + var(--space-2));
 }
-/* A new agent: the rail's logo starts under the Mac's buttons (Windows and Linux keep the system's title bar above
-   the page). */
-html[data-desktop="mac"]:not([data-fullscreen]) .onb__rail {
+html[data-window-buttons]:not([data-system-bar], [data-fullscreen]) .reconnect-pill {
+  max-width: calc(100vw - 2 * (var(--titlebar-buttons) + var(--space-2)));
+}
+/* A new agent: the rail's logo starts under the window's bar, out of the strip that drags it (Linux keeps the system's
+   title bar above the page). */
+html[data-desktop="mac"]:not([data-fullscreen]) .onb__rail,
+html[data-window-buttons]:not([data-system-bar], [data-fullscreen]) .onb__rail {
   padding-top: calc(var(--titlebar-h) + 8px);
 }
-/* The onboarding: its top bar (the logo and the account) sits under the Mac's buttons. */
-html[data-desktop="mac"]:not([data-fullscreen]) .onbw__top {
+/* The onboarding: its top bar (the logo and the account) sits under the window's bar, its account menu out from under
+   Windows' buttons. */
+html[data-desktop="mac"]:not([data-fullscreen]) .onbw__top,
+html[data-window-buttons]:not([data-system-bar], [data-fullscreen]) .onbw__top {
   height: calc(56px + var(--titlebar-h));
   padding-top: var(--titlebar-h);
 }
@@ -184,14 +201,6 @@ html[data-desktop="mac"]:not([data-fullscreen]) .onbw__top {
   html[data-desktop="mac"]:not([data-fullscreen]) .shell .sidebar {
     padding-top: calc(var(--titlebar-h) + 8px);
   }
-}
-
-/* The agent's computer at full size fills the window, title bar included, with the window's buttons drawn over its
-   head. Unless the page really went full screen (the engine's, or the system's), it fills the room under the bar,
-   as the computer's window already centres in it. */
-html[data-desktop="mac"]:not([data-fullscreen], :fullscreen) .ac-dialog.cmp-dialog.is-full {
-  top: var(--titlebar-h);
-  height: auto;
 }
 
 /*

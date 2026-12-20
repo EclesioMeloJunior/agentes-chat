@@ -216,6 +216,8 @@ export function createFakeWiki(ctx: MockContext, log: (method: string, ...args: 
           folder: p.folder,
           tags: p.tags,
           agentId: p.createdBy.type === "agent" ? p.createdBy.id : null,
+          updatedAt: p.updatedAt,
+          editorAgentId: p.updatedBy.type === "agent" ? p.updatedBy.id : null,
         })),
         edges: all.flatMap((x) =>
           wikiLinksIn(x.page.body)
@@ -368,6 +370,69 @@ export function createFakeWiki(ctx: MockContext, log: (method: string, ...args: 
         created.push(summary(s));
       }
       return { created, skipped, failed: [] };
+    },
+    gitSync: async (orgId) => {
+      log("wiki.gitSync", orgId);
+      return ctx.gitSync ?? null;
+    },
+    configureGitSync: async (orgId, input) => {
+      log("wiki.configureGitSync", orgId, input);
+      ctx.gitSync = {
+        id: mockId("sync"),
+        host: "github",
+        running: false,
+        lastSyncedAt: null,
+        lastCommit: null,
+        lastError: null,
+        conflicts: [],
+        pendingCount: 0,
+        pending: [],
+        directory: "wiki",
+        intervalMinutes: 5,
+        enabled: true,
+        ...ctx.gitSync,
+        ...input,
+      };
+      return ctx.gitSync;
+    },
+    runGitSync: async (orgId) => {
+      log("wiki.runGitSync", orgId);
+      const pushed = ctx.gitSync?.pendingCount ?? 0;
+      if (ctx.gitSync)
+        ctx.gitSync = {
+          ...ctx.gitSync,
+          pending: [],
+          pendingCount: 0,
+          lastSyncedAt: ctx.now().toISOString(),
+          lastError: null,
+        };
+      return {
+        pulled: 0,
+        pushed,
+        conflicts: ctx.gitSync?.conflicts.length ?? 0,
+        lastCommit: ctx.gitSync?.lastCommit ?? null,
+      };
+    },
+    setGitSyncEnabled: async (orgId, enabled) => {
+      log("wiki.setGitSyncEnabled", orgId, enabled);
+      if (ctx.gitSync) ctx.gitSync = { ...ctx.gitSync, enabled };
+      return ctx.gitSync ?? null;
+    },
+    removeGitSync: async (orgId) => {
+      log("wiki.removeGitSync", orgId);
+      ctx.gitSync = null;
+    },
+    gitConflict: async (orgId, id) => {
+      log("wiki.gitConflict", orgId, id);
+      if (!ctx.gitConflict || ctx.gitConflict.id !== id)
+        throw new ApiError(404, "wiki.git_conflict_missing", "Conflict not found");
+      return ctx.gitConflict;
+    },
+    resolveGitConflict: async (orgId, id, resolution) => {
+      log("wiki.resolveGitConflict", orgId, id, resolution);
+      if (ctx.gitSync)
+        ctx.gitSync = { ...ctx.gitSync, conflicts: ctx.gitSync.conflicts.filter((conflict) => conflict.id !== id) };
+      return ctx.gitSync ?? null;
     },
     append: async (orgId, slug, input) => {
       log("wiki.append", orgId, slug, input);

@@ -329,11 +329,12 @@ describe("Lodi's DM on a hold", () => {
     expect(text).not.toContain("Como prefere que eu fale com você?");
   });
 
-  test("with a team on a hold, its lead says what it does, not how the team comes", async () => {
+  test("with a team on a hold, its greeting stays alone, never how the team comes", async () => {
     await open(withRightHand(held(seedState()), { setup: { role: null, done: [] } }), dm);
     const text = document.body.textContent ?? "";
     expect(text).not.toContain("Escolha o que a sua empresa faz");
-    expect(text).toContain("Crio os agentes, conecto os apps e convido as pessoas.");
+    expect(text).toContain("Oi, eu sou o Lodi. Monto o time com você.");
+    expect(text).not.toContain("Crio os agentes");
   });
 
   test("the plan leads with the card's one button, the AI row is next, the rest wait; no asks (ADR 0162)", async () => {

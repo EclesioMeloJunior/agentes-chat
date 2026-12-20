@@ -23,20 +23,20 @@ function databaseApi() {
   return { state, api, databases };
 }
 
-/** Settings › Connectors, then Browse connectors: the store, its root. */
+/** Settings › Apps, then Open the app store: the store's dialog, its root. */
 const openCatalog = async (api: ReturnType<typeof createFakeApi>) => {
   await renderApp(`/org/${ORG_ID}/settings/connectors`, { api });
   await settle(8);
   return openStore();
 };
-/** From the store, Settings at its top: back to Settings › Connectors and what is connected. */
+/** From the store, Manage apps at its top: back to Settings › Apps and what is connected. */
 const backToSettings = async () => {
-  const store = document.querySelector(".store") as HTMLElement;
-  await click(within(store).getByRole("link", { name: "Configurações" }));
+  const store = document.querySelector(".app-store") as HTMLElement;
+  await click(within(store).getByRole("link", { name: "Gerenciar aplicativos" }));
   await settle(8);
 };
 
-describe("Connectors → Database", () => {
+describe("Apps → Database", () => {
   test("the card is in Desenvolvimento, says how it connects, and no jargon", async () => {
     const { api } = databaseApi();
     const store = await openCatalog(api);
@@ -55,7 +55,7 @@ describe("Connectors → Database", () => {
     await click(line.querySelector(".store-item__open") as HTMLElement);
     await settle(4);
     const detail = service("Banco de dados");
-    expect(detail.textContent).toContain("Precisa do endereço do banco e de uma senha");
+    expect(detail.textContent).toContain("Como conectaEndereço e senha");
     expect(detail.textContent).toContain("Nunca altera nada");
     expect(`${listed} ${detail.textContent}`).not.toMatch(/MCP server|scope/i);
   });
@@ -279,7 +279,7 @@ describe("Quais bancos: one database, or every database of the server", () => {
     const scope = () => within(flow()).getByRole("radiogroup", { name: "Quais bancos" });
     const checked = () => within(scope()).getByRole("radio", { checked: true }).textContent;
     // No address yet: every database, with the prefix field and the role that reads them all.
-    expect(checked()).toBe("Todos os bancos deste servidor");
+    expect(checked()).toBe("Todos do servidor");
     expect(flow().textContent).toContain("Para quem tem um banco por cliente.");
     expect(flow().textContent).toContain("grant pg_read_all_data to agentes_leitura;");
     await type(within(flow()).getByLabelText("Endereço do banco"), "postgres://reader:pw@db.acme.com:6543/app");
@@ -287,7 +287,7 @@ describe("Quais bancos: one database, or every database of the server", () => {
     expect(within(flow()).queryByLabelText("Só os que começam com")).toBeNull();
     expect(flow().textContent).toContain("grant connect on database app");
     await type(within(flow()).getByLabelText("Endereço do banco"), "postgres://reader:pw@db.acme.com:6543");
-    expect(checked()).toBe("Todos os bancos deste servidor");
+    expect(checked()).toBe("Todos do servidor");
     await type(within(flow()).getByLabelText("Só os que começam com"), "cliente_");
     await type(within(flow()).getByLabelText("Nome"), "Clientes");
     await click(within(flow()).getByRole("button", { name: "Conectar" }));
@@ -387,7 +387,7 @@ describe("Bancos of a connected database: ask before more databases open", () =>
   const pickAll = () =>
     click(
       within(within(flow()).getByRole("radiogroup", { name: "Quais bancos" })).getByRole("radio", {
-        name: "Todos os bancos deste servidor",
+        name: "Todos do servidor",
       }),
     );
   const save = () => click(within(flow()).getByRole("button", { name: "Salvar" }));

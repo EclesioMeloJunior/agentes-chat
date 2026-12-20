@@ -25,6 +25,14 @@ async function translator(lng: "pt-BR" | "en"): Promise<TFunction> {
 /** What the phone's ProviderLogo draws for a brain line: the mark's id, or null (no logo). */
 const drawn = (line: { mark: string | null }) => (line.mark ? markOf(line.mark) : null);
 
+test("the coding card and setup use the official app marks in both themes", () => {
+  for (const id of ["t3", "orca"] as const) {
+    expect(markOf(id)).toBe(id);
+    for (const scheme of ["light", "dark"] as const)
+      expect(markShapes(id, scheme, "ink")?.shapes).toEqual([{ d: PROVIDER_MARKS[id].path, fill: "ink" }]);
+  }
+});
+
 describe("Outro provedor", () => {
   test("a workspace's own endpoint draws the generic server mark, never a letter", () => {
     expect(markOf("custom")).toBe("custom");
@@ -40,7 +48,12 @@ describe("Pensa com: the brain by its maker's mark", () => {
     expect(drawn(line({ kind: "codex", model: "GPT-6 Sol" }))).toBe("openai");
     expect(drawn(line({ kind: "claude_code", model: "GLM-5.3", provider: "zai" }))).toBe("zai");
     expect(drawn(line({ kind: "claude_code", model: "Kimi K3", provider: "kimi" }))).toBe("kimi");
-    expect(line({ kind: "model", model: null })).toEqual({ text: "Claude Sonnet 5.5", kind: "agent", mark: null });
+    expect(line({ kind: "model", model: null })).toEqual({
+      text: "Claude Sonnet 5.5",
+      short: null,
+      kind: "agent",
+      mark: null,
+    });
     // A plan this phone has no mark for yet still shows (its initial), never another maker's mark.
     expect(line({ kind: "claude_code", model: "x", provider: "newplan" }).mark).toBe("newplan");
     expect(markOf("newplan")).toBeNull();

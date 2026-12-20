@@ -32,7 +32,7 @@ import {
 } from "@/ui";
 import { router } from "@/ui/navigation";
 import { FoldedBody } from "../chat/FoldedBody";
-import { useCardTop, useMessageCardFrame } from "../chat/look";
+import { useCardTop, useCardWell, useMessageCardFrame } from "../chat/look";
 import { AgentFace } from "../shared/Face";
 import { useColors, useDirectory, useOrgId } from "../shared/hooks";
 import { agentLook, genderOf } from "../shared/logic";
@@ -76,14 +76,19 @@ export function MissionCardView({ mission: m, pinned = false }: { mission: Missi
   const frame = useMessageCardFrame();
   const agent = dir.agentById.get(m.agentId);
   const color = agentLook(agent).color;
-  const { done, total } = planProgress(m);
+  const progress = planProgress(m);
   const waiting = waitingCount(m);
   const working = m.status === "active" && (m.runningTasks > 0 || (m.plan.doing ?? 0) > 0);
+  const status = working
+    ? t("mobile.mission.working", { name: agent?.name ?? "" })
+    : t(`mobile.mission.status.${m.status}`);
+  const waitLabel = waiting > 0 ? t("mobile.mission.waitingYou", { count: waiting }) : null;
+  const label = progress ? t("mobile.mission.cardLabel", { title: m.title, ...progress }) : m.title;
   return (
     <Pressable
       onPress={() => router.push(`/mission/${m.id}`)}
       accessibilityRole="button"
-      accessibilityLabel={t("mobile.mission.cardLabel", { title: m.title, done, total })}
+      accessibilityLabel={[label, status, waitLabel].filter(Boolean).join(", ")}
       style={({ pressed }) => [styles.mcard, frame.style, ownTop, pressed && styles.pressed]}
     >
       <View style={styles.row}>
@@ -101,32 +106,37 @@ export function MissionCardView({ mission: m, pinned = false }: { mission: Missi
                 : m.status === "paused"
                   ? { icon: "pause" as const }
                   : {})}
-            label={
-              working
-                ? t("mobile.mission.working", { name: agent?.name ?? "" })
-                : t(`mobile.mission.status.${m.status}`)
-            }
+            label={status}
           />
         </View>
       </View>
-      <Text variant="cardTitle" style={pinned ? styles.titlePinned : styles.title} numberOfLines={2}>
-        {m.title}
-      </Text>
-      <PlanTrack color={color} items={missionTrack(m)} />
-      <View style={[styles.row, styles.ft]}>
-        <Count value={done} size={13} />
-        <Text variant="footnote" tone="faint">
-          {t("mobile.mission.ofTotal", { total })}
+      <View style={styles.row}>
+        <Text variant="cardTitle" style={[styles.grow, pinned ? styles.titlePinned : styles.title]} numberOfLines={2}>
+          {m.title}
         </Text>
-        {waiting > 0 ? (
-          <Text variant="footnote" tone="ink" style={styles.bold}>
-            {" · "}
-            {t("mobile.mission.waitingYou", { count: waiting })}
-          </Text>
-        ) : null}
-        <View style={styles.grow} />
-        <Disclosure />
+        {progress || waitLabel ? null : <Disclosure />}
       </View>
+      {progress ? <PlanTrack color={color} items={missionTrack(m)} /> : null}
+      {progress || waitLabel ? (
+        <View style={[styles.row, styles.ft]}>
+          {progress ? (
+            <>
+              <Count value={progress.done} size={13} />
+              <Text variant="footnote" tone="faint">
+                {t("mobile.mission.ofTotal", { total: progress.total })}
+              </Text>
+            </>
+          ) : null}
+          {waitLabel ? (
+            <Text variant="footnote" tone="ink" style={[styles.bold, styles.shrink]}>
+              {progress ? " · " : null}
+              {waitLabel}
+            </Text>
+          ) : null}
+          <View style={styles.grow} />
+          <Disclosure />
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -423,7 +433,7 @@ export function DecisionCardView({ decision: d, mission }: { decision: MissionDe
               accessibilityState={{ selected: on }}
               style={({ pressed }) => [
                 styles.opt,
-                { backgroundColor: on ? c.ink : c.sunken },
+                { backgroundColor: on ? c.ink : frame.well },
                 pressed && styles.pressed,
               ]}
             >
@@ -611,6 +621,8 @@ const FINDING_ICON = { read: "search", data: "chart", decision: "help" } as cons
 function Findings({ findings }: { findings: MissionFinding[] }) {
   const { t } = useTranslation();
   const { colors, fonts } = useTheme();
+  // Each reference a well of the page's color on a message's card, the sunken gray on a raised one.
+  const well = useCardWell();
   return (
     <View style={styles.fd}>
       {findings.map((f, i) => {
@@ -630,7 +642,7 @@ function Findings({ findings }: { findings: MissionFinding[] }) {
               {f.refs && f.refs.length > 0 ? (
                 <View style={styles.refs}>
                   {f.refs.slice(0, 6).map((ref) => (
-                    <View key={ref} style={[styles.ref, { backgroundColor: colors.sunken }]}>
+                    <View key={ref} style={[styles.ref, { backgroundColor: well }]}>
                       <RNText
                         numberOfLines={1}
                         maxFontSizeMultiplier={CHROME_MAX_SCALE}

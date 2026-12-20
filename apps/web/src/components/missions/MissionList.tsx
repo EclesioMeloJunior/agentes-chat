@@ -147,6 +147,8 @@ function MissionCard({ mission: m }: { mission: Mission }) {
         ] satisfies MenuEntry[])
       : []),
   ];
+  // Its "…" leaves Open thread to the card's own button under it; the right click keeps every entry.
+  const menu = entries.filter((e) => !(e.kind === "item" && e.id === "thread"));
   return (
     <article
       className="mi-mc"
@@ -169,9 +171,11 @@ function MissionCard({ mission: m }: { mission: Mission }) {
         right={
           <>
             <MissionStatusChip mission={m} />
-            <MoreMenu label={more}>
-              <MenuEntries entries={entries} />
-            </MoreMenu>
+            {menu.length > 0 && (
+              <MoreMenu label={more}>
+                <MenuEntries entries={menu} />
+              </MoreMenu>
+            )}
           </>
         }
       />

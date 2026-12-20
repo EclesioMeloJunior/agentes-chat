@@ -55,3 +55,25 @@ export function appAuthor(meta: Record<string, unknown> | null | undefined): App
     sender: typeof sender === "string" && sender.trim() ? sender.trim() : null,
   };
 }
+
+/**
+ * Who asked the agent to send its message here from another conversation (`meta.agentDm` of `send_dm`,
+ * `meta.postedFrom` of `post_message`, server-made), or null; read-only, the server writes it.
+ */
+export function askedBy(meta: Record<string, unknown> | null | undefined): string | null {
+  const origin = meta?.agentDm ?? meta?.postedFrom;
+  if (!origin || typeof origin !== "object") return null;
+  const { byUserId } = origin as Record<string, unknown>;
+  return typeof byUserId === "string" && byUserId ? byUserId : null;
+}
+
+/** A turn shares one byline. Start another when the sender switches apps or speaks for someone else. */
+export function sameByline(
+  before: Record<string, unknown> | null | undefined,
+  after: Record<string, unknown> | null | undefined,
+): boolean {
+  if (askedBy(before) !== askedBy(after)) return false;
+  const a = appVia(before);
+  const b = appVia(after);
+  return a?.name === b?.name && a?.brand === b?.brand;
+}

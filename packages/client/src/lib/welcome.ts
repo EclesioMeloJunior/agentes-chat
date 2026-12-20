@@ -62,18 +62,24 @@ export type DayPart = "morning" | "afternoon" | "evening";
 export const dayPart = (hour: number): DayPart =>
   hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 18 ? "afternoon" : "evening";
 
-/** Agent messages after `since`: who wrote and how many, most active first. */
+/**
+ * Agent messages after `since`: who wrote and how many, most active first, and the earliest of them (`firstId`, where
+ * the greeting's "Ler" goes; null when none).
+ */
 export function agentActivitySince(
-  messages: { author: { type: string; id: string | null }; createdAt: string }[],
+  messages: { id: string; author: { type: string; id: string | null }; createdAt: string }[],
   since: number,
-): { agentIds: string[]; count: number } {
+): { agentIds: string[]; count: number; firstId: string | null } {
   const per = new Map<string, number>();
   let count = 0;
+  let first: { id: string; at: number } | null = null;
   for (const m of messages) {
-    if (m.author.type !== "agent" || !m.author.id || new Date(m.createdAt).getTime() <= since) continue;
+    const at = new Date(m.createdAt).getTime();
+    if (m.author.type !== "agent" || !m.author.id || at <= since) continue;
     per.set(m.author.id, (per.get(m.author.id) ?? 0) + 1);
     count++;
+    if (!first || at < first.at) first = { id: m.id, at };
   }
   const agentIds = [...per.entries()].sort((a, b) => b[1] - a[1]).map(([id]) => id);
-  return { agentIds, count };
+  return { agentIds, count, firstId: first?.id ?? null };
 }

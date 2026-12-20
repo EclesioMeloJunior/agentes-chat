@@ -1,14 +1,14 @@
 import type { ConnectedApp, PersonalToken } from "@agenteschat/client";
 import { useAppActions, useApps } from "@agenteschat/client";
-import { appFacts, appMark, appsSettingsUrl, isAppsEmpty, tokenFacts } from "@agenteschat/client/lib/apps";
+import { appFacts, appMark, appsSettingsUrl, tokenFacts } from "@agenteschat/client/lib/apps";
 import { settingsFrozen } from "@agenteschat/client/lib/deletion";
 import { errorText } from "@agenteschat/client/lib/errors";
 import { useTranslation } from "react-i18next";
 import { serverUrl } from "@/lib/server";
 import { useOrg } from "@/providers/org";
-import { GroupedFooter, GroupedHeader, GroupedList, GroupedRow, ProviderLogo, SkeletonList, useToast } from "@/ui";
+import { GroupedHeader, GroupedList, GroupedRow, ProviderLogo, SkeletonList, useToast } from "@/ui";
 import { openPage } from "../ai/parts";
-import { FirstUse, LoadFailed } from "../shared/FirstUse";
+import { LoadFailed } from "../shared/FirstUse";
 import { errorHaptic, Loaded, successHaptic } from "../shared/parts";
 import { CommandBlock, chooseAction, confirmAction, Gap, SettingsPage } from "./parts";
 
@@ -71,19 +71,14 @@ export function AppsScreen() {
   return (
     <SettingsPage title={title} frozen={settingsFrozen(org, "apps")}>
       <Loaded>
-        <GroupedFooter>{t("settings.sectionText.apps")}</GroupedFooter>
         <GroupedHeader>{t("apps.server")}</GroupedHeader>
         <CommandBlock command={data.serverUrl} copiedTitle={t("apps.serverCopied")} />
-        {isAppsEmpty(data) ? (
-          <FirstUse place="apps" size="panel" acts label={t("apps.connect")} onPress={connect} />
-        ) : (
-          <>
-            <Gap />
-            <GroupedList>
-              <GroupedRow icon="plus" label={t("apps.connect")} chevron onPress={connect} />
-            </GroupedList>
-          </>
-        )}
+        {/* Connecting is one row whether apps are connected or not: an empty state under the address repeated the
+            line over it, its own title and a third sentence. */}
+        <Gap />
+        <GroupedList>
+          <GroupedRow icon="plus" label={t("apps.connect")} chevron onPress={connect} />
+        </GroupedList>
         {data.apps.length > 0 ? (
           <>
             <GroupedHeader>{t("apps.connected")}</GroupedHeader>
@@ -98,7 +93,7 @@ export function AppsScreen() {
                     belowText={appFacts(t, i18n.language, app)}
                     {...(mark.kind === "computer"
                       ? { icon: "laptop" as const }
-                      : { leading: <ProviderLogo id={mark.kind === "brand" ? mark.id : mark.letter} size="sm" /> })}
+                      : { leading: <ProviderLogo id={mark.kind === "brand" ? mark.id : mark.letter} size="row" /> })}
                     more
                     onPress={() => drop("app", app)}
                   />
@@ -107,7 +102,11 @@ export function AppsScreen() {
             </GroupedList>
           </>
         ) : null}
-        <GroupedHeader>{t("apps.tokens.title")}</GroupedHeader>
+        <GroupedHeader
+          hint={{ name: t("common.about", { label: t("apps.tokens.title") }), text: t("apps.tokens.text") }}
+        >
+          {t("apps.tokens.title")}
+        </GroupedHeader>
         <GroupedList>
           {data.tokens.map((token) => (
             <GroupedRow
@@ -122,8 +121,6 @@ export function AppsScreen() {
           ))}
           <GroupedRow icon="plus" label={t("apps.tokens.create")} chevron onPress={connect} />
         </GroupedList>
-        <GroupedFooter>{t("apps.tokens.text")}</GroupedFooter>
-        <GroupedFooter>{t("apps.footer")}</GroupedFooter>
       </Loaded>
     </SettingsPage>
   );

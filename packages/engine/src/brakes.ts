@@ -2,8 +2,9 @@ import { createHash } from "node:crypto";
 import type { PubSub } from "@agenteschat/adapters";
 import { PERMISSION_TOOL } from "@agenteschat/adapters";
 import { and, type Database, desc, type Executor, eq, gt, inArray, isNull, or, schema, sql } from "@agenteschat/db";
+import { serverText } from "@agenteschat/i18n";
 import { managesAgent, ownsAgent, REACH_COLUMNS } from "./audience";
-import { accountablePerson, messageRoot, type RunAuthority } from "./authority";
+import { accountablePerson, messagePrincipal, messageRoot, type RunAuthority, runPrincipal } from "./authority";
 import {
   AUTONOMY_DEFAULTS,
   type AutonomySettings,
@@ -23,6 +24,7 @@ import type { Judge } from "./judge";
 import { insertMessage, type Message, messageView } from "./messages";
 import { requireActiveMembership } from "./organizations";
 import { enqueue } from "./outbox";
+import { personLocale } from "./requester";
 import { ACTIVE_RUN_STATUSES } from "./run-inbox";
 import { deliverNoticeToRun } from "./run-resume";
 import { type AgentRun, replyThreadOf } from "./runs";
@@ -406,9 +408,13 @@ export async function decideCostlyProposal(
 
 // --- 4–7. One item is worked once, noise waits for a digest, repeats stop, caps -----------------------------
 
-/** A first line that reports a failure: an error, an exception, a crash, a timeout, a freeze. */
+/**
+ * A first line that reports a failure: an error, an exception, a crash, a timeout, a freeze. `error` and `exception`
+ * stay unbounded on the left for names like TypeError; a word that reports the opposite (destravou, unfreeze,
+ * exceptional) is not a failure.
+ */
 const FAILURE_LINE =
-  /error|exception|traceback|panic|fatal|crash|timeout|timed out|\bANR\b|freeze|\bfail|\bfalh|\berro\b|travou/i;
+  /error|exception(?!al)|traceback|panic|fatal|crash|timeout|timed out|\bANR\b|(?<!un)freeze|\bfail|\bfalh|\berro\b|\btravou/i;
 /** A link to one item (an issue, an event, a run, a PR): some segment of its path carries a number. */
 const ITEM_PATH = /\/[^/]*\d[^/]*(?:\/|$)/;
 
@@ -468,7 +474,7 @@ export const LATER_SLOW_LOOK_MS = 15 * 60_000;
 export const LATER_MAX_LOOKS = LATER_LOOKS + 23 * 4;
 export const LATER_JOB = "autonomy.later";
 
-export type BrakeOutcome = "linked" | "digest" | "loop" | "later";
+export type BrakeOutcome = "linked" | "digest" | "news" | "loop" | "later";
 
 /**
  * Where people hear about a held item (the digest, the loop stop): the message's own conversation, or for a note into
@@ -479,7 +485,10 @@ export interface BrakeReport {
   threadId: string | null;
 }
 
-/** The cheap triage a wake on an unrequested item meets (ADR 0131 §5): work on it now, or noise for the digest. */
+/**
+ * The cheap triage a wake on an unrequested item meets (ADR 0131 §5): work on it now, noise for the digest, or news
+ * (no alert, nothing asked), which starts no run and stays out of the digest: the digest counts alerts alone.
+ */
 export async function triageItem(judge: Judge, input: { orgId: string; agentId: string | null; body: string }) {
   const answers = await judge.ask({
     orgId: input.orgId,
@@ -495,13 +504,17 @@ export async function triageItem(judge: Judge, input: { orgId: string; agentId: 
           work: "A request, a question, a hand-off, or a problem that is new, growing or high impact (many users, data loss, an outage, a security issue, a regression just shipped).",
           noise:
             "An alert or error report that is known, old, recurring at a low rate, benign or expected (a known freeze, a timeout that retries, a third-party blip, a client-side error from old versions): nothing to do now beyond a summary for a person.",
+          news: "Not an alert or error report, and nothing asked: a status update, a summary, a deploy or release note, an FYI. Nothing to do now.",
         },
       },
     },
   });
-  const p = answers.verdict?.probabilities?.noise ?? (answers.verdict?.choice === "noise" ? 1 : 0);
-  return p >= 0.6 ? ("noise" as const) : ("work" as const);
+  const p = (choice: "noise" | "news") =>
+    answers.verdict?.probabilities?.[choice] ?? (answers.verdict?.choice === choice ? 1 : 0);
+  return p("noise") >= 0.6 ? ("noise" as const) : p("news") >= 0.6 ? ("news" as const) : ("work" as const);
 }
+
+type Triage = Awaited<ReturnType<typeof triageItem>>;
 
 /**
  * The brakes on agents' wakes from a message nobody asked for directly (its chain roots in a routine, a webhook or an
@@ -523,7 +536,8 @@ export async function brakeWakes(
   const root = await messageRoot(db, message.orgId, message.id);
   if (root.kind === "person") return { wake: agentIds, held };
   const sig = signatureOf(message.body);
-  let triage: "work" | "noise" | null = null;
+  const principal = sig?.alert ? await messagePrincipal(db, message.orgId, message.id) : null;
+  let triage: Triage | null = null;
   // A full computer defers new work that a routine or a webhook started; agents' own chains already wait in calm
   // wakes' inbox and ranks (ADR 0032).
   const crowded =
@@ -536,6 +550,7 @@ export async function brakeWakes(
       message,
       agentId,
       sig,
+      principal,
       crowded.has(agentId),
       async () => {
         if (triage === null)
@@ -563,8 +578,10 @@ async function brakeOne(
   message: Message,
   agentId: string,
   sig: { key: string; title: string; alert: boolean } | null,
+  /** Whom the message is for (`messagePrincipal`): open work on the same item takes it only for the same one. */
+  principal: string | null,
   crowded: boolean,
-  triage: () => Promise<"work" | "noise">,
+  triage: () => Promise<Triage>,
   look: number,
   at: BrakeReport,
 ): Promise<BrakeOutcome | null> {
@@ -592,9 +609,11 @@ async function brakeOne(
     const key = sig.key;
     const checked = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`autonomy:${agentId}:${key}`}))`);
-      // §4: open work on the same item (a run still at it, or one just starting) takes the new report.
-      const [open] = await tx
-        .select({ run: agentRuns })
+      // §4: open work on the same item (a run still at it, or one just starting) takes the new report, when it serves
+      // the same principal (ADR 0053 §9, addendum of 2026-12-10): another webhook conversation's or another routine's
+      // report of a look-alike item is never read by that run; it is a wake of its own.
+      const candidates = await tx
+        .select({ run: agentRuns, messageId: autonomySignals.messageId })
         .from(autonomySignals)
         .leftJoin(
           agentRuns,
@@ -616,7 +635,19 @@ async function brakeOne(
           ),
         )
         .orderBy(desc(autonomySignals.createdAt))
-        .limit(1);
+        .limit(20);
+      let open: (typeof candidates)[number] | undefined;
+      for (const c of principal === null ? [] : candidates) {
+        const theirs = c.run
+          ? await runPrincipal(tx, orgId, c.run.id)
+          : c.messageId
+            ? await messagePrincipal(tx, orgId, c.messageId)
+            : null;
+        if (theirs === principal) {
+          open = c;
+          break;
+        }
+      }
       if (open) {
         await record(tx, "linked", { runId: open.run?.id ?? null, doneAt: new Date() });
         return { linked: open.run };
@@ -670,11 +701,19 @@ async function brakeOne(
     else await db.delete(autonomySignals).where(eq(autonomySignals.id, claim));
     claim = null;
   };
-  // §5: noise goes to the next digest, not to work.
-  if ((await triage().catch(() => "work" as const)) === "noise") {
+  // §5: noise goes to the next digest, not to work; news is recorded as done, never counted as an alert there. A
+  // first line that reports a failure is never news, whatever the judge says: it reaches a person in the digest at
+  // least, instead of vanishing.
+  const verdict = await triage().catch(() => "work" as const);
+  if (verdict === "noise" || (verdict === "news" && sig && FAILURE_LINE.test(sig.title))) {
     if (claim) await unclaim("digest");
     else await record(db, "digest");
     return "digest";
+  }
+  if (verdict === "news") {
+    await unclaim(null);
+    await record(db, "news", { doneAt: new Date() });
+    return "news";
   }
   // §7: at its cap of unrequested runs, or its computer already has turns waiting: later.
   if (look < LATER_MAX_LOOKS && (crowded || (await unrequestedAtCap(db, orgId, agentId)))) {
@@ -750,13 +789,14 @@ async function postLoopStop(
   title: string,
 ) {
   const forUserId = await ownerOfAgent(deps.db, message.orgId, agentId);
+  const locale = await personLocale(deps.db, forUserId);
   const posted = await deps.db.transaction(async (tx) => {
     const m = await insertMessage(tx, {
       orgId: message.orgId,
       channelId: at.channelId,
       threadId: at.threadId,
       author: { type: "agent", agentId, runId: null, hop: message.hop + 1, stretchId: message.stretchId },
-      body: `I stopped working on this on my own: it came back ${LOOP_MAX} times in a day (${title}). Tell me how you want it handled.`,
+      body: serverText(locale, "chat.body.autonomy_loop", { count: String(LOOP_MAX), title }),
       meta: {
         autonomyNote: { kind: "loop", forUserId },
         bodyCode: "autonomy_loop",
@@ -780,7 +820,8 @@ export const DIGEST_AFTER_MS = 3600_000;
 
 /**
  * The noise digest (§5): per agent and conversation, the items held as noise for at least `DIGEST_AFTER_MS` go out as
- * one summary line, for the agent's owner. Returns how many digests were posted.
+ * one summary line, for the agent's owner. Several agents of one owner holding the same items in one conversation post
+ * it once. Returns how many digests were posted.
  */
 export async function postAutonomyDigests(deps: { db: Database; pubsub?: PubSub }, now = new Date()) {
   const { db } = deps;
@@ -797,9 +838,12 @@ export async function postAutonomyDigests(deps: { db: Database; pubsub?: PubSub 
       sql`min(${autonomySignals.createdAt}) <= ${new Date(now.getTime() - DIGEST_AFTER_MS).toISOString()}::timestamptz`,
     );
   let posted = 0;
+  const said = new Set<string>();
   for (const d of due) {
     if (!d.channelId) continue;
     const forUserId = await ownerOfAgent(db, d.orgId, d.agentId);
+    // The line is read as the agent speaking: in its owner's language, never fixed English.
+    const locale = await personLocale(db, forUserId);
     const message = await db.transaction(async (tx) => {
       const items = await tx
         .update(autonomySignals)
@@ -826,11 +870,15 @@ export async function postAutonomyDigests(deps: { db: Database; pubsub?: PubSub 
         .slice(0, 15)
         .map((g) => `• ${g.title}${g.n > 1 ? ` ×${g.n}` : ""}`)
         .join("\n");
+      const body = `${serverText(locale, "chat.body.autonomy_digest", { count: String(items.length) })}\n${lines}`;
+      const once = JSON.stringify([d.orgId, d.channelId, forUserId, body]);
+      if (said.has(once)) return null;
+      said.add(once);
       const m = await insertMessage(tx, {
         orgId: d.orgId,
         channelId: d.channelId as string,
         author: { type: "agent", agentId: d.agentId, runId: null, hop: 1, stretchId: null },
-        body: `${items.length} alerts looked known or harmless, so I didn't work on them:\n${lines}`,
+        body,
         meta: {
           autonomyNote: { kind: "digest", forUserId },
           bodyCode: "autonomy_digest",

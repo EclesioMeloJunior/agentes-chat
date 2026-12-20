@@ -57,10 +57,10 @@ describe("a table fits its box before it scrolls", () => {
     expect(spans).toContain("const fitted = fitTableColumns(widths, kinds, frame, fontScale);");
   });
 
-  test("a message's table is the code card's frame, with copy, full screen and its first rows", () => {
+  test("a message's table lies flat on its words, with copy, full screen and its first rows", () => {
     const card = src("features/chat/TableCard.tsx");
-    expect(card).toContain('<CopyButton text={tsv} label={t("mobile.table.copy")} />');
-    expect(card).toContain("<FullScreenButton onPress={open} />");
+    expect(card).toContain('<CopyButton text={tsv} label={t("mobile.table.copy")} plate />');
+    expect(card).toContain("<FullScreenButton onPress={open} plate />");
     expect(card).toContain("rows.slice(0, TABLE_PREVIEW_ROWS)");
     expect(src("features/chat/MessageText.tsx")).toContain(
       "<TableCard header={b.header} rows={b.rows} align={b.align} />",
@@ -85,10 +85,11 @@ describe("a message's text has room by what each block follows", () => {
     // Semibold on iOS, Material's medium on Android, which has no semibold: bold words and mentions, and the pills in the
     // words (a message's, a file's, an id's, a known site's address), raw text the kit's own text never reaches.
     expect(spans).toContain("bold: { fontWeight: weightOn(os, weights.semibold) },");
-    for (const file of ["IdRefText", "FileRefText", "MessageRefText"])
+    for (const file of ["IdRefText", "FileRefText"])
       expect(src(`features/chat/${file}.tsx`)).toContain(
         "ref: { fontWeight: weightOn(os, weights.semibold), borderRadius: 4 },",
       );
+    expect(src("ui/InlineChip.tsx")).toContain("fontWeight: weightOn(os, weights.semibold),");
     expect(src("features/chat/LinkPillText.tsx")).toContain(
       "pill: { fontWeight: weightOn(os, weights.semibold), borderRadius: 4 },",
     );
@@ -100,6 +101,6 @@ describe("a message's text has room by what each block follows", () => {
     expect(src("features/chat/row-text.ts")).toContain(
       "entry.wide ??= Boolean(entry.words.body) && hasWideBlock(entry.words.body);",
     );
-    expect(row).toContain('wideBubble: { alignSelf: "stretch", marginRight: -(BUBBLES_END - BUBBLES_EDGE) },');
+    expect(row).toContain('wideBubble: { alignSelf: "stretch" },');
   });
 });

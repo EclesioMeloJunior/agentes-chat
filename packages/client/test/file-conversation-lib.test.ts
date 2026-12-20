@@ -153,6 +153,16 @@ test("a selection keeps a comment's mark, moment, page, version and pictures", (
   expect(messageLiveRef({ meta: { liveRef: ref } })).toEqual(ref);
 });
 
+test("a page's comment keeps its element, its words and its markup; the markup alone is nothing", () => {
+  const selection = { label: "3", element: "#planos > h2", text: "Planos", snippet: "<h2>Planos</h2>", version: 1 };
+  expect(liveSelectionOf({ ...selection, extra: 1 })).toEqual(selection);
+  expect(liveSelectionOf({ label: "3", snippet: "<h2>Planos</h2>" })).toEqual({ label: "3" });
+  expect(liveSelectionOf({ label: "3", element: "x".repeat(400) })?.element).toHaveLength(300);
+  expect(isPinnedSelection({ label: "3", element: "#planos > h2" })).toBe(true);
+  const ref = { artifactId: "p1", kind: "page" as const, title: "Planos", selection };
+  expect(messageLiveRef({ meta: { liveRef: ref } })).toEqual(ref);
+});
+
 test("who resolved a comment and when; null while it's open", () => {
   const resolved = { by: { type: "agent" as const, id: "a1" }, at: "2026-11-20T10:00:00.000Z" };
   expect(resolvedOf({ resolved })).toEqual(resolved);
@@ -166,7 +176,7 @@ test("who resolved a comment and when; null while it's open", () => {
   expect(resolvedOf(undefined)).toBeNull();
 });
 
-test("a picture, a video or a PDF by its type, the same list the server reads", () => {
+test("a picture, a video, a PDF or a page by its type, the same list the server reads", () => {
   expect(mediaKindOfType("image/png")).toBe("image");
   expect(mediaKindOfType("IMAGE/JPEG; charset=binary")).toBe("image");
   expect(mediaKindOfType("image/gif")).toBe("image");
@@ -175,6 +185,7 @@ test("a picture, a video or a PDF by its type, the same list the server reads", 
   expect(mediaKindOfType("video/webm")).toBe("video");
   expect(mediaKindOfType("video/quicktime")).toBe("video");
   expect(mediaKindOfType("application/pdf")).toBe("pdf");
+  expect(mediaKindOfType("text/html; charset=utf-8")).toBe("page");
   for (const other of [
     "image/svg+xml",
     "text/plain",
@@ -191,6 +202,9 @@ test("a picture, a video or a PDF by its type, the same list the server reads", 
   expect(mediaKindOfArtifact({ kind: "file", content: { kind: "file", contentType: "text/plain" } })).toBeNull();
   expect(mediaKindOfArtifact({ kind: "file" })).toBeNull();
   expect(mediaKindOfArtifact({ kind: "canvas", content: { kind: "file", contentType: "image/png" } })).toBeNull();
+  // An agent's page is a page, as an HTML file is.
+  expect(mediaKindOfArtifact({ kind: "html", content: { kind: "html" } })).toBe("page");
+  expect(mediaKindOfArtifact({ kind: "file", content: { kind: "file", contentType: "text/html" } })).toBe("page");
   expect(mediaKindOfArtifact(null)).toBeNull();
 });
 

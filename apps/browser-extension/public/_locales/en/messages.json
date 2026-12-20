@@ -1,0 +1,9 @@
+{
+  "takeOver": { "message": "Take over" },
+  "description": {
+    "message": "Share a tab with your agents in agentes.chat and take control back at any time."
+  },
+  "open": {
+    "message": "Open agentes.chat"
+  }
+}

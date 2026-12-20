@@ -1,10 +1,15 @@
-/* A channel's members on the right: under the channel's header, on the work's sheet, its
-   own scroll. The thread, search and agent panels float over it. */
+/* A conversation's right column, a channel's members and a DM's details (agent-sidebar.css): a sheet of its own beside
+   the conversation's (`SideSheet`), as wide as the person dragged it (`--side-col-w`), its header over its
+   `.side-col__scroll` (side-column.css), whose scrollbar's room it takes back as its container (threads.css). The
+   thread, search and agent panels float over it. */
 .members-side {
-  flex: 0 0 264px;
-  width: 264px;
-  overflow-y: auto;
-  padding: 18px 10px 24px 12px;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 var(--side-col-w, 300px);
+  width: var(--side-col-w, 300px);
+  overflow: hidden;
+  padding: 0;
+  container-type: inline-size;
   box-sizing: border-box;
   background: var(--pane);
   box-shadow: inset 1px 0 0 color-mix(in srgb, var(--line) 80%, transparent);
@@ -14,10 +19,16 @@
   --side-hover: color-mix(in srgb, var(--ink) 6%, var(--pane));
   --side-chosen: color-mix(in srgb, var(--ink) 11%, var(--pane));
 }
+/* The groups, in the column's Members section (`SideSection`): their rows' plates reach 8 past the section's margin of
+   16, their headings and faces stand on it. */
 .members-side__groups {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-4);
+  margin: 0 calc(-1 * var(--space-2));
+}
+.members-side__sec.is-waiting {
+  visibility: hidden;
 }
 /* Its members still loading (MembersColumn.tsx): unseen until they are in, then shown whole. */
 .members-side__groups[data-pending] {
@@ -28,61 +39,46 @@
   flex-direction: column;
   gap: 2px;
 }
-/* "Members": the column's one title, over its groups. */
-.members-side__title {
-  margin: 0 0 -6px;
-  padding: 0 8px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--ink);
+/* A group's heading is a section's (`GroupHeading`), its count apart: "Owner 1", on the rows' words. One step under
+   the column's section it is in ("Members 6", 600): the same 13 and gray, at 400. */
+.members-side__head.ac-grouphead {
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 400;
 }
-.members-side__head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  padding: 0 8px 4px;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 16px;
-  letter-spacing: 0;
-  text-transform: none;
-  color: var(--muted);
+.members-side__head .ac-grouphead__count {
+  font-weight: 400;
 }
-/* Last in the list, for who manages the channel: the channel details' add flow (the plus tile is theirs too).
-   A smaller tile and text than a member's row and less room on the right, so the label stays on one line in 264px
-   even beside the 8px scrollbar (German's, the longest, ~186px of the 190px left). */
+/* Last in the list, for who manages the channel: the channel details' add flow, a row as a member's, its plus tile
+   where a face is (the dialogs' tile, ringed by a hairline here, no dashes). */
 .members-side__add {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-3);
   width: 100%;
-  min-height: 46px;
-  padding: 5px 4px 5px 8px;
+  min-height: calc(var(--name-face) + 2 * var(--space-2));
+  padding: var(--space-2);
   box-sizing: border-box;
   border: 0;
   border-radius: var(--control-r-md);
   background: none;
   font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 18px;
-  color: var(--ink-muted);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--muted);
   text-align: left;
   cursor: pointer;
 }
 .members-side__add .member-row__plus {
-  width: 24px;
-  height: 24px;
-}
-.members-side__add .member-row__plus .ac-icon {
-  width: 14px;
-  height: 14px;
+  border: 1px solid var(--line);
 }
 .members-side__add:hover {
   background: var(--side-hover);
   color: var(--ink);
+}
+.members-side__add:hover .member-row__plus {
+  border-color: var(--line-strong);
 }
 html:not([data-pointer]) .members-side__add:focus-visible {
   outline: none;
@@ -101,9 +97,10 @@ html:not([data-pointer]) .members-side__add:focus-visible {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 5px 8px;
+  gap: var(--space-3);
+  /* The face 8 from the plate's top and bottom, the name's capitals on its top: the same room above and below. */
+  min-height: calc(var(--name-face) + 2 * var(--space-2));
+  padding: var(--space-2);
   box-sizing: border-box;
   border-radius: inherit;
   overflow: hidden;
@@ -118,6 +115,11 @@ html:not([data-pointer]) .members-side__add:focus-visible {
 html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
+}
+/* With a line under the name (an agent's role, a status), the face line: the name's capitals on the face's top
+   (`.ac-captop` on the name); a name alone centres on the face. */
+.members-side__inner:has(> .members-side__text > .members-side__line) {
+  align-items: flex-start;
 }
 .members-side__inner > .ac-avatar {
   flex: none;
@@ -135,9 +137,9 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 14.5px;
-  font-weight: 600;
-  line-height: 19px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
   color: var(--ink);
 }
 .members-side__label {
@@ -148,8 +150,7 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
 }
 .members-side__you {
   flex: none;
-  font-size: 12.5px;
-  font-weight: 500;
+  font-size: 13px;
   color: var(--muted);
 }
 /* What someone is doing: one line under the name, ending in "…" (the row's title and the profile have it whole), so
@@ -159,8 +160,7 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
   display: block;
   min-width: 0;
   overflow: hidden;
-  font-size: 12.5px;
-  /* The role's tag's height: a row keeps its height whichever of the two its second line shows. */
+  font-size: 13px;
   line-height: 18px;
   color: var(--muted);
   white-space: nowrap;
@@ -169,27 +169,14 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
 .members-side__line.status-line {
   display: flex;
 }
-/* With an icon it is an `.ac-iconline`, which places the icon on the line itself (one line here, so its middle). */
+/* With an icon (a limit's pause) it is an `.ac-iconline`, which centres the icon on the words' capitals; an emoji
+   centres on the line. */
 .members-side__line.status-line:not(.ac-iconline) {
   align-items: center;
-}
-.members-side__line.status-line > :first-child {
-  translate: none;
-}
-/* An agent's role as a tag (`.ac-tag`), as in the sidebar: its own small plate, as wide as its words. */
-.members-side__line.ac-tag {
-  display: inline-block;
-  align-self: flex-start;
-  margin-top: 1px;
-  font-size: 11.5px;
-  line-height: 18px;
 }
 /* Everyone under Offline (people, and agents out of office, held or with no AI) is faded alike, whatever its badge. */
 .members-side__group[data-off] .members-side__inner {
   opacity: 0.45;
-}
-.members-side__group[data-off] .members-side__name {
-  font-weight: 500;
 }
 .members-side__crown {
   flex: none;
@@ -295,6 +282,7 @@ html:not([data-pointer]) .members-side__row.profile-trigger:focus-visible {
   overflow-y: auto;
   padding: 8px 10px calc(env(safe-area-inset-bottom, 0px) + 24px);
 }
+/* The sheet keeps its own sides: rows' plates 10 from its edge, headings and faces on its head's 18. */
 .members-sheet__list .members-side__groups {
-  gap: 16px;
+  margin: 0;
 }

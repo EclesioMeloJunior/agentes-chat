@@ -1078,9 +1078,6 @@ export function inputValue(part: BlockViewPart, raw: unknown): Value | undefined
   }
 }
 
-/** Which kind a block's content is: our parts, or the agent's own page (which runs only when a person asks). */
-export const isSpecBlock = (content: { spec?: unknown; html?: unknown }) => content.spec !== undefined;
-
 /** The words a block shows, as plain text: what search finds when a person keeps it in the Drive. */
 export function blockSpecText(spec: BlockSpec): string {
   const out: string[] = [];

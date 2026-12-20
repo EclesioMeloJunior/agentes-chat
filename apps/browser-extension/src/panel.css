@@ -1,0 +1,240 @@
+@layer base;
+@import "@fontsource-variable/source-sans-3/index.css";
+@import "@fontsource-variable/jetbrains-mono/index.css";
+@import "../../web/src/fonts.css";
+@import "@agenteschat/ui/styles.css" layer(base);
+
+/* Same reading face, cap alignment and brand fonts as the app. */
+:root {
+  --font-sans: "Source Sans 3 Variable", "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --font-display: var(--font-sans);
+  --font-display-weight: 600;
+  --font-size-adjust: 0.52;
+  --title-cap-mid: 1.19px;
+  --font-brand: "Funnel Display", var(--font-sans);
+  --font-dot: "Doto", var(--font-mono);
+}
+
+* {
+  box-sizing: border-box;
+}
+main {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  padding: var(--space-3) var(--space-4);
+  gap: var(--space-4);
+}
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--control-h-md);
+}
+header [aria-label] {
+  margin-inline-start: auto;
+}
+/* These controls sit on the dithered sky, outside the clear area around the question. */
+header button,
+.request time {
+  color: color-mix(in srgb, var(--ink) 50%, var(--muted));
+}
+main > .ac-pixel-spinner {
+  margin: auto;
+}
+.sky {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  z-index: var(--z-under);
+  pointer-events: none;
+}
+.scene,
+.settings {
+  width: min(100%, 420px);
+  margin-inline: auto;
+  padding-block: var(--space-4);
+}
+.recent {
+  font-size: var(--text-sm);
+}
+.recent time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.scene {
+  margin-block: auto;
+  padding-bottom: clamp(24px, 12dvh, 112px);
+  text-align: center;
+  font-size: var(--text-lg);
+  line-height: 1.45;
+}
+.portrait {
+  display: flex;
+  justify-content: center;
+  margin-block: var(--space-4) var(--space-8);
+}
+.step,
+.request,
+.details,
+.actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.step {
+  min-height: clamp(0px, calc(100dvh - 496px), 212px);
+}
+.step > *,
+.request > *,
+.details > * {
+  max-width: 100%;
+}
+.scene h1 {
+  margin: 0;
+  font: var(--font-display-weight) var(--text-h1) / 1.15 var(--font-display);
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.agent-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  text-align: center;
+  max-width: 100%;
+  line-height: 1.2;
+  white-space: normal;
+}
+.agent-choice bdi {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.scene p {
+  width: min(100%, 30ch);
+}
+.scene p,
+.details {
+  text-wrap: balance;
+  margin: 0;
+  color: var(--muted);
+}
+.scene .who {
+  font-size: var(--text-base);
+  color: var(--muted);
+  font-weight: 600;
+}
+.scene strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.toolbar-mark {
+  display: inline;
+  vertical-align: -0.19em;
+}
+.site,
+.destination {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.review-site {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.scene .site {
+  color: var(--muted);
+  font-size: var(--text-base);
+}
+.scene p:has(.toolbar-mark) {
+  width: min(100%, 34ch);
+  text-wrap: pretty;
+}
+.scene form,
+.actions,
+.decisions {
+  margin-top: var(--space-4);
+}
+.scene form {
+  width: min(100%, 288px);
+  text-align: start;
+}
+.request {
+  width: 100%;
+  outline: none;
+}
+.request h1 {
+  font-size: var(--text-h2);
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  width: min(100%, 26ch);
+}
+.request time {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  font-size: var(--text-sm);
+}
+.decisions {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.destination,
+.value {
+  display: block;
+  max-height: max(22dvh, 112px);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.value {
+  font-weight: var(--font-display-weight);
+  color: var(--ink);
+  font-size: var(--text-lg);
+  user-select: text;
+}
+.details {
+  width: 100%;
+}
+.scene .review-site .site {
+  max-width: 100%;
+}
+.scene .details p {
+  width: min(100%, 33ch);
+}
+@media (max-height: 600px) {
+  .portrait {
+    margin-block: var(--space-2) var(--space-4);
+  }
+  .portrait .face {
+    width: 72px;
+    height: 72px;
+  }
+  .scene {
+    padding-bottom: var(--space-4);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .step,
+  .settings {
+    animation: arrive 180ms var(--out);
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+}

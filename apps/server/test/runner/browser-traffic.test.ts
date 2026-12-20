@@ -381,30 +381,217 @@ test("the GET guard is ready only once Chrome answered Fetch.enable on every ses
   c.close();
 });
 
-test("a guard Chrome doesn't confirm isn't ready (after a while, or once the socket closes); the next one asks again", async () => {
+test("a guard Chrome doesn't confirm in time isn't ready; the next one asks again", async () => {
   const { c, cdp } = counter();
   cdp.onopen?.();
   cdp.reply(1);
   await c.attached;
   cdp.attach("page-1");
   const enables = () => cdp.sent.filter((m) => m.method === "Fetch.enable");
-  expect(await c.guard(["hunter2-slow chrome"], 60_000, () => {}, 20).ready).toBe(false);
+  const slow = c.guard(["hunter2-slow chrome"], 60_000, () => {}, 20);
+  expect(await slow.ready).toBe(false);
+  expect(slow.failure()).toEqual({ why: "slow" });
   const again = c.guard(["hunter2-slow chrome"], 60_000, () => {}, 1_000);
   expect(enables()).toHaveLength(2);
   cdp.reply(enables()[1]?.id ?? 0);
   expect(await again.ready).toBe(true);
   c.close();
+});
 
-  const other = counter();
-  other.cdp.onopen?.();
-  other.cdp.reply(1);
-  await other.c.attached;
-  other.cdp.attach("page-1");
-  const waiting = other.c.guard(["hunter2-closing chrome"], 60_000, () => {}, 60_000);
-  other.cdp.close();
-  expect(await waiting.ready).toBe(false);
-  // Closed: never ready again.
-  expect(await other.c.guard(["hunter2-after close"], 60_000, () => {}).ready).toBe(false);
+/** A counter whose every connection is kept: Chrome's end of each, in order. */
+function reconnecting(opts: { refuse?: () => boolean } = {}) {
+  const sockets: FakeCdp[] = [];
+  const reconnects: (number | null)[] = [];
+  const pages: string[] = [];
+  const closedPages: string[] = [];
+  const c = countChromeTraffic(
+    "ws://127.0.0.1:9222/devtools/browser/abc",
+    (url) => {
+      if (opts.refuse?.()) throw new Error("connection refused");
+      const s = new FakeCdp(url);
+      sockets.push(s);
+      return s;
+    },
+    undefined,
+    (targetId) => pages.push(targetId),
+    (targetId) => closedPages.push(targetId),
+    undefined,
+    (code) => reconnects.push(code),
+  );
+  /**
+   * The newest connection opens and Chrome tells of `tabs` (session `<tab>`, target `t-<tab>`) as it does: each
+   * target, the answer to the discovery, then each attached and its answer; then the frames under the first tab.
+   */
+  const open = (tabs: string[], frames: string[] = []) => {
+    const cdp = sockets.at(-1) as FakeCdp;
+    cdp.onopen?.();
+    for (const tab of tabs) {
+      cdp.event("Target.targetCreated", { targetInfo: { targetId: `t-${tab}`, type: "page", url: "" } });
+    }
+    cdp.reply(cdp.sent[0]?.id ?? 0);
+    const asked = cdp.sent.filter((m) => m.method === "Target.attachToTarget");
+    for (const [i, tab] of tabs.entries()) {
+      cdp.attach(tab);
+      cdp.reply(asked[i]?.id ?? 0);
+    }
+    for (const frame of frames) {
+      cdp.event("Target.attachedToTarget", { sessionId: frame, targetInfo: { type: "iframe" } }, tabs[0]);
+    }
+    return cdp;
+  };
+  /** Chrome acknowledges every `Fetch.enable` asked on `cdp` so far. */
+  const acknowledge = (cdp: FakeCdp) => {
+    for (const m of cdp.sent.filter((x) => x.method === "Fetch.enable")) cdp.reply(m.id);
+  };
+  return { c, sockets, reconnects, pages, closedPages, open, acknowledge };
+}
+
+test("a connection that closed while Chrome runs is made again for a guard, which waits for every tab there", async () => {
+  const r = reconnecting();
+  const first = r.open(["page-1", "page-2"], ["frame-1"]);
+  r.c.emulate([{ method: "Emulation.setDeviceMetricsOverride", params: { width: 390 } }]);
+  // Chrome closed the socket (a sleep, a socket error) but still runs.
+  first.close();
+  expect(r.sockets).toHaveLength(1);
+  const guard = r.c.guard(["hunter2-after a drop"], 60_000, () => {}, 2_000);
+  // Made again at once: never refused just because the last one was gone.
+  expect(r.sockets).toHaveLength(2);
+  const second = r.open(["page-1", "page-2"], ["frame-1"]);
+  await Bun.sleep(5);
+  const enables = () => second.sent.filter((m) => m.method === "Fetch.enable").map((m) => m.sessionId);
+  expect(enables()).toEqual(["page-1", "page-2", "frame-1"]);
+  r.acknowledge(second);
+  expect(await guard.ready).toBe(true);
+  expect(guard.failure()).toBeNull();
+  // The new one is what the old one was: the page size and the passkey refusal on every tab, the tabs told once.
+  for (const tab of ["page-1", "page-2"]) {
+    const on = second.sent.filter((m) => m.sessionId === tab).map((m) => m.method);
+    expect(on).toContain("Emulation.setDeviceMetricsOverride");
+    expect(on).toContain("WebAuthn.addVirtualAuthenticator");
+  }
+  expect(r.pages).toEqual(["t-page-1", "t-page-2"]);
+  // Said once, with the close code (none from a fake).
+  expect(r.reconnects).toEqual([null]);
+  // Still counted.
+  second.event("Network.loadingFinished", { requestId: "r", encodedDataLength: 10 }, "page-1");
+  expect(r.c.take()).toEqual({ up: 0, down: 10 });
+  r.c.close();
+  expect(r.sockets).toHaveLength(2);
+});
+
+test("a guard armed when the connection drops stays armed on the next one, and a tab closed meanwhile is said", async () => {
+  const r = reconnecting();
+  const first = r.open(["page-1", "page-2"]);
+  const guard = r.c.guard(["hunter2-armed across a drop"], 60_000, () => {});
+  r.acknowledge(first);
+  expect(await guard.ready).toBe(true);
+  first.close();
+  await Bun.sleep(150);
+  expect(r.sockets).toHaveLength(2);
+  const second = r.open(["page-1"]);
+  // Paused again without being asked: a request carrying it still fails.
+  expect(second.sent.filter((m) => m.method === "Fetch.enable").map((m) => m.sessionId)).toEqual(["page-1"]);
+  second.event(
+    "Fetch.requestPaused",
+    { requestId: "a", request: { url: `https://x.example/?p=${encodeURIComponent("hunter2-armed across a drop")}` } },
+    "page-1",
+  );
+  expect(second.sent.filter((m) => m.method === "Fetch.failRequest")).toHaveLength(1);
+  expect(r.closedPages).toEqual(["t-page-2"]);
+  guard.release();
+  expect(second.sent.filter((m) => m.method === "Fetch.disable").map((m) => m.sessionId)).toEqual(["page-1"]);
+  r.c.close();
+});
+
+test("two guards at once over a connection that closed: one new connection, both ready together", async () => {
+  const r = reconnecting();
+  r.open(["page-1"]).close();
+  const a = r.c.guard(["hunter2-first at once"], 60_000, () => {}, 2_000);
+  const b = r.c.guard(["hunter2-second at once"], 60_000, () => {}, 2_000);
+  expect(r.sockets).toHaveLength(2);
+  const second = r.open(["page-1"]);
+  await Bun.sleep(5);
+  r.acknowledge(second);
+  expect(await Promise.all([a.ready, b.ready])).toEqual([true, true]);
+  expect(second.sent.filter((m) => m.method === "Fetch.enable")).toHaveLength(1);
+  r.c.close();
+});
+
+test("a Chrome that can't be reached again: the guard isn't ready and says why; a closed counter never connects", async () => {
+  let refuse = false;
+  const r = reconnecting({ refuse: () => refuse });
+  r.open(["page-1"]);
+  refuse = true;
+  (r.sockets[0] as FakeCdp).close();
+  const guard = r.c.guard(["hunter2-chrome gone"], 60_000, () => {}, 300);
+  expect(await guard.ready).toBe(false);
+  expect(guard.failure()).toEqual({ why: "down" });
+  r.c.close();
+  refuse = false;
+  expect(await r.c.guard(["hunter2-after close"], 60_000, () => {}, 300).ready).toBe(false);
+  expect(r.sockets).toHaveLength(1);
+});
+
+test("a connection that opened where Chrome is slow to tell of its tabs is slow, not down: Chrome isn't restarted for it", async () => {
+  const r = reconnecting();
+  const cdp = r.sockets[0] as FakeCdp;
+  cdp.onopen?.();
+  const unanswered = r.c.guard(["hunter2-busy chrome"], 60_000, () => {}, 100);
+  expect(await unanswered.ready).toBe(false);
+  expect(unanswered.failure()).toEqual({ why: "slow" });
+  // Told of a tab, whose attach Chrome doesn't answer in time: the same.
+  cdp.event("Target.targetCreated", { targetInfo: { targetId: "t-page-1", type: "page", url: "" } });
+  cdp.reply(cdp.sent[0]?.id ?? 0);
+  const attaching = r.c.guard(["hunter2-busy chrome"], 60_000, () => {}, 100);
+  expect(await attaching.ready).toBe(false);
+  expect(attaching.failure()).toEqual({ why: "slow" });
+  r.c.close();
+});
+
+test("a socket that opens but where Chrome tells of no tab isn't a guard: nothing would be paused", async () => {
+  const r = reconnecting();
+  r.open([]);
+  const guard = r.c.guard(["hunter2-no tab"], 60_000, () => {}, 300);
+  expect(await guard.ready).toBe(false);
+  expect(guard.failure()).toEqual({ why: "down" });
+  r.c.close();
+});
+
+test("an audio or paint worklet has no Fetch of its own: it isn't asked and doesn't hold the guard back", async () => {
+  const { c, cdp } = counter();
+  cdp.onopen?.();
+  cdp.reply(1);
+  await c.attached;
+  cdp.attach("page-1");
+  cdp.event("Target.attachedToTarget", { sessionId: "worklet-1", targetInfo: { type: "worklet" } }, "page-1");
+  const guard = c.guard(["hunter2-page with a worklet"], 60_000, () => {}, 300);
+  const enables = cdp.sent.filter((m) => m.method === "Fetch.enable");
+  expect(enables.map((m) => m.sessionId)).toEqual(["page-1"]);
+  cdp.reply(enables[0]?.id ?? 0);
+  expect(await guard.ready).toBe(true);
+  c.close();
+});
+
+test("a tab Chrome forgot without a detach is attached again; the guard waits for it", async () => {
+  const r = reconnecting();
+  const cdp = r.open(["page-1"]);
+  cdp.event("Target.attachedToTarget", { sessionId: "page-2", targetInfo: { targetId: "t-2", type: "page" } });
+  const guard = r.c.guard(["hunter2-forgotten tab"], 60_000, () => {}, 1_000);
+  const [one, two] = cdp.sent.filter((m) => m.method === "Fetch.enable");
+  cdp.reply(one?.id ?? 0);
+  cdp.onmessage?.({
+    data: JSON.stringify({ id: two?.id, error: { code: -32001, message: "Session with given id not found." } }),
+  });
+  const again = cdp.sent.filter((m) => m.method === "Target.attachToTarget").at(-1);
+  expect(again?.params).toEqual({ targetId: "t-2", flatten: true });
+  cdp.event("Target.attachedToTarget", { sessionId: "page-3", targetInfo: { targetId: "t-2", type: "page" } });
+  cdp.reply(again?.id ?? 0);
+  await Bun.sleep(5);
+  cdp.reply(cdp.sent.filter((m) => m.method === "Fetch.enable").at(-1)?.id ?? 0);
+  expect(await guard.ready).toBe(true);
+  // Told once: it is the same tab.
+  expect(r.pages).toEqual(["t-page-1", "t-2"]);
+  r.c.close();
 });
 
 test("a session that answers Fetch.enable with an error isn't paused: the guard isn't ready, and the next one asks it again", async () => {
@@ -421,11 +608,39 @@ test("a session that answers Fetch.enable with an error isn't paused: the guard 
   // Still attached, so its requests would leave unchecked: nothing may be typed (the runner says `unguarded`).
   cdp.onmessage?.({ data: JSON.stringify({ id: frame?.id, error: { code: -32000, message: "Fetch unavailable" } }) });
   expect(await first.ready).toBe(false);
+  // For the log: the target's type and Chrome's words.
+  expect(first.failure()).toEqual({ why: "refused", detail: "iframe: Fetch unavailable" });
   // The next guard asks that session again (the page stays paused, not asked twice).
   const again = c.guard(["hunter2-refused fetch"], 60_000, () => {});
   expect(enables().map((m) => m.sessionId)).toEqual(["page-1", "frame-1", "frame-1"]);
   cdp.reply(enables()[2]?.id ?? 0);
   expect(await again.ready).toBe(true);
+  c.close();
+});
+
+test("a session Chrome dropped without a detach (frames of a reloaded page) doesn't hold the guard back", async () => {
+  const { c, cdp } = counter();
+  cdp.onopen?.();
+  cdp.reply(1);
+  await c.attached;
+  cdp.attach("page-1");
+  // reCAPTCHA's frame, which runs its own workers: after a reload Chrome forgets it but never says so.
+  cdp.event("Target.attachedToTarget", { sessionId: "frame-gone", targetInfo: { type: "iframe" } }, "page-1");
+  const enables = () => cdp.sent.filter((m) => m.method === "Fetch.enable");
+  const guard = c.guard(["hunter2-reloaded sign-in"], 60_000, () => {});
+  for (const m of enables()) {
+    cdp.onmessage?.({
+      data: JSON.stringify(
+        m.sessionId === "frame-gone"
+          ? { id: m.id, error: { code: -32001, message: "Session with given id not found." } }
+          : { id: m.id, result: {} },
+      ),
+    });
+  }
+  expect(await guard.ready).toBe(true);
+  // Forgotten: the next guard doesn't ask it again.
+  c.guard(["hunter2-reloaded sign-in"], 60_000, () => {});
+  expect(enables().map((m) => m.sessionId)).toEqual(["page-1", "frame-gone"]);
   c.close();
 });
 

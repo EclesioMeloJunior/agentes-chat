@@ -6,7 +6,10 @@
     "continue": "Doorgaan",
     "done": "Klaar",
     "retry": "Opnieuw proberen",
+    "loadFailed": "Kon dit niet laden. Controleer je verbinding.",
     "openSettings": "Instellingen openen",
+    "loadFailedTitle": "Kon dit niet laden",
+    "loadFailedHint": "Controleer je verbinding.",
     "loading": "Laden",
     "or": "of"
   },
@@ -14,7 +17,8 @@
     "skyLabel": "Lucht met agents",
     "social": {
       "failed": "Inloggen lukt nu niet. Probeer het opnieuw.",
-      "unfinished": "Inloggen is niet afgerond. Probeer het opnieuw of gebruik je e-mail."
+      "unfinished": "Inloggen is niet afgerond. Probeer het opnieuw of gebruik je e-mail.",
+      "scanLead": "Klik op een computer waarop je bent ingelogd op je naam en kies Op een ander apparaat openen › Telefoon."
     },
     "errors": {
       "network": "Geen verbinding. Controleer je internet en probeer het opnieuw.",
@@ -23,8 +27,16 @@
     },
     "flow": {
       "email": "Wat is je e-mail?",
-      "emailLead": "Om in te loggen of je account aan te maken.",
-      "signUp": "Leuk je te ontmoeten. Hoe noemt het team je?"
+      "ownerElsewhere": "Heb je deze server op je computer opgezet? Klik daar op je naam, kies Op een ander apparaat openen › Telefoon en scan de code.",
+      "noPasswordScan": "Klik op een computer waarop je bent ingelogd op je naam, kies Op een ander apparaat openen › Telefoon en scan de code.",
+      "emailUp": "Maak je account aan",
+      "emailUpLead": "Begin met je e-mail.",
+      "signUp": "Hoe noemt het team je?"
+    },
+    "cover": {
+      "title": "Werk met agents",
+      "lead": "Mensen en AI-agents, samen aan het werk.",
+      "email": "Inloggen met e-mail"
     },
     "server": {
       "line": "Server: {{host}} ·",
@@ -37,13 +49,15 @@
       "checking": "Controleren…",
       "scan": "QR-code scannen",
       "backTo": "Terug naar {{host}}",
-      "footChange": "Wijzigen",
-      "footChoose": "Server en taal",
-      "footServer": "Een andere server",
-      "footLanguage": "Taal",
       "footCloud": "Inloggen bij agentes.chat Cloud",
       "footOn": "Inloggen op {{host}}",
-      "footSwitch": "Wijzigen",
+      "menuCloud": "agentes.chat",
+      "menuTitle": "Waar staat je werkruimte?",
+      "menuCloudRow": "agentes.chat Cloud",
+      "menuOwn": "Mijn server",
+      "menuOwnSub": "Typ het adres",
+      "menuGet": "Zelf een server draaien",
+      "menuGetSub": "Op je computer of op een server",
       "now": "Nu op {{host}}",
       "invalid": "Controleer het adres, iets als agentes.example.com.",
       "unreachable": "We kunnen {{host}} niet bereiken. Controleer het adres en je verbinding en probeer het opnieuw.",
@@ -80,13 +94,12 @@
       "cameraTitle": "De camera gebruiken",
       "cameraText": "Hij wordt alleen gebruikt om de QR-code te lezen.",
       "allow": "Camera toestaan",
-      "settings": "Instellingen openen"
+      "settings": "Instellingen openen",
+      "deniedTitle": "De camera staat uit voor deze app.",
+      "deniedText": "Zet hem aan in Instellingen om de code te scannen."
     }
   },
   "org": {
-    "noneTitle": "Je zit nog niet in een werkruimte",
-    "noneSubtitle": "Vraag iemand van je team om een uitnodiging, of maak de werkruimte aan op de website.",
-    "openSite": "De website openen",
     "signOut": "Uitloggen"
   },
   "account": {
@@ -108,7 +121,6 @@
     },
     "ask": {
       "title": "Weet wanneer een agent je nodig heeft",
-      "text": "Ze werken terwijl jij iets anders doet. We laten het je weten als ze je akkoord nodig hebben, klaar zijn met wat je vroeg of je roepen.",
       "on": "Meldingen aanzetten",
       "later": "Niet nu",
       "done": "Meldingen staan aan",
@@ -138,7 +150,6 @@
     "person": "{{name}}",
     "loading": "Laden",
     "grabber": "Sleep omlaag om te sluiten",
-    "closeSheet": "Sluiten",
     "send": "Versturen",
     "attach": "Bijvoegen en meer",
     "hold": "Ingedrukt houden om te bevestigen",

@@ -1,12 +1,16 @@
 import { afterEach, expect, test } from "bun:test";
 import { eq, schema } from "@agenteschat/db";
-import { createLocalKeyWrapper, sealSecret } from "@agenteschat/engine";
-import { enableOpenRouterModels, ProviderError, setOpenRouterModels } from "@agenteschat/providers";
+import { createLocalKeyWrapper, enableModelListing, sealSecret } from "@agenteschat/engine";
+import { enableOpenRouterModels, ProviderError, setEstimatedModels, setOpenRouterModels } from "@agenteschat/providers";
 import fixture from "../../../packages/providers/test/fixtures/openrouter-models.json";
 import { browser, createTestServer, seedOrg, signUp, type TestServer } from "./harness";
 
 let t: TestServer;
+let listedOrg: string | undefined;
 afterEach(async () => {
+  enableModelListing(null);
+  if (listedOrg) setEstimatedModels(listedOrg, {});
+  listedOrg = undefined;
   enableOpenRouterModels(null);
   setOpenRouterModels({}, 0);
   await t.close();
@@ -52,6 +56,33 @@ test("keys per provider: create as default in one call, Tornar padrão, models a
     channels: { id: string; createdByUserId: string | null }[];
   };
   expect(channels.channels.find((c) => c.id === channelId)?.createdByUserId).toBeTruthy();
+});
+
+test("a workspace with only an OpenAI key: a model its list has and the catalog lacks is in the picker, estimated", async () => {
+  t = await createTestServer();
+  const http = (async (url: string) =>
+    Response.json({
+      data: url.startsWith("https://api.openai.com/") ? [{ id: "gpt-7-nova" }, { id: "gpt-6-sol" }] : [],
+    })) as unknown as typeof fetch;
+  enableModelListing({ keyWrappers: () => [t.adapters.keyWrapper], fetch: http });
+  const owner = browser(t);
+  await signUp(owner, "owner@example.com");
+  const { orgId } = await seedOrg(owner);
+  listedOrg = orgId;
+  const created = await owner(`/api/app/organizations/${orgId}/credentials`, {
+    json: { provider: "openai", label: "OpenAI", apiKey: "sk-proj-abcdefgh" },
+  });
+  const key = (await created.json()) as { id: string };
+
+  const { models } = (await (await owner("/api/app/models")).json()) as {
+    models: { id: string; provider: string; estimated?: boolean; listedBy?: string[] }[];
+  };
+  expect(models.find((m) => m.id === "gpt-7-nova")).toMatchObject({
+    provider: "openai",
+    estimated: true,
+    listedBy: [key.id],
+  });
+  expect(models.find((m) => m.id === "gpt-6-sol")?.estimated).toBeUndefined();
 });
 
 test("an Anthropic-compatible provider's key: its models become available, and its default is set on its own", async () => {

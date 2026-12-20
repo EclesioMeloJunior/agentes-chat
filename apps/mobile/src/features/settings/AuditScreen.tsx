@@ -35,16 +35,15 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { useOrg } from "@/providers/org";
 import {
-  Button,
   EmptyState,
   Filters,
-  GroupedFooter,
   GroupedHeader,
   GroupedList,
   GroupedRow,
   type IconName,
   LineIcon,
   Refreshing,
+  rowFace,
   SCREEN_X,
   SkeletonList,
   Text,
@@ -56,10 +55,10 @@ import { Note } from "../ai/parts";
 import { closeAgentPick, openAgentPick } from "../dashboards/agent-pick";
 import { chatHref } from "../links/logic";
 import { Face } from "../shared/Face";
-import { LoadFailed, useEmptyLook } from "../shared/FirstUse";
+import { LoadFailed, NoResults, useEmptyLook } from "../shared/FirstUse";
 import { useColors, useDirectory, useWhen } from "../shared/hooks";
 import { copyText, Tile } from "../shared/parts";
-import { Gap, SettingsPage } from "./parts";
+import { Gap, ReadOnlyNote, SettingsPage } from "./parts";
 
 /*
  * Configurações › Auditoria on the phone (admins), as the web's: the log by day, a sentence per row (who, what),
@@ -69,7 +68,7 @@ import { Gap, SettingsPage } from "./parts";
  * technical detail, and the conversation and the request to open. Words in `@agenteschat/client/lib/audit`.
  */
 
-const FACE = 30;
+const FACE = rowFace(30);
 
 /** Each mark of the shared outcome (`auditOutcome`) as this app's icon. */
 const MARK_ICON: Record<AuditMark, IconName> = {
@@ -92,6 +91,7 @@ export function AuditScreen({ agentId: first = null }: { agentId?: string | null
   const [agentId, setAgentId] = useState<string | null>(first);
   const audit = useAudit(orgId, auditQueryOf(show, agentId), admin);
   const rows = useMemo(() => audit.data?.pages.flatMap((p) => p.rows) ?? [], [audit.data]);
+  const nothing = audit.isSuccess && rows.length === 0 && show === "all" && !agentId;
   // A screenful of rows while the page slides in, the rest once it is in (each row has a face to draw).
   const reveal = useRevealCount();
   const days = useMemo(() => byDay(rows.slice(0, reveal), when.day), [rows, reveal, when.day]);
@@ -110,41 +110,42 @@ export function AuditScreen({ agentId: first = null }: { agentId?: string | null
       largeTitle
       {...(admin ? { onRefresh: () => audit.refetch() } : {})}
     >
-      <GroupedFooter>{t("settings.sectionText.audit")}</GroupedFooter>
       {!admin ? (
-        <View style={styles.note}>
-          <Note icon="lock">{t("settings.readOnly")}</Note>
-        </View>
+        <ReadOnlyNote />
       ) : (
         <>
-          <Gap />
-          {/* The chips scroll to the screen's edges; the first one starts where the groups do. */}
-          <View style={styles.bleed}>
-            <Filters
-              items={AUDIT_SHOWS.map((s) => ({ key: s, label: t(`audit.filter.${s}`) }))}
-              value={show}
-              onChange={(key) => setShow(key as AuditShow)}
-            />
-          </View>
-          {show !== "people" ? (
+          {nothing ? null : (
             <>
               <Gap />
-              <GroupedList>
-                <GroupedRow
-                  icon="agent"
-                  label={t("audit.agent")}
-                  value={agent?.name ?? t("audit.anyAgent")}
-                  {...(agent
-                    ? { valueLeading: <Face who={{ type: "agent", id: agent.id }} size={22} live={false} /> }
-                    : {})}
-                  {...(agentId
-                    ? { remove: { label: t("audit.anyAgent"), onPress: () => setAgentId(null) } }
-                    : { chevron: true })}
-                  onPress={pickAgent}
+              {/* The chips scroll to the screen's edges; the first one starts where the groups do. */}
+              <View style={styles.bleed}>
+                <Filters
+                  items={AUDIT_SHOWS.map((s) => ({ key: s, label: t(`audit.filter.${s}`) }))}
+                  value={show}
+                  onChange={(key) => setShow(key as AuditShow)}
                 />
-              </GroupedList>
+              </View>
+              {show !== "people" ? (
+                <>
+                  <Gap />
+                  <GroupedList>
+                    <GroupedRow
+                      icon="agent"
+                      label={t("audit.agent")}
+                      value={agent?.name ?? t("audit.anyAgent")}
+                      {...(agent
+                        ? { valueLeading: <Face who={{ type: "agent", id: agent.id }} size={22} live={false} /> }
+                        : {})}
+                      {...(agentId
+                        ? { remove: { label: t("audit.anyAgent"), onPress: () => setAgentId(null) } }
+                        : { chevron: true })}
+                      onPress={pickAgent}
+                    />
+                  </GroupedList>
+                </>
+              ) : null}
             </>
-          ) : null}
+          )}
           <Refreshing busy={audit.isPlaceholderData} label={t("common.loading")}>
             {audit.isPending ? <SkeletonList rows={4} /> : null}
             {audit.isError && !audit.data ? <LoadFailed onRetry={() => void audit.refetch()} /> : null}
@@ -158,20 +159,14 @@ export function AuditScreen({ agentId: first = null }: { agentId?: string | null
                   subtitle={t("mobile.empty.audit.text")}
                 />
               ) : (
-                <EmptyState
-                  size="inline"
+                <NoResults
+                  icon="filter"
                   title={t("audit.emptyFiltered")}
-                  action={
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      label={t("filters.clearAll")}
-                      onPress={() => {
-                        setShow("all");
-                        setAgentId(null);
-                      }}
-                    />
-                  }
+                  label={t("filters.clearAll")}
+                  onPress={() => {
+                    setShow("all");
+                    setAgentId(null);
+                  }}
                 />
               )
             ) : null}
@@ -229,7 +224,8 @@ function AuditRowView({ row, time }: { row: AuditRow; time: string }) {
       leading={<AuditFace row={row} />}
       label={name ? `${name} ${text}` : text}
       labelLines={2}
-      {...(sub ? { sub } : {})}
+      // Who asked ends the line: it wraps rather than being cut.
+      {...(sub ? { sub, subLines: 2 } : {})}
       below={
         <View style={styles.end}>
           {look ? <OutcomeLine mood={look.mood} mark={look.mark} text={look.text} /> : null}
@@ -293,6 +289,7 @@ export function AuditRowScreen({ id }: { id: string }) {
   const name = auditActorName(t, row) ?? t("audit.system");
   const { name: who, text } = auditSentence(t, row, i18n.language);
   const look = auditOutcome(t, row);
+  const hint = auditHint(t, row);
   const reason = auditReason(t, row, i18n.language);
   const reasonKey = auditReasonKey(row);
   const reasonLabel = auditReasonLabel(t, row);
@@ -309,18 +306,22 @@ export function AuditRowScreen({ id }: { id: string }) {
 
   return (
     <SettingsPage
-      title={auditHint(t, row) ?? auditPhrase(t, row, i18n.language)}
-      subtitle={`${name} · ${whenAt(t, i18n.language, row.at)}`}
+      title={hint ?? auditPhrase(t, row, i18n.language)}
+      // A sentence under it starts with who did it: then the time alone.
+      subtitle={who && hint ? whenAt(t, i18n.language, row.at) : `${name} · ${whenAt(t, i18n.language, row.at)}`}
     >
       <View style={styles.lead}>
-        <Text variant="body" tone="ink">
-          {who ? (
-            <Text variant="body" tone="ink" style={styles.semibold}>
-              {`${who} `}
-            </Text>
-          ) : null}
-          {text}
-        </Text>
+        {/* Under the call's own title, who did what; without one the title is that already. */}
+        {hint ? (
+          <Text variant="body" tone="ink">
+            {who ? (
+              <Text variant="body" tone="ink" style={styles.semibold}>
+                {`${who} `}
+              </Text>
+            ) : null}
+            {text}
+          </Text>
+        ) : null}
         {look ? <OutcomeLine mood={look.mood} mark={look.mark} text={look.text} /> : null}
       </View>
       {reason ? (
@@ -342,7 +343,8 @@ export function AuditRowScreen({ id }: { id: string }) {
             onPress={() => router.push(chatHref(row.channel?.id ?? ""))}
           />
         ) : null}
-        {connector ? <GroupedRow label={t("audit.panel.via")} value={connector} /> : null}
+        {/* A fact the sentence above already says (the app it used, when, in the bar's line) isn't said again. */}
+        {connector && !text.includes(connector) ? <GroupedRow label={t("audit.panel.via")} value={connector} /> : null}
         {row.approval ? (
           <GroupedRow label={t("audit.panel.approval")} value={auditApprovalText(t, row.approval)} />
         ) : auditUnasked(row) ? (
@@ -352,14 +354,12 @@ export function AuditRowScreen({ id }: { id: string }) {
           />
         ) : null}
         {row.secret ? <GroupedRow label={t("audit.panel.secret")} value={auditSecretText(t, row.secret)} /> : null}
-        <GroupedRow label={t("audit.panel.when")} value={whenAt(t, i18n.language, row.at)} />
       </GroupedList>
 
       {sent.length > 0 ? (
         <>
           <GroupedHeader>{t("audit.panel.sent")}</GroupedHeader>
           <KeyValues entries={sent} />
-          <GroupedFooter>{t("audit.panel.sentHint")}</GroupedFooter>
         </>
       ) : null}
       {changeDetails.length > 0 ? (

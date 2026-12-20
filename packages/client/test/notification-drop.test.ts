@@ -1,5 +1,6 @@
-import { expect, test } from "bun:test";
+import { expect, jest, test } from "bun:test";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { UNREAD_REFRESH_MS, UNREAD_SPREAD_MS } from "../src/api/queries";
 import type { AppNotification } from "../src/index";
 import { applyNotificationEvent, dropNotification, keys } from "../src/index";
 import { canClearAll, type NotificationPages } from "../src/lib/notifications";
@@ -40,6 +41,35 @@ test("a burst of removed events (Concluir todas) reads what waits on me and Conc
   await new Promise((r) => setTimeout(r, 20));
   expect(fetches.sort()).toEqual(["done", "waiting"]);
   for (const off of stop) off();
+});
+
+test("a question in another conversation refreshes the Threads badge when asked or resolved", () => {
+  jest.useFakeTimers();
+  try {
+    const qc = new QueryClient();
+    const badge = keys.unreadThreads("o1");
+    const question = { ...item, kind: "agent_question", doneAt: null, waiting: true } satisfies AppNotification;
+    qc.setQueryData(badge, { count: 0, waiting: 0 });
+    applyNotificationEvent(qc, "o1", {
+      type: "notification.upserted",
+      notification: { ...question, id: "n2", source: { channelId: "c1" } },
+    });
+    applyNotificationEvent(qc, "o1", { type: "notification.removed", id: "n2" });
+    jest.advanceTimersByTime(UNREAD_REFRESH_MS + UNREAD_SPREAD_MS);
+    expect(qc.getQueryState(badge)?.isInvalidated).toBe(false);
+    applyNotificationEvent(qc, "o1", {
+      type: "notification.upserted",
+      notification: { ...question, source: { channelId: "c1", threadId: "t1" } },
+    });
+    expect(qc.getQueryState(badge)?.isInvalidated).toBe(true);
+
+    qc.setQueryData(badge, { count: 0, waiting: 1 });
+    applyNotificationEvent(qc, "o1", { type: "notification.removed", id: item.id });
+    jest.advanceTimersByTime(UNREAD_REFRESH_MS + UNREAD_SPREAD_MS);
+    expect(qc.getQueryState(badge)?.isInvalidated).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test("Concluir todas has something to move only beyond what waits on the person", () => {

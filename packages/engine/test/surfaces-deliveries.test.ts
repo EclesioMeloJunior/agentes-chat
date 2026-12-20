@@ -2,12 +2,17 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createMemoryRateLimiter } from "@agenteschat/adapters";
 import { and, eq, schema } from "@agenteschat/db";
 import {
+  autoPostNote,
+  chartFileId,
   claimLink,
   confirmLink,
   createArtifact,
   createFileArtifact,
+  createOrganization,
+  deliverNoticeToRun,
   deliveryFile,
   drainOutbox,
+  enableSvgRasterizer,
   fallBack,
   insertMessage,
   listDms,
@@ -19,17 +24,23 @@ import {
   postFromSurface,
   pruneSurfaceRows,
   queueSurfaceDelivery,
+  queueSurfaceNudges,
   readMarkFor,
   removeLink,
   SURFACE_FALLBACK_JOB,
+  SURFACE_WINDOW_MS,
+  setNudge,
   setSurface,
+  setSvgRasterizer,
+  surfaceConversation,
   surfaceOfRun,
+  switchLinkWorkspace,
   takeDeliveries,
   tellSurfaceVoiceDropped,
 } from "../src";
 import { addMember, type Fixture, setup } from "./fixtures";
 
-const { surfaceDeliveries, notifications, outbox, channelReads, agentRuns, messages } = schema;
+const { surfaceDeliveries, surfaceLinks, notifications, outbox, channelReads, agentRuns, messages } = schema;
 
 let f: Fixture;
 beforeEach(async () => {
@@ -103,12 +114,13 @@ async function runOn(trigger: { id: string; channelId: string }) {
   return run;
 }
 
-/** The right hand's reply in that run, where it was asked unless `channelId` says otherwise. */
+/** The right hand's reply in that run, where it was asked unless `channelId` says otherwise, now unless `at` does. */
 async function reply(
   run: { id: string; channelId: string },
   body: string,
   meta: Record<string, unknown> = {},
   channelId = run.channelId,
+  at?: Date,
 ) {
   return insertMessage(f.db, {
     orgId: f.org.id,
@@ -116,7 +128,21 @@ async function reply(
     author: { type: "agent", agentId: (await lodi()).id, runId: run.id, hop: 1 },
     body,
     meta,
+    ...(at ? { createdAt: at } : {}),
   });
+}
+
+/** A run of the right hand that no message of the person started: an agent's answer woke it in their DM. */
+async function wokenRun(userId = f.owner.id) {
+  const dm = await dmOf(userId);
+  const news = await insertMessage(f.db, {
+    orgId: f.org.id,
+    channelId: dm.id,
+    author: { type: "agent", agentId: (await lodi()).id, runId: null, hop: 1, stretchId: null },
+    body: "ops answered",
+    meta: { notice: { kind: "consult_reply" } },
+  });
+  return runOn(news);
 }
 
 const notificationsOf = (userId = f.owner.id) =>
@@ -284,6 +310,37 @@ test("the listed view: text, files, a GIF, a question's card with its choices, a
   expect(await listSurfaceDeliveries(deps(), 1)).toHaveLength(1);
 });
 
+async function member(orgId: string, name: string, handle: string) {
+  const user = await addMember(f.db, orgId, "member", name);
+  await f.db
+    .update(schema.organizationMembers)
+    .set({ handle })
+    .where(and(eq(schema.organizationMembers.orgId, orgId), eq(schema.organizationMembers.userId, user.id)));
+}
+
+test("the listed text names the workspace's people by name, not handle; a name two share keeps its @", async () => {
+  const { id: linkId } = await link();
+  for (const [name, handle] of [
+    ["Nick", "nick"],
+    ["Bea", "bea"],
+    ["bea", "bea-2"],
+    ["Érica", "erica"],
+    ["érica".normalize("NFD"), "erica-2"],
+  ] as const) {
+    await member(f.org.id, name, handle);
+  }
+  // Another workspace's twin of a name, and its holder of a handle, change nothing here.
+  const [other] = await f.db.insert(schema.organizations).values({ name: "Other" }).returning();
+  const otherId = other?.id ?? "";
+  await member(otherId, "Nick", "nick-2");
+  await member(otherId, "Zed", "zed");
+  const run = await runOn(await said("ask Nick", { via: linkId }));
+  const answer = await reply(run, "Pedi ao @nick para abrir o example.com, e à @bea, @erica e @zed também.");
+  expect(await queueSurfaceDelivery(f.db, f.org.id, answer.id)).toBe(true);
+  const [listed] = await listSurfaceDeliveries(deps(), 50);
+  expect(listed?.text).toBe("Pedi ao Nick para abrir o example.com, e à @bea, @erica e @zed também.");
+});
+
 test("listed after the link ended: closed as fallback and notified in the app; after the person left: dropped", async () => {
   const view = await link();
   const run = await runOn(await said("hi", { via: view.id }));
@@ -445,6 +502,53 @@ test("a file's bytes only for a file of that delivery's reply", async () => {
   expect(await errorOf(deliveryFile(deps(), row?.id ?? "", mine.id))).toBe("surface.file_gone");
 });
 
+test("a reply's chart is one more file of its delivery, a PNG read by its derived id; not drawn, it is text", async () => {
+  expect(await enableSvgRasterizer()).toBe(true);
+  try {
+    const { id: linkId } = await link();
+    const run = await runOn(await said("how were sales?", { via: linkId }));
+    const chart = (title: string) =>
+      `\`\`\`chart\n${JSON.stringify({ type: "bar", title, labels: ["North", "South"], series: [{ values: [1200, 800] }] })}\n\`\`\``;
+    const body = `North leads.\n\n${chart("Sales/region")}`;
+    const message = await reply(run, body);
+    await queueSurfaceDelivery(f.db, f.org.id, message.id);
+    const [view] = await listSurfaceDeliveries(deps(), 10);
+    const id = chartFileId(message.id, 0);
+    expect(view?.text).toBe(body);
+    expect(view?.files).toEqual([{ id, name: "Sales region.png", contentType: "image/png", size: expect.any(Number) }]);
+    const [row] = await deliveries();
+    const file = await deliveryFile(deps(), row?.id ?? "", id);
+    expect(file).toMatchObject({ name: "Sales region.png", contentType: "image/png", size: view?.files[0]?.size });
+    expect(file.body.byteLength).toBe(file.size);
+    expect([...file.body.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    // Listed again, it is the same file.
+    expect((await listSurfaceDeliveries(deps(), 10))[0]?.files).toEqual(view?.files ?? []);
+
+    // An id of no chart of this message: another place in it, another message's chart, any other id.
+    for (const other of [chartFileId(message.id, 1), chartFileId(crypto.randomUUID(), 0), crypto.randomUUID()]) {
+      expect(await errorOf(deliveryFile(deps(), row?.id ?? "", other))).toBe("surface.file_gone");
+    }
+    expect(await errorOf(deliveryFile(deps(), crypto.randomUUID(), id))).toBe("surface.file_gone");
+
+    setSvgRasterizer(null);
+    const plain = await reply(run, chart("Not drawn"));
+    await queueSurfaceDelivery(f.db, f.org.id, plain.id);
+    const undrawn = (await listSurfaceDeliveries(deps(), 10)).find((d) => d.messageId === plain.id);
+    expect(undrawn?.files).toEqual([]);
+    // In the person's language: the fixture's owner reads Portuguese.
+    expect(undrawn?.text).toBe("**Not drawn**\n\n- North · 1.200\n- South · 800");
+    const [, second] = await deliveries();
+    expect(await errorOf(deliveryFile(deps(), second?.id ?? "", chartFileId(plain.id, 0)))).toBe("surface.file_gone");
+
+    // The first reply's picture is still its file, until the link ends.
+    expect((await deliveryFile(deps(), row?.id ?? "", id)).size).toBe(file.size);
+    await removeLink({ db: f.db }, f.owner.id, linkId);
+    expect(await errorOf(deliveryFile(deps(), row?.id ?? "", id))).toBe("surface.file_gone");
+  } finally {
+    setSvgRasterizer(null);
+  }
+});
+
 test("the notifications.message job run twice for one reply makes one delivery and one fallback job", async () => {
   const { id: linkId } = await link();
   const run = await runOn(await said("what's on today?", { via: linkId }));
@@ -456,7 +560,7 @@ test("the notifications.message job run twice for one reply makes one delivery a
   expect((await notificationsOf()).filter((n) => n.kind === "agent_reply")).toEqual([]);
 });
 
-test("a reply carrying a document has a card that opens it in the app", async () => {
+test("a reply carrying a document has a card that opens the document itself, not the message", async () => {
   const { id: linkId } = await link();
   const run = await runOn(await said("the weekly report, please", { via: linkId }));
   const dm = await dmOf();
@@ -471,7 +575,7 @@ test("a reply carrying a document has a card that opens it in the app", async ()
   const [listed] = await listSurfaceDeliveries(deps(), 10);
   expect(listed).toMatchObject({ text: "Here is the report.", files: [] });
   expect(listed?.card?.kind).toBe("artifact");
-  expect(listed?.card?.url).toContain(`m=${answer.id}`);
+  expect(listed?.card?.url).toEndWith(`/org/${f.org.id}/drive?artifact=${doc.id}`);
 });
 
 test("a dropped voice note from the surface: the right hand says so in the person's language, delivered there", async () => {
@@ -482,8 +586,17 @@ test("a dropped voice note from the surface: the right hand says so in the perso
     via: { kind: "surface", surface: "example chat", linkId },
   });
   const [listed] = await listSurfaceDeliveries(deps(), 10);
-  expect(listed).toMatchObject({ kind: "reply", linkId, inReplyTo: null });
+  // It answers the voice note, which is no message: never read as something the right hand said by itself.
+  expect(listed).toMatchObject({ kind: "reply", linkId, inReplyTo: null, unprompted: false });
   expect(listed?.text).toBe("Não consegui entender esse áudio. Pode mandar de novo ou escrever?");
+  // Reading the conversation back, the right hand is told what the line was, so it doesn't apologise for it.
+  const [line] = await f.db
+    .select()
+    .from(messages)
+    .where(and(eq(messages.orgId, f.org.id), eq(messages.id, listed?.messageId ?? "")));
+  expect(autoPostNote(line ?? {})).toContain(
+    "an automatic notice that a voice note of theirs had no words that could be made out. Nothing went wrong on your side: never apologise for it or call it your mistake",
+  );
   // Another link's clip, or one with no link now, tells nobody on the surface.
   await tellSurfaceVoiceDropped(deps(), {
     orgId: f.org.id,
@@ -491,4 +604,310 @@ test("a dropped voice note from the surface: the right hand says so in the perso
     via: { kind: "surface", surface: "example chat", linkId: crypto.randomUUID() },
   });
   expect(await deliveries()).toHaveLength(1);
+});
+
+test("after a switch to another workspace, a reply from the one before is still delivered, under its own name", async () => {
+  const view = await link();
+  expect((await listSurfaceDeliveries(deps(), 10)).map((d) => d.workspaces)).toEqual([]);
+  const run = await runOn(await said("quanto vendemos?", { via: view.id }));
+  const early = await reply(run, "Estou vendo");
+  await queueSurfaceDelivery(f.db, f.org.id, early.id);
+  expect((await listSurfaceDeliveries(deps(), 10)).map((d) => [d.orgName, d.workspaces])).toEqual([["Acme", 1]]);
+
+  const { organization: beta } = await createOrganization(f.db, f.owner.id, { name: "Beta", context: "Beta." });
+  await switchLinkWorkspace({ db: f.db }, { userId: f.owner.id }, view.id, beta.id);
+  // One queued before the switch and one posted after it: both go out, each naming the workspace it is from.
+  const late = await reply(run, "Vendemos 42");
+  await runHook(late.id);
+  expect(await notificationsOf()).toEqual([]);
+  const listed = await listSurfaceDeliveries(deps(), 10);
+  expect(listed.map((d) => [d.messageId, d.linkId, d.orgId, d.orgName, d.workspaces])).toEqual([
+    [early.id, view.id, f.org.id, "Acme", 2],
+    [late.id, view.id, f.org.id, "Acme", 2],
+  ]);
+
+  // No longer a member of the workspace the reply is from: not queued, and what was queued is dropped.
+  await f.db
+    .delete(schema.organizationMembers)
+    .where(and(eq(schema.organizationMembers.orgId, f.org.id), eq(schema.organizationMembers.userId, f.owner.id)));
+  expect(await queueSurfaceDelivery(f.db, f.org.id, (await reply(run, "Mais uma")).id)).toBe(false);
+  expect(await listSurfaceDeliveries(deps(), 10)).toEqual([]);
+  expect((await deliveries()).map((d) => d.outcome)).toEqual(["dropped", "dropped"]);
+});
+
+test("a reply to a message from a link since replaced stays in the app, whichever workspace the new link answers in", async () => {
+  const old = await link();
+  const run = await runOn(await said("quanto vendemos?", { via: old.id }));
+  await removeLink({ db: f.db }, f.owner.id, old.id);
+  const other = await link(f.owner.id, "sender-4004");
+  expect(other.id).not.toBe(old.id);
+  expect(await queueSurfaceDelivery(f.db, f.org.id, (await reply(run, "Vendemos 42")).id)).toBe(false);
+
+  const { organization: beta } = await createOrganization(f.db, f.owner.id, { name: "Beta", context: "Beta." });
+  await switchLinkWorkspace({ db: f.db }, { userId: f.owner.id }, other.id, beta.id);
+  await runHook((await reply(run, "E 7 devolvidos")).id);
+  expect(await deliveries()).toEqual([]);
+  expect((await notificationsOf()).map((n) => n.kind)).toEqual(["agent_reply"]);
+});
+
+test("a linked notice or a nudge from the workspace the link left is closed, never sent", async () => {
+  const view = await link();
+  const { organization: beta } = await createOrganization(f.db, f.owner.id, { name: "Beta", context: "Beta." });
+  await f.db.insert(surfaceDeliveries).values([
+    { orgId: f.org.id, linkId: view.id, kind: "linked" },
+    { orgId: f.org.id, linkId: view.id, kind: "nudge" },
+  ]);
+  await f.db.insert(notifications).values({
+    orgId: f.org.id,
+    userId: f.owner.id,
+    kind: "agent_reply",
+    groupKey: `test:${crypto.randomUUID()}`,
+  });
+  await switchLinkWorkspace({ db: f.db }, { userId: f.owner.id }, view.id, beta.id);
+  expect(await listSurfaceDeliveries(deps(), 10, { nudges: true })).toEqual([]);
+  expect((await deliveries()).map((d) => d.outcome)).toEqual(["fallback", "fallback"]);
+});
+
+test("a voice note dropped after a switch: the line still goes out, from the workspace it was sent to", async () => {
+  const view = await link();
+  const { organization: beta } = await createOrganization(f.db, f.owner.id, { name: "Beta", context: "Beta." });
+  await switchLinkWorkspace({ db: f.db }, { userId: f.owner.id }, view.id, beta.id);
+  await tellSurfaceVoiceDropped(deps(), {
+    orgId: f.org.id,
+    userId: f.owner.id,
+    via: { kind: "surface", surface: "example chat", linkId: view.id },
+  });
+  const [listed] = await listSurfaceDeliveries(deps(), 10);
+  expect(listed).toMatchObject({ kind: "reply", linkId: view.id, orgId: f.org.id, orgName: "Acme", workspaces: 2 });
+});
+
+test("what the right hand posts later by itself goes out unprompted while the person's last message came from the surface", async () => {
+  const { id: linkId } = await link();
+  const asked = await said("have ops open example.com and tell me the title", { via: linkId });
+  const promise = await reply(await runOn(asked), "I asked ops. I'll send it here when it answers.");
+  await runHook(promise.id);
+  const result = await reply(await wokenRun(), "The title is Example Domain.");
+  await runHook(result.id);
+  // The job retried: still one row for the message.
+  await runHook(result.id);
+
+  const listed = await listSurfaceDeliveries(deps(), 10, { unprompted: true });
+  expect(listed.map((d) => [d.messageId, d.inReplyTo, d.unprompted])).toEqual([
+    [promise.id, asked.id, false],
+    [result.id, null, true],
+  ]);
+  expect(listed[1]).toMatchObject({ kind: "reply", linkId, externalId: SENDER, text: "The title is Example Domain." });
+  expect(await f.db.select().from(outbox).where(eq(outbox.kind, SURFACE_FALLBACK_JOB))).toHaveLength(2);
+  expect(await notificationsOf()).toEqual([]);
+  expect(await f.db.select().from(outbox).where(eq(outbox.kind, "push.send"))).toEqual([]);
+});
+
+test("a service that doesn't ask for unprompted replies is listed none: they stay open and fall back to the app", async () => {
+  const { id: linkId } = await link();
+  const posted = await postFromSurface(
+    {
+      db: f.db,
+      pubsub: f.pubsub,
+      judge: f.context.judge,
+      artifacts: f.artifactDeps,
+      voice: null,
+      rateLimiter: createMemoryRateLimiter(),
+    },
+    { externalId: SENDER, inboundId: "in-1", text: "Have ops find the title", files: [] },
+  );
+  await drainOutbox(f.db, f.handlers);
+  const [asking] = await f.db
+    .select()
+    .from(agentRuns)
+    .where(eq(agentRuns.triggerMessageId, posted.messageId ?? ""));
+  if (!asking) throw new Error("no run");
+  await f.db.transaction((tx) =>
+    deliverNoticeToRun(tx, asking, { kind: "consult_reply", text: "The title is Example Domain.", from: "@ops" }),
+  );
+  await drainOutbox(f.db, f.handlers);
+  // The line about a dropped voice note answers no message either, and no run posted it: an answer, listed to all.
+  await tellSurfaceVoiceDropped(deps(), {
+    orgId: f.org.id,
+    userId: f.owner.id,
+    via: { kind: "surface", surface: "example chat", linkId },
+  });
+
+  const asks = await listSurfaceDeliveries(deps(), 10, { unprompted: true });
+  expect(asks.map((d) => d.unprompted)).toEqual([false, true, false]);
+  const later = asks[1]?.id ?? "";
+  const plain = await listSurfaceDeliveries(deps(), 10);
+  expect(plain.map((d) => [d.id === later, d.unprompted])).toEqual([
+    [false, false],
+    [false, false],
+  ]);
+  expect((await listSurfaceDeliveries(deps(), 10, { nudges: true })).map((d) => d.id)).not.toContain(later);
+  // Nor counted in the listing's limit: the answer posted after it still comes.
+  expect((await listSurfaceDeliveries(deps(), 2)).map((d) => d.id)).toEqual(plain.map((d) => d.id));
+  // Not closed by being left out: a service that asks still gets it.
+  const row = async () => (await deliveries()).find((d) => d.id === later);
+  expect((await row())?.takenAt).toBeNull();
+
+  // Never taken, its five minutes end as any unsent delivery's do: closed as a fallback, for the app to tell.
+  await fallBack(deps(), later);
+  expect((await row())?.outcome).toBe("fallback");
+  expect(await listSurfaceDeliveries(deps(), 10, { unprompted: true })).toHaveLength(2);
+});
+
+test("an agent's answer that comes later wakes the right hand, and what that run says goes out unprompted", async () => {
+  await link();
+  const posted = await postFromSurface(
+    {
+      db: f.db,
+      pubsub: f.pubsub,
+      judge: f.context.judge,
+      artifacts: f.artifactDeps,
+      voice: null,
+      rateLimiter: createMemoryRateLimiter(),
+    },
+    { externalId: SENDER, inboundId: "in-1", text: "Have ops find the title", files: [] },
+  );
+  await drainOutbox(f.db, f.handlers);
+  const [asking] = await f.db
+    .select()
+    .from(agentRuns)
+    .where(eq(agentRuns.triggerMessageId, posted.messageId ?? ""));
+  if (!asking) throw new Error("no run");
+  // As a consultation's answer reaches the run that asked once it ended: a notice in its DM that starts a run.
+  const woke = await f.db.transaction((tx) =>
+    deliverNoticeToRun(tx, asking, { kind: "consult_reply", text: "The title is Example Domain.", from: "@ops" }),
+  );
+  expect(woke.runs).toHaveLength(1);
+  await drainOutbox(f.db, f.handlers);
+
+  const listed = await listSurfaceDeliveries(deps(), 10, { unprompted: true });
+  expect(listed.map((d) => [d.inReplyTo, d.unprompted])).toEqual([
+    [posted.messageId, false],
+    [null, true],
+  ]);
+  const [line] = await f.db
+    .select({ runId: messages.agentRunId })
+    .from(messages)
+    .where(and(eq(messages.orgId, f.org.id), eq(messages.id, listed[1]?.messageId ?? "")));
+  expect(line?.runId).toBe(woke.runs[0]?.id ?? "");
+});
+
+test("unprompted never goes out when the person last wrote in the app, or their last surface message is past the window", async () => {
+  const { id: linkId } = await link();
+  await said("from the surface", { via: linkId });
+  const run = await wokenRun();
+  const inWindow = await reply(
+    run,
+    "Here is the result.",
+    {},
+    run.channelId,
+    new Date(Date.now() + SURFACE_WINDOW_MS - 60_000),
+  );
+  const pastWindow = await reply(
+    run,
+    "And one more.",
+    {},
+    run.channelId,
+    new Date(Date.now() + SURFACE_WINDOW_MS + 60_000),
+  );
+  expect(await surfaceConversation(f.db, f.org.id, inWindow)).toEqual({ userId: f.owner.id, linkId });
+  expect(await surfaceConversation(f.db, f.org.id, pastWindow)).toBeNull();
+  expect(await queueSurfaceDelivery(f.db, f.org.id, pastWindow.id)).toBe(false);
+  expect(await queueSurfaceDelivery(f.db, f.org.id, inWindow.id)).toBe(true);
+  await f.db.delete(surfaceDeliveries);
+
+  await said("now from the app");
+  const inApp = await reply(await wokenRun(), "Another result.");
+  expect(await surfaceConversation(f.db, f.org.id, inApp)).toBeNull();
+  await runHook(inApp.id);
+  expect(await deliveries()).toEqual([]);
+});
+
+test("unprompted goes where the conversation was when the message was posted, whatever the person wrote before its job ran", async () => {
+  const { id: linkId } = await link();
+  await said("from the app");
+  const postedInApp = await reply(await wokenRun(), "Result one.");
+  await said("now from the surface", { via: linkId });
+  const postedOnSurface = await reply(await wokenRun(), "Result two.");
+  await said("back in the app");
+  // Both jobs run late, after the person moved twice.
+  await runHook(postedInApp.id);
+  await runHook(postedOnSurface.id);
+  expect((await deliveries()).map((d) => d.messageId)).toEqual([postedOnSurface.id]);
+});
+
+test("unprompted never goes out for another person's DM, a channel, a message from before the link or a link since replaced", async () => {
+  // Posted before the sender was linked: a job that runs late finds the person on the surface since, and keeps it in.
+  const before = await reply(await wokenRun(), "Posted before the link.");
+  const view = await link();
+  await said("oi", { via: view.id });
+  expect(await queueSurfaceDelivery(f.db, f.org.id, before.id)).toBe(false);
+
+  // Bea is not linked: what the right hand tells her never reaches the owner's sender.
+  const bea = await addMember(f.db, f.org.id, "member", "bea");
+  await said("oi", { userId: bea.id });
+  const forBea = await reply(await wokenRun(bea.id), "Bea, your report is ready.");
+  expect(await queueSurfaceDelivery(f.db, f.org.id, forBea.id)).toBe(false);
+  // Linked and on the surface herself: hers goes to her sender, never the owner's.
+  const beaLink = await link(bea.id, "sender-bea");
+  await said("oi de novo", { userId: bea.id, via: beaLink.id });
+  const alsoForBea = await reply(await wokenRun(bea.id), "And the numbers.");
+  expect(await queueSurfaceDelivery(f.db, f.org.id, alsoForBea.id)).toBe(true);
+  expect(
+    (await listSurfaceDeliveries(deps(), 10, { unprompted: true })).map((d) => [d.messageId, d.externalId]),
+  ).toEqual([[alsoForBea.id, "sender-bea"]]);
+  await f.db.delete(surfaceDeliveries);
+
+  const ownerRun = await wokenRun();
+  const inChannel = await reply(ownerRun, "Posted in general", {}, f.general.id);
+  expect(await queueSurfaceDelivery(f.db, f.org.id, inChannel.id)).toBe(false);
+
+  // The same account linked from another sender since: that one never wrote here.
+  await link(f.owner.id, "sender-new");
+  const afterRelink = await reply(ownerRun, "For the old sender.");
+  await runHook(afterRelink.id);
+  expect(await deliveries()).toEqual([]);
+});
+
+test("unprompted, a card that waits on the person and a progress line stay in the app", async () => {
+  const { id: linkId } = await link();
+  await said("oi", { via: linkId });
+  const run = await wokenRun();
+  const cards = [
+    await reply(run, "May I send it to Bea?", { approvalId: crypto.randomUUID() }),
+    await reply(run, "Which format?", { questionId: crypto.randomUUID() }),
+    await reply(run, "I need the key.", { secretRequestId: crypto.randomUUID() }),
+    await reply(run, "Paused this work.", { actionCard: { kind: "usage_paused", state: "paused" } }),
+    await reply(run, "I can't think right now.", { noAi: { reason: "no_credential" } }),
+    await reply(run, "Still on it", { workUpdate: { id: crypto.randomUUID(), seq: 1 } }),
+  ];
+  for (const m of cards) expect(await queueSurfaceDelivery(f.db, f.org.id, m.id)).toBe(false);
+  expect(await deliveries()).toEqual([]);
+  // Answering a surface turn, the same lines still go out: the person asked there and hears why nothing came.
+  const turn = await runOn(await said("and now?", { via: linkId }));
+  expect(
+    await queueSurfaceDelivery(
+      f.db,
+      f.org.id,
+      (await reply(turn, "I can't think right now.", { noAi: { reason: "no_credential" } })).id,
+    ),
+  ).toBe(true);
+});
+
+test("the reminder never also fires for what went out unprompted: nothing is left unread in the app", async () => {
+  const { id: linkId } = await link();
+  await setNudge(f.db, f.owner.id, linkId, { quietFrom: 0, quietTo: 0 });
+  await f.db.update(surfaceLinks).set({ lastSeenAt: new Date() }).where(eq(surfaceLinks.id, linkId));
+  await said("tell me when ops is done", { via: linkId });
+  const result = await reply(await wokenRun(), "Ops is done.");
+  await runHook(result.id);
+  expect((await deliveries()).map((d) => d.messageId)).toEqual([result.id]);
+  expect(await notificationsOf()).toEqual([]);
+  const later = new Date(Date.now() + 5 * 3_600_000);
+  expect(await queueSurfaceNudges(f.db, later)).toBe(0);
+
+  // The link is otherwise due one: an in-app notification, as a delivery that could not be sent leaves, brings it.
+  await f.db
+    .insert(notifications)
+    .values({ orgId: f.org.id, userId: f.owner.id, kind: "agent_reply", groupKey: "test:unsent" });
+  expect(await queueSurfaceNudges(f.db, later)).toBe(1);
 });

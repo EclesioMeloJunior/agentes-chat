@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { conversationAgents, waitingAway, waitingNotification, waitingOpen } from "@agenteschat/client/lib/waiting";
 import {
+  chatEndHref,
   chatHref,
   computerReadyHref,
   hrefForPush,
@@ -10,7 +12,7 @@ import {
   recentHref,
   routineHref,
 } from "../../src/features/links/logic";
-import { notification } from "./fixtures";
+import { approval, notification } from "./fixtures";
 
 describe("deep links", () => {
   test("a conversation, with or without its thread", () => {
@@ -19,6 +21,26 @@ describe("deep links", () => {
     expect(chatHref("c1", null, "m1")).toBe("/chat/c1?m=m1");
     expect(chatHref("c1", "t1", "m1")).toBe("/chat/c1?thread=t1&m=m1");
     expect(chatHref("c1", "c1")).toBe("/chat/c1");
+  });
+
+  test("an agent's DM opens a waiting approval at the original channel, thread and card", () => {
+    const [wait] = waitingAway([], "dm-agent", null, new Set(), {
+      agents: conversationAgents(undefined, "a1", undefined),
+      channels: new Map([["c1", "eng"]]),
+      approvals: [approval({ id: "a", threadId: "t1", messageId: "card" })],
+      now: Date.now(),
+    });
+    if (!wait) throw new Error("Missing approval link");
+    expect(wait.fromThread).toBe("t1");
+    expect(wait.review?.id).toBe("a");
+    expect(notificationHref(waitingNotification(wait))).toBe("/approval/a");
+    expect(notificationHref(waitingOpen(wait))).toBe("/chat/c1?thread=t1&m=card");
+  });
+
+  test("a conversation at its latest message, with or without its thread", () => {
+    expect(chatEndHref("c1")).toBe("/chat/c1?end=1");
+    expect(chatEndHref("c1", "t1")).toBe("/chat/c1?thread=t1&end=1");
+    expect(chatEndHref("c1", "c1")).toBe("/chat/c1?end=1");
   });
 
   test("a place I was (GET …/recents) opens where it lives", () => {
@@ -79,28 +101,39 @@ describe("push payloads", () => {
   test("a finished or stopped mission opens the mission", () => {
     expect(hrefForPush({ kind: "mission_stopped", missionId: "m1", channelId: "c1" })).toBe("/mission/m1");
   });
-  test("messages open their conversation and thread", () => {
-    expect(hrefForPush({ kind: "mention", channelId: "c1", threadId: "t1" })).toBe("/chat/c1?thread=t1");
-    expect(hrefForPush({ kind: "dm", channelId: "d1" })).toBe("/chat/d1");
+  test("messages open their conversation and thread at the latest message", () => {
+    expect(hrefForPush({ kind: "mention", channelId: "c1", threadId: "t1" })).toBe("/chat/c1?thread=t1&end=1");
+    expect(hrefForPush({ kind: "dm", channelId: "d1" })).toBe("/chat/d1?end=1");
   });
   test("someone asking to join opens the requests (never answered from the push)", () => {
     expect(hrefForPush({ kind: "join_request", orgId: "o1", notificationId: "n1" })).toBe("/join-requests");
   });
-  test("proposals waiting open their screen", () => {
-    expect(hrefForPush({ kind: "proposal_waiting", orgId: "o1", notificationId: "n1" })).toBe("/proposals");
+  test("both generations of improvement notices and app links open the inbox filter", () => {
+    const history = "/activity?filter=proposals";
+    expect(hrefFromUrl("agenteschat://proposals")).toBe(history);
+    expect(hrefFromUrl("agenteschat://activity?filter=proposals")).toBe(history);
+    for (const kind of ["proposal_waiting", "proposal_applied"] as const) {
+      expect(hrefForPush({ kind, orgId: "o1", notificationId: "n1" })).toBe(history);
+    }
   });
   test("anything else opens Atividade", () => {
     expect(hrefForPush({ kind: "nope" })).toBe("/activity");
     expect(hrefForPush({ channelId: 5 })).toBe("/activity");
   });
-  test("each kind opens where its row in Atividade opens, at the message itself", () => {
+  test("each kind opens where its row in Atividade opens, a conversation at its latest message", () => {
     const at = { orgId: "o1", notificationId: "n1" };
-    expect(hrefForPush({ ...at, kind: "mention", channelId: "c1", messageId: "m1" })).toBe("/chat/c1?m=m1");
+    // A push goes out for a group's first message only: by the tap, the conversation has moved on past it.
+    expect(hrefForPush({ ...at, kind: "mention", channelId: "c1", messageId: "m1" })).toBe("/chat/c1?end=1");
     expect(hrefForPush({ ...at, kind: "thread_reply", channelId: "c1", threadId: "t1", messageId: "m2" })).toBe(
-      "/chat/c1?thread=t1&m=m2",
+      "/chat/c1?thread=t1&end=1",
     );
-    expect(hrefForPush({ ...at, kind: "dm", channelId: "d1", dmId: "d1", messageId: "m3" })).toBe("/chat/d1?m=m3");
-    expect(hrefForPush({ ...at, kind: "agent_question", channelId: "c1", messageId: "q1" })).toBe("/chat/c1?m=q1");
+    expect(hrefForPush({ ...at, kind: "dm", channelId: "d1", dmId: "d1", messageId: "m3" })).toBe("/chat/d1?end=1");
+    expect(hrefForPush({ ...at, kind: "agent_question", channelId: "c1", messageId: "q1" })).toBe("/chat/c1?end=1");
+    expect(hrefForPush({ ...at, kind: "reaction", channelId: "c1", messageId: "m4" })).toBe("/chat/c1?end=1");
+    // Its row in Atividade still opens at the message itself.
+    expect(notificationHref(pushAsNotification({ ...at, kind: "mention", channelId: "c1", messageId: "m1" }))).toBe(
+      "/chat/c1?m=m1",
+    );
     expect(hrefForPush({ ...at, kind: "issue_assigned", issueNumber: "131" })).toBe("/issues/131");
     expect(hrefForPush({ ...at, kind: "routine_failed", routineId: "r1", channelId: "c1" })).toBe("/routines/r1");
     expect(hrefForPush({ ...at, kind: "agent_unreached", agentId: "a1", channelId: "c1" })).toBe("/agent/a1");
@@ -205,7 +238,8 @@ describe("inbox items", () => {
     );
     // What it found without a message to open: the routine.
     expect(notificationHref({ ...finished, source: { routineId: "r1", channelId: "c1" } })).toBe("/routines/r1");
-    for (const kind of ["routine_failed", "routine_paused", "routine_stalled"] as const) {
+    // A routine that now runs as a script (ADR 0317) opens too, where "Voltar ao agente" is.
+    for (const kind of ["routine_failed", "routine_paused", "routine_stalled", "routine_script"] as const) {
       const n = notification({ id: "n", kind, actors: dev, source: { routineId: "r1", channelId: "c1" } });
       expect(notificationHref(n)).toBe("/routines/r1");
       // Without the routine's id, Rotinas itself.
@@ -242,6 +276,8 @@ describe("inbox items", () => {
     });
     expect(notificationHref(n)).toBe("/settings/devices/m1");
     expect(notificationHref({ ...n, source: { label: "Build box" } })).toBeNull();
+    // The workspace's own Cloud computer: Armazenamento, where its disk shows.
+    expect(notificationHref({ ...n, latest: { ...n.latest, storage: true } })).toBe("/settings/storage");
     // A computer without Google Chrome (ADR 0133) opens it too.
     expect(notificationHref({ ...n, kind: "computer_no_chrome" })).toBe("/settings/devices/m1");
     // A computer that isn't answering, or is back (ADR 0241): that computer, where its agents can move elsewhere.

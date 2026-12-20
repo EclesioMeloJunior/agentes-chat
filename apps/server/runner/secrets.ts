@@ -23,7 +23,7 @@ import { runnerVault } from "./vault";
  * and `store.json` (delivered values), both mode 600. A site's password or
  * code (target `site`) never goes in `store.json`: this process keeps it in
  * memory for its browser for 15 minutes after activation (ADR 0144,
- * `vault.ts`), and one an older runner left there is removed.
+ * `vault.ts`).
  */
 interface Stored {
   name: string;
@@ -85,41 +85,9 @@ async function readRawStore(dir: string): Promise<Stored[]> {
 
 const isSite = (s: Stored | undefined) => s?.target?.kind === "site";
 
-/** The kept values: never a site's, even one an older runner wrote there before `purgeSitesLocked` removed it. */
+/** The kept values: never a site's. */
 async function readStore(dir: string): Promise<Stored[]> {
   return (await readRawStore(dir)).filter((s) => !isSite(s));
-}
-
-/** Folders whose `store.json` this process already rid of site secrets. */
-const purged = new Set<string>();
-
-/** ADR 0144: `store.json` rewritten without any `site` entry, once per folder per process (under its queue). */
-async function purgeSitesLocked(dir: string) {
-  if (purged.has(dir)) return;
-  purged.add(dir);
-  const all = await readRawStore(dir).catch(() => null);
-  if (!all?.some(isSite)) return;
-  await writeStore(
-    dir,
-    all.filter((s) => !isSite(s)),
-  );
-}
-
-/** From a reader (not under the queue): the rewrite waits its turn. */
-function purgeSoon(dir: string) {
-  if (purged.has(dir)) return;
-  void withQueue(dir, () => purgeSitesLocked(dir)).catch(() => {
-    purged.delete(dir);
-  });
-}
-
-/**
- * At start: every agent's `store.json` under `root` loses the site passwords an older runner kept there (ADR 0144).
- * Readers skip them meanwhile.
- */
-export async function dropStoredSiteSecrets(root: string): Promise<void> {
-  const names = await readdir(root).catch(() => [] as string[]);
-  for (const name of names) purgeSoon(path.join(root, name));
 }
 
 /** Written whole, then renamed: a crash never leaves half a file. */
@@ -238,10 +206,7 @@ export async function handleSecret(
 ): Promise<MachineReplies["secret"]> {
   if (!agent) throw new RunnerError("bad_request", "Secrets belong to an agent");
   const dir = dirOf(root, agent);
-  return withQueue(dir, async () => {
-    await purgeSitesLocked(dir);
-    return handleSecretLocked(dir, workspaceReal, req, options);
-  });
+  return withQueue(dir, () => handleSecretLocked(dir, workspaceReal, req, options));
 }
 
 async function handleSecretLocked(
@@ -566,7 +531,6 @@ export function handedSiteSecret(root: string, agent: AgentScope, requestId: str
 export async function agentSecrets(root: string | undefined, agent: AgentScope | undefined) {
   if (!agent) return null;
   const dir = root ? dirOf(root, agent) : null;
-  if (dir) purgeSoon(dir);
   const secrets = dir ? await readStore(dir).catch(() => [] as Stored[]) : [];
   const values: { name: string; value: string }[] = [
     ...secrets.map((s) => ({ name: s.name, value: s.value })),
@@ -613,7 +577,6 @@ export async function secretValue(
 ): Promise<{ value: string; site: string | null; code?: true } | null> {
   if (!root) return null;
   const dir = dirOf(root, agent);
-  purgeSoon(dir);
   // A site's password: in memory only (ADR 0144).
   const site = runnerVault.site(dir, name);
   if (site?.value) return { value: site.value, site: site.site, ...(site.code ? { code: true as const } : {}) };

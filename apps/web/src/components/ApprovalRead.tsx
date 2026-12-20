@@ -5,21 +5,29 @@ import {
   useApprovals,
   useApprovalsDeciding,
   useChannels,
+  useRoutineZone,
 } from "@agenteschat/client";
 import { approvalLine } from "@agenteschat/client/lib/approval-card";
 import { aheadPhase } from "@agenteschat/client/lib/approval-kind";
 import { approvalOriginShort, approvalWords } from "@agenteschat/client/lib/approval-origin";
+import { approvalSaidKeys } from "@agenteschat/client/lib/approval-review";
 import {
   aheadEndLine,
   approvalWaitsFor,
   decisionOutcome,
   requesterDecidesLine,
 } from "@agenteschat/client/lib/approval-words";
-import { nextLabel, upperFirst, whenAt } from "@agenteschat/client/lib/format";
-import { Button, Icon, Locked } from "@agenteschat/ui";
+import { nextLabel, upcomingAt, upperFirst, whenAt } from "@agenteschat/client/lib/format";
+import { Button, Locked } from "@agenteschat/ui";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { ApprovalChange, useApprovalGlance, useOwnerName } from "@/components/ApprovalAsk";
+import {
+  ApprovalChange,
+  ApprovalTriggerQuote,
+  ApprovalWarningLine,
+  useApprovalGlance,
+  useOwnerName,
+} from "@/components/ApprovalAsk";
 import { AheadLine, ApprovalMore, CancelAhead } from "@/components/ApprovalItem";
 import { EmailLetter } from "@/components/EmailLetter";
 import { useOrg } from "@/components/org-context";
@@ -31,8 +39,9 @@ import "./request-card.css";
 
 /**
  * A request open in the inbox (ADR 0273), in the read every inbox item has: who asks and where, the action with its
- * object as the title, where it acts (and a link to it), the one warning, the agent's why, then the whole text it will
- * write (or the email as it goes out), its details folded, "Next time", and the decision held at the pane's foot.
+ * object as the title, where it acts (and a link to it), the agent's why, the message its run answers (with a way to
+ * it), then the whole text it will write (or the email as it goes out), its details folded (the one warning first),
+ * "Next time", and the decision held at the pane's foot.
  * No countdown: when it runs out is in its details. Decided, the same read says who decided and when in the decision's place.
  */
 export function ApprovalRead({
@@ -49,6 +58,7 @@ export function ApprovalRead({
   const deciding = useApprovalsDeciding(org.id, [row.id]);
   const known = useApprovals(org.id).data;
   const channel = useChannels(org.id).data?.find((c) => c.id === row.channelId);
+  const zone = useRoutineZone(org.id, row.routineId);
   const expired = useExpired(row.status === "pending" ? row.expiresAt : null);
   const approval: Approval = expired && row.status === "pending" ? { ...row, status: "expired" } : row;
   const pending = approval.status === "pending";
@@ -71,7 +81,7 @@ export function ApprovalRead({
   // One approved ahead says when it runs or ran, or that it didn't in time, under how it ended.
   const aheadNote =
     ahead === "scheduled" && approval.runAt
-      ? t("approval.ahead.scheduled", { when: nextLabel(i18n.language, approval.runAt) })
+      ? t("approval.ahead.scheduled", { when: nextLabel(i18n.language, approval.runAt, zone) })
       : ahead === "ran" && approval.executedAt
         ? t("approval.ahead.ran", { when: whenAt(t, i18n.language, approval.executedAt) })
         : aheadEndLine(t, approval);
@@ -79,7 +89,10 @@ export function ApprovalRead({
     <div className="rqp">
       <p className="ib-read__who">
         <Trans
-          i18nKey={approval.canDecide ? "approval.asksYou" : "approval.asksAny"}
+          // Decided or run out, it asked: the inbox row's own words.
+          i18nKey={
+            !pending ? "notifications.what.approval" : approval.canDecide ? "approval.asksYou" : "approval.asksAny"
+          }
           values={{ name }}
           components={{ b: <b /> }}
           {...TYPED_VALUES}
@@ -88,25 +101,23 @@ export function ApprovalRead({
         {` · ${whenAt(t, i18n.language, approval.createdAt)}`}
       </p>
       <h1 className="ib-read__title">{glance.title}</h1>
-      <p className="rqp__target">
-        <span className="rqp__logo">
-          <ConnectorMark approval={approval} />
-        </span>
-        {glance.where && <span>{glance.where}</span>}
-        {link && (
-          <a className="rqp__open" href={link} target="_blank" rel="noreferrer">
-            {t("approval.openIn", { service: "GitHub" })}
-          </a>
-        )}
-      </p>
-      {pending && glance.warning && (
-        <p className="rq__warning rqp__warning ac-iconline" data-tone={glance.warning.tone}>
-          <Icon name={glance.warning.icon} size={14} />
-          <span>{glance.warning.text}</span>
+      {/* The mark only leads the words of where it acts: alone on its line it says nothing. */}
+      {(glance.where || link) && (
+        <p className="rqp__target">
+          <span className="rqp__logo">
+            <ConnectorMark approval={approval} />
+          </span>
+          {glance.where && <span>{glance.where}</span>}
+          {link && (
+            <a className="rqp__open" href={link} target="_blank" rel="noreferrer">
+              {t("approval.openIn", { service: "GitHub" })}
+            </a>
+          )}
         </p>
       )}
       {why && <p className="ib-read__say">{inlineWords(why, "rqp")}</p>}
       <AheadLine approval={approval} className="rqp__ahead" />
+      <ApprovalTriggerQuote approval={approval} members={members} />
       {approval.email ? (
         <section className="rqp__sec">
           <EmailLetter email={approval.email} full />
@@ -118,16 +129,17 @@ export function ApprovalRead({
       ) : null}
       <section className="rqp__sec rqp__sec--rows">
         <RequestMore open={open} onClick={() => setOpen((o) => !o)}>
-          {t("approval.requestDetails")}
+          {t(open ? "approval.hideDetails" : "approval.seeDetails")}
         </RequestMore>
         {open && (
           <div className="rqp__details">
-            <ExactAction approval={approval} without={glance.change?.key} />
+            {pending && <ApprovalWarningLine warning={glance.warning} />}
+            <ExactAction approval={approval} without={[glance.change?.key, ...approvalSaidKeys(approval)]} />
             {origin && <p className="rq__origin">{tt(origin.key, origin.values)}</p>}
             {requester && <p className="rq__origin">{requester}</p>}
             {pending && (
               <p className="rq__origin">
-                {t("approval.validUntil", { when: whenAt(t, i18n.language, approval.expiresAt) })}
+                {t("approval.validUntil", { when: upcomingAt(t, i18n.language, approval.expiresAt) })}
               </p>
             )}
             {!pending && approval.reason && (
@@ -144,7 +156,7 @@ export function ApprovalRead({
                 <RefuseBox approval={approval} agent={agent} onCancel={() => setRefusing(false)} />
               ) : (
                 <div className="rqp__acts">
-                  <ApproveButton approval={approval} />
+                  <ApproveButton approval={approval} tip={glance.risk} />
                   <Button size="sm" onClick={() => setRefusing(true)}>
                     {t("approval.refuse")}
                   </Button>

@@ -6,6 +6,7 @@ import type {
   AgentUsageSource,
   AiAccounts,
   AiStatus,
+  OrgPlanUsage,
   PlanAccountInfo,
   PlanAccountUsage,
   PlanUsage,
@@ -173,10 +174,14 @@ export function planModelUsage(
     );
 }
 
+/** The sign-ins whose limits the computer reads (mirror of `USAGE_PROBE_KINDS` in `@agenteschat/adapters`). */
+const READ_KINDS: readonly string[] = ["claude_code", "codex"];
+
 /**
- * "MiniMax não mostra o uso por aqui": the plan's maker has no usage endpoint we can read (`plans.ts` `usage`), or a
- * Gemini account, whose usage is never read (`USAGE_PROBE_KINDS`), with where to see it. Null for a plan we read, and
- * for no plan at all (a computer's own sign-in, which its CLI reports).
+ * "MiniMax não mostra o uso por aqui": the plan's maker has no usage endpoint we can read (`plans.ts` `usage`), a
+ * Gemini account, whose usage is never read (`USAGE_PROBE_KINDS`), with where to see it, or a sign-in no probe reads
+ * (Grok Build, Cursor, Devin CLI), whose limits only show once it refuses a request. Null for a plan we read, and for
+ * a Claude Code or Codex sign-in, which its CLI reports.
  */
 export function notSharedText(
   t: TFunction,
@@ -184,7 +189,10 @@ export function notSharedText(
 ): string | null {
   if (account.kind === "antigravity") return t("aiAccounts.usage.geminiNotShared");
   const plan = planOf(account.provider);
-  return plan && !plan.usage ? t("aiAccounts.usage.notShared", { maker: plan.maker }) : null;
+  if (plan) return plan.usage ? null : t("aiAccounts.usage.notShared", { maker: plan.maker });
+  return account.kind && !READ_KINDS.includes(account.kind)
+    ? t("aiAccounts.usage.notShared", { maker: brainName(account.kind) })
+    : null;
 }
 
 /**
@@ -250,9 +258,12 @@ export function planMeterText(
   resets(iso: string): string;
   almost: string;
   limited(until: string | null): string;
+  paid(by: "credits" | "extra"): string;
+  credits(c: NonNullable<PlanUsage["credits"]>): { name: string; amount: string } | null;
   updated(iso: string): string;
   ago(iso: string): string;
   stale(iso: string): string;
+  lastRead(windows: string, iso: string): string;
   group(name: string | null): string;
 } {
   const named = (w: Pick<MeterWindow, "kind" | "label">, words: "window" | "short") => {
@@ -272,9 +283,20 @@ export function planMeterText(
       const { day, time } = resetWhen(locale, until, now);
       return t("aiAccounts.usage.limitedUntil", { when: day ? `${day} ${time}` : time });
     },
+    paid: (by) => t(`aiAccounts.usage.paid.${by}`),
+    credits: (c) => {
+      if (!c.left) return null;
+      const amount = c.unlimited
+        ? t("aiAccounts.usage.credits.unlimited")
+        : c.balance
+          ? new Intl.NumberFormat(locale).format(Math.max(1, Math.round(c.balance)))
+          : t("aiAccounts.usage.credits.some");
+      return { name: t("aiAccounts.usage.credits.name"), amount };
+    },
     updated: (iso) => t("aiAccounts.usage.updated", { ago: relativeTime(t, locale, iso, now) }),
     ago: (iso) => t("aiAccounts.usage.ago", { ago: relativeTime(t, locale, iso, now) }),
     stale: (iso) => t("aiAccounts.usage.stale", { ago: relativeTime(t, locale, iso, now) }),
+    lastRead: (windows, iso) => t("aiAccounts.usage.lastRead", { windows, ago: relativeTime(t, locale, iso, now) }),
     group: (name) => (name === null ? t("aiAccounts.usage.allModels") : t("aiAccounts.usage.onlyModels", { name })),
   };
 }
@@ -286,12 +308,12 @@ export function planMeterText(
 export function planWord(
   t: TFunction,
   locale: string,
-  plan: { state: "ok" | "almost" | "limited"; until: string | null } | null,
+  plan: { state: "ok" | "almost" | "limited"; until: string | null; paid?: "credits" | "extra" } | null,
   now = new Date(),
 ) {
   if (!plan || plan.state === "ok") return null;
   const text = planMeterText(t, locale, now);
-  return plan.state === "limited" ? text.limited(plan.until) : text.almost;
+  return plan.state === "limited" ? text.limited(plan.until) : plan.paid ? text.paid(plan.paid) : text.almost;
 }
 
 /** Someone else's plan's state in a few words, said too when it is fine ("Com folga"): nothing else on its row says it. */
@@ -322,6 +344,17 @@ export function usageShown(
     budget: budgetUsedPercent > 0,
   };
 }
+
+/**
+ * An agent's share of its budget this month in "API do workspace": from the money when the server sent it (its
+ * `budgetPercent` has one decimal, so a tiny spend comes as 0), else the server's percent.
+ */
+export const apiBudgetShare = (a: Pick<OrgPlanUsage["api"][number], "budgetPercent" | "costUsd" | "budgetUsd">) =>
+  a.costUsd !== undefined && a.budgetUsd ? (a.costUsd / a.budgetUsd) * 100 : a.budgetPercent;
+
+/** The gateway warns at 80% of an agent's budget (`BUDGET_WARNING_RATIO`) and stops it at 100%: its share's tone. */
+export const budgetLevel = (percent: number): "over" | "almost" | null =>
+  percent >= 100 ? "over" : percent >= 80 ? "almost" : null;
 
 /**
  * The workspace's budget is worth a line (the Uso tile, the phone's workspace page) when its agents spent through the

@@ -160,8 +160,8 @@ describe("a card the right hand looked at", () => {
     expect(line.classList.contains("rq--ended")).toBe(true);
     expect(line.querySelector(".rq__wt b")?.textContent).toBe("Nina");
     expect(line.querySelector(".rq__lead")?.textContent).toBe("Veio do seu pedido e não há outro igual.");
-    expect(line.querySelector(".rq__answer-text")?.textContent).toContain("Aprovado por Lodi em seu nome");
-    expect(line.querySelector(".rq__answer-note")?.textContent).toContain("Desfazer arquiva Nina. Vale até");
+    expect(line.querySelector(".rq__result-text")?.textContent).toContain("Aprovado por Lodi em seu nome");
+    expect(line.querySelector(".rq__result-note")?.textContent).toContain("Desfazer arquiva Nina. Vale até");
     await click(within(line).getByRole("button", { name: "Desfazer" }));
     expect(last(state, "approvals.undoRightHand")).toEqual([ORG_ID, "d-1"]);
   });

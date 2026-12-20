@@ -28,7 +28,7 @@ export function KeyGuardSheet({
   const { t } = useTranslation();
   return (
     <>
-      <SheetTitle title={t(keyGuardTitle(found))} subtitle={t("keyGuard.vaultText")} />
+      <SheetTitle title={t(keyGuardTitle(found))} />
       <View style={styles.acts}>
         {keyGuardChoices(found, managesKeys).map((choice) => (
           <Button

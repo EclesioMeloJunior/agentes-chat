@@ -20,6 +20,15 @@ const NAMES: Record<string, string> = {
   enviar: "send",
   mensagem: "message",
   pessoa: "person",
+  ligar: "call",
+  "sair-da-chamada": "leave",
+  microfone: "mic",
+  "microfone-desligado": "micOff",
+  camera: "camera",
+  "camera-desligada": "cameraOff",
+  "compartilhar-tela": "screenShare",
+  legendas: "captions",
+  volume: "volume",
 };
 
 type Shape = [tag: "path" | "circle" | "rect" | "line" | "polyline", attrs: Record<string, string>];

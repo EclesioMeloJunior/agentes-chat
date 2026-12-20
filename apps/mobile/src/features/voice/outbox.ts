@@ -46,7 +46,7 @@ export interface VoiceSend {
   accepted?: boolean;
 }
 
-export type VoiceRefusal = "limit" | "plan" | "refused";
+export type VoiceRefusal = "limit" | "plan" | "refused" | "call";
 /** The server refused a recording for good: why, and what it carried. The take stays on its row, file and all. */
 export type OnVoiceRefused = (reason: VoiceRefusal, item: VoiceSend) => void;
 
@@ -251,7 +251,9 @@ export function queueVoice(
 ) {
   if (!folder().exists) folder().create({ intermediates: true });
   const file = `${item.clientId}.m4a`;
-  new File(uri).move(new File(folder(), file));
+  // In place before it is queued: `move` is asynchronous since Expo SDK 58, and the flush below read the take before
+  // it landed ("FileNotFoundException … voice-outbox/<id>.m4a" on its first try).
+  new File(uri).moveSync(new File(folder(), file));
   const full: VoiceSend = { ...item, file, createdAt: new Date().toISOString(), server: placeKey() };
   queue = [...read(), full];
   write();
