@@ -568,6 +568,7 @@ export function countChromeTraffic(
     workers.delete(sessionId);
     framed.delete(sessionId);
     fetchStates.delete(sessionId);
+    dialogs.closed(sessionId);
     if (tab && !again) pageClosed(tab);
   };
   const entry = (sessionId: string, requestId: unknown) => {

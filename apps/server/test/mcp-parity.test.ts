@@ -388,6 +388,8 @@ const COVERED: Record<string, string> = {
 const AGENT_PACKAGES = "only the sender can decide on the package in Lodi's preview (ADR 0301)";
 const ANALYTICS = "the person's consent to the app's own analytics, given in the app";
 const APPS_AND_TOKENS = "an app could mint itself more access or outlive its revocation";
+const WHATSAPP_PHONE =
+  "a WhatsApp phone (ADR 0900): linked by scanning its code on that phone, named and removed beside it";
 const AT_THE_DEVICE = "needs the person at the screen or the device";
 const WORKSPACE_SWITCH = "the workspace's own CAPTCHA switch and cancellation controls, not a general agent action";
 const BILLING = "payment and plan changes stay on the billing pages; workspace_admin billing_link opens them";
@@ -453,6 +455,10 @@ const APP_ONLY: Record<string, string> = {
   // AT_THE_DEVICE
   "POST /agents/:agentId/browser/takeover": AT_THE_DEVICE,
   "POST /agents/:agentId/desktop/takeover": AT_THE_DEVICE,
+  "POST /whatsapp/accounts": WHATSAPP_PHONE,
+  "POST /whatsapp/accounts/:accountId/connect": WHATSAPP_PHONE,
+  "PATCH /whatsapp/accounts/:accountId": WHATSAPP_PHONE,
+  "DELETE /whatsapp/accounts/:accountId": WHATSAPP_PHONE,
   "POST /api/app/view/approval/decide": AT_THE_DEVICE,
   "POST /api/app/view/connect-ai/key": AT_THE_DEVICE,
   "POST /api/app/view/connect-ai/endpoint-models": AT_THE_DEVICE,

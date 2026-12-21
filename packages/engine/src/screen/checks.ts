@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { cutText, plainWords } from "../format";
 import type { Judge, JudgeAnswer } from "../judge";
+import { isPlatformCapError } from "../platform-cap";
 import {
   clipLines,
   describeElement,
@@ -119,7 +120,11 @@ const IMAGE_TEXT_CHARS = 60_000;
  * (what text alone can't say: a chart drew, a layout broke).
  */
 export function checkCondition(input: ConditionInput): Promise<ConditionResult> {
-  return judgeCondition(input).catch(() => conditionByWords(input));
+  // The platform AI's monthly cap is said to the agent as it is (plan.ts words it), never read as "no judge".
+  return judgeCondition(input).catch((error) => {
+    if (isPlatformCapError(error)) throw error;
+    return conditionByWords(input);
+  });
 }
 
 /**
@@ -266,7 +271,10 @@ function windowsToAsk(windows: Window[], lines: string[], question: string): { w
  * window is a few thousand judge tokens); else the rest go all at once.
  */
 export function findInPage(input: FindInput): Promise<FoundInPage> {
-  return findLines(input).catch(() => linesByWords(input));
+  return findLines(input).catch((error) => {
+    if (isPlatformCapError(error)) throw error;
+    return linesByWords(input);
+  });
 }
 
 /** Lines a find nothing judged gives back, at most. */

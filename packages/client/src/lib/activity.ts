@@ -384,6 +384,9 @@ const BUILTIN: Record<string, ActivityKind> = {
   post_message: "postingMessage",
   // The line it says before slow work (ADR 0207): a message of its own, never a line of the work (`work.ts`).
   say_now: "postingMessage",
+  // WhatsApp for agents (ADR 0900): a message sent from the linked phone, a group read on it.
+  send_whatsapp: "postingMessage",
+  read_whatsapp: "readingConversation",
   send_dm: "sendingDm",
   set_status: "settingStatus",
   set_reply_style: "settingReplyStyle",

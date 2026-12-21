@@ -19,6 +19,7 @@ import { recordAudit } from "../audit";
 import { caches } from "../cache";
 import { ForbiddenError, NotFoundError, ValidationError } from "../errors";
 import { requirePermission } from "../organizations";
+import { placeName } from "../places";
 import { isRightHand, RIGHT_HAND_GRANTS } from "../right-hand";
 import type { ToolDefinition } from "./types";
 
@@ -208,8 +209,7 @@ export const BUILTIN_SCOPES: Record<string, { label: string; description: string
   // WhatsApp for agents (ADR 0900): never in a default set nor in "all tools"; each message asks a person.
   "whatsapp:send": {
     label: "Send WhatsApp messages",
-    description:
-      "Send WhatsApp messages and pictures from the workspace's linked phone (Settings › Connectors), to a number or to a group it is in, each approved by a person unless the agent never asks.",
+    description: `Send WhatsApp messages and pictures from the workspace's linked phone (${placeName("connectors")}), to a number or to a group it is in, each approved by a person unless the agent never asks.`,
     sensitive: true,
   },
   // Reading the linked phone's groups (ADR 0900 addendum of 2026-11-27): never private chats, never in "all tools".

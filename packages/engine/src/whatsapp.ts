@@ -25,6 +25,7 @@ import { UUID } from "./authority";
 import { ConflictError, NotFoundError, ValidationError } from "./errors";
 import { readPictureFile } from "./live/assets";
 import { requireChangePermission, requirePermission } from "./organizations";
+import { place, placeName } from "./places";
 import { replyThreadOf } from "./runs";
 import type { ToolContext, ToolDefinition, ToolOutput, ToolSource } from "./tools/types";
 import { untrustedBlock } from "./untrusted";
@@ -141,8 +142,7 @@ async function accountsOf({ db, gateway }: Deps, orgId: string, thorough = false
 
 const quoted = (accounts: readonly { label: string }[]) => accounts.map((a) => `"${shownName(a.label)}"`).join(", ");
 
-const NOT_LINKED =
-  "WhatsApp isn't connected in this workspace: someone who manages connectors links a phone in Settings › Connectors. Say so to the person.";
+const NOT_LINKED = `WhatsApp isn't connected in this workspace: someone who manages connectors links a phone in ${place("connectors")}. Say so to the person.`;
 
 /**
  * The accounts a call may use: `chosen` is the one `raw` names (accents and case aside) or the workspace's only one,
@@ -330,7 +330,7 @@ function failure(err: unknown, account?: { label: string }): { error: string; me
     return {
       error: "not_connected",
       message: account
-        ? `The WhatsApp account "${shownName(account.label)}" isn't connected right now (its phone is offline or was unlinked): someone who manages connectors links it again in Settings › Connectors. Say so to the person.`
+        ? `The WhatsApp account "${shownName(account.label)}" isn't connected right now (its phone is offline or was unlinked): someone who manages connectors links it again in ${place("connectors")}. Say so to the person.`
         : NOT_LINKED,
     };
   if (err instanceof WhatsAppError && err.reason === "refused")
@@ -526,8 +526,7 @@ export async function removeWhatsAppAccount(
 
 const ACCOUNT_PARAM = {
   type: "string",
-  description:
-    "Which of the workspace's WhatsApp accounts, by the name it has in Settings › Connectors. Leave it out when the workspace has one account, or when only one of them is in the group.",
+  description: `Which of the workspace's WhatsApp accounts, by the name it has in ${placeName("connectors")}. Leave it out when the workspace has one account, or when only one of them is in the group.`,
   maxLength: 200,
 } as const;
 

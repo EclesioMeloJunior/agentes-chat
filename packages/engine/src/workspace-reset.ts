@@ -87,6 +87,7 @@ export const RESET_KEEPS = [
   "oauth_states",
   "github_app_installations",
   "mail_accounts",
+  "whatsapp_accounts",
   "vault_connections",
   "vault_items",
   "vault_uses",

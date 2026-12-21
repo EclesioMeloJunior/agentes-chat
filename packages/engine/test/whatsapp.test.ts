@@ -17,6 +17,7 @@ import {
   grantScopes,
   NOT_IN_ALL,
   NotFoundError,
+  place,
   postPersonMessage,
   removeWhatsAppAccount,
   renameWhatsAppAccount,
@@ -294,7 +295,7 @@ describe("send_whatsapp", () => {
 
     const out = await tool.execute({ to: "+5511988887777", text: "oi" }, ctx);
     expect(out).toMatchObject({ isError: true, data: { error: "not_connected" } });
-    expect(out.content).toContain("Settings › Connectors");
+    expect(out.content).toContain(place("connectors"));
     expect(wa.sent).toEqual([]);
   });
 });

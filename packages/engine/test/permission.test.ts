@@ -122,8 +122,8 @@ test("the right hand asks like any agent, never for a computer: it has none, so 
   const missing = async (agentId: string) => (await missingPermissions({ ...ctx, agentId })).map((m) => m.id);
   await f.db.delete(schema.agentScopes).where(eq(schema.agentScopes.agentId, f.agent.id));
   expect(await missing(f.agent.id)).toEqual(expect.arrayContaining(["sandbox:run", "browser:use", "desktop:use"]));
-  // Every other built-in scope is its already.
-  expect(await missing(lodi?.id ?? "")).toEqual([]);
+  // Every other built-in scope is its already, but WhatsApp's: an admin gives those like any agent's (ADR 0900).
+  expect(await missing(lodi?.id ?? "")).toEqual(["whatsapp:send", "whatsapp:read"]);
 });
 
 test("refused: nothing is turned on", async () => {

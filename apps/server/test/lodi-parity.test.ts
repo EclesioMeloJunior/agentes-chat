@@ -33,6 +33,8 @@ const WIKI_GIT_SYNC =
 const PLUMBING = "the app's own plumbing: telemetry, vitals, previews, problem reports, parsing helpers";
 const UPLOAD = "takes a file the person uploads from their device";
 const INSTALL = "install-level settings of the server (self-hosted), not a workspace's";
+const WHATSAPP_PHONE =
+  "a WhatsApp phone (ADR 0900): linked by scanning its code on that phone, named and removed beside it";
 const OWN_WORDS = "the person's own words in the chat: Lodi speaks as itself, never as the person";
 
 const LODI_APP_ONLY: Record<string, string> = {
@@ -222,6 +224,10 @@ const LODI_APP_ONLY: Record<string, string> = {
   "POST /blocks/:artifactId/draw": AT_THE_SCREEN,
   "PUT /blocks/:artifactId/state": AT_THE_SCREEN,
   "POST /runs/:runId/device-wait": AT_THE_SCREEN,
+  "POST /whatsapp/accounts": WHATSAPP_PHONE,
+  "POST /whatsapp/accounts/:accountId/connect": WHATSAPP_PHONE,
+  "PATCH /whatsapp/accounts/:accountId": WHATSAPP_PHONE,
+  "DELETE /whatsapp/accounts/:accountId": WHATSAPP_PHONE,
   "PUT /api/app/me/product-analytics": SCREEN_STATE,
   "PUT /api/app/me/work-area": SCREEN_STATE,
   "PUT /me/activity": SCREEN_STATE,
