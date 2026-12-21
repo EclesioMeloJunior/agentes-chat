@@ -453,6 +453,26 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     leastThinking: "minimal",
     tier: "small",
   },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `google/gemini-nano-banana-3` on 2026-12-08.
+  "gemini-nano-banana-3": {
+    provider: "gemini",
+    label: "Nano Banana 3",
+    prices: { input: 1500, output: 7500, cacheRead: 1500, cacheWrite: 1500 },
+    contextWindow: 131_072,
+    maxOutputTokens: 65_536,
+    serverSideFallback: false,
+  },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `google/gemini-helium` on 2026-12-18.
+  "gemini-helium": {
+    provider: "gemini",
+    label: "Gemini Helium",
+    prices: { input: 1500, output: 7500, cacheRead: 75, cacheWrite: 1500 },
+    contextWindow: 1_048_576,
+    maxOutputTokens: 65_536,
+    serverSideFallback: false,
+  },
   // Anthropic-compatible providers, from each one's pricing page (2026-10-24). A cache write costs the
   // input rate. DeepSeek stores its peak rates (off-peak is half), so budgets err high. `deepseek-flash` is
   // served by DeepSeek-V4.1-Flash-1017.
@@ -479,6 +499,26 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     contextWindow: 1_000_000,
     serverSideFallback: false,
     tier: "large",
+  },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `deepseek/deepseek-v4-flash-vision-exp` on 2026-08-21.
+  "deepseek-v4-flash-vision-exp": {
+    provider: "deepseek",
+    label: "DeepSeek V4 Flash Vision Exp",
+    prices: { input: 216, output: 647, cacheRead: 7, cacheWrite: 216 },
+    contextWindow: 1_048_576,
+    maxOutputTokens: 262_144,
+    serverSideFallback: false,
+  },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `deepseek/deepseek-v4.1-flash` on 2026-09-10.
+  "deepseek-v4.1-flash": {
+    provider: "deepseek",
+    label: "DeepSeek V4.1 Flash",
+    prices: { input: 130, output: 590, cacheRead: 2, cacheWrite: 130 },
+    contextWindow: 1_048_576,
+    maxOutputTokens: 943_718,
+    serverSideFallback: false,
   },
   // K3.1 Pro is Kimi's strongest and cheapest; K3 (previous flagship) stays choosable, never picked by "Automático".
   "kimi-k3.1-pro": {
@@ -517,6 +557,46 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     router: true,
     tier: "small",
   },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `z-ai/glm-5.3-flashx` on 2026-09-18.
+  "glm-5.3-flashx": {
+    provider: "zai",
+    label: "GLM 5.3 FlashX",
+    prices: { input: 370, output: 1250, cacheRead: 75, cacheWrite: 370 },
+    contextWindow: 1_048_576,
+    maxOutputTokens: 131_072,
+    serverSideFallback: false,
+  },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `z-ai/glm-5.3-prime` on 2026-09-23.
+  "glm-5.3-prime": {
+    provider: "zai",
+    label: "GLM 5.3 Prime",
+    prices: { input: 1680, output: 5280, cacheRead: 336, cacheWrite: 1680 },
+    contextWindow: 1_000_000,
+    maxOutputTokens: 131_072,
+    serverSideFallback: false,
+  },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `z-ai/glm-5.3-flashx-legal` on 2026-11-02.
+  "glm-5.3-flashx-legal": {
+    provider: "zai",
+    label: "GLM 5.3 FlashX Legal",
+    prices: { input: 370, output: 1250, cacheRead: 75, cacheWrite: 370 },
+    contextWindow: 1_048_576,
+    maxOutputTokens: 131_072,
+    serverSideFallback: false,
+  },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `z-ai/glm-5.4` on 2026-12-02.
+  "glm-5.4": {
+    provider: "zai",
+    label: "GLM 5.4",
+    prices: { input: 1400, output: 4400, cacheRead: 260, cacheWrite: 1400 },
+    contextWindow: 1_048_576,
+    maxOutputTokens: 943_718,
+    serverSideFallback: false,
+  },
   // Routes for MiniMax: thinking off by default, while M3.1 Flash always thinks (at `max` unless told) for the
   // same cost a call.
   "MiniMax-M3": {
@@ -539,6 +619,16 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     serverSideFallback: false,
     cheap: true,
     tier: "small",
+  },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `minimax/minimax-m4` on 2026-12-03.
+  "minimax-m4": {
+    provider: "minimax",
+    label: "MiniMax M4",
+    prices: { input: 800, output: 3100, cacheRead: 50, cacheWrite: 800 },
+    contextWindow: 1_048_576,
+    maxOutputTokens: 524_288,
+    serverSideFallback: false,
   },
   // Command Code at its published rates (commandcode.ai/docs/resources/pricing-limits); its model list has no prices.
   // Claude's and GPT's rows keep their makers' long-context prices.
