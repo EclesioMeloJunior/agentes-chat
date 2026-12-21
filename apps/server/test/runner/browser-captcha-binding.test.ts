@@ -27,10 +27,14 @@ function fixture(initialTab = "a1b2c3d4") {
   const applied: unknown[] = [];
   let detections = 0;
   const started: unknown[] = [];
+  const sent: unknown[] = [];
   const manager = new BrowserManager({
     home,
     log: () => {},
-    send: () => true,
+    send: (frame) => {
+      sent.push(frame);
+      return true;
+    },
     secret: async () => null,
     command: [process.execPath, path.join(import.meta.dir, "fake-agent-browser.mjs")],
     chrome: () => "/opt/google/chrome/chrome",
@@ -73,11 +77,14 @@ function fixture(initialTab = "a1b2c3d4") {
               },
             },
             form: FORM,
+            shown: { box: { x: 400, y: 300, width: 300, height: 80 }, view: { width: 1280, height: 720 } },
+            corner: { x: 10, y: 90 },
           },
         };
       },
-      apply: async ({ request }) => {
+      apply: async ({ request, onSent }) => {
         applied.push(request);
+        onSent?.();
         return { status: "applied" };
       },
     },
@@ -114,6 +121,7 @@ function fixture(initialTab = "a1b2c3d4") {
       now = next;
     },
     applied,
+    sent,
   };
 }
 
@@ -152,6 +160,33 @@ test("the manager rejects changed tabs, expired artifacts and duplicate bindings
     status: "stale",
     reason: "tab",
   });
+});
+
+test("a verification shows as it goes: the cursor on its widget when asked, then its form sent", async () => {
+  const t = fixture();
+  const manager = t.manager as BrowserManager;
+  await manager.warm(agent, t.ctx.workspaceReal, false);
+  await manager.captchaDetect(agent);
+  // The engine's own check after the send detects again: nothing points then.
+  expect(t.sent.filter((f) => (f as { act?: string }).act === "solve")).toEqual([]);
+  const shown = await manager.captchaDetect(agent, undefined, undefined, true);
+  if (shown.status !== "detected") throw new Error("not detected");
+  // Its page's picture alone: a browser with no window on a desktop says no desktop point.
+  expect(t.sent.filter((f) => (f as { act?: string }).act === "solve")).toEqual([
+    {
+      type: "browser.pointer",
+      agentId: agent.id,
+      x: 430,
+      y: 340,
+      width: 1280,
+      height: 720,
+      act: "solve",
+      box: { x: 400, y: 300, width: 300, height: 80 },
+    },
+  ]);
+  expect(JSON.stringify(shown)).not.toContain("box");
+  await manager.captchaApply(agent, t.request({ descriptor: shown.descriptor }));
+  expect(t.sent.at(-1)).toEqual({ type: "browser.captcha.sent", attemptId: "attempt-1" });
 });
 
 test("browser CAPTCHA requests require the browser switch and profile sessions keep the same binding boundary", async () => {

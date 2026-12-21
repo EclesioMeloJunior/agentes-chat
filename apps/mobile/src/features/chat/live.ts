@@ -43,6 +43,7 @@ import {
   type Message,
   markStopping,
   noteCaptchaAttempt,
+  noteCaptchaRunFinished,
   type OpenConsult,
   openConversation,
   quietRunsByChannel,
@@ -363,6 +364,8 @@ function applyToCache(qc: QueryClient, orgId: string, channelId: string, event: 
       break;
     case "agent.run":
     case "run.finished":
+      // Its run ended: the outcome of its verification stops holding the live card (its trail takes over).
+      if (event.type === "run.finished") noteCaptchaRunFinished(event);
       // "Working now" on Home, and the task manager (an agent's DM header counts its tasks here too), paced with the
       // same run's `agent.status` on the workspace's topic (`applyWorkspaceEvent`).
       readList(qc, `${orgId}:working`, { queryKey: keys.working(orgId) });

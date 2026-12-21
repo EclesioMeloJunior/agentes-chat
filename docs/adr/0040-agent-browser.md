@@ -332,7 +332,17 @@ Once a provider's artifact arrived, the runner sent the widget's form only when 
 - **What the agent says.** On `score_too_low` the result says the provider returned a token, the form was submitted once with it, the score and minimum (or that the action didn't match), that nothing more was tried, and that the person has to finish; the same facts follow as a small JSON object. It reads differently from a detector, runner, timeout or provider failure.
 - **Provider order by outcome.** The providers an attempt goes through are fixed on it when it is made (`descriptor.providers`). For v3 the configured order is re-ranked by this workspace's outcomes on the same origin and action over 30 days: providers whose tokens it saw accepted first (best rate first), then untried ones, then those that only scored too low. Other kinds keep the configured order.
 
-### 25. A page's dialogs are answered on the runner's connection (2026-11-26)
+### 25. Showing a verification as it goes (2026-12-20)
+
+While `browser_solve` worked, whoever watched saw the agent's cursor resting dimmed where its last gesture left it, nothing on the widget, and "Solving the verification…" until the attempt ended. The runner waits up to about 11 s for the site's answer after it sends the form, so that line outlived the send by that long.
+
+- **The cursor on the widget (protocol 118).** `browser.captcha.detect` with `show` (only `browser_solve`'s, never the check after the send) reads the provider frame's box, the viewport and its corner on the screen, without writing anything to the page. The runner then says a `solve` pointer on the widget's checkbox (its left, halfway down), carrying the widget's `box`, on the page (`browser.pointer`) and, for a window on the desktop, on the screen (`desktop.pointer`). An older server drops the act; an older runner sends none.
+- **What the apps draw.** While the attempt is solving and its form hasn't gone (`captchaSolvingSince`), the cursor shows a shield and "Verifying", at full strength, never dimmed (`cursorSolves`): on the widget the runner pointed at, or where it rested before (an older runner). The widget is outlined over the picture in the agent's color, between paper edges, with a ring leaving it in steps (still with reduced motion). It is drawn over the picture, like the cursor, never in the page: the page's scripts can't see it and the agent's screenshots stay clean. A gesture after the start is the agent at work again.
+- **The send, at once.** `browser.captcha.apply` says `browser.captcha.sent` (the attempt's id) the moment its form goes, before it waits for the answer. The server that holds the computer's socket publishes the attempt again with `sent` (only for an attempt of that computer that is being applied, `noteCaptchaSent`). The card then says "Form sent. Checking the site's answer…" with no Cancel or Take over, and the cursor and the outline end. The phase stays `solving` until the attempt ends, so an app that doesn't know `sent` is unchanged.
+- **The card after the reply.** An outcome stays on the card for 30 s while its run goes on. A run that ends (`run.finished` done, failed or canceled) lets go of it, so the run's closed trail takes over at its reply instead of the live card staying open.
+- **No cold cover between cards.** The run's card moves under its newest message as the run waits, writes and replies, and each move mounts a new card and a new screen socket. A card's screen keeps its last picture per agent for a minute (`cardScreens`), and the next card of that agent opens over it, as a hand back does, until its own first picture. A run writing a line while its attempt solves keeps the card where it was (`liveDrawsBrowser`) instead of leaving a gap, and still says solving (`captchaEndUnheard`: only a browser step after the attempt was heard means its end went unheard).
+
+### 90. A page's dialogs are answered on the runner's connection (2026-11-26)
 
 An agent's browser stopped answering for good after a page asked "Leave site?": every command after it ended in "The browser didn't answer", and only closing that Chrome brought it back. A page's own dialog (`alert`, `confirm`, `prompt`, and the `beforeunload` one) stops the page until it is answered, and nobody answered. Measured with `agent-browser` 0.42.0 attached over `--cdp`: it leaves a `beforeunload` dialog and an `alert` open, so the navigation or click that opened one never returns; with a `confirm` open, a command that reads the page (`get url`) hangs, and a `dialog status` sent after it waited 24 s behind it in the daemon's queue, while the commands the daemon answers by itself still do (`stream status` 55 ms, `tab` 68 ms, `stream enable` 46 ms, `dialog accept` 30 ms).
 
@@ -347,7 +357,6 @@ An agent's browser stopped answering for good after a page asked "Leave site?": 
 - `browser_dialog` acts on the page, so an agent that always asks is asked before it answers. An approval that takes longer than the 60 s finds the box already dismissed: the agent then does the step again.
 
 On the same pages afterwards: opening another address over a page that asks "Leave site?" takes 0.13 s; a click that opens a `confirm` answers with its question in 1.8 s, and the answer to it takes 3 ms.
-
 
 ## Order
 

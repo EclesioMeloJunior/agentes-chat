@@ -4,7 +4,9 @@ import {
   type BrowserHandoff,
   browserSiteUrl,
   browserSteps,
+  captchaEndUnheard,
   captchaPhaseKey,
+  captchaSolvingSince,
   type DesktopViewState,
   isOpenHandoff,
   keyEvents,
@@ -251,8 +253,8 @@ export const BrowserCard = memo(function BrowserCard({
   const lastStep = steps.at(-1);
   // The run waits while its verification runs: the server's events say where it stands. No run: the agent's latest.
   const heard = useCaptchaFor({ runId: run?.runId ?? runId, agentId });
-  // A live run is past its attempt (it resumes only once the attempt ended): "solving" there is an end gone unheard.
-  const captcha = run && heard?.phase === "solving" ? null : heard;
+  // A run back at browser work is past its attempt (it resumes only once the attempt ended): an end gone unheard.
+  const captcha = run && captchaEndUnheard(run.work, heard) ? null : heard;
   const cancelCaptcha = useCancelCaptcha(orgId);
   const helper = other && controller ? dir.nameOf({ type: "person", id: controller }) : "";
   // Take control needs a live page to drive; full screen, it also opens a browser that is stopped or won't come.
@@ -327,10 +329,11 @@ export const BrowserCard = memo(function BrowserCard({
           )}
         </View>
         <Text variant="footnote" tone={solving ? "ink" : "ink2"} style={[styles.grow, solving && styles.medium]}>
-          {t(captchaPhaseKey(captcha.phase))}
+          {t(captchaPhaseKey(captcha))}
         </Text>
       </View>
-      {solving && !mine && !other ? (
+      {/* Once its form went there is nothing left to cancel or take: the site's answer comes by itself. */}
+      {solving && !captcha.sent && !mine && !other ? (
         <View style={styles.captchaActs}>
           <Button
             variant="text"
@@ -628,7 +631,7 @@ export const BrowserCard = memo(function BrowserCard({
       // While its verification runs the run makes no steps: the card's line says it is solving.
       now:
         captcha?.phase === "solving"
-          ? t(captchaPhaseKey("solving"))
+          ? t(captchaPhaseKey(captcha))
           : lastStep
             ? lowerFirst(stepText(t, lastStep), i18n.language)
             : null,
@@ -734,7 +737,13 @@ export const BrowserCard = memo(function BrowserCard({
                     frame={pic}
                     enabled={mine}
                     onInput={live.sendInput}
-                    cursor={{ agentId, name, color, pointer: controller ? null : live.pointer }}
+                    cursor={{
+                      agentId,
+                      name,
+                      color,
+                      pointer: controller ? null : live.pointer,
+                      solving: captchaSolvingSince(captcha),
+                    }}
                   />
                 ) : null}
                 {emulated(pic)}
@@ -914,7 +923,13 @@ export const BrowserCard = memo(function BrowserCard({
             frame={page}
             enabled={mine}
             onInput={live.sendInput}
-            cursor={{ agentId, name, color, pointer: controller ? null : live.pointer }}
+            cursor={{
+              agentId,
+              name,
+              color,
+              pointer: controller ? null : live.pointer,
+              solving: captchaSolvingSince(captcha),
+            }}
             edge={styles.page.borderRadius}
           />
         ) : null}

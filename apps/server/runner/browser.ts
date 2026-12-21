@@ -62,7 +62,7 @@ import type { PageLayoutRequest } from "@agenteschat/adapters/page-layout";
 import type { ControlBrowser, ControlBrowserDoing } from "@agenteschat/adapters/runner-control";
 import { CODE_VALUE, SECRET_NAME } from "@agenteschat/adapters/secret-box";
 import { vaultRuleLabel, vaultRuleMatches } from "@agenteschat/adapters/vault/site";
-import { applyCaptcha, type CaptchaBridge, detectCaptcha } from "./browser-captcha";
+import { applyCaptcha, type CaptchaBridge, type CaptchaObservation, detectCaptcha } from "./browser-captcha";
 import { layoutPage, layoutRequestProblem, snapshotPage } from "./browser-layout";
 import { picturePage } from "./browser-picture";
 import type { BrowserPorts } from "./browser-ports";
@@ -3025,6 +3025,7 @@ export class BrowserManager {
     agent: AgentScope,
     allowedDomains?: unknown,
     signal?: AbortSignal,
+    show = false,
   ): Promise<MachineReplies["browser.captcha.detect"]> {
     const allowed = allowedDomainsOf(allowedDomains);
     const agentId = String(agent.id ?? "");
@@ -3053,8 +3054,32 @@ export class BrowserManager {
         observation: { ...found.observation, descriptor, targetId },
         descriptor,
       });
-      const form = found.observation.form;
+      const { form, shown, corner } = found.observation;
+      if (show && shown) this.captchaShows(session, shown, session.headed ? corner : undefined);
       return { status: "detected", descriptor, ...(form ? { form } : {}) };
+    });
+  }
+
+  /**
+   * An automatic verification starts on the widget `shown`: whoever watches sees the agent's cursor go to it, outlined
+   * (`solve`), on the page and, with its window's `corner`, on the desktop. Only the apps draw it: the page and the
+   * agent's real pointer are never touched.
+   */
+  private captchaShows(session: Session, { box, view }: NonNullable<CaptchaObservation["shown"]>, corner?: Point) {
+    const { agentId } = session;
+    // On its checkbox, where a person would click: every supported widget draws it at its left.
+    const at = { x: box.x + Math.min(30, box.width / 2), y: box.y + box.height / 2 };
+    this.opts.send({ type: "browser.pointer", agentId, ...at, ...view, act: "solve", box });
+    if (!corner) return;
+    const onScreen = { ...box, x: corner.x + box.x, y: corner.y + box.y };
+    this.opts.send({
+      type: "desktop.pointer",
+      agentId,
+      x: corner.x + at.x,
+      y: corner.y + at.y,
+      ...DESKTOP_SIZE,
+      act: "solve",
+      box: onScreen,
     });
   }
 
@@ -3120,6 +3145,7 @@ export class BrowserManager {
         observation: binding.observation,
         request,
         ...(signal ? { signal } : {}),
+        onSent: () => this.opts.send({ type: "browser.captcha.sent", attemptId: request.attemptId }),
       });
     });
   }

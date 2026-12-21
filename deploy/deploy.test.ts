@@ -569,7 +569,17 @@ esac
 `,
     );
     stub(shared, "psql", `#!/bin/sh\necho "\${STUB_ARCHIVE:-on}"\n`);
-    stub(shared, "pg_isready", `#!/bin/sh\nexit "\${STUB_PG_UP:-2}"\n`);
+    // Up when a test says so, or once the replay below has promoted (its pid written, recovery.signal gone).
+    stub(
+      shared,
+      "pg_isready",
+      `#!/bin/sh\n[ -e "$STUB_STATE/postgres.pid" ] && [ ! -e "$PGDATA/recovery.signal" ] && exit 0\nexit "\${STUB_PG_UP:-2}"\n`,
+    );
+    stub(
+      shared,
+      "pg_controldata",
+      `#!/bin/sh\necho "Database cluster state:               \${STUB_CLUSTER_STATE:-shut down}"\n`,
+    );
     stub(shared, "date", `#!/bin/sh\ncase "$*" in *+%s*) echo "${now}" ;; *) exec /bin/date "$@" ;; esac\n`);
     // The replay: says where it would replay to, then promotes (recovery.signal goes) and runs until pg_ctl stops it.
     stub(
@@ -732,7 +742,8 @@ kill -TERM "$PPID"
     expect(readdirSync(join(run.state, "pg", aside[0] ?? "")).sort()).toEqual(["PG_VERSION", "postmaster.pid"]);
     expect(run.lines("postgres")).toEqual(
       expect.arrayContaining([
-        "recovery_target_time=2026-10-29T09:00:00Z",
+        "recovery_target_time=2026-10-29 09:00:00+00",
+        "port=5432",
         "recovery_target_action=promote",
         "restore_command=wal-g wal-fetch %f %p",
         "archive_mode=on",
@@ -742,15 +753,20 @@ kill -TERM "$PPID"
     expect(run.read("pg_ctl")).toContain("stop");
     expect(run.out).toContain("backup: restored");
 
-    // Before this morning's base finished: yesterday's.
-    const earlier = pitr(["restore", "--time", "2026-10-29T07:10:00Z"]);
+    // Before this morning's base finished: yesterday's, replayed to the fraction of a second.
+    const earlier = pitr(["restore", "--time", "2026-10-29T07:10:00.25Z"]);
     expect(earlier.code).toBe(0);
     expect(earlier.lines("walg")).toContain(`backup-fetch ${earlier.pgdata} base_000000010000000000000004`);
+    expect(earlier.lines("postgres")).toContain("recovery_target_time=2026-10-29 07:10:00.25+00");
     // A restore point replays from the newest base unless --base names another.
     const named = pitr(["restore", "--name", "deploy-2026.10.29.1", "--base", "base_000000010000000000000004"]);
     expect(named.code).toBe(0);
     expect(named.lines("walg")).toContain(`backup-fetch ${named.pgdata} base_000000010000000000000004`);
     expect(named.lines("postgres")).toContain("recovery_target_name=deploy-2026.10.29.1");
+    // A stop that left the cluster in recovery would replay past the target at its next start.
+    const unclean = pitr(["restore", "--latest"], { env: { STUB_CLUSTER_STATE: "shut down in recovery" } });
+    expect(unclean.code).toBe(1);
+    expect(unclean.out).toContain("did not shut down cleanly");
   });
 
   test("a restore refuses a running Postgres, a moment outside the window, a missing key and a read-only mount", () => {

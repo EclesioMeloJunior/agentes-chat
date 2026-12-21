@@ -2,6 +2,7 @@ import type { DesktopMode, DesktopOpenWhy, DesktopViewState, Edition, Machine } 
 import {
   ApiError,
   askControlWords,
+  captchaSolvingSince,
   DESKTOP_CLOSE,
   DESKTOP_SLOW_MS,
   desktopCloseState,
@@ -12,6 +13,7 @@ import {
   desktopStatusState,
   desktopSwitch,
   useBrowserHandoffMutations,
+  useCaptchaFor,
   useDesktopStatus,
 } from "@agenteschat/client";
 import { agentGrammar } from "@agenteschat/client/lib/grammar";
@@ -65,6 +67,17 @@ const PICTURE_WAIT_MS = 10_000;
 const SWITCH_WAIT_MS = 3_000;
 /** A browser card's screen (`preview`) opens again this many times after drops, then the card shows frames. */
 const PREVIEW_RETRIES = 3;
+/**
+ * A browser card's screen as it last showed, per agent: the card moves under the run's newest message as the run
+ * waits, writes and replies, each move a new card, and the next one opens over this picture (as a hand back does)
+ * instead of the cold "Abrindo…" cover. Only this recent: an older picture would show a page long gone.
+ */
+const cardScreens = new Map<string, { src: string; at: number }>();
+const CARD_SCREEN_KEPT_MS = 60_000;
+const keptCardScreen = (agentId: string) => {
+  const kept = cardScreens.get(agentId);
+  return kept && Date.now() - kept.at < CARD_SCREEN_KEPT_MS ? kept.src : null;
+};
 
 /**
  * An agent's screen, live (ADR 0058), as the computer dialog's stage: noVNC on a socket of its own, which
@@ -127,8 +140,14 @@ export function DesktopView({
   const actions = useBrowserHandoffMutations(org.id);
   const g = agentGrammar(name);
   const color = colorOf(dir.agentById.get(agentId));
-  const [view, setView] = useState<DesktopViewState>("connecting");
+  const [view, setView] = useState<DesktopViewState>(() =>
+    preview && keptCardScreen(agentId) ? "live" : "connecting",
+  );
+  // A card's screen opening over the picture the card before it left (`cardScreens`): no hand back is going on.
+  const resumed = useRef(false);
   const pointer = useDesktopPointer(agentId);
+  // The agent's automatic verification: its cursor says so while it solves (on the card, the dialog and in a call).
+  const solving = captchaSolvingSince(useCaptchaFor({ agentId }));
   const [round, setRound] = useState(0);
   const [gaveUp, setGaveUp] = useState(false);
   // Why it hasn't opened yet (the last failed try), whether it took long, since when it opens, and Tentar de novo's count.
@@ -235,7 +254,8 @@ export function DesktopView({
     const el = screenRef.current;
     if (!el) return;
     if (!connect) {
-      heldPicture(el)?.remove();
+      // A card's picture from the card before it waits out the status's first answer.
+      if (!resumed.current) heldPicture(el)?.remove();
       setTaking(false);
       setReturning(false);
       return;
@@ -244,7 +264,7 @@ export function DesktopView({
     // over control opening under "Assumindo o controle…"; anything else is a fresh start.
     const holding = heldPicture(el) !== null;
     setTaking(holding && modeNow.current === "control");
-    setReturning(holding && modeNow.current !== "control");
+    setReturning(holding && modeNow.current !== "control" && !resumed.current);
     setView((v) => (holding || v === "offline" || v === "busy" || v === "paused" || v === "held" ? v : "connecting"));
     let cancelled = false;
     let closed = false;
@@ -295,6 +315,7 @@ export function DesktopView({
           // Control ended (handed back): it opens again as a watcher over the picture it had; any other close says why.
           if (e.code !== DESKTOP_CLOSE.controlEnded || !holdPicture(el)) {
             heldPicture(el)?.remove();
+            resumed.current = false;
             setReturning(false);
             setView(spent ? "offline" : next.state);
           }
@@ -333,6 +354,7 @@ export function DesktopView({
               if (canvas && !showsPicture(canvas) && Date.now() - since < PICTURE_WAIT_MS) return;
               clearInterval(looking);
               heldPicture(el)?.remove();
+              resumed.current = false;
               if (cancelled) return;
               setReturning(false);
               setView("live");
@@ -392,6 +414,22 @@ export function DesktopView({
       end();
     };
   }, [connect, round, org.id, agentId, seat, createSocket, refetch, copiedThere, preview]);
+  // A card's screen opens over the one the agent's card before it left, and leaves its own for the next. A layout
+  // effect: the picture is in place before the opening effect looks for one, and before anything paints.
+  useLayoutEffect(() => {
+    const el = screenRef.current;
+    if (!el || !preview) return;
+    const src = keptCardScreen(agentId);
+    if (src) {
+      holdImage(el, src);
+      resumed.current = true;
+    }
+    return () => {
+      // Still under the one it opened over: that one stays as it was kept.
+      const last = heldPicture(el) ? null : pictureOf(el);
+      if (last) cardScreens.set(agentId, { src: last, at: Date.now() });
+    };
+  }, [preview, agentId]);
   // The page's last picture, when the dialog switches from it to the screen, waits here dimmed for the screen's
   // first one; going, the screen leaves its own for the page. Layout effects: the one leaving writes it before the one
   // coming reads it, and nothing paints in between.
@@ -653,7 +691,7 @@ export function DesktopView({
         >
           {/* Watching the agent work: its cursor shows where it goes (noVNC's picture has no pointer in it). */}
           {!inControl && view === "live" && (
-            <AgentCursor agentId={agentId} name={name} color={color} pointer={pointer} />
+            <AgentCursor agentId={agentId} name={name} color={color} pointer={pointer} solving={solving} />
           )}
         </div>
         {inControl && (

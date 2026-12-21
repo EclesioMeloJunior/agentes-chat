@@ -154,6 +154,21 @@ export function browserSteps(work: LiveWork[] | undefined): BrowserStep[] {
   );
 }
 
+/**
+ * Whether a run's live block draws its browser card for an attempt (`captcha`): with a browser step there, or once the
+ * attempt is no longer solving. A run that writes a line while its attempt solves has neither, so the card held for
+ * the attempt stays where it is (`HeldBrowserCard`) instead of leaving a gap.
+ */
+export const liveDrawsBrowser = (work: LiveWork[] | undefined, captcha: { phase: string } | null | undefined) =>
+  browserSteps(work).length > 0 || captcha?.phase !== "solving";
+
+/**
+ * Whether an attempt still heard as solving (`place`) ended unheard (a reconnect): its run went back to browser work,
+ * a step that began after the attempt was heard. A run only writing a line while it solves has none.
+ */
+export const captchaEndUnheard = (work: LiveWork[] | undefined, place: { phase: string; at: number } | null) =>
+  place?.phase === "solving" && browserSteps(work).some((s) => (s.since ?? 0) > place.at);
+
 /** When a run's browser card showed: its first browser step, by this device's clock. */
 export const browserShownAt = (work: LiveWork[] | undefined) =>
   browserSteps(work).find((s) => s.since !== undefined)?.since;

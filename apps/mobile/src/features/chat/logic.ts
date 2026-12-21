@@ -56,6 +56,7 @@ import { type AgentColorName, gradientOf, mentionTone, mixHex } from "@agentesch
 import { WALLPAPER_LIFT } from "@agenteschat/ui/sky/wallpaper";
 import type { TFunction } from "i18next";
 import type { AppColors, Scheme } from "@/ui/palette";
+import { type AppHref, chatHref } from "../links/logic";
 import { agentLook, previewOf } from "../shared/logic";
 import type { AskKind } from "./ask-store";
 import { continuesReply } from "./media";
@@ -1919,3 +1920,7 @@ export const lineOwnItem = (id: string) => lineOwn.get(id);
 export function keepLineItems(items: readonly ConsultPairItem[]) {
   for (const x of items) lineOwn.set(x.id, x);
 }
+
+/** Where a talk row's tap goes when it is an agent's @mention in a channel: the mention, where it was written. */
+export const talkMentionHref = (notice: TalkNotice): AppHref | null =>
+  notice.mention ? chatHref(notice.mention.channelId, notice.mention.threadId, notice.mention.messageId) : null;

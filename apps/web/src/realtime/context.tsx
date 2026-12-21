@@ -82,6 +82,7 @@ import {
   markStopping,
   nextPointer,
   noteCaptchaAttempt,
+  noteCaptchaRunFinished,
   type OpenConsult,
   openConversation,
   quietRunsByChannel,
@@ -963,6 +964,8 @@ export function useChannelRealtime(orgId: string, channelId: string, enabled: bo
         applyBrowserHandoff(qc, orgId, event.handoff, { channelId: event.channelId, threadId: event.threadId });
       // An agent's automatic verification: its run's browser card stays while it solves, then says how it ended.
       if (event.type === "browser.captcha.updated") noteCaptchaAttempt(event);
+      // Its run ended: the outcome stops holding the live card, and the run's closed trail takes over at its reply.
+      if (event.type === "run.finished") noteCaptchaRunFinished(event);
       // Missions (ADR 0029): the pinned card, the cards in the thread, the lists; a task's row.
       if (event.type === "mission.updated") applyMissionEvent(qc, orgId, event);
       if (event.type === "machine.task") applyTaskEvent(qc, orgId, event.task);

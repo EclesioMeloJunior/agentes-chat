@@ -32,6 +32,35 @@ export interface CaptchaObservation {
   descriptor: BrowserCaptchaDescriptor;
   /** The widget's form as detected; null when it has none a summary can describe (nothing will be sent). */
   form: CaptchaFormSummary | null;
+  /**
+   * Where the widget shows, read and never written: its box in the page's viewport (`view`), and the viewport's corner
+   * on the screen. None for reCAPTCHA v3, which has nothing to see.
+   */
+  shown?: { box: { x: number; y: number; width: number; height: number }; view: { width: number; height: number } };
+  corner?: { x: number; y: number };
+}
+
+/** The provider frame's box, the viewport and its corner on the screen (as `VIEWPORT_ON_SCREEN` reads it). */
+const WIDGET_BOX = `function() {
+  const r = this.getBoundingClientRect();
+  return [r.left, r.top, r.width, r.height, innerWidth, innerHeight, screenX + (outerWidth - innerWidth) / 2, screenY + outerHeight - innerHeight - (outerWidth - innerWidth) / 2];
+}`;
+
+/** Where a provider frame shows, from its `WIDGET_BOX` answer; nothing for one that isn't in view. */
+async function whereShown(page: Cdp, objectId: string): Promise<Pick<CaptchaObservation, "shown" | "corner">> {
+  const read = await page
+    .call("Runtime.callFunctionOn", { objectId, functionDeclaration: WIDGET_BOX, returnByValue: true })
+    .catch(() => null);
+  const v = isObject(read?.result) && Array.isArray(read.result.value) ? read.result.value : [];
+  const [x, y, width, height, vw, vh, cx, cy] = Array.from({ length: 8 }, (_, i) =>
+    typeof v[i] === "number" && Number.isFinite(v[i]) ? (v[i] as number) : Number.NaN,
+  ) as [number, number, number, number, number, number, number, number];
+  if (![x, y, width, height, vw, vh].every(Number.isFinite) || width < 1 || height < 1 || vw < 1 || vh < 1) return {};
+  if (x + width <= 0 || y + height <= 0 || x >= vw || y >= vh) return {};
+  return {
+    shown: { box: { x, y, width, height }, view: { width: vw, height: vh } },
+    ...(Number.isFinite(cx) && Number.isFinite(cy) ? { corner: { x: cx, y: cy } } : {}),
+  };
 }
 
 interface Frame {
@@ -525,6 +554,7 @@ export async function detectCaptcha(o: {
         providerLoaderId: live?.loaderId ?? null,
         descriptor,
         form: (await readForm(page, top.id, c))?.summary ?? null,
+        ...(c.providerObjectId ? await whereShown(page, c.providerObjectId) : {}),
       },
     };
   } catch {
@@ -613,6 +643,8 @@ export async function applyCaptcha(o: {
   request: BrowserCaptchaApplyRequest;
   signal?: AbortSignal;
   timing?: CaptchaTiming;
+  /** The form just went: said before the site's answer is awaited. */
+  onSent?: () => void;
 }): Promise<MachineReplies["browser.captcha.apply"]> {
   const timing = o.timing ?? TIMING;
   const timeout = AbortSignal.timeout(BRIDGE_MS + timing.answerMs + timing.settleMs);
@@ -720,6 +752,7 @@ export async function applyCaptcha(o: {
       if (isObject(written.result) && written.result.value === "form") return { status: "stale", reason: "form" };
     }
     if (!sent) return { status: "refused", reason: "widget" };
+    o.onSent?.();
     return { status: "applied", submission: await targetAnswer(page, top.loaderId, watched, timing) };
   } catch {
     // Once the form went, the target has the artifact: what it did with it is unknown, never a refusal.

@@ -183,7 +183,7 @@ export function useChatRows({
               : [{ id: r.message.id, meta: r.message.meta }],
         ),
       );
-      if (groups.size === 0) return rows;
+      if (groups.size === 0 && gone.size === 0) return rows;
       return rows.flatMap((r): Row[] => {
         if (r.kind !== "message") return [r];
         if (gone.has(r.message.id)) return [];

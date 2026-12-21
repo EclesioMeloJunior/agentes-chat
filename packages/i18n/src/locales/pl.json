@@ -24175,7 +24175,8 @@
       "scroll": "Przewija",
       "drag": "Przeciąga",
       "wait": "Czeka",
-      "open": "Otwiera stronę"
+      "open": "Otwiera stronę",
+      "solve": "Weryfikacja"
     },
     "watch": {
       "title": "W przeglądarce",
@@ -24183,6 +24184,7 @@
       "takeover": "Przejmij",
       "captcha": {
         "solving": "Rozwiązywanie weryfikacji…",
+        "sent": "Formularz wysłany. Sprawdzanie odpowiedzi strony…",
         "passed": "Weryfikacja zaliczona, formularz został wysłany.",
         "needsPerson": "Weryfikację musi dokończyć człowiek.",
         "cancelled": "Weryfikacja anulowana.",

@@ -4672,6 +4672,8 @@ export interface CaptchaAttemptView {
   agentId: string;
   /** `solving` while it is open; then how it ended. */
   phase: "solving" | "passed" | "needs_person" | "cancelled" | "failed";
+  /** Still `solving`, but its form went: the site's answer is awaited. */
+  sent?: true;
 }
 
 export interface CaptchaCancellation {

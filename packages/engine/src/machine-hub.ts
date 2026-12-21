@@ -50,6 +50,7 @@ import { CLI_PINS } from "@agenteschat/providers/cli-pins";
 import { proxyForMachine } from "./agent-proxies";
 import { getAgentCached } from "./agents";
 import { UUID } from "./authority";
+import { noteCaptchaSent } from "./browser/captcha-jobs";
 import { TtlCache } from "./cache";
 import { CLI_OF_KIND, storeCliFetch } from "./cli-fetch";
 import { noticeComputerBack, queueDownChecks } from "./computer-down";
@@ -1881,7 +1882,12 @@ export function createMachineHub(deps: MachineHubDeps) {
       else if (frame.type === "browser.pointer") browserHooks.pointer?.(conn.machineId, frame);
       else if (frame.type === "desktop.pointer") browserHooks.desktopPointer?.(conn.machineId, frame);
       else if (frame.type === "stream.starting") browserHooks.streamStarting?.(conn.machineId, frame.streamId);
-      else if (frame.type === "desktop.started") {
+      else if (frame.type === "browser.captcha.sent") {
+        if (conn.orgId && UUID.test(frame.attemptId)) {
+          const at = { orgId: conn.orgId, machineId: conn.machineId, attemptId: frame.attemptId };
+          await noteCaptchaSent({ db, pubsub }, at).catch(() => undefined);
+        }
+      } else if (frame.type === "desktop.started") {
         const { type: _, ...start } = frame;
         await recordDesktopStarted(db, { orgId: conn.orgId, machineId: conn.machineId, ...start }).catch(
           () => undefined,

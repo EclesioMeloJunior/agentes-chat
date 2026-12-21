@@ -8,6 +8,7 @@ import {
   type CaptchaJobDeps,
   captchaPhaseOf,
   captchaResultText,
+  noteCaptchaSent,
   runCaptchaJob,
   runCaptchaJobOrGiveUp,
 } from "../src/browser/captcha-jobs";
@@ -205,6 +206,35 @@ test("its end tells the run's conversation how it went, and nothing of the provi
     },
   ]);
   expect(JSON.stringify(heard)).not.toMatch(/ninetile|provider-job|P1_|700000|Nano/);
+});
+
+test("its form sent, the conversation hears it at once; only for that computer's attempt being applied", async () => {
+  const pubsub = createMemoryPubSub();
+  const [row] = await db.select().from(schema.captchaAttempts).where(eq(schema.captchaAttempts.id, attemptId));
+  const [run] = await db.select().from(schema.agentRuns).where(eq(schema.agentRuns.id, runId));
+  const heard: unknown[] = [];
+  pubsub.subscribe(channelTopic(run?.channelId ?? ""), (e) => heard.push(e));
+  const machineId = row?.machineId ?? "";
+  // Not being applied yet: nothing to say.
+  await noteCaptchaSent({ db, pubsub }, { orgId, machineId, attemptId });
+  expect(heard).toEqual([]);
+  await db
+    .update(schema.captchaAttempts)
+    .set({ state: "applying", completedAt: null })
+    .where(eq(schema.captchaAttempts.id, attemptId));
+  // Another computer can't speak for it.
+  const [other] = await db.insert(schema.machines).values({ orgId, name: "Other computer" }).returning();
+  await noteCaptchaSent({ db, pubsub }, { orgId, machineId: other?.id ?? "", attemptId });
+  expect(heard).toEqual([]);
+  await noteCaptchaSent({ db, pubsub }, { orgId, machineId, attemptId });
+  expect(heard).toEqual([
+    {
+      type: "browser.captcha.updated",
+      channelId: run?.channelId,
+      threadId: null,
+      captcha: { attemptId, runId, agentId, phase: "solving", sent: true },
+    },
+  ]);
 });
 
 test("a fallback attempt tells the conversation it is solving, under its own id", async () => {

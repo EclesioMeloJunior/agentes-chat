@@ -20,6 +20,7 @@ import {
   browserSetupOf,
   browserTabsOf,
   browserViewportOf,
+  CAPTCHA_SHOWN_PROTOCOL,
   type CaptchaFormSummary,
   chromeFailureKind,
   type ErrorReporter,
@@ -493,7 +494,7 @@ export function runnerFailureText(error: string | undefined, code?: string): str
   if (code === "browser_stuck") {
     return `${said.replace(/\.$/, "")}. ${NOT_RESPONDING}`;
   }
-  // A page's confirm or prompt box (ADR 0040 §25): the runner's words carry the page's question.
+  // A page's confirm or prompt box (ADR 0040 §90): the runner's words carry the page's question.
   if (code === PAGE_DIALOG_CODE) {
     // Its words are the page's: never a marker of ours, never a line of their own.
     return `${neutralizeUntrusted(said).replace(/\s+/g, " ").trim()} Nothing else runs in that tab until it is answered: answer with ${DIALOG_TOOL} (\`accept\` true for its OK, false for its Cancel; \`text\` for a prompt). Left without an answer for a minute, it is canceled.`;
@@ -644,7 +645,7 @@ function emulatedLine(v: NonNullable<BrowserViewport> | undefined): string {
 }
 
 /**
- * The boxes the computer closed on the agent's pages since its last answer (ADR 0040 §25): an
+ * The boxes the computer closed on the agent's pages since its last answer (ADR 0040 §90): an
  * alert's words, and a confirm or prompt that got no answer in time. The words are the page's: data.
  */
 function dialogsLine(notes: BrowserDialogNote[]): string {
@@ -1052,7 +1053,13 @@ export function createBrowserToolSource(
       return reply.success ? { ok: true, data: reply.data } : failed(reply.error, reply.code);
     };
     const link: BrowserLink = {
-      detectCaptcha: () => caller.call(status.machineId, { op: "browser.captcha.detect", ...common }),
+      // Only `browser_solve` detects: whoever watches sees the agent's cursor go to the widget it starts on.
+      detectCaptcha: () =>
+        caller.call(status.machineId, {
+          op: "browser.captcha.detect",
+          ...common,
+          ...(status.protocol >= CAPTCHA_SHOWN_PROTOCOL ? { show: true as const } : {}),
+        }),
       applyCaptcha: (request) => caller.call(status.machineId, { op: "browser.captcha.apply", ...request, ...common }),
       act,
       async batch(commands) {

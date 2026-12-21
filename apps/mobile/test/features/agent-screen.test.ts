@@ -550,6 +550,8 @@ describe("the agent's own pointer on its screen", () => {
     });
     expect(pointerStep({ ...p, act: "scroll-up" }, card, 10_000)).toMatchObject({ mark: "scroll", turn: 180 });
     expect(pointerStep({ ...p, act: "drag" }, card, 10_000)).toMatchObject({ held: true, words: "drag" });
+    // A verification's point alone is a plain one: its look shows only while the attempt solves.
+    expect(pointerStep({ ...p, act: "solve" }, card, 10_000)).toMatchObject({ mark: null, words: null });
     // Shown later, a click is placed at rest: no ring.
     expect(pointerStep({ ...p, act: "click" }, card, 20_000)).toMatchObject({ presses: 0, rest: true });
     // The card is 336 wide: the widest bubble needs 152 to the tip's right.

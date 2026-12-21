@@ -34,8 +34,13 @@ export function noteCaptchaAttempt(
 ) {
   const { captcha } = event;
   const old = places.get(captcha.runId);
-  // An end heard before its own start (events of two replicas): the end stands.
-  if (old?.attemptId === captcha.attemptId && old.phase !== "solving" && captcha.phase === "solving") return;
+  // An end heard before its own start (events of two replicas): the end stands; so does a sent form before its start.
+  if (
+    old?.attemptId === captcha.attemptId &&
+    captcha.phase === "solving" &&
+    (old.phase !== "solving" || (old.sent && !captcha.sent))
+  )
+    return;
   // The run's place as first heard: a run sealed into a confidential thread mid-run says its main timeline at the end.
   places = new Map(places).set(captcha.runId, {
     ...captcha,
@@ -43,6 +48,19 @@ export function noteCaptchaAttempt(
     threadId: old ? old.threadId : event.threadId,
     at: now,
   });
+  changed();
+}
+
+/**
+ * From a `run.finished` event: a run that ended (done, failed, stopped) lets go of the outcome its attempt left, so the
+ * run's closed trail takes over at its reply. A run that only waits keeps it, and so does an attempt still solving.
+ */
+export function noteCaptchaRunFinished({ runId, status }: { runId: string; status: string }) {
+  if (status !== "done" && status !== "failed" && status !== "canceled") return;
+  const place = places.get(runId);
+  if (!place || place.phase === "solving") return;
+  places = new Map(places);
+  places.delete(runId);
   changed();
 }
 
@@ -64,8 +82,15 @@ const PHASE_KEY = {
   failed: "browser.watch.captcha.failed",
 } as const;
 
-/** The words for a phase. */
-export const captchaPhaseKey = (phase: CaptchaAttemptView["phase"]) => PHASE_KEY[phase];
+/** The words for where an attempt stands: solving until its form goes, then the site's answer awaited. */
+export const captchaPhaseKey = (at: Pick<CaptchaAttemptView, "phase" | "sent">) =>
+  at.phase === "solving" && at.sent ? "browser.watch.captcha.sent" : PHASE_KEY[at.phase];
+
+/**
+ * Since when the agent's cursor shows it solving (`CaptchaPlace.at`): while the attempt is solving and its form hasn't
+ * gone yet; null otherwise.
+ */
+export const captchaSolvingSince = (p: CaptchaPlace | null) => (p?.phase === "solving" && !p.sent ? p.at : null);
 
 const subscribe = (l: () => void) => {
   listeners.add(l);

@@ -23959,6 +23959,7 @@ export const ptBR = {
       drag: "Arrastando",
       wait: "Esperando",
       open: "Abrindo site",
+      solve: "Verificando",
     },
     watch: {
       title: "No navegador",
@@ -23967,6 +23968,7 @@ export const ptBR = {
       /** Automatic verification on the browser card: open, then how it ended. */
       captcha: {
         solving: "Resolvendo a verificação…",
+        sent: "Formulário enviado. Conferindo a resposta do site…",
         passed: "Verificação aprovada e o formulário foi enviado.",
         needsPerson: "Uma pessoa precisa concluir a verificação.",
         cancelled: "Verificação cancelada.",

@@ -284,6 +284,9 @@ case "${1:-}" in
     # with the WAL they need; then what an interrupted base backup left behind.
     wal-g delete retain FULL "$keep" --confirm || echo "backup: the retention failed, next try after the next base backup" >&2
     wal-g delete garbage --confirm || true
+    # Dumps from before the switch to pitr (or from `backup.sh now`) expire as in dump mode: only `now` deletes
+    # them otherwise, and the schedule here never runs it.
+    dumps delete --min-age "${BACKUP_RETENTION_DAYS:-14}d" || echo "backup: expiring old dumps failed, next try after the next base backup" >&2
     newest=$(newest_base)
     note base_name "${newest%% *}"
     note base_at "${newest#* }"
@@ -342,6 +345,9 @@ case "${1:-}" in
           echo "backup: --time ${moment} is not a moment in UTC like 2026-12-18T14:05:00Z" >&2
           exit 2
         fi
+        # Postgres checks a -c setting before it loads its time zone abbreviations, so it refuses the Z of
+        # the documented form there: the same moment, fractions of a second kept, with a numeric offset.
+        target="recovery_target_time=$(jq -rn --arg t "$moment" '$t | sub("T"; " ") | sub("(Z|\\+00:00)$"; "+00")')"
         if [ -z "$picked" ]; then
           # The newest base backup that finished before that moment: its WAL leads there.
           base=$(wal-g backup-list --json --detail | jq -r --argjson at "$at" \
@@ -367,11 +373,12 @@ case "${1:-}" in
     chmod 700 "$PGDATA"
     touch "${PGDATA}/recovery.signal"
     echo "backup: replaying WAL to ${target:-the newest pushed WAL}"
-    # This image's postgres replays, on no port. It archives what it writes after the target (the new
+    # This image's postgres replays, on no TCP port; its socket in /tmp is named for port 5432 whatever PGPORT
+    # (from DATABASE_URL) says, as the wait below asks. It archives what it writes after the target (the new
     # timeline's history file first) into the spool, which the service then pushes: a later restore
     # follows the new timeline. No preloaded libraries: replay needs none, and this image may lack them.
     log=/tmp/restore.log
-    set -- -D "$PGDATA" -c listen_addresses= -c unix_socket_directories=/tmp -c shared_preload_libraries= \
+    set -- -D "$PGDATA" -c listen_addresses= -c unix_socket_directories=/tmp -c port=5432 -c shared_preload_libraries= \
       -c hot_standby=off -c archive_mode=on -c archive_library=basic_archive \
       -c "basic_archive.archive_directory=${spool}" -c "restore_command=wal-g wal-fetch %f %p" \
       -c recovery_target_action=promote
@@ -379,7 +386,10 @@ case "${1:-}" in
     postgres "$@" >"$log" 2>&1 &
     pid=$!
     waited=0
-    while kill -0 "$pid" 2>/dev/null && [ -e "${PGDATA}/recovery.signal" ]; do
+    # Until it accepts connections, which with hot_standby off means promoted: recovery.signal goes earlier, and
+    # a stop before the promotion ends leaves the cluster "in recovery", whose next start replays the old
+    # timeline's WAL left in pg_wal, past the target.
+    while kill -0 "$pid" 2>/dev/null && ! pg_isready -q -h /tmp -p 5432; do
       sleep 2
       waited=$((waited + 2))
       if [ $((waited % 60)) = 0 ]; then
@@ -392,6 +402,11 @@ case "${1:-}" in
       exit 1
     fi
     pg_ctl -D "$PGDATA" -m fast -w -t 600 stop >/dev/null
+    if ! pg_controldata "$PGDATA" | grep -q 'cluster state: *shut down$'; then
+      tail -20 "$log" >&2
+      echo "backup: Postgres did not shut down cleanly after the replay (above); run the restore again" >&2
+      exit 1
+    fi
     grep -E 'recovery stopping|selected new timeline|archive recovery complete|last completed transaction' "$log" || true
     echo "backup: restored. Start everything (docker compose up -d), then take a base backup on the new" \
       "timeline: docker compose exec backup backup.sh base"

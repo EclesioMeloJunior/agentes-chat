@@ -23508,7 +23508,8 @@
       "scroll": "Scorre",
       "drag": "Trascina",
       "wait": "Attende",
-      "open": "Apre un sito"
+      "open": "Apre un sito",
+      "solve": "Verifica"
     },
     "watch": {
       "title": "Nel browser",
@@ -23516,6 +23517,7 @@
       "takeover": "Prendi il controllo",
       "captcha": {
         "solving": "Risoluzione della verifica…",
+        "sent": "Modulo inviato. Controllo della risposta del sito…",
         "passed": "Verifica superata e il modulo è stato inviato.",
         "needsPerson": "Una persona deve completare la verifica.",
         "cancelled": "Verifica annullata.",

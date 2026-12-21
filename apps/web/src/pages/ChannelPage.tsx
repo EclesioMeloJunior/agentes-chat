@@ -42,6 +42,7 @@ import {
   isScreenTool,
   keys,
   type LiveRun,
+  liveDrawsBrowser,
   MESSAGES_PAGE,
   messageLiveRef,
   newestCodeSessionNotices,
@@ -4388,16 +4389,30 @@ const Timeline = memo(function Timeline({
   const heldPlaces = useHeldPlaces();
   // An automatic verification holds its run's card the same way while the run waits on it.
   const captchaPlaces = useCaptchaPlaces();
-  const held = useMemo(
-    () =>
-      heldRowsIn([...heldPlaces, ...captchaPlaces.filter((c) => !heldPlaces.some((h) => h.runId === c.runId))], {
-        channelId,
-        visible: (threadId) => runVisible.current({ threadId: threadId ?? null }),
-        live: new Set(slots.map((x) => x.runId)),
-        landed: new Set(lastByRun.keys()),
-      }),
-    [heldPlaces, captchaPlaces, channelId, runVisible, slots, lastByRun],
+  // Live runs whose block draws no browser card for their solving attempt: its held row stays meanwhile.
+  const bare = useStreams((s) =>
+    captchaPlaces
+      .filter((c) => {
+        const r = s.runs[c.runId];
+        return r && !liveDrawsBrowser(r.work, c);
+      })
+      .map((c) => c.runId)
+      .join(" "),
   );
+  const held = useMemo(() => {
+    const undrawn = new Set(bare.split(" "));
+    const captchas = captchaPlaces.filter((c) => !heldPlaces.some((h) => h.runId === c.runId));
+    const view = {
+      channelId,
+      visible: (threadId: string | null) => runVisible.current({ threadId: threadId ?? null }),
+      live: new Set(slots.map((x) => x.runId)),
+      landed: new Set(lastByRun.keys()),
+    };
+    return [
+      ...heldRowsIn(heldPlaces, view),
+      ...heldRowsIn(captchas, { ...view, live: new Set([...view.live].filter((id) => !undrawn.has(id))) }),
+    ];
+  }, [heldPlaces, captchaPlaces, channelId, runVisible, slots, lastByRun, bare]);
   const shownMessages = useMemo(() => items.flatMap((i) => (i.kind === "message" ? [i.message] : [])), [items]);
   const myId = useOrg().me.user.id;
   const answers = useMemo(

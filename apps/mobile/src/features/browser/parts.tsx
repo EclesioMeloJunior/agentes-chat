@@ -55,7 +55,13 @@ export function FrameView({
   enabled: boolean;
   onInput: (events: BrowserInputEvent[]) => void;
   /** The agent's cursor over its page (null `pointer`: none, as while someone is in control). */
-  cursor?: { agentId: string; name: string; color: string | undefined; pointer: CountedPointer | null };
+  cursor?: {
+    agentId: string;
+    name: string;
+    color: string | undefined;
+    pointer: CountedPointer | null;
+    solving?: number | null;
+  };
   /** The radius of the box that clips the picture: its hairline, over the picture and under the cursor. */
   edge?: number;
 }) {

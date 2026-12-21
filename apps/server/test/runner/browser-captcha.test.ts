@@ -38,6 +38,8 @@ type Candidate = {
   action?: string;
   providerUrl?: string;
   providerObjectId?: string;
+  /** The live provider frame element, as the page's discovery answers it. */
+  providerFrameObject?: { objectId: string };
   submit?: true;
   applicable: boolean;
   cleared?: boolean;
@@ -76,6 +78,8 @@ class CaptchaPage implements StreamSocket {
   answer: "navigate" | "change" | "none" = "navigate";
   answerAfter = 0;
   answered = false;
+  /** The provider frame's box, the viewport and its corner on the screen, as `WIDGET_BOX` reads them. */
+  widgetBox: unknown = [40, 300, 300, 65, 1280, 720, 0, 87];
   reads = 0;
   /** The page's side of a chosen-control send: the same form and a control that can send it, else `form`. */
   private sendChosen(expected: unknown, control: unknown): true | "form" {
@@ -145,6 +149,10 @@ class CaptchaPage implements StreamSocket {
           }
         }
         const declaration = String(call.params.functionDeclaration);
+        if (!call.params.arguments && declaration.includes("getBoundingClientRect")) {
+          result = { result: { value: id === "provider-object" ? this.widgetBox : null } };
+          break;
+        }
         if (!call.params.arguments && declaration.includes("cardFields")) {
           result = { result: { value: this.form } };
           break;
@@ -412,6 +420,59 @@ test("a user agent the browser won't take refuses before the artifact is written
   expect(page.sentTokens).toEqual([]);
   expect(page.submissions).toBe(0);
   expect(page.userAgents).toEqual([USER_AGENT, ""]);
+});
+
+test("detection says where the widget shows, only by reading its frame's box: none off screen or for v3", async () => {
+  const framed = (kind: BrowserCaptchaKind = "turnstile") => {
+    fixture(kind);
+    const c = candidates.get("top")?.[0];
+    if (c && kind !== "recaptcha_v3") c.providerFrameObject = { objectId: "provider-object" };
+  };
+  framed();
+  const seen = await observation();
+  expect(seen.shown).toEqual({ box: { x: 40, y: 300, width: 300, height: 65 }, view: { width: 1280, height: 720 } });
+  expect(seen.corner).toEqual({ x: 0, y: 87 });
+  // Read and never written: no call touched the page beyond marking its response field.
+  expect(page.calls.filter((c) => String(c.params.functionDeclaration).includes("getBoundingClientRect"))).toHaveLength(
+    1,
+  );
+  page.widgetBox = [40, 900, 300, 65, 1280, 720, 0, 87];
+  framed();
+  expect((await observation()).shown).toBeUndefined();
+  page.widgetBox = "not a box";
+  framed();
+  expect((await observation()).shown).toBeUndefined();
+  framed("recaptcha_v3");
+  expect((await observation()).shown).toBeUndefined();
+});
+
+test("the form's send is said the moment it goes, once, and never for one that didn't", async () => {
+  fixture();
+  const o = await observation();
+  let said = 0;
+  const applied = await applyCaptcha({
+    bridge,
+    observation: o,
+    request: request(o),
+    timing: TIMING,
+    onSent: () => {
+      said++;
+      // Before the site's answer is read.
+      expect(page.reads).toBe(0);
+    },
+  });
+  expect(applied.status).toBe("applied");
+  expect(said).toBe(1);
+  fixture();
+  const refused = await observation();
+  await applyCaptcha({
+    bridge,
+    observation: refused,
+    request: request(refused, { submit: { formFingerprint: "0".repeat(64), control: 0 } }),
+    timing: TIMING,
+    onSent: () => said++,
+  });
+  expect(said).toBe(1);
 });
 
 test("detection answers the widget's form as a structure, with its fingerprint and no field value", async () => {

@@ -784,8 +784,9 @@ jobs:
       # Continuous backups as SELF_HOSTING.md turns them on, encrypted to a key made here: pitr refused while
       # archiving is off; then archiving on (a restart of Postgres), the service's first base backup read from
       # its read-only mount of the data directory, a row, a restore point, another row, Postgres killed mid-way,
-      # and two restores into the data directory the restore empties: the newest WAL (both rows: no gap across
-      # the kill) and the restore point (the first row alone). The private key comes in on stdin.
+      # and three restores into the data directory the restore empties: the newest WAL (both rows: no gap across
+      # the kill), a moment between the rows and the restore point (the first row alone each time). The private
+      # key comes in on stdin.
       - name: Continuous backup and restore to a point
         run: |
           sql() { docker compose exec -T postgres psql -U agentes -d agentes -tAc "$1"; }
@@ -811,6 +812,10 @@ jobs:
           sql 'create table pitr_check (n int)'
           sql 'insert into pitr_check values (1)'
           sql "select pg_create_restore_point('ci-point')"
+          # A moment between the two rows, to the second as --time takes it.
+          sleep 1.1
+          moment=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          sleep 1.1
           sql 'insert into pitr_check values (2)'
           docker compose kill -s SIGKILL postgres
           docker compose up -d --wait postgres
@@ -827,6 +832,14 @@ jobs:
           docker compose up -d --wait postgres
           test "$(rows)" = 1,2
           # The new timeline's history goes up before the next restore, which then branches past it.
+          docker compose up -d backup
+          for _ in $(seq 60); do test "$(spooled)" = 0 && break; sleep 5; done
+          test "$(spooled)" = 0
+          # To the moment, from the first base backup along the newest timeline, which still holds the second row.
+          docker compose stop backup postgres
+          BACKUP_PGDATA_MODE=rw docker compose run --rm --no-deps -T backup restore --time "$moment" < backup-private.asc
+          docker compose up -d --wait postgres
+          test "$(rows)" = 1
           docker compose up -d backup
           for _ in $(seq 60); do test "$(spooled)" = 0 && break; sleep 5; done
           test "$(spooled)" = 0

@@ -1335,6 +1335,25 @@ describe("an automatic verification (browser_solve)", () => {
     expect(within(status() as HTMLElement).getByRole("status").textContent).toBe("Resolvendo a verificação…");
     expect(within(status() as HTMLElement).getByRole("button", { name: "Cancelar" })).toBeTruthy();
 
+    // It writes a line while it waits: the card stays, still solving.
+    await push({ type: "agent.run", status: "running" });
+    await settle(3);
+    expect(document.querySelectorAll(".brw-ac")).toHaveLength(1);
+    expect(status()?.dataset.phase).toBe("solving");
+    await push({ type: "agent.run", status: "waiting_input" });
+    await settle(3);
+
+    // Its form went: the site's answer is awaited, and there is nothing left to cancel.
+    await push({
+      type: "browser.captcha.updated",
+      captcha: { attemptId: "a-solve", runId: run.runId, agentId: ADA_ID, phase: "solving", sent: true },
+    });
+    await settle(2);
+    expect(within(status() as HTMLElement).getByRole("status").textContent).toBe(
+      "Formulário enviado. Conferindo a resposta do site…",
+    );
+    expect(within(status() as HTMLElement).queryByRole("button", { name: "Cancelar" })).toBeNull();
+
     await captcha("passed");
     await settle(2);
     expect(status()?.dataset.phase).toBe("passed");

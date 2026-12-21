@@ -22117,7 +22117,8 @@
       "scroll": "Menggulir",
       "drag": "Menyeret",
       "wait": "Menunggu",
-      "open": "Membuka situs"
+      "open": "Membuka situs",
+      "solve": "Memverifikasi"
     },
     "watch": {
       "title": "Di browser",
@@ -22125,6 +22126,7 @@
       "takeover": "Ambil alih",
       "captcha": {
         "solving": "Menyelesaikan verifikasi…",
+        "sent": "Formulir terkirim. Memeriksa jawaban situs…",
         "passed": "Verifikasi lolos dan formulir sudah dikirim.",
         "needsPerson": "Seseorang perlu menyelesaikan verifikasi.",
         "cancelled": "Verifikasi dibatalkan.",

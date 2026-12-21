@@ -55441,6 +55441,9 @@
   "browser.cursor.open": {
     "value": "Opening a site"
   },
+  "browser.cursor.solve": {
+    "value": "Verifying"
+  },
   "browser.watch.title": {
     "value": "In the browser"
   },
@@ -55449,6 +55452,9 @@
   },
   "browser.watch.takeover": {
     "value": "Take over"
+  },
+  "browser.watch.captcha.sent": {
+    "value": "Form sent. Checking the site's answer…"
   },
   "browser.watch.stop": {
     "value": "Stop"

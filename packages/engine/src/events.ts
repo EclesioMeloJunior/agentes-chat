@@ -146,6 +146,8 @@ export interface CaptchaAttemptView {
   agentId: string;
   /** `solving` while it is open (checked, sent to be solved, applied, verified); then how it ended. */
   phase: "solving" | "passed" | "needs_person" | "cancelled" | "failed";
+  /** Still `solving`, but its form went: the site's answer is awaited (`CAPTCHA_SHOWN_PROTOCOL`). */
+  sent?: true;
 }
 
 export type ChannelEvent =

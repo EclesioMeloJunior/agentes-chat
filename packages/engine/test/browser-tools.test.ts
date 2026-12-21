@@ -5,6 +5,7 @@ import {
   BROWSER_FAST_PROTOCOL,
   BROWSER_VIEWPORT_PROTOCOL,
   BROWSER_WARM_PROTOCOL,
+  CAPTCHA_SHOWN_PROTOCOL,
   CHROME_FAILURES,
   channelTopic,
   createFakeErrorReporter,
@@ -202,8 +203,9 @@ test("browser_solve comes with browser:use alone: an agent with no CAPTCHA grant
     cardFields: false,
   };
   let withForm = false;
+  const detects: Record<string, unknown>[] = [];
   b.s.respond = (request) =>
-    request.op === "browser.captcha.detect"
+    request.op === "browser.captcha.detect" && detects.push(request as Record<string, unknown>)
       ? {
           status: "detected",
           descriptor: {
@@ -248,6 +250,11 @@ test("browser_solve comes with browser:use alone: an agent with no CAPTCHA grant
   ]);
   const jobs = await f.db.select().from(schema.outbox).where(eq(schema.outbox.kind, CAPTCHA_ADVANCE_JOB));
   expect(jobs.map((j) => j.status)).toEqual(["pending"]);
+  // A runner on protocol 115 isn't asked to point the cursor at the widget; one that shows it is.
+  expect(detects.at(-1)).not.toHaveProperty("show");
+  b.s.status = { protocol: CAPTCHA_SHOWN_PROTOCOL };
+  await b.call("browser_solve", {});
+  expect(detects.at(-1)).toMatchObject({ op: "browser.captcha.detect", show: true });
 
   // Taking browser:use away takes browser_solve with it.
   await f.db

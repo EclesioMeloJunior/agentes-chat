@@ -214,6 +214,7 @@ export function captchaPhaseOf(row: CaptchaAttemptRow): CaptchaAttemptView["phas
 export async function publishCaptchaAttempt(
   deps: Pick<CaptchaJobDeps, "db" | "pubsub">,
   row: CaptchaAttemptRow,
+  sent = false,
 ): Promise<void> {
   if (!row.runId || !deps.pubsub) return;
   const [run] = await deps.db
@@ -228,8 +229,36 @@ export async function publishCaptchaAttempt(
     type: "browser.captcha.updated",
     channelId: where.channelId,
     threadId: where.threadId,
-    captcha: { attemptId: row.id, runId: run.id, agentId: row.agentId, phase: captchaPhaseOf(row) },
+    captcha: {
+      attemptId: row.id,
+      runId: run.id,
+      agentId: row.agentId,
+      phase: captchaPhaseOf(row),
+      ...(sent ? { sent: true as const } : {}),
+    },
   });
+}
+
+/**
+ * The computer said the attempt's form just went (`browser.captcha.sent`): its conversation hears it at once, though the
+ * attempt waits for the site's answer before it ends. Only an attempt of that computer's, being applied.
+ */
+export async function noteCaptchaSent(
+  deps: Pick<CaptchaJobDeps, "db" | "pubsub">,
+  at: { orgId: string; machineId: string; attemptId: string },
+): Promise<void> {
+  const [row] = await deps.db
+    .select()
+    .from(captchaAttempts)
+    .where(
+      and(
+        eq(captchaAttempts.id, at.attemptId),
+        eq(captchaAttempts.orgId, at.orgId),
+        eq(captchaAttempts.machineId, at.machineId),
+        eq(captchaAttempts.state, "applying"),
+      ),
+    );
+  if (row) await publishCaptchaAttempt(deps, row, true);
 }
 
 export async function resumeCaptchaRun(

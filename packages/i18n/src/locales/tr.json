@@ -22694,7 +22694,8 @@
       "scroll": "Kaydırıyor",
       "drag": "Sürüklüyor",
       "wait": "Bekliyor",
-      "open": "Site açıyor"
+      "open": "Site açıyor",
+      "solve": "Doğrulanıyor"
     },
     "watch": {
       "title": "Tarayıcıda",
@@ -22702,6 +22703,7 @@
       "takeover": "Kontrolü al",
       "captcha": {
         "solving": "Doğrulama çözülüyor…",
+        "sent": "Form gönderildi. Sitenin yanıtı kontrol ediliyor…",
         "passed": "Doğrulama geçti ve form gönderildi.",
         "needsPerson": "Doğrulamayı bir kişinin tamamlaması gerekiyor.",
         "cancelled": "Doğrulama iptal edildi.",

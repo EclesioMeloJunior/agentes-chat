@@ -3707,23 +3707,63 @@ async function traceDm(tx: Executor, c: Pick<AgentConsultationRow, "orgId" | "as
  * Marked `readOutside` like the note it copies. Returns the message to publish after the commit, or null when no
  * person would read it there (`traceDm`) or they have no DM with that agent.
  */
-export async function traceHandOff(
-  tx: Executor,
-  c: Pick<
-    AgentConsultationRow,
-    | "id"
-    | "orgId"
-    | "kind"
-    | "askerRunId"
-    | "askerAgentId"
-    | "targetAgentId"
-    | "question"
-    | "createdAt"
-    | "status"
-    | "answeredAt"
-    | "closeReason"
-  >,
+export async function traceHandOff(tx: Executor, c: TraceOf & Pick<AgentConsultationRow, "id">) {
+  return writeTrace(tx, c, { consultationId: c.id });
+}
+
+type TraceOf = Pick<
+  AgentConsultationRow,
+  | "orgId"
+  | "kind"
+  | "askerRunId"
+  | "askerAgentId"
+  | "targetAgentId"
+  | "question"
+  | "createdAt"
+  | "status"
+  | "answeredAt"
+  | "closeReason"
+>;
+
+/**
+ * An agent's @mention that woke other agents in a channel or thread for a person leaves the same trace in that person's
+ * DM with each agent it woke, by `traceHandOff`'s rules, already closed: the reply is in the channel, where the person
+ * reads it. `refs.mention` names the message, and the line opens it where it was written. A run's earlier line for that
+ * agent (a hand-off, another mention) is the line: none is added.
+ */
+export async function traceMention(
+  deps: { db: Database; pubsub?: PubSub },
+  message: Pick<Message, "orgId" | "id" | "channelId" | "threadId" | "authorAgentId" | "body" | "createdAt">,
+  askerRunId: string,
+  agentIds: readonly string[],
 ) {
+  if (!message.authorAgentId) return;
+  for (const targetAgentId of new Set(agentIds)) {
+    const trace = await writeTrace(
+      deps.db,
+      {
+        orgId: message.orgId,
+        kind: "question",
+        askerRunId,
+        askerAgentId: message.authorAgentId,
+        targetAgentId,
+        question: message.body,
+        createdAt: message.createdAt,
+        status: "answered",
+        answeredAt: message.createdAt,
+        closeReason: null,
+      },
+      {
+        mention: message.id,
+        mentionIn: message.channelId,
+        ...(message.threadId ? { mentionThread: message.threadId } : {}),
+      },
+    );
+    if (trace && deps.pubsub) await publishMessageCreated(deps.pubsub, messageView(trace)).catch(() => {});
+  }
+}
+
+async function writeTrace(tx: Executor, c: TraceOf, ids: Record<string, string>) {
   const to = await traceDm(tx, c);
   if (!to) return null;
   // Only a DM the person already has: opening one would put an empty conversation at the top of their lists.
@@ -3761,7 +3801,7 @@ export async function traceHandOff(
     text: `"${cutText(c.question, 300)}"`,
     from: `@${await handleOf(tx, c.orgId, c.askerAgentId)}`,
     refs: {
-      consultationId: c.id,
+      ...ids,
       askerAgentId: c.askerAgentId,
       askerRunId: c.askerRunId,
       agentId: c.targetAgentId,
