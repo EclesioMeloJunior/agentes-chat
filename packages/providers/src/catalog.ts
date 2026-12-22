@@ -278,6 +278,26 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     leastThinking: "off",
     tier: "small",
   },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `anthropic/claude-sonnet-5.6` on 2026-12-21.
+  "claude-sonnet-5-6": {
+    provider: "anthropic",
+    label: "Claude Sonnet 5.6",
+    prices: { input: 2000, output: 10_000, cacheRead: 100, cacheWrite: 2500 },
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    serverSideFallback: false,
+  },
+  // New on OpenRouter's public list, added for review: check the id, prices and window on the provider's own page,
+  // then set tier, recommended, efforts and the rest by hand. Listed as `anthropic/claude-opus-5.6` on 2026-12-21.
+  "claude-opus-5-6": {
+    provider: "anthropic",
+    label: "Claude Opus 5.6",
+    prices: { input: 4000, output: 20_000, cacheRead: 200, cacheWrite: 5000 },
+    contextWindow: 1_000_000,
+    maxOutputTokens: 128_000,
+    serverSideFallback: false,
+  },
   // OpenAI, Standard tier, checked on developers.openai.com/api/docs/pricing (2026-10-20, GPT-6.1 Terra
   // 2026-10-31, GPT-6 Astra 2026-11-09, GPT-6.2 Sol and Astra 2026-11-17, GPT-6.3 Astra 2026-12-11); cache writes at
   // the 30-minute rate. Above 272K prompt tokens, input, cached input and cache writes cost 2×, output 1.5×. Context
@@ -627,7 +647,7 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     label: "MiniMax M4",
     prices: { input: 800, output: 3100, cacheRead: 50, cacheWrite: 800 },
     contextWindow: 1_048_576,
-    maxOutputTokens: 524_288,
+    maxOutputTokens: 943_718,
     serverSideFallback: false,
   },
   // Command Code at its published rates (commandcode.ai/docs/resources/pricing-limits); its model list has no prices.
