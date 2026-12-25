@@ -647,7 +647,7 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
     label: "MiniMax M4",
     prices: { input: 800, output: 3100, cacheRead: 50, cacheWrite: 800 },
     contextWindow: 1_048_576,
-    maxOutputTokens: 943_718,
+    maxOutputTokens: 524_288,
     serverSideFallback: false,
   },
   // Command Code at its published rates (commandcode.ai/docs/resources/pricing-limits); its model list has no prices.
