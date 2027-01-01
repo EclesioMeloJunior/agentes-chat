@@ -535,7 +535,7 @@ export const MODEL_CATALOG: Record<string, ModelInfo> = {
   "deepseek-v4.1-flash": {
     provider: "deepseek",
     label: "DeepSeek V4.1 Flash",
-    prices: { input: 50, output: 240, cacheRead: 24, cacheWrite: 50 },
+    prices: { input: 130, output: 590, cacheRead: 2, cacheWrite: 130 },
     contextWindow: 1_048_576,
     maxOutputTokens: 943_718,
     serverSideFallback: false,
